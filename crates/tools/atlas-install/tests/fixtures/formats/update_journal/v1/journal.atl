@@ -1,0 +1,9 @@
+//! atlas update_journal 1
+{
+  step: "apply",
+  version: "0.1.0-beta.2",
+  size: 3,
+  sha256: "4a70fe9aa6436e02c2dea340fbd1e352e4ef2d8ce6ca52ad25d4b95471fc8bf2",
+  release_sha256: "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829",
+  aside: "update/atlas-hub.old.exe",
+}

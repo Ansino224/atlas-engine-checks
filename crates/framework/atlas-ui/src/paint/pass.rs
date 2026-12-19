@@ -1,0 +1,568 @@
+//! The paint pass: walks the tree and emits the frame list and the damage.
+//!
+//! Order. Parents paint before children, siblings in tree order; within a parent the in-flow
+//! children come first and the out-of-flow ones (absolute, anchored) after them. **Overlay**
+//! nodes (popups and tooltips) are not painted in place: they go after the whole tree, in tree
+//! order, outside the clips of their ancestors (their position still follows the scroll of
+//! their ancestors). Scroll, list, tree and table nodes clip their children to their box and
+//! shift them by their scroll offset.
+//!
+//! Layers. With a see-through node (a window onto what the host draws below the interface, such
+//! as a 3D view) the order from the back is: the host's picture; the interface, with the node's
+//! box cleared to transparent where the node paints; the node's children, clipped to its box and
+//! blended over the picture; the rest of the tree; the overlays. So a mark of the view never
+//! leaves it, and nothing of the view ever covers a popup.
+//!
+//! Caching. The commands of a node are rebuilt only when it is new, its `PAINT` bit is set,
+//! its snapped rectangle, its effective clip or its style version changed. Text and images come
+//! from [`PaintHooks`]: a hook whose answer changes must mark `PAINT` on its node. The pass
+//! clears `PAINT` on the nodes it visits.
+//!
+//! Damage. A rebuilt node whose commands or bounds really differ damages its old and new
+//! bounds (its whole old and new subtree when it clips or fades its children, or when the
+//! children it kept are painted in another order); a new node damages its bounds as it is
+//! emitted and a node that disappeared damages its old bounds, so adding or removing a child
+//! never repaints its parent's whole subtree; a new scale or
+//! surface size damages everything. Rectangles merge under the rule of [`super::damage`].
+
+use atlas_ui_style::component::StyleValues;
+use atlas_ui_style::Rgba;
+
+use crate::dirty::Dirty;
+use crate::layout::{PhysRect, Position, Rect};
+use crate::paint::damage::add_damage;
+use crate::paint::emit::{emit, NodeIn, NodeOut};
+use crate::paint::geom::{intersect, is_empty, snap_len, snap_rect, union_opt};
+use crate::paint::list::{DrawCmd, DrawList, Filter, Fit, GlyphRunId, ImageHandle};
+use crate::tree::{UiNode, UiTree, NONE};
+use crate::NodeKind;
+
+/// Where a shaped run goes inside its node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextPlacement {
+    /// The run.
+    pub run: GlyphRunId,
+    /// Logical offset of the run origin from the top-left of the node.
+    pub offset: [f32; 2],
+}
+
+/// An image a node shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageRef {
+    /// Which image.
+    pub image: ImageHandle,
+    /// The part shown (16.16).
+    pub uv: [u32; 4],
+    /// Tint.
+    pub tint: Rgba,
+    /// Fit.
+    pub fit: Fit,
+    /// Sampling.
+    pub filter: Filter,
+}
+
+/// What the pass asks of the outside world: text runs, images and custom drawing.
+pub trait PaintHooks {
+    /// The shaped run of a node's text.
+    fn glyph_run(
+        &mut self,
+        _node: UiNode,
+        _text: &str,
+        _style: &StyleValues,
+    ) -> Option<TextPlacement> {
+        None
+    }
+    /// The image of an image node.
+    fn image(&mut self, _node: UiNode) -> Option<ImageRef> {
+        None
+    }
+    /// Extra commands of a canvas node, in physical pixels.
+    fn custom(&mut self, _node: UiNode, _rect: PhysRect, _out: &mut DrawList) {}
+}
+
+/// Hooks that give nothing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoHooks;
+impl PaintHooks for NoHooks {}
+
+/// What the walk remembers of one slot.
+#[derive(Debug, Default)]
+struct Entry {
+    occupied: bool,
+    generation: u32,
+    epoch: u64,
+    rect: PhysRect,
+    clip: Option<PhysRect>,
+    style_version: u64,
+    cmds: Vec<DrawCmd>,
+    points: Vec<[i32; 2]>,
+    pre: usize,
+    own: Option<PhysRect>,
+    sub: Option<PhysRect>,
+    clips: bool,
+    kids_sig: u64,
+    /// The parent, the place among its children and whether out of flow, as of the last pass
+    /// whose parent's children changed (see [`UiTree::reordered`]).
+    parent: u32,
+    order: u32,
+    out_of_flow: bool,
+}
+
+/// The cache of one surface.
+#[derive(Debug, Default)]
+pub struct PaintState {
+    entries: Vec<Entry>,
+    epoch: u64,
+    primed: bool,
+    scale_bits: u32,
+    size: PhysRect,
+    scratch: NodeOut,
+}
+
+impl PaintState {
+    /// An empty cache: the next pass paints everything.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+/// Counters of one pass.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PaintPassStats {
+    /// Nodes walked.
+    pub visited: usize,
+    /// Nodes whose commands were rebuilt.
+    pub emitted: usize,
+}
+
+/// Drawn pixels that move: the pixels of `to` are those that were `by` away in the last frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shift {
+    /// Where they go.
+    pub to: PhysRect,
+    /// How far they move, in physical pixels (right and down).
+    pub by: [i32; 2],
+}
+
+/// The result of a pass.
+#[derive(Clone, Debug, Default)]
+pub struct PaintFrame {
+    /// The whole frame.
+    pub list: DrawList,
+    /// What changed since the previous pass, merged.
+    pub damage: Vec<PhysRect>,
+    /// Pixels of the last frame to move before painting: a scroll. A painter that keeps no
+    /// pixels of the last frame paints `damage` and reads neither this nor `repaint`.
+    pub shift: Option<Shift>,
+    /// What to paint after `shift`: the same as `damage` when there is none.
+    pub repaint: Vec<PhysRect>,
+    /// Counters.
+    pub stats: PaintPassStats,
+}
+
+/// How much of the surface a rebuilt node damages.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Nothing,
+    Own,
+    Subtree,
+}
+
+enum Item {
+    Enter {
+        slot: u32,
+        off: [f32; 2],
+        clip: Option<PhysRect>,
+        overlay_root: bool,
+    },
+    Exit {
+        slot: u32,
+        mode: Mode,
+        old_own: Option<PhysRect>,
+        old_sub: Option<PhysRect>,
+    },
+}
+
+/// What the exit of a node needs and what its children inherit.
+struct Entered {
+    mode: Mode,
+    old_own: Option<PhysRect>,
+    old_sub: Option<PhysRect>,
+    child_clip: Option<PhysRect>,
+    child_off: [f32; 2],
+}
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325; // fixed: the FNV-1a offset basis
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3; // fixed: the FNV-1a prime
+
+fn scrolls(kind: NodeKind) -> bool {
+    matches!(
+        kind,
+        NodeKind::Scroll | NodeKind::List | NodeKind::Tree | NodeKind::Table
+    )
+}
+
+fn overlay(kind: NodeKind) -> bool {
+    matches!(kind, NodeKind::Popup | NodeKind::Tooltip)
+}
+
+/// The pass-wide values the walk shares.
+struct Walk<'a> {
+    state: &'a mut PaintState,
+    out: &'a mut PaintFrame,
+    full: bool,
+    size: PhysRect,
+    scale: f32,
+    acc: Vec<Option<PhysRect>>,
+    overlays: Vec<(u32, [f32; 2])>,
+}
+
+impl Walk<'_> {
+    fn damage(&mut self, r: Option<PhysRect>) {
+        if self.full {
+            return;
+        }
+        if let Some(r) = r.and_then(|r| intersect(r, self.size)) {
+            add_damage(&mut self.out.damage, r);
+        }
+    }
+}
+
+impl UiTree {
+    /// Builds the frame list and the damage since the previous pass with this `state`.
+    pub fn paint_pass(
+        &mut self,
+        state: &mut PaintState,
+        hooks: &mut dyn PaintHooks,
+        out: &mut PaintFrame,
+    ) {
+        out.list.clear();
+        out.damage.clear();
+        out.stats = PaintPassStats::default();
+        let surface = self.lay.surface;
+        let scale = surface.scale;
+        let size = PhysRect {
+            x: 0,
+            y: 0,
+            w: snap_len(surface.width, scale),
+            h: snap_len(surface.height, scale),
+        };
+        let full = !state.primed || state.scale_bits != scale.to_bits() || state.size != size;
+        if full {
+            state.entries.clear();
+            state.primed = true;
+            state.scale_bits = scale.to_bits();
+            state.size = size;
+        }
+        state.epoch += 1;
+        if state.entries.len() < self.generation.len() {
+            state
+                .entries
+                .resize_with(self.generation.len(), Entry::default);
+        }
+        let mut walk = Walk {
+            state,
+            out,
+            full,
+            size,
+            scale,
+            acc: Vec::new(),
+            overlays: Vec::new(),
+        };
+        if self.root != NONE {
+            self.walk_from(&mut walk, hooks, self.root, [0.0; 2], false);
+            let mut next = 0;
+            while next < walk.overlays.len() {
+                let (slot, off) = walk.overlays[next];
+                next += 1;
+                self.walk_from(&mut walk, hooks, slot, off, true);
+            }
+        }
+        let epoch = walk.state.epoch;
+        for i in 0..walk.state.entries.len() {
+            let e = &mut walk.state.entries[i];
+            if e.occupied && e.epoch != epoch {
+                e.occupied = false;
+                e.cmds.clear();
+                let old = e.sub;
+                walk.damage(old);
+            }
+        }
+        if full && !is_empty(size) {
+            walk.out.damage.push(size);
+        }
+        out.shift = None;
+        out.repaint.clone_from(&out.damage);
+    }
+
+    fn walk_from(
+        &mut self,
+        w: &mut Walk<'_>,
+        hooks: &mut dyn PaintHooks,
+        root: u32,
+        off: [f32; 2],
+        overlay_root: bool,
+    ) {
+        let mut stack = vec![Item::Enter {
+            slot: root,
+            off,
+            clip: None,
+            overlay_root,
+        }];
+        let mut flow: Vec<u32> = Vec::new();
+        let mut absolute: Vec<u32> = Vec::new();
+        while let Some(item) = stack.pop() {
+            match item {
+                Item::Exit {
+                    slot,
+                    mode,
+                    old_own,
+                    old_sub,
+                } => Self::exit(w, slot, mode, old_own, old_sub),
+                Item::Enter {
+                    slot,
+                    off,
+                    clip,
+                    overlay_root,
+                } => {
+                    let i = slot as usize;
+                    if !self.visible[i] {
+                        continue;
+                    }
+                    if overlay(self.kind[i]) && !overlay_root {
+                        w.overlays.push((slot, off));
+                        continue;
+                    }
+                    let e = self.enter(w, hooks, i, off, clip);
+                    stack.push(Item::Exit {
+                        slot,
+                        mode: e.mode,
+                        old_own: e.old_own,
+                        old_sub: e.old_sub,
+                    });
+                    flow.clear();
+                    absolute.clear();
+                    let mut c = self.first_child[i];
+                    while c != NONE {
+                        if matches!(self.lay.style[c as usize].position, Position::Flow) {
+                            flow.push(c);
+                        } else {
+                            absolute.push(c);
+                        }
+                        c = self.next[c as usize];
+                    }
+                    for c in absolute.iter().rev().chain(flow.iter().rev()) {
+                        stack.push(Item::Enter {
+                            slot: *c,
+                            off: e.child_off,
+                            clip: e.child_clip,
+                            overlay_root: false,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// Decides whether node `i` is rebuilt, appends its first commands to the frame and
+    /// returns what its exit needs and what its children inherit.
+    fn enter(
+        &mut self,
+        w: &mut Walk<'_>,
+        hooks: &mut dyn PaintHooks,
+        i: usize,
+        off: [f32; 2],
+        clip: Option<PhysRect>,
+    ) -> Entered {
+        w.out.stats.visited += 1;
+        let abs = self.lay.abs[i];
+        let rect = snap_rect(
+            Rect {
+                x: abs.x - off[0],
+                y: abs.y - off[1],
+                w: abs.w,
+                h: abs.h,
+            },
+            w.scale,
+        );
+        let bits = self.dirty[i];
+        let sig = self.children_signature(i);
+        let handle = self.handle(i as u32);
+        let kind = self.kind[i];
+        let see_through = self.see_through[i];
+        // A see-through node keeps its marks inside the picture it shows; a stack of the dock
+        // keeps its panels inside its corners (a rounded card).
+        let clips_children = scrolls(kind) || see_through || kind == NodeKind::TabGroup;
+        let e = &w.state.entries[i];
+        let had = e.occupied && e.generation == self.generation[i];
+        let fresh = had
+            && e.rect == rect
+            && e.clip == clip
+            && e.style_version == self.style_version[i]
+            && !bits.contains(Dirty::PAINT);
+        let (old_own, old_sub) = (e.own, e.sub);
+        // Children added or removed damage their own bounds (a new node is emitted, a gone one
+        // damages where it was); only kept children painted in another order repaint the subtree.
+        let kids_changed = !had || e.kids_sig != sig;
+        let structure = had && kids_changed && self.reordered(&w.state.entries, i);
+        let mut mode = Mode::Nothing;
+        if !fresh {
+            w.out.stats.emitted += 1;
+            let inp = NodeIn {
+                node: handle,
+                kind,
+                text: &self.text[i],
+                style: self.style[i].as_ref(),
+                rect,
+                clip,
+                scale: w.scale,
+                clips_children,
+                see_through,
+            };
+            emit(&inp, hooks, &mut w.state.scratch);
+            let sc = &w.state.scratch;
+            let e = &mut w.state.entries[i];
+            let same = had && e.cmds == sc.cmds && e.points == sc.points && e.own == sc.own;
+            e.occupied = true;
+            e.generation = self.generation[i];
+            e.rect = rect;
+            e.clip = clip;
+            e.style_version = self.style_version[i];
+            e.pre = sc.pre;
+            e.own = sc.own;
+            e.clips = clips_children;
+            if !same {
+                e.cmds.clear();
+                e.cmds.extend_from_slice(&sc.cmds);
+                e.points.clear();
+                e.points.extend_from_slice(&sc.points);
+                mode = if sc.group { Mode::Subtree } else { Mode::Own };
+            }
+        }
+        if structure {
+            mode = Mode::Subtree;
+        }
+        self.dirty[i] = self.dirty[i].without(Dirty::PAINT);
+        if kids_changed {
+            self.record_order(&mut w.state.entries, i);
+        }
+        let e = &mut w.state.entries[i];
+        e.epoch = w.state.epoch;
+        e.kids_sig = sig;
+        let base = u32::try_from(w.out.list.points.len()).unwrap_or(u32::MAX);
+        w.out.list.points.extend_from_slice(&e.points);
+        for cmd in &e.cmds[..e.pre] {
+            let mut cmd = *cmd;
+            if let DrawCmd::Polyline { first, .. } = &mut cmd {
+                *first = first.saturating_add(base);
+            }
+            w.out.list.cmds.push(cmd);
+        }
+        w.acc.push(None);
+        let mut child_off = off;
+        let mut child_clip = clip;
+        if clips_children {
+            if let Some(s) = self.scroll_offset(handle) {
+                child_off = [off[0] + s[0], off[1] + s[1]];
+            }
+            child_clip = Some(clip.map_or(rect, |c| intersect(c, rect).unwrap_or_default()));
+        }
+        Entered {
+            mode,
+            old_own,
+            old_sub,
+            child_clip,
+            child_off,
+        }
+    }
+
+    /// A hash of the children (slot, generation and whether in flow, in order): a change means the children
+    /// were added, removed or reordered, whatever the dirty bits say.
+    fn children_signature(&self, i: usize) -> u64 {
+        let mut sig = FNV_OFFSET;
+        let mut c = self.first_child[i];
+        while c != NONE {
+            let word = (u64::from(c) << 32) | u64::from(self.generation[c as usize]);
+            let out_of_flow = !matches!(self.lay.style[c as usize].position, Position::Flow);
+            sig = (sig ^ word ^ (u64::from(out_of_flow) << 63)).wrapping_mul(FNV_PRIME);
+            c = self.next[c as usize];
+        }
+        sig
+    }
+
+    /// Whether the children of `i` that were already its children on the last pass are painted
+    /// in another order now: moved among themselves, into or out of the flow (out-of-flow
+    /// children paint after the flow), or come from another parent.
+    fn reordered(&self, entries: &[Entry], i: usize) -> bool {
+        let mut last: Option<u32> = None;
+        let mut c = self.first_child[i];
+        while c != NONE {
+            let k = c as usize;
+            let kept = entries
+                .get(k)
+                .filter(|e| e.occupied && e.generation == self.generation[k]);
+            if let Some(e) = kept {
+                let out_of_flow = !matches!(self.lay.style[k].position, Position::Flow);
+                let after = last.is_none_or(|l| e.order > l);
+                if e.parent != i as u32 || e.out_of_flow != out_of_flow || !after {
+                    return true;
+                }
+                last = Some(e.order);
+            }
+            c = self.next[k];
+        }
+        false
+    }
+
+    /// Remembers the place of each child of `i` for [`Self::reordered`].
+    fn record_order(&self, entries: &mut [Entry], i: usize) {
+        let mut order = 0u32;
+        let mut c = self.first_child[i];
+        while c != NONE {
+            let k = c as usize;
+            if let Some(e) = entries.get_mut(k) {
+                e.parent = i as u32;
+                e.order = order;
+                e.out_of_flow = !matches!(self.lay.style[k].position, Position::Flow);
+            }
+            order = order.saturating_add(1);
+            c = self.next[k];
+        }
+    }
+
+    fn exit(
+        w: &mut Walk<'_>,
+        slot: u32,
+        mode: Mode,
+        old_own: Option<PhysRect>,
+        old_sub: Option<PhysRect>,
+    ) {
+        let i = slot as usize;
+        let kids = w.acc.pop().flatten();
+        let e = &mut w.state.entries[i];
+        let kids = if e.clips {
+            kids.and_then(|k| intersect(k, e.rect))
+        } else {
+            kids
+        };
+        let sub = union_opt(e.own, kids);
+        e.sub = sub;
+        let new_own = e.own;
+        w.out.list.cmds.extend_from_slice(&e.cmds[e.pre..]);
+        if let Some(top) = w.acc.last_mut() {
+            *top = union_opt(*top, sub);
+        }
+        match mode {
+            Mode::Nothing => {}
+            Mode::Own => {
+                w.damage(old_own);
+                w.damage(new_own);
+            }
+            Mode::Subtree => {
+                w.damage(old_sub);
+                w.damage(sub);
+            }
+        }
+    }
+}
