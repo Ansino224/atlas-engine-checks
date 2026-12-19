@@ -1,0 +1,40 @@
+//! atlas physics_state 1
+{
+  bodies: [
+    {
+      index: 2,
+      generation: 0,
+      linear: [1.0, -2.5, 0.0],
+      angular: [0.5, 1.0, 0.2],
+      sleeping: false,
+    },
+    {
+      index: 4,
+      generation: 1,
+      linear: [0.0, 0.0, 0.0],
+      angular: [0.0, 0.0, 0.0],
+      sleeping: true,
+    },
+  ],
+  characters: [
+    {
+      index: 3,
+      generation: 0,
+      position: [3.0, 0.92, -3.0],
+      vertical_speed: 0.0,
+      ground: {
+        index: 0,
+        generation: 0,
+        normal: [0.0, 1.0, 0.0],
+        position: [0.0, -0.5, 0.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+      },
+    },
+    {
+      index: 5,
+      generation: 0,
+      position: [-5.0, 60.25, 0.0],
+      vertical_speed: -12.5,
+    },
+  ],
+}
