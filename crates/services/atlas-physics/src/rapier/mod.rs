@@ -13,6 +13,7 @@ mod bytes;
 mod convert;
 mod events;
 mod joints;
+mod knocks;
 mod layers;
 mod queries;
 mod state;
@@ -81,6 +82,8 @@ pub struct RapierBackend {
     collision_events: CollisionEvents,
     /// The touching and overlapping pairs of the last step (GS-3a).
     samples: Samples,
+    /// The blows the joints took up in the last step (PH-13).
+    knocks: knocks::Knocks,
 }
 
 /// The hooks of one step: the layer filters, and the push of a deep contact at one point.
@@ -242,6 +245,7 @@ impl RapierBackend {
             force_events: ForceEvents::default(),
             collision_events: CollisionEvents::default(),
             samples: Samples::default(),
+            knocks: knocks::Knocks::default(),
         })
     }
 
@@ -647,7 +651,7 @@ impl PhysicsBackend for RapierBackend {
     }
 
     fn joint_impulses(&self) -> Vec<JointImpulse> {
-        joints::impulses(&self.world)
+        joints::impulses(&self.world, &self.knocks)
     }
 
     fn step(&mut self) -> Result<StepReport> {
@@ -659,6 +663,7 @@ impl PhysicsBackend for RapierBackend {
             layers: LayerHooks(&self.settings.response),
             deep: self.settings.solver.deep_contact,
         };
+        self.knocks.collect(&self.world);
         self.world.step_with_events(&hooks, &events);
         self.tick += 1;
         for body in std::mem::take(&mut self.forced) {
@@ -765,6 +770,7 @@ impl PhysicsBackend for RapierBackend {
         self.impulses.clear();
         self.contacts.clear();
         self.samples.clear();
+        self.knocks.clear();
         self.forced.clear();
         self.removed.clear();
         Ok(())

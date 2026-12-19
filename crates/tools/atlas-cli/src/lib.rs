@@ -97,6 +97,9 @@ mod run_tests;
 mod script_check;
 #[cfg(test)]
 mod settings_read_tests;
+mod shader_check;
+#[cfg(test)]
+mod shader_check_tests;
 pub mod shipped;
 pub mod sign;
 pub mod sound_cache;

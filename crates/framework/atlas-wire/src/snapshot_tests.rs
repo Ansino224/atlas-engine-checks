@@ -5,7 +5,7 @@ use atlas_reflect::{reflect, TypeRegistry, Value};
 use atlas_replay::hash_world;
 use proptest::prelude::*;
 
-use crate::Snapshot;
+use crate::{Limits, Snapshot};
 
 #[derive(Debug, Default, PartialEq, Clone)]
 struct Pos {
@@ -407,4 +407,244 @@ fn a_disabled_mark_on_a_missing_component_is_refused() {
         }
     }
     assert!(code(Snapshot::from_value(&bad)).contains("disabled"));
+}
+
+// TG-12: `Snapshot::encode_world` writes the snapshot bytes straight from the world; they must
+// equal `capture` followed by `encode_with`, errors included, on any number of threads.
+
+/// The bytes or the error text, so two results compare whole.
+fn outcome(r: atlas_core::Result<Vec<u8>>) -> std::result::Result<Vec<u8>, String> {
+    r.map_err(|e| e.to_string())
+}
+
+/// A world made by `ops`, with labels (text), disabled components and the levels of detail and
+/// identifier gaps the ops leave.
+fn random_world(ops: &[Op], labels: &[(usize, String)], off: &[(usize, bool)]) -> World {
+    let mut w = World::new();
+    let mut ids: Vec<Entity> = Vec::new();
+    let pick = |ids: &[Entity], i: usize| ids.get(i % ids.len().max(1)).copied();
+    for op in ops {
+        match *op {
+            Op::SpawnPos(f) => ids.push(w.spawn((Pos { x: f, y: f * 2.0 },)).unwrap()),
+            Op::SpawnHp(h) => ids.push(w.spawn((Hp { value: h },)).unwrap()),
+            Op::SpawnBoth(f, h) => ids.push(
+                w.spawn((Pos { x: f, y: f64::NAN }, Hp { value: h }, Hidden(1)))
+                    .unwrap(),
+            ),
+            Op::Despawn(i) => {
+                if let Some(e) = pick(&ids, i) {
+                    w.despawn(e);
+                }
+            }
+            Op::AddHp(i, h) => {
+                if let Some(e) = pick(&ids, i) {
+                    w.insert(e, Hp { value: h });
+                }
+            }
+            Op::RemovePos(i) => {
+                if let Some(e) = pick(&ids, i) {
+                    w.remove::<Pos>(e);
+                }
+            }
+            Op::SetLod(i, l) => {
+                if let Some(e) = pick(&ids, i) {
+                    w.set_lod(e, SimLod::ALL[l]);
+                }
+            }
+            Op::Tick => w.advance_tick(),
+        }
+    }
+    for (i, text) in labels {
+        if let Some(e) = pick(&ids, *i) {
+            w.insert(e, Label { text: text.clone() });
+        }
+    }
+    for &(i, hp) in off {
+        if let Some(e) = pick(&ids, i) {
+            if hp {
+                w.set_enabled::<Hp>(e, false);
+            } else {
+                w.set_enabled::<Pos>(e, false);
+            }
+        }
+    }
+    w
+}
+
+proptest! {
+    #[test]
+    fn encode_world_equals_capture_then_encode(
+        ops in ops(),
+        labels in proptest::collection::vec((0_usize..40, "[a-z ]{0,8}"), 0..4),
+        off in proptest::collection::vec((0_usize..40, any::<bool>()), 0..4),
+    ) {
+        let reg = registry();
+        let w = random_world(&ops, &labels, &off);
+        let limits = Limits::default();
+        let snap = Snapshot::capture(&w, &reg);
+        let tree = outcome(crate::encode_with(&snap.to_value(), &limits));
+        prop_assert!(tree.is_ok());
+        prop_assert_eq!(outcome(snap.encode_with(&limits)), tree.clone());
+        prop_assert_eq!(outcome(Snapshot::encode_world(&w, &reg, &limits)), tree.clone());
+        prop_assert_eq!(outcome(Snapshot::capture(&w, &reg).encode()), tree);
+    }
+
+    #[test]
+    fn encode_world_respects_the_limits(
+        ops in ops(),
+        max_depth in 0_usize..7,
+        max_bytes in 0_usize..600,
+    ) {
+        let reg = registry();
+        let w = random_world(&ops, &[(0, "x".to_owned())], &[(1, true)]);
+        let limits = Limits { max_depth, max_bytes, ..Limits::default() };
+        prop_assert_eq!(
+            outcome(Snapshot::encode_world(&w, &reg, &limits)),
+            outcome(crate::encode_with(&Snapshot::capture(&w, &reg).to_value(), &limits))
+        );
+        prop_assert_eq!(
+            outcome(Snapshot::capture(&w, &reg).encode_with(&limits)),
+            outcome(crate::encode_with(&Snapshot::capture(&w, &reg).to_value(), &limits))
+        );
+    }
+}
+
+#[test]
+fn encode_world_is_the_same_on_1_2_4_8_threads() {
+    use atlas_jobs::{JobSystem, Perturbation};
+    let reg = registry();
+    let mut w = churned_world(5_000);
+    let ids: Vec<Entity> = w.iter_entities().collect();
+    for (k, e) in ids.iter().enumerate().step_by(37) {
+        w.insert(
+            *e,
+            Label {
+                text: format!("e{k}"),
+            },
+        );
+        w.set_enabled::<Label>(*e, k % 2 == 0);
+        w.set_lod(*e, SimLod::ALL[k % SimLod::COUNT]);
+    }
+    let limits = Limits::default();
+    let expected = crate::encode_with(&Snapshot::capture(&w, &reg).to_value(), &limits).unwrap();
+    assert_eq!(Snapshot::encode_world(&w, &reg, &limits).unwrap(), expected);
+    for threads in [1, 2, 4, 8] {
+        for perturbation in [Perturbation::None, Perturbation::Reverse] {
+            let jobs = JobSystem::with_perturbation(threads, perturbation).unwrap();
+            assert_eq!(
+                Snapshot::encode_world_on(&jobs, &w, &reg, &limits).unwrap(),
+                expected,
+                "{threads} threads, {perturbation:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn encode_with_and_decode_with_take_the_limits_they_are_given() {
+    let reg = registry();
+    let (w, _) = sample_world();
+    let snap = Snapshot::capture(&w, &reg);
+    let bytes = snap.encode().unwrap();
+    let exact = Limits {
+        max_bytes: bytes.len(),
+        ..Limits::default()
+    };
+    let short = Limits {
+        max_bytes: bytes.len() - 1,
+        ..Limits::default()
+    };
+    assert_eq!(snap.encode_with(&exact).unwrap(), bytes);
+    assert!(code(snap.encode_with(&short)).contains("ATL-WIRE-0005"));
+    assert_eq!(Snapshot::decode_with(&bytes, &exact).unwrap(), snap);
+    assert!(code(Snapshot::decode_with(&bytes, &short)).contains("ATL-WIRE-0005"));
+    // Raised limits take what the defaults refuse (a 1 M-entity snapshot is about 99 MB).
+    let raised = Limits {
+        max_bytes: 1 << 31,
+        max_items: 1 << 28,
+        ..Limits::default()
+    };
+    assert_eq!(snap.encode_with(&raised).unwrap(), bytes);
+    assert_eq!(
+        Snapshot::encode_world(&w, &reg, &exact).unwrap(),
+        bytes,
+        "the exact size passes"
+    );
+    assert!(code(Snapshot::encode_world(&w, &reg, &short)).contains("ATL-WIRE-0005"));
+}
+
+/// Every kind of value the sink writer sees, with containers that open and close at several
+/// depths, empty ones included, and values after them.
+#[derive(Debug, Default, PartialEq, Clone)]
+struct Nested {
+    flag: bool,
+    signed: i64,
+    absent: Option<i64>,
+    empty: Vec<Vec<i64>>,
+    deep: Vec<Vec<Vec<i64>>>,
+    last: Vec<bool>,
+}
+reflect!(Nested {
+    flag: bool,
+    signed: i64,
+    absent: Option<i64>,
+    empty: Vec<Vec<i64>>,
+    deep: Vec<Vec<Vec<i64>>>,
+    last: Vec<bool>
+});
+
+#[test]
+fn a_nested_component_is_written_and_refused_at_the_depth_of_the_value_tree() {
+    let mut reg = registry();
+    reg.register_component::<Nested>().unwrap();
+    let deep = [
+        vec![],
+        vec![vec![]],
+        vec![vec![vec![-1, 2], vec![], vec![3]], vec![], vec![vec![4]]],
+    ];
+    for deep in deep {
+        let mut w = World::new();
+        for signed in [i64::MIN, -3] {
+            let nested = Nested {
+                flag: signed == -3,
+                signed,
+                absent: None,
+                empty: vec![vec![], vec![7]],
+                deep: deep.clone(),
+                last: vec![true, false],
+            };
+            w.spawn((nested, Hp { value: 1 })).unwrap();
+        }
+        let snap = Snapshot::capture(&w, &reg);
+        let mut refused = 0;
+        for max_depth in 0..12 {
+            let limits = Limits {
+                max_depth,
+                ..Limits::default()
+            };
+            let tree = outcome(crate::encode_with(&snap.to_value(), &limits));
+            refused += usize::from(tree.is_err());
+            let direct = outcome(Snapshot::encode_world(&w, &reg, &limits));
+            assert_eq!(direct, tree, "depth {max_depth}, {deep:?}");
+            assert_eq!(outcome(snap.encode_with(&limits)), tree);
+        }
+        assert!((5..12).contains(&refused), "both outcomes were seen");
+    }
+}
+
+#[test]
+fn a_buffer_is_reserved_with_an_eighth_to_spare() {
+    use crate::codec::room;
+    assert_eq!(room(10, 80), 900);
+    assert_eq!(room(0, 80), 0);
+    assert_eq!(room(usize::MAX, 2), usize::MAX);
+}
+
+#[test]
+fn a_world_is_split_in_four_ranges_per_thread_of_256_entities_or_more() {
+    use crate::snapshot::range_size;
+    assert_eq!(range_size(1_000_000, 6), 41_667);
+    assert_eq!(range_size(1_000_000, 1), 250_000);
+    assert_eq!(range_size(1_000, 8), 256);
+    assert_eq!(range_size(0, 1), 256);
 }
