@@ -1,9 +1,8 @@
-//! Physics step cost: a pile of 1 000 cubes on the Rapier backend, run inside an engine pool of
-//! 1, 2, 4 and 8 threads. Without `rapier-parallel` the step itself is one thread; with it
-//! (PH-9: `cargo bench -p atlas-physics --bench pile --features rapier-parallel`) Rapier's
-//! parallel parts run on that pool.
+//! Physics step cost: a pile of 1 000 cubes on the Rapier backend, in a world whose own pool
+//! has 1, 2, 4 and 8 threads (PH-9b: `RapierBackend::with_threads`). With `--features rapier-parallel`
+//! Rapier's parallel parts run on that pool; without it the step is one thread whatever the
+//! count.
 
-use atlas_jobs::JobSystem;
 use atlas_math::{Real, Vec3};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{BodyDesc, BodyKind, PhysicsBackend, PhysicsSettings, PhysicsState, Shape};
@@ -70,25 +69,25 @@ fn step_flagged_resting_1000(bencher: divan::Bencher<'_, '_>) {
     step_from(bencher, 1, pile_of(true, 240));
 }
 
-/// Steps a copy of `pile`'s saved state inside a pool of `threads`.
+/// Steps a copy of `pile`'s saved state in a world with a pool of `threads`.
 fn step_from(
     bencher: divan::Bencher<'_, '_>,
     threads: usize,
     pile: Option<(RapierBackend, PhysicsState)>,
 ) {
-    let (Ok(jobs), Some((_, saved))) = (JobSystem::new(threads), pile) else {
+    let Some((_, saved)) = pile else {
         return;
     };
     // Each sample steps its own copy of the pile at tick 30; making the copy is not timed.
     bencher
         .with_inputs(|| {
-            let mut copy = RapierBackend::new(PhysicsSettings::default()).ok()?;
+            let mut copy = RapierBackend::with_threads(PhysicsSettings::default(), threads).ok()?;
             copy.restore_state(&saved).ok()?;
             Some(copy)
         })
         .bench_local_refs(|copy| {
             let world = copy.as_mut()?;
-            jobs.run(|| world.step().ok().map(|r| r.contact_pairs))
+            world.step().ok().map(|r| r.contact_pairs)
         });
 }
 

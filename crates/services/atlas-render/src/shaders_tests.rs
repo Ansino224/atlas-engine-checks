@@ -1,6 +1,6 @@
 use atlas_shader::{validate, Options};
 
-use crate::shaders::{library, source, Program, MODULES};
+use crate::shaders::{library, shader_modules, source, Program};
 
 /// The text of a module after its `import` lines, as the composer keeps it.
 fn without_imports(text: &str) -> String {
@@ -12,7 +12,7 @@ fn without_imports(text: &str) -> String {
 #[test]
 fn every_engine_shader_validates_without_a_gpu() {
     let library = library();
-    for (name, file, _) in MODULES {
+    for (name, file, _) in shader_modules() {
         let composed = library
             .compose(name, &Options::new())
             .unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -39,7 +39,7 @@ fn every_wgsl_file_of_the_crate_is_in_the_library() {
     for file in files {
         let path = format!("atlas-render/src/{file}");
         assert!(
-            MODULES.iter().any(|(_, f, _)| *f == path),
+            shader_modules().iter().any(|(_, f, _)| *f == path),
             "{path} is not in shaders::MODULES"
         );
     }

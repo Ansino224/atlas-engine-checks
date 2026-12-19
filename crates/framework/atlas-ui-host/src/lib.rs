@@ -19,12 +19,14 @@ pub mod host;
 pub mod present;
 #[cfg(feature = "present")]
 mod present_gpu;
+mod present_shaders;
 pub mod script;
 
 pub use events::{EventMapper, Mapped, WHEEL_LINE_PX};
 pub use host::{FrameReport, HostConfig, Ui, UiApp, UiHost, View};
 #[cfg(feature = "present")]
 pub use present_gpu::{Layer, PresentStats, Presenter};
+pub use present_shaders::shader_modules;
 
 #[cfg(test)]
 mod events_tests;

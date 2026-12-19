@@ -52,7 +52,12 @@ pub(super) fn restore(world: &mut PhysicsWorld, saved: &Saved) {
     world.multibody_joints = saved.multibody_joints.clone();
     world.soft_bodies = saved.soft_bodies.clone();
     world.ccd_solver = saved.ccd_solver.clone();
+    // A new pipeline forgets the last step's caches; the world keeps its own pool (PH-9b).
+    #[cfg(feature = "rapier-parallel")]
+    let pool = world.thread_pool();
     world.physics_pipeline = PhysicsPipeline::new();
+    #[cfg(feature = "rapier-parallel")]
+    world.set_thread_pool(pool);
 }
 
 /// The first bytes of a Rapier state in bytes.

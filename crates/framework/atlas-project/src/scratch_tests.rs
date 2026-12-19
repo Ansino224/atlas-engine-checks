@@ -51,6 +51,29 @@ fn scratch_folder_under_temp_ignores_letter_case_on_windows() {
     assert!(is_scratch_folder(&gone, Some(&temp)));
 }
 
+/// A temporary folder reached by another name (a short name such as `RUNNER~1`, or a link): a
+/// project deleted since is still known as a scratch copy (found on a hosted machine, 2026-12-19).
+#[cfg(windows)]
+#[test]
+fn a_deleted_folder_under_another_name_of_temp_is_detected() {
+    let scratch = Scratch::new();
+    let temp = scratch.path().join("temp");
+    folder(&temp);
+    let alias = scratch.path().join("alias");
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .args([&alias, &temp])
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let gone = alias.join("gone").join("p");
+    assert!(is_scratch_folder(&gone, Some(&temp)));
+    assert!(is_scratch_folder(&temp.join("gone"), Some(&alias)));
+    let beside = scratch.path().join("work").join("gone");
+    assert!(!is_scratch_folder(&beside, Some(&alias)));
+    std::fs::remove_dir(&alias).unwrap();
+}
+
 #[test]
 fn scratch_folder_under_engine_target_is_detected() {
     let scratch = Scratch::new();
