@@ -1,0 +1,53 @@
+[package]
+name = "atlas-physics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["rapier"]
+# The Rapier backend in the default f64 precision (ADR 0043).
+rapier = ["dep:rapier3d-f64", "dep:serde"]
+# The Rapier backend in f32, for engine builds with `precision-f32`.
+rapier-f32 = ["dep:rapier3d", "dep:serde", "precision-f32"]
+# Rapier's `parallel` (PH-9): the step's parallel parts run on the rayon pool it is called in
+# (the engine pool inside `JobSystem::run`). The same state hash as the serial build at 1, 2, 4
+# and 8 threads, but off by default: several worlds stepped at once in one pool hang
+# (L-physics-33). On top of `rapier` or `rapier-f32`.
+rapier-parallel = ["rapier3d-f64?/parallel", "rapier3d?/parallel"]
+# `Real` is f32 (ADR 0002); the Rapier backend then needs `rapier-f32`.
+precision-f32 = ["atlas-math/precision-f32"]
+
+[dependencies]
+atlas-collision.workspace = true
+atlas-core.workspace = true
+atlas-math.workspace = true
+rapier3d = { workspace = true, optional = true }
+rapier3d-f64 = { workspace = true, optional = true }
+# The traits of Rapier's state, for the own encoder of a saved state (SV-4).
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+atlas-jobs.workspace = true
+divan.workspace = true
+
+[package.metadata.atlas]
+tier = 2
+family = "service"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "pile"
+harness = false
+# The pile runs on the Rapier backend: without it `--all-targets --no-default-features` failed.
+required-features = ["rapier"]
