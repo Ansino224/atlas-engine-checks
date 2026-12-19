@@ -1,0 +1,24 @@
+//! atlas ui 1
+// The pause menu: `scripts/menu.as` shows it on `pause` and reads its events. It is modal, so
+// focus stays in it, and back (Escape, the pad's East) closes it.
+{
+  name: "pause",
+  reference: [640, 360],
+  safe_area: { left: 16, top: 12, right: 16, bottom: 12 },
+  theme: { base: "dark", colors: { accent: "#40c0e0" } },
+  modal: true,
+  first_focus: "menu/resume",
+  elements: [
+    {
+      kind: "panel", key: "menu", anchor: { left: 224, top: 64 }, width: 160, height: 200,
+      direction: "column", gap: 8, padding: 12,
+      children: [
+        { kind: "label", key: "title", text: "Paused" },
+        { kind: "button", key: "resume", text: "Resume", width: 136, height: 28, event: "resume" },
+        { kind: "button", key: "save", text: "Save", width: 136, height: 28, event: "save" },
+        { kind: "button", key: "load", text: "Load", width: 136, height: 28, event: "load" },
+        { kind: "button", key: "options", text: "Options", width: 136, height: 28, event: "options" },
+      ],
+    },
+  ],
+}
