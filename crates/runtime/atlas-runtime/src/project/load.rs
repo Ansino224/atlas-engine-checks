@@ -390,17 +390,17 @@ pub(super) fn scene_simulation(
         rate_hz: settings.run.rate_hz,
         threads: settings.run.threads,
     })?;
-    let document = match spawn_cooked(source, &path, project, &mut sim.world, pending)? {
-        Some(document) => document,
-        None => {
-            let document = flattened(source, &path, &settings.limits, &library)?;
-            let prefab = Prefab::from_value(&path, &runnable(&document, &project.names))?;
-            let flat = flatten(&prefab, &PrefabLibrary::new(), &FlattenLimits::default())?;
-            spawn_flat_registered(&mut sim.world, &flat, &project.registry)?;
-            // As the cooked form: the scene is placed before the first tick, which reports a cycle.
-            let _ = propagate(&mut sim.world);
-            document
-        }
+    let cooked = spawn_cooked(source, &path, project, &mut sim.world, pending)?;
+    let document = if let Some(document) = cooked {
+        document
+    } else {
+        let document = flattened(source, &path, &settings.limits, &library)?;
+        let prefab = Prefab::from_value(&path, &runnable(&document, &project.names))?;
+        let flat = flatten(&prefab, &PrefabLibrary::new(), &FlattenLimits::default())?;
+        spawn_flat_registered(&mut sim.world, &flat, &project.registry)?;
+        // As the cooked form: the scene is placed before the first tick, which reports a cycle.
+        let _ = propagate(&mut sim.world);
+        document
     };
     let shading = atlas_scene_render::scene_shading(&document)?
         .map(|s| with_project_sun(s, &settings.project_render));

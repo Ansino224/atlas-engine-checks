@@ -1,8 +1,6 @@
 //! A run of a pack with its entry scene cooked (TG-13): the world, the pictures and the ticks of the
 //! text, without reading it.
 
-#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
-
 use std::sync::Arc;
 
 use atlas_assets::{EntryKind, PackWriter};
@@ -25,9 +23,9 @@ fn project() -> Folder {
     folder.write(
         "prefabs/lamp.atl",
         "//! atlas prefab 1\n{ entities: [\n\
-         { id: \"ent_lamp\", transform: { position: [0.0, 2.0, 0.0] }, Look: { r: 1.0, g: 0.5, b: 0.0, sx: 0.2, sy: 1.0, sz: 0.2 } },\n\
-         { id: \"ent_bulb\", transform: { position: [0.0, 1.0, 0.0] }, Light: { kind: \"point\", intensity: 50.0, range: 4.0 } },\n\
-         ], relations: [ { kind: \"parent\", from: \"ent_bulb\", to: \"ent_lamp\" } ] }\n",
+         { id: \"ent_stand\", transform: { position: [0.0, 2.0, 0.0] }, Look: { r: 1.0, g: 0.5, b: 0.0, sx: 0.2, sy: 1.0, sz: 0.2 } },\n\
+         { id: \"ent_globe\", transform: { position: [0.0, 1.0, 0.0] }, Light: { kind: \"point\", intensity: 50.0, range: 4.0 } },\n\
+         ], relations: [ { kind: \"parent\", from: \"ent_globe\", to: \"ent_stand\" } ] }\n",
     );
     folder.write(
         "scenes/main.atl",
@@ -38,7 +36,7 @@ fn project() -> Folder {
          { id: \"ent_props\", Folder: {} },\n\
          { id: \"ent_plain\" },\n\
          ], relations: [ { kind: \"parent\", from: \"ent_child\", to: \"ent_parent\" } ],\n\
-         instances: [ { id: \"ins_first\", prefab: \"lamp\", overrides: [ { target: \"ent_lamp\", op: \"set\", path: \"transform\", value: { position: [4.0, 0.0, 0.0] } } ] } ] }\n",
+         instances: [ { id: \"ins_first\", prefab: \"lamp\", overrides: [ { target: \"ent_stand\", op: \"set\", path: \"transform\", value: { position: [4.0, 0.0, 0.0] } } ] } ] }\n",
     );
     folder
 }
@@ -186,4 +184,22 @@ fn a_folder_is_loaded_from_its_text() {
     assert!(cook_entry_scene(&source).is_err());
     folder.write(ENTRY, "not a cooked scene");
     assert_eq!(rows(&mut run(Arc::new(source))).len(), 7);
+}
+
+/// A project that registers a drawn component for its own systems still draws it.
+#[test]
+fn a_drawn_component_the_project_registers_is_still_drawn() {
+    let folder = project();
+    let text = pack(&folder, None);
+    let cooked = pack(&folder, Some(cook_entry_scene(text.as_ref()).unwrap()));
+    let [a, b] = [text, cooked].map(|source| {
+        let writes = Writes::User(std::env::temp_dir());
+        let mut run = run_source(source, &writes, |p| {
+            p.register::<atlas_scene::Look>();
+        })
+        .unwrap();
+        rows(&mut run)
+    });
+    assert_eq!(a.iter().filter(|row| row.5.is_some()).count(), 2);
+    assert_eq!(a, b);
 }

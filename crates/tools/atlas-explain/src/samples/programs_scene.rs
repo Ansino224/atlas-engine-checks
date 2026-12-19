@@ -123,22 +123,25 @@ pub(super) fn scene_0027() -> AtlasError {
     )
 }
 
-/// The cooked form of an empty scene, opened without its last `cut` bytes as one made from `key`.
-fn cooked(cut: usize, key: [u8; 32]) -> AtlasError {
-    let Ok(bytes) = cook_scene(&Flat::default(), &[], &[1; 32]) else {
+/// A cooked scene without its last bytes.
+pub(super) fn scene_0028() -> AtlasError {
+    let key = [1; 32];
+    let Ok(bytes) = cook_scene(&Flat::default(), &[], &key) else {
         return unexpected();
     };
-    CookedScene::open("scenes/main.atl.cooked", &bytes[..bytes.len() - cut], &key)
+    let half = &bytes[..bytes.len() / 2];
+    CookedScene::open("scenes/main.atl.cooked", half, &key)
         .err()
         .unwrap_or_else(unexpected)
 }
 
-/// A cooked scene without its last bytes.
-pub(super) fn scene_0028() -> AtlasError {
-    cooked(4, [1; 32])
-}
-
 /// A cooked scene made from another text than the one beside it.
 pub(super) fn scene_0029() -> AtlasError {
-    cooked(0, [2; 32])
+    let (old_text, new_text) = ([1; 32], [2; 32]);
+    let Ok(bytes) = cook_scene(&Flat::default(), &[], &old_text) else {
+        return unexpected();
+    };
+    CookedScene::open("scenes/main.atl.cooked", &bytes, &new_text)
+        .err()
+        .unwrap_or_else(unexpected)
 }
