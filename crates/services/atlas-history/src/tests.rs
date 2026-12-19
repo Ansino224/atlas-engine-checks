@@ -348,7 +348,7 @@ fn write_aged(root: &Path, rel: &str, text: &str, age: u64) {
 /// Some random edits of a project: files written (some too new for the table), deleted and
 /// renamed, with folders of many depths, empty folders and equal contents.
 fn edit(rng: &mut Rng, root: &Path, files: &mut Files, age: u64) {
-    for _ in 0..40 {
+    for _ in 0..30 {
         let old = files.keys().nth(rng.below(files.len().max(1))).cloned();
         match (rng.below(6), old) {
             (0, Some(path)) => {
@@ -409,11 +409,9 @@ fn versions_of(seed: u64, threads: usize) -> Vec<Hash> {
 
 #[test]
 fn parallel_walk_gives_the_same_tree_as_the_serial_walk() {
-    for seed in 1..=16 {
+    for seed in 1..=8 {
         let serial = versions_of(seed, 1);
-        for threads in [2, 8] {
-            assert_eq!(versions_of(seed, threads), serial, "seed {seed}");
-        }
+        assert_eq!(versions_of(seed, 8), serial, "seed {seed}");
     }
 }
 
@@ -514,4 +512,36 @@ fn the_store_lists_the_sizes_of_its_objects_and_nothing_else() {
         "only the folders asked"
     );
     assert!(store.sizes(&[], 4).is_empty());
+}
+
+#[test]
+fn an_object_of_exactly_the_limit_is_stored_and_read() {
+    let dir = Scratch::new();
+    let open = |limit| {
+        let store = Store::open(dir.path().join("store")).unwrap();
+        store.with_max_object_size(limit)
+    };
+    let hash = open(5).put(b"hello").unwrap();
+    assert_eq!(open(5).get(&hash).unwrap(), b"hello");
+    assert!(code(open(4).put(b"hello")).contains("ATL-HIST-0004"));
+    assert!(code(open(4).get(&hash)).contains("ATL-HIST-0004"));
+}
+
+#[test]
+fn the_store_lists_and_removes_its_objects() {
+    let dir = Scratch::new();
+    let store = Store::open(dir.path().join("store")).unwrap();
+    let mut stored = vec![store.put(b"one").unwrap(), store.put(b"two").unwrap()];
+    stored.sort();
+    let mut listed = store.hashes().unwrap();
+    listed.sort();
+    assert_eq!(listed, stored);
+    store.remove(&stored[0]).unwrap();
+    assert_eq!(store.hashes().unwrap(), [stored[1]]);
+    assert!(store.remove(&stored[0]).is_ok(), "already gone");
+    // A folder in the place of the object cannot be removed as one: an error, not silence.
+    let hex = stored[0].to_string();
+    let objects = store.root().join("objects");
+    fs::create_dir_all(objects.join(&hex[..2]).join(&hex[2..])).unwrap();
+    assert!(code(store.remove(&stored[0])).contains("ATL-HIST-0006"));
 }

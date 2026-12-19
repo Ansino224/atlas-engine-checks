@@ -1,7 +1,9 @@
 //! Loading a project for a run: the manifest and its settings, and the entry scene spawned into
 //! a new simulation, read through the run's [`ContentSource`]. Nothing is written.
 
-use atlas_core::{err, Result};
+use atlas_assets::{product_path, EntryKind};
+use atlas_core::{err, AtlasError, Result};
+use atlas_ecs::World;
 use atlas_input::Input;
 use atlas_math::Seed;
 use atlas_project::errors::NO_MANIFEST;
@@ -9,11 +11,15 @@ use atlas_project::{
     format_limits_of, profile_budgets_of, Manifest, INPUT_MAP_FILE, MANIFEST_FILE,
 };
 use atlas_reflect::Value;
-use atlas_scene::{spawn_flat_registered, FlattenCache, FlattenLimits, Prefab, PrefabLibrary};
+use atlas_scene::errors::COOKED_SCENE_STALE;
+use atlas_scene::{
+    cook_scene, drawn_components, flatten, propagate, spawn_flat_registered, ComponentNames,
+    CookedScene, FlattenLimits, Prefab, PrefabLibrary,
+};
 use atlas_scene_render::Shading;
 use atlas_sim::SimConfig;
 
-use super::prefabs::Library;
+use super::prefabs::{prefab_files, Library};
 use super::{Project, RunValues};
 use crate::content::{io_error, read_text, read_text_or_missing, utf8, ContentSource};
 
@@ -277,31 +283,128 @@ pub(super) struct Scene {
     pub(super) library: Library,
 }
 
-/// Reads the entry scene (refusing a newer version), flattens it with the project's prefabs
-/// ([`Library`]) and builds the run's simulation with the scene's entities spawned. The scene's
-/// document is the flattened one, so what a run reads from it sees the entities of the instances.
+/// The entry scene `path` of `source` (refusing a newer version), flattened with the project's
+/// prefabs.
+fn flattened(
+    source: &dyn ContentSource,
+    path: &str,
+    limits: &atlas_format::Limits,
+    library: &Library,
+) -> Result<Value> {
+    let document = atlas_format::parse(path, &read_text(source, path)?, limits)?;
+    document.expect_version(path, atlas_project::SCENE_VERSION)?;
+    library.flatten_scene(path, document.value)
+}
+
+/// What the cooked form of the scene `path` is made from: the SHA-256 over the path and the hash of
+/// the scene and of each prefab document. `None` when the source does not know its hashes.
+fn source_key(source: &dyn ContentSource, path: &str) -> Result<Option<[u8; 32]>> {
+    let mut all = Vec::new();
+    for file in std::iter::once(path.to_owned()).chain(prefab_files(source)?) {
+        let Some(hash) = source.known_hash(&file) else {
+            return Ok(None);
+        };
+        all.extend_from_slice(file.as_bytes());
+        all.push(0);
+        all.extend_from_slice(&hash);
+    }
+    Ok(Some(atlas_history::sha256(&all)))
+}
+
+/// Cooks the entry scene of the project in `source` for a pack (TG-13): the bytes of its entry of
+/// kind `CookedScene`, which a run of the pack loads instead of the scene's text.
+///
+/// # Errors
+/// What a run of the project refuses in its manifest, its settings, its prefabs and the table of its
+/// scene; `InvalidArgument` for a source that does not know the hashes of its files (a folder).
+pub fn cook_entry_scene(source: &dyn ContentSource) -> Result<Vec<u8>> {
+    let settings = Settings::read(source)?;
+    let path = &settings.manifest.entry_scene;
+    let key = source_key(source, path)?.ok_or_else(|| {
+        AtlasError::InvalidArgument(format!("`{}` is not a pack to cook from", source.name()))
+    })?;
+    let library = Library::read(source, &settings.limits)?;
+    let document = flattened(source, path, &settings.limits, &library)?;
+    let Value::Struct(fields) = document else {
+        return Err(AtlasError::InvalidArgument(format!(
+            "the scene `{path}` is not a struct"
+        )));
+    };
+    let (table, rest): (Vec<_>, Vec<_>) = fields
+        .into_iter()
+        .partition(|(name, _)| matches!(name.as_str(), "entities" | "relations" | "instances"));
+    let scene = Prefab::from_value(path, &Value::Struct(table))?;
+    let flat = flatten(&scene, &PrefabLibrary::new(), &FlattenLimits::default())?;
+    cook_scene(&flat, &rest, &key)
+}
+
+/// Spawns the entry scene `path` from its cooked form and gives its document; `None` when `source`
+/// has none, or has one of another source, which `pending` says: the text is loaded then.
+fn spawn_cooked(
+    source: &dyn ContentSource,
+    path: &str,
+    project: &Project,
+    world: &mut World,
+    pending: &mut Vec<String>,
+) -> Result<Option<Value>> {
+    let Some(key) = source_key(source, path)? else {
+        return Ok(None);
+    };
+    let entry = product_path(path, EntryKind::CookedScene).unwrap_or_default();
+    let bytes = match source.read(&entry) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(io_error(source, &entry, &e)),
+    };
+    let scene = match CookedScene::open(&entry, &bytes, &key) {
+        Ok(scene) => scene,
+        Err(error) if error.code() == COOKED_SCENE_STALE.code => {
+            pending.push(format!("atlas run: warning: {error}"));
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    // What is drawn and lit is read from the document, whether or not the project registers it too.
+    let mut drawn = ComponentNames::default();
+    drawn_components(&mut drawn);
+    let document =
+        scene.document(|name| drawn.0.contains(&name) || !project.names.contains(&name))?;
+    scene.spawn(world, &project.registry)?;
+    Ok(Some(document))
+}
+
+/// Builds the run's simulation with the entities of the entry scene spawned and placed: from the
+/// cooked form of the scene when the source has it (a pack), else from its text, flattened with the
+/// project's prefabs ([`Library`]). The scene's document is the flattened one, so what a run reads
+/// from it sees the entities of the instances.
 pub(super) fn scene_simulation(
     source: &dyn ContentSource,
     settings: &Settings,
     project: &Project,
+    pending: &mut Vec<String>,
 ) -> Result<(Scene, atlas_sim::Simulation)> {
     let path = settings.manifest.entry_scene.clone();
-    let document = atlas_format::parse(&path, &read_text(source, &path)?, &settings.limits)?;
-    document.expect_version(&path, atlas_project::SCENE_VERSION)?;
-    let shading = atlas_scene_render::scene_shading(&document.value)?
-        .map(|s| with_project_sun(s, &settings.project_render));
     let library = Library::read(source, &settings.limits)?;
-    let document = library.flatten_scene(&path, document.value)?;
-    let prefabs = library.mesh_files();
-    let prefab = Prefab::from_value(&path, &runnable(&document, &project.names))?;
-    let mut cache = FlattenCache::new();
-    let flat = cache.flatten(&prefab, &PrefabLibrary::new(), &FlattenLimits::default())?;
     let mut sim = atlas_sim::Simulation::new(SimConfig {
         seed: Seed::new(settings.run.seed),
         rate_hz: settings.run.rate_hz,
         threads: settings.run.threads,
     })?;
-    spawn_flat_registered(&mut sim.world, flat, &project.registry)?;
+    let cooked = spawn_cooked(source, &path, project, &mut sim.world, pending)?;
+    let document = if let Some(document) = cooked {
+        document
+    } else {
+        let document = flattened(source, &path, &settings.limits, &library)?;
+        let prefab = Prefab::from_value(&path, &runnable(&document, &project.names))?;
+        let flat = flatten(&prefab, &PrefabLibrary::new(), &FlattenLimits::default())?;
+        spawn_flat_registered(&mut sim.world, &flat, &project.registry)?;
+        // As the cooked form: the scene is placed before the first tick, which reports a cycle.
+        let _ = propagate(&mut sim.world);
+        document
+    };
+    let shading = atlas_scene_render::scene_shading(&document)?
+        .map(|s| with_project_sun(s, &settings.project_render));
+    let prefabs = library.mesh_files();
     let scene = Scene {
         path,
         document,
@@ -311,3 +414,7 @@ pub(super) fn scene_simulation(
     };
     Ok((scene, sim))
 }
+
+#[cfg(test)]
+#[path = "cooked_tests.rs"]
+mod cooked_tests;

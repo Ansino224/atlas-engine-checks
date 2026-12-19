@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use atlas_core::{bail, err, Result};
+use atlas_core::{bail, err, AtlasError, Result};
 use atlas_ecs::{Component, Entity, World};
 use atlas_format::StableId;
 use atlas_math::{Quat, Real, Transform, Vec3};
@@ -23,6 +23,7 @@ use crate::flatten::{Flat, FlatEntity};
 use crate::grouping::check_folder_transform;
 use crate::hierarchy::{LocalTransform, Parent};
 use crate::kind::{Kind, Kinds};
+use crate::spawn::{spawn_named, spawn_unnamed, Rows};
 
 /// The relation kind that makes the `from` entity a child of the `to` entity.
 const PARENT_KIND: &str = "parent";
@@ -34,9 +35,18 @@ const RESERVED: [&str; 2] = ["id", "transform"];
 pub struct Bare;
 
 /// A component built and waiting for its entity: spawns the entity when there is none yet.
-type Pending = Box<dyn FnOnce(&mut World, Option<Entity>) -> Result<Entity>>;
+pub(crate) type Pending = Box<dyn FnOnce(&mut World, Option<Entity>) -> Result<Entity>>;
 type Build = Box<dyn Fn(&StableId, &Value) -> Result<Pending> + Send + Sync>;
-type Identity = Box<dyn Fn(&StableId) -> Pending + Send + Sync>;
+type IdentityOf = Box<dyn Fn(&StableId) -> Pending + Send + Sync>;
+type SpawnRows = Box<dyn Fn(&mut World, &Rows<'_, '_>) -> Result<()> + Send + Sync>;
+
+/// The component made from the identifier of every entity.
+struct Identity {
+    /// The component of one entity.
+    one: IdentityOf,
+    /// The rows of a cooked scene spawned with it, in runs.
+    rows: SpawnRows,
+}
 
 fn place<T: Component>(value: T) -> Pending {
     Box::new(move |world, at| match at {
@@ -100,8 +110,41 @@ impl Registry {
     /// Adds `make(id)` to every entity, built from its flattened identifier. A second call
     /// replaces the first.
     pub fn id_component<T: Component>(&mut self, make: fn(&StableId) -> T) -> &mut Self {
-        self.identity = Some(Box::new(move |id| place(make(id))));
+        self.identity = Some(Identity {
+            one: Box::new(move |id| place(make(id))),
+            rows: Box::new(move |world, rows| spawn_named(world, rows, make)),
+        });
         self
+    }
+
+    /// Whether a component of this name is registered.
+    pub(crate) fn knows(&self, name: &str) -> bool {
+        self.entries.contains_key(name)
+    }
+
+    /// The registered component `name` of `entity` built from `value`, waiting for its entity;
+    /// `None` when no component has the name.
+    pub(crate) fn build(
+        &self,
+        name: &str,
+        entity: &StableId,
+        value: &Value,
+    ) -> Option<Result<Pending>> {
+        self.entries.get(name).map(|build| build(entity, value))
+    }
+
+    /// Spawns the rows of a cooked scene in table order, each with its transform, matrix, parent
+    /// and identity component; one that has none of them gets [`Bare`].
+    pub(crate) fn spawn_rows(&self, world: &mut World, rows: &Rows<'_, '_>) -> Result<()> {
+        match &self.identity {
+            Some(identity) => (identity.rows)(world, rows),
+            None => spawn_unnamed(world, rows),
+        }
+    }
+
+    /// Whether every entity gets a component of its identifier.
+    pub(crate) fn names_entities(&self) -> bool {
+        self.identity.is_some()
     }
 
     fn build_row(&self, entity: &FlatEntity) -> Result<Vec<Pending>> {
@@ -144,7 +187,7 @@ impl Registry {
             }
         }
         if let Some(identity) = &self.identity {
-            parts.push(identity(&entity.id));
+            parts.push((identity.one)(&entity.id));
         }
         if parts.is_empty() {
             parts.push(place(Bare));
@@ -264,18 +307,15 @@ fn vec3(v: [f64; 3]) -> Vec3 {
     Vec3::new(real(v[0]), real(v[1]), real(v[2]))
 }
 
-/// `transform: { position: [x, y, z], rotation: [x, y, z, w], scale: [x, y, z] }`, each part
-/// optional (identity); the rotation is a quaternion that is normalised, the scale has no zero.
-fn local_transform(entity: &StableId, value: &Value) -> Result<LocalTransform> {
-    let bad = |field: &str, reason: String| {
-        err!(
-            BAD_COMPONENT_FIELD,
-            entity = entity.as_str(),
-            component = "transform",
-            field = field,
-            reason = reason
-        )
-    };
+/// The numbers of a `transform` as a scene writes it: the position, the rotation and the scale.
+pub(crate) type TransformNumbers = [f64; 10];
+
+/// The numbers of the identity transform.
+pub(crate) const IDENTITY: TransformNumbers = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]; // fixed: no move, no turn, scale one
+
+/// The numbers of `transform: { position: [x, y, z], rotation: [x, y, z, w], scale: [x, y, z] }`,
+/// each part optional (identity).
+pub(crate) fn transform_numbers(entity: &StableId, value: &Value) -> Result<TransformNumbers> {
     let Value::Struct(fields) = value else {
         bail!(
             BAD_COMPONENT,
@@ -284,37 +324,66 @@ fn local_transform(entity: &StableId, value: &Value) -> Result<LocalTransform> {
             reason = format!("got {}", kind_of(value))
         );
     };
-    let mut out = Transform::default();
+    let mut out = IDENTITY;
     for (at, (name, field)) in fields.iter().enumerate() {
         if fields[..at].iter().any(|(earlier, _)| earlier == name) {
-            return Err(bad(name, "the field appears twice".to_owned()));
+            return Err(bad_transform(entity, name, "the field appears twice"));
         }
-        match name.as_str() {
-            "position" => out.translation = vec3(numbers::<3>(field).map_err(|e| bad(name, e))?),
-            "scale" => {
-                let s = numbers::<3>(field).map_err(|e| bad(name, e))?;
-                if s.contains(&0.0) {
-                    return Err(bad(name, "a scale cannot be zero".to_owned()));
-                }
-                out.scale = vec3(s);
-            }
-            "rotation" => {
-                let q = numbers::<4>(field).map_err(|e| bad(name, e))?;
-                let q = Quat::from_xyzw(real(q[0]), real(q[1]), real(q[2]), real(q[3]));
-                let length = q.length();
-                if !length.is_finite() || length == 0.0 {
-                    return Err(bad(name, "a rotation cannot be zero".to_owned()));
-                }
-                out.rotation = q / length;
-            }
-            _ => return Err(bad(name, "no such part of a transform".to_owned())),
-        }
+        let read = match name.as_str() {
+            "position" => numbers::<3>(field).map(|v| out[..3].copy_from_slice(&v)),
+            "rotation" => numbers::<4>(field).map(|v| out[3..7].copy_from_slice(&v)),
+            "scale" => numbers::<3>(field).map(|v| out[7..].copy_from_slice(&v)),
+            _ => Err("no such part of a transform".to_owned()),
+        };
+        read.map_err(|reason| bad_transform(entity, name, reason))?;
     }
-    Ok(LocalTransform(out))
+    Ok(out)
+}
+
+/// The refusal of the part `field` of a transform.
+pub(crate) fn bad_transform(
+    entity: &StableId,
+    field: &str,
+    reason: impl std::fmt::Display,
+) -> AtlasError {
+    err!(
+        BAD_COMPONENT_FIELD,
+        entity = entity.as_str(),
+        component = "transform",
+        field = field,
+        reason = reason
+    )
+}
+
+/// The transform of `numbers`: the rotation is a quaternion that is normalised, the scale has no
+/// zero. What does not fit is the name of the part and the reason.
+pub(crate) fn transform_of(
+    numbers: &TransformNumbers,
+) -> std::result::Result<LocalTransform, (&'static str, &'static str)> {
+    let [px, py, pz, qx, qy, qz, qw, sx, sy, sz] = *numbers;
+    if [sx, sy, sz].contains(&0.0) {
+        return Err(("scale", "a scale cannot be zero"));
+    }
+    let rotation = Quat::from_xyzw(real(qx), real(qy), real(qz), real(qw));
+    let length = rotation.length();
+    if !length.is_finite() || length == 0.0 {
+        return Err(("rotation", "a rotation cannot be zero"));
+    }
+    Ok(LocalTransform(Transform {
+        translation: vec3([px, py, pz]),
+        rotation: rotation / length,
+        scale: vec3([sx, sy, sz]),
+    }))
+}
+
+/// The local transform of the `transform` field `value` of `entity`.
+fn local_transform(entity: &StableId, value: &Value) -> Result<LocalTransform> {
+    transform_of(&transform_numbers(entity, value)?)
+        .map_err(|(field, reason)| bad_transform(entity, field, reason))
 }
 
 /// The row of the parent of each entity, from the `parent` relations of the table.
-fn parent_links(flat: &Flat) -> Result<Vec<Option<usize>>> {
+pub(crate) fn parent_links(flat: &Flat) -> Result<Vec<Option<usize>>> {
     let index: BTreeMap<&StableId, usize> = flat
         .entities
         .iter()
@@ -367,7 +436,7 @@ pub fn spawn_flat_registered(
         for part in row {
             at = Some(part(world, at)?);
         }
-        entities.push(at.ok_or_else(|| atlas_core::AtlasError::Internal("empty row".into()))?);
+        entities.push(at.ok_or_else(|| AtlasError::Internal("empty row".into()))?);
     }
     for (child, parent) in links.iter().enumerate() {
         if let Some(parent) = parent {

@@ -303,6 +303,10 @@ macro_rules! reflect {
                 ])
             }
 
+            // Forced: a wide or nested component passes the compiler's own limit, and then the
+            // typed digest of its column calls the sink through its table again (2.6 times slower
+            // at 22 words; atlas-replay module page, TG-6).
+            #[inline(always)]
             fn visit(&self, sink: &mut dyn $crate::ValueSink) {
                 sink.begin_struct([$(stringify!($field)),+].len());
                 $(

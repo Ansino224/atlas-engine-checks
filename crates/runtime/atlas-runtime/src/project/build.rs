@@ -54,8 +54,8 @@ impl RunBuild {
         let mut settings = Settings::read(source.as_ref())?;
         settings.run = run_values(settings.run, source.as_ref(), &project)?;
         let data = writes.folders(source.as_ref(), &settings.manifest.name)?;
-        let (scene, sim) = scene_simulation(source.as_ref(), &settings, &project)?;
-        let pending = std::mem::take(&mut settings.retired);
+        let mut pending = std::mem::take(&mut settings.retired);
+        let (scene, sim) = scene_simulation(source.as_ref(), &settings, &project, &mut pending)?;
         Ok(Self {
             source,
             data,

@@ -1,11 +1,15 @@
 //! Plain A* on a 1024 by 1024 grid (the design's grid size; its 10 000 requests a second target
 //! is for HPA*, so these are the baseline numbers): one long query across an open grid, one
 //! across a grid of walls with gaps, 100 random queries one by one with a warm scratch, and the
-//! same 100 as a batch on 1 and 6 threads.
+//! same 100 as a batch on 1 and 6 threads; and one tile baked again in such a grid from a source
+//! that costs nothing, which leaves the regions and the hashes (the goal of NAV-11 is 1 ms).
 
 use atlas_jobs::JobSystem;
-use atlas_math::Vec3;
-use atlas_nav::{find_path, find_paths_batch, Cell, NavGrid, Query, QueryLimits, Scratch};
+use atlas_math::{Aabb, Real, Vec3};
+use atlas_nav::{
+    bake, find_path, find_paths_batch, rebake, BakeSettings, Cell, NavCapsule, NavGrid, NavHit,
+    NavSource, Query, QueryLimits, Scratch,
+};
 
 const SIDE: u32 = 1024; // fixed: the grid size of the design's target
 const QUERIES: u32 = 100; // fixed: enough queries for a stable mean
@@ -83,4 +87,45 @@ fn random_100_batch(bencher: divan::Bencher<'_, '_>, threads: usize) {
     let queries = random_queries(&grid);
     let limits = QueryLimits::default();
     bencher.bench_local(|| find_paths_batch(&jobs, &grid, &queries, &limits).ok());
+}
+
+/// Level ground everywhere, known without a query.
+struct Flat;
+
+impl NavSource for Flat {
+    fn ray_down(&self, _: Vec3, _: Real, _: u32) -> atlas_core::Result<Option<NavHit>> {
+        Ok(None)
+    }
+
+    fn capsule_overlaps(&self, _: NavCapsule, _: Vec3, _: u32) -> atlas_core::Result<bool> {
+        Ok(false)
+    }
+
+    fn capsule_down(
+        &self,
+        _: NavCapsule,
+        _: Vec3,
+        _: Real,
+        _: u32,
+    ) -> atlas_core::Result<Option<NavHit>> {
+        Ok(None)
+    }
+
+    fn level_ground(&self, _: Aabb, _: NavCapsule, _: u32) -> atlas_core::Result<Option<Real>> {
+        Ok(Some(0.0))
+    }
+}
+
+#[divan::bench(sample_count = 100, args = [1, 6])]
+fn regions_and_hash_of_one_tile(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let Ok(jobs) = JobSystem::new(threads) else {
+        return;
+    };
+    let side = Real::from(1024_u16) * 0.5;
+    let bounds = Aabb::new(Vec3::new(0.0, -1.0, 0.0), Vec3::new(side, 1.0, side));
+    let Ok(mut grid) = bake(&jobs, &Flat, &BakeSettings::new(bounds, 0.5)) else {
+        return;
+    };
+    let area = Aabb::new(Vec3::new(17.2, 0.0, 17.2), Vec3::new(30.8, 1.0, 30.8));
+    bencher.bench_local(|| rebake(&jobs, &mut grid, &Flat, area).ok());
 }

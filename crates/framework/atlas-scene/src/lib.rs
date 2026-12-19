@@ -8,6 +8,8 @@ mod cache;
 #[cfg(test)]
 mod cache_tests;
 mod camera;
+mod cooked;
+mod cooked_value;
 mod engine;
 #[cfg(test)]
 mod engine_tests;
@@ -71,6 +73,7 @@ pub use camera::{
     view_name, Camera, CameraFollow, CameraLayer, CameraShake, RenderLayers, MAX_VIEWS,
     MAX_VIEW_SIDE, VIEW_PREFIX,
 };
+pub use cooked::{cook_scene, CookedScene, COOKED_SCENE_VERSION};
 pub use engine::{
     anim_components, audio_components, camera_components, drawn_components, engine_components,
     field_meaning, field_span, grouping_components, is_advanced, nav_components,

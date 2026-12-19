@@ -268,7 +268,9 @@ fn a_click_outside_the_picture_or_on_a_menu_does_not_capture() {
     let (mut r, fake) = rig("game-input-outside");
     play_with_frame(&mut r, &fake);
     let rect = game_rect(&r);
-    click_at(&mut r, (f64::from(rect.x - 20), f64::from(rect.y + 20)));
+    // Beside the picture, under the hierarchy's rows (its top has buttons).
+    let beside = (rect.x - 20, rect.y + rect.h / 2);
+    click_at(&mut r, (f64::from(beside.0), f64::from(beside.1)));
     assert!(!r.studio().game_has_input());
     // The Run menu open over the picture takes its own click.
     let title = r.s.node(&["studio", "header", "menubar", "run"]).unwrap();
