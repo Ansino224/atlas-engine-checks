@@ -11,7 +11,7 @@ use atlas_shader::{Library, Options};
 type Module = (&'static str, &'static str, &'static str);
 
 /// Every engine module, in no particular order (the composer orders them by import).
-pub(crate) const MODULES: [Module; 9] = [
+const MODULES: [Module; 9] = [
     (
         "atlas::lit_common",
         "atlas-render/src/shader.wgsl",
@@ -59,6 +59,13 @@ pub(crate) const MODULES: [Module; 9] = [
     ),
 ];
 
+/// Every engine shader module: its import name, its file and its text. The check of the engine's
+/// shaders reads this table, so a module added to it is checked.
+#[must_use]
+pub fn shader_modules() -> &'static [(&'static str, &'static str, &'static str)] {
+    &MODULES
+}
+
 /// A shader program the renderer builds pipelines from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Program {
@@ -84,7 +91,7 @@ impl Program {
 /// The library of every engine module.
 pub(crate) fn library() -> Library {
     let mut library = Library::new();
-    for (name, file, text) in MODULES {
+    for (name, file, text) in shader_modules() {
         library.add(name, file, text);
     }
     library

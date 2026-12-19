@@ -19,6 +19,7 @@ profile = ["atlas-profile/enabled"]
 atlas-core.workspace = true
 atlas-profile.workspace = true
 atlas-ecs.workspace = true
+atlas-jobs.workspace = true
 atlas-math.workspace = true
 atlas-reflect.workspace = true
 

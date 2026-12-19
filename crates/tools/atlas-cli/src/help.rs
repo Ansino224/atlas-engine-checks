@@ -55,6 +55,9 @@ commands:
                    --target replaces the preset's target: windows-x64, windows-x86, windows-arm64
   clean [folder]   empty the project's build cache (outside the project, and .atlas/cache and
                    .atlas/build)
+  shader check [project]
+                   compose and validate the engine's shaders and the project's .wgsl files with no
+                   graphics card (the project of the current folder, if there is one)
   feedback push [folder]
                    send the project's unsent agent notes (.atlas/feedback) as GitHub issues
                    with your own `gh` session; off with feedback.upload = false
