@@ -111,11 +111,10 @@ pub struct JointImpulse {
     pub impulse: Real,
 }
 
-/// A joint that carried more than it holds and was removed
-/// ([`break_joints`](crate::break_joints)).
+/// A joint that carried more than it holds ([`broken_joints`](crate::broken_joints)).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BrokenJoint {
-    /// The joint, no longer in the world.
+    /// The joint.
     pub joint: JointId,
     /// Its first body.
     pub body_a: BodyId,

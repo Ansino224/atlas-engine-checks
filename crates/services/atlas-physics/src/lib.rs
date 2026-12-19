@@ -19,7 +19,7 @@ mod types;
 /// The layer response of `atlas-collision`: physics layers use the same model.
 pub use atlas_collision::{Response, ResponseMatrix};
 pub use backend::PhysicsBackend;
-pub use breaking::break_joints;
+pub use breaking::broken_joints;
 pub use controller::{
     CharacterController, CharacterMove, CharacterPush, CharacterSettings, CharacterState, Ground,
 };
