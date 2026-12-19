@@ -2,12 +2,12 @@
 {
   scenario: "pause_load",
   engine: "0.1.0",
-  reason: "SV-4: a load restores contacts and sleep exactly",
+  reason: "the course has a rock with a project surface (SH-4)",
   every: 30,
   checkpoints: [
     {
       tick: 109,
-      hash: "f2ab98c324ae67dd78f4e7a9c3b65be3202851e6f66913b769d73cdcc1064d99",
+      hash: "88dc7301294e800170a7c80b6be3e949ee305aaa46a194c46136b3f7fea6d3d2",
       state: [
         {
           entity: "ent_audio1",
@@ -458,6 +458,21 @@
           entity: "ent_ramps1",
           field: "position.z",
           value: 0.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
         },
         {
           entity: "ent_stairs1",

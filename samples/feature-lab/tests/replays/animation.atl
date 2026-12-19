@@ -2,6 +2,7 @@
 {
   scenario: "animation",
   engine: "0.1.0",
+  reason: "the lab has a zone of surfaces (SH-4)",
   every: 5,
   checkpoints: [
     {
