@@ -106,6 +106,9 @@ fn export_names_each_animation_the_runner_cannot_play() {
     );
 }
 
+/// The cooked entry scene and the place that asks for it: a product of every export.
+const COOKED: (&str, &str) = ("scenes/main.atl.cooked", "project.atl entry_scene");
+
 /// The path, the kind and the bytes of every entry of the pack of the export in `out`.
 fn pack_of(rig: &Rig, out: &str) -> Vec<(String, EntryKind, Vec<u8>)> {
     let bytes = std::fs::read(rig.out(out).join("fall.atlaspack")).unwrap();
@@ -138,6 +141,7 @@ fn a_product_nothing_reaches_is_not_packed() {
             ("pictures/wood.png.picture", EntryKind::Picture),
             ("project.atl", EntryKind::Document),
             ("scenes/main.atl", EntryKind::Scene),
+            ("scenes/main.atl.cooked", EntryKind::CookedScene),
             ("settings.atl", EntryKind::Document),
         ]
     );
@@ -306,7 +310,7 @@ fn animation_entries(rig: &Rig) -> Vec<(String, String)> {
     let reasons: Vec<(String, String)> = report
         .products
         .iter()
-        .filter(|(path, _)| !path.contains(".model"))
+        .filter(|(path, _)| !path.contains(".model") && path != COOKED.0)
         .cloned()
         .collect();
     let listed: Vec<&str> = reasons.iter().map(|(path, _)| path.as_str()).collect();
@@ -478,7 +482,9 @@ fn an_animation_that_cannot_play_is_named_and_not_packed() {
             ),
         ]
     );
-    assert!(report.products.is_empty(), "{:?}", report.products);
+    // Only the scene itself is made.
+    let made = [(COOKED.0.to_owned(), COOKED.1.to_owned())];
+    assert_eq!(report.products, made);
     // A graph whose clip the model does not have plays nothing.
     let rig = animated(&[GRAPH]);
     rig.scratch.write(
@@ -492,7 +498,7 @@ fn an_animation_that_cannot_play_is_named_and_not_packed() {
         report.not_shown[0].place,
         "anims/both.atl for scenes/main.atl entities[0].Animator.graph"
     );
-    assert!(report.products.is_empty(), "{:?}", report.products);
+    assert_eq!(report.products, made);
 }
 
 #[test]

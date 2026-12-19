@@ -142,6 +142,22 @@ impl Table {
         Some(steps)
     }
 
+    /// How many of the slots `placed` a walk down the links from the roots among them reaches: all,
+    /// unless some are on a cycle or under one.
+    fn reached(&self, placed: &[usize]) -> usize {
+        let roots = placed.iter().filter(|&&i| self.resolved(i).is_none());
+        let mut slots: Vec<usize> = roots.copied().collect();
+        let mut below = Vec::new();
+        let mut at = 0;
+        while let Some(&parent) = slots.get(at) {
+            self.children_of(parent, &mut below);
+            let here = self.nodes[parent].placed;
+            slots.extend(below.drain(..).filter(|&c| self.nodes[c].link == here));
+            at += 1;
+        }
+        at
+    }
+
     /// Pushes the slots of the entities whose link points at slot `i`.
     fn children_of(&self, i: usize, out: &mut Vec<usize>) {
         let mut c = self.nodes[i].first;
@@ -236,7 +252,7 @@ pub(crate) fn update(
     if !sync_slots(world, table, &touched, (before, count), &mut changed)? {
         return Ok(Outcome::Rebuild);
     }
-    relink(world, table, &touched);
+    let relinked = relink(world, table, &touched);
     let mut seeds: Vec<usize> = touched.iter().map(|e| e.index() as usize).collect();
     for &i in &changed {
         table.children_of(i, &mut seeds);
@@ -244,20 +260,65 @@ pub(crate) fn update(
     for &i in &seeds {
         table.refresh_orphan(i);
     }
+    // A mark is a chunk's, so most of the seeds did not change: one whose matrix is already the
+    // product it should be needs no walk. One with another parent is kept, since only a new link
+    // can close a cycle.
+    seeds.retain(|&i| relinked.contains(&i) || is_stale(world, table, i));
+    Ok(recompute(world, table, &seeds))
+}
+
+/// The first pass over a world whose placed entities all have a world matrix (a cooked scene):
+/// builds the table and recomputes only the matrices that are not the product they should be.
+/// [`Outcome::Rebuild`] for a cycle of parents, which the full pass reports.
+pub(crate) fn check(world: &mut World) -> Result<(Table, Outcome)> {
+    let table = rebuild(world)?;
+    let placed: Vec<usize> = (0..table.nodes.len())
+        .filter(|&i| table.nodes[i].placed.is_some())
+        .collect();
+    if table.reached(&placed) != placed.len() {
+        return Ok((table, Outcome::Rebuild));
+    }
+    let stale: Vec<usize> = placed
+        .into_iter()
+        .filter(|&i| is_stale(world, &table, i))
+        .collect();
+    let outcome = recompute(world, &table, &stale);
+    Ok((table, outcome))
+}
+
+/// Whether the stored world matrix of slot `i` is not, bit for bit, the product of its parent's and
+/// its local transform, or the local transform is one the pass refuses.
+fn is_stale(world: &World, table: &Table, i: usize) -> bool {
+    let matrix = |entity| world.get::<WorldMatrix>(entity).map(|m| m.0);
+    let fits = || {
+        let entity = table.nodes[i].placed?;
+        let local = world.get::<LocalTransform>(entity)?;
+        let local = local.is_finite().then(|| local.0.matrix())?;
+        let new = match table.resolved(i) {
+            Some(parent) => matrix(parent)? * local,
+            None => local,
+        };
+        Some(same_bits(matrix(entity)?, new))
+    };
+    fits() != Some(true)
+}
+
+/// Recomputes the matrices of the slots `seeds` and of everything below those that change.
+fn recompute(world: &mut World, table: &Table, seeds: &[usize]) -> Outcome {
     // Parents first: a seed below another seed is then computed from a final parent.
     let mut ordered: Vec<(usize, usize)> = Vec::with_capacity(seeds.len());
-    for &i in &seeds {
+    for &i in seeds {
         let Some(level) = table.level(i) else {
-            return Ok(Outcome::Rebuild);
+            return Outcome::Rebuild;
         };
         ordered.push((level, i));
     }
     ordered.sort_unstable();
     ordered.dedup();
-    Ok(match walk(world, table, &ordered) {
+    match walk(world, table, &ordered) {
         Some(walked) => Outcome::Done(report(table, walked)),
         None => Outcome::Rebuild,
-    })
+    }
 }
 
 /// Brings the occupants of the slots in line with the world: the touched entities that are new to
@@ -316,12 +377,15 @@ fn sync_slots(
     Ok(missing == gone)
 }
 
-/// Links: what the touched entities say now against what the table knew.
-fn relink(world: &World, table: &mut Table, touched: &[Entity]) {
+/// Links: what the touched entities say now against what the table knew. Gives the slots whose link
+/// is another one.
+fn relink(world: &World, table: &mut Table, touched: &[Entity]) -> BTreeSet<usize> {
+    let mut relinked = BTreeSet::new();
     for &entity in touched {
         let i = entity.index() as usize;
         let now = world.get::<Parent>(entity).map(|p| p.0);
         if now != table.nodes[i].link {
+            relinked.insert(i);
             if let Some(old) = table.nodes[i].link {
                 table.detach(entity.index(), old.index());
             }
@@ -331,6 +395,7 @@ fn relink(world: &World, table: &mut Table, touched: &[Entity]) {
             }
         }
     }
+    relinked
 }
 
 /// Recomputes the seeds (`(level, slot)`, parents first) and walks down from each one that

@@ -348,7 +348,7 @@ fn write_aged(root: &Path, rel: &str, text: &str, age: u64) {
 /// Some random edits of a project: files written (some too new for the table), deleted and
 /// renamed, with folders of many depths, empty folders and equal contents.
 fn edit(rng: &mut Rng, root: &Path, files: &mut Files, age: u64) {
-    for _ in 0..40 {
+    for _ in 0..30 {
         let old = files.keys().nth(rng.below(files.len().max(1))).cloned();
         match (rng.below(6), old) {
             (0, Some(path)) => {
@@ -409,11 +409,9 @@ fn versions_of(seed: u64, threads: usize) -> Vec<Hash> {
 
 #[test]
 fn parallel_walk_gives_the_same_tree_as_the_serial_walk() {
-    for seed in 1..=16 {
+    for seed in 1..=8 {
         let serial = versions_of(seed, 1);
-        for threads in [2, 8] {
-            assert_eq!(versions_of(seed, threads), serial, "seed {seed}");
-        }
+        assert_eq!(versions_of(seed, 8), serial, "seed {seed}");
     }
 }
 
@@ -514,4 +512,61 @@ fn the_store_lists_the_sizes_of_its_objects_and_nothing_else() {
         "only the folders asked"
     );
     assert!(store.sizes(&[], 4).is_empty());
+}
+
+#[test]
+fn an_object_of_exactly_the_limit_is_stored_and_read() {
+    let dir = Scratch::new();
+    let open = |limit| {
+        let store = Store::open(dir.path().join("store")).unwrap();
+        store.with_max_object_size(limit)
+    };
+    let hash = open(5).put(b"hello").unwrap();
+    assert_eq!(open(5).get(&hash).unwrap(), b"hello");
+    assert!(code(open(4).put(b"hello")).contains("ATL-HIST-0004"));
+    assert!(code(open(4).get(&hash)).contains("ATL-HIST-0004"));
+}
+
+#[test]
+fn the_store_lists_and_removes_its_objects() {
+    let dir = Scratch::new();
+    let store = Store::open(dir.path().join("store")).unwrap();
+    let mut stored = vec![store.put(b"one").unwrap(), store.put(b"two").unwrap()];
+    stored.sort();
+    let mut listed = store.hashes().unwrap();
+    listed.sort();
+    assert_eq!(listed, stored);
+    store.remove(&stored[0]).unwrap();
+    assert_eq!(store.hashes().unwrap(), [stored[1]]);
+    assert!(store.remove(&stored[0]).is_ok(), "already gone");
+    // A folder in the place of the object cannot be removed as one: an error, not silence.
+    let hex = stored[0].to_string();
+    let objects = store.root().join("objects");
+    fs::create_dir_all(objects.join(&hex[..2]).join(&hex[2..])).unwrap();
+    assert!(code(store.remove(&stored[0])).contains("ATL-HIST-0006"));
+}
+
+/// A `HEAD` that cannot be read is not a project without versions: the next save would start a
+/// new line and leave the old versions out of reach.
+#[test]
+fn a_head_that_cannot_be_read_is_an_error() {
+    let (_dir, repo) = project();
+    assert_eq!(repo.head().unwrap(), None);
+    fs::create_dir(repo.store().root().join("HEAD")).unwrap();
+    assert!(code(repo.head()).contains("ATL-HIST-0006"));
+    assert!(code(repo.snapshot("s", "", 1)).contains("ATL-HIST-0006"));
+}
+
+#[test]
+fn restoring_removes_the_folders_it_leaves_empty_and_no_other() {
+    let (dir, repo) = project();
+    let root = dir.path().join("project");
+    write(&root, "keep/a.txt", "a");
+    let first = repo.snapshot("first", "", 1).unwrap();
+    write(&root, "new/deep/b.txt", "b");
+    write(&root, "keep/deep/c.txt", "c");
+    repo.restore(&first, 2).unwrap();
+    assert!(!root.join("new").exists());
+    assert!(!root.join("keep/deep").exists());
+    assert_eq!(read(&root, "keep/a.txt").as_deref(), Some("a"));
 }

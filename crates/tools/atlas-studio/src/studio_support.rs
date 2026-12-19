@@ -203,7 +203,7 @@ impl Rig {
             .filter_map(|row| {
                 tree.children(row)
                     .find(|c| tree.local_key(*c) == Some(LocalKey::named("name")))
-                    .and_then(|n| tree.text(n).map(str::to_owned))
+                    .and_then(|n| crate::look::shown_text(tree, n))
             })
             .collect()
     }
