@@ -45,8 +45,8 @@ pub fn total_mass(world: &mut World) -> Result<u64> {
 /// both columns and writes one back.
 pub const UPDATE_BYTES: usize = 2 * size_of::<Pos>() + size_of::<Vel>();
 
-/// A copy that moves, half read and half written, the bytes the update of `count` entities moves:
-/// its time is what the memory alone asks for them (audit AP-18, target T-70).
+/// A copy that moves, half read and half written, as many bytes as the update of `count` entities:
+/// the bandwidth figure of audit AP-18 (target T-70). It touches more memory than the update does.
 pub struct CopyCase {
     pub from: Vec<f64>,
     pub to: Vec<f64>,

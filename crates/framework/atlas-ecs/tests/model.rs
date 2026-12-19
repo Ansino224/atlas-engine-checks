@@ -205,7 +205,11 @@ fn bandwidth_case_moves_the_bytes_it_reports() {
     assert_eq!(case.bytes(), count * UPDATE_BYTES);
     // Every byte read and every byte written counts once, and no word starts with its final value.
     assert_eq!((case.from.len() + case.to.len()) * 8, case.bytes());
-    assert!(case.from.iter().zip(&case.to).all(|(a, b)| a.to_bits() != b.to_bits()));
+    assert!(case
+        .from
+        .iter()
+        .zip(&case.to)
+        .all(|(a, b)| a.to_bits() != b.to_bits()));
     let jobs = JobSystem::new(4).unwrap();
     cases::copy(&jobs, &mut case.parts());
     assert!(case.from == case.to, "some bytes were not moved");
