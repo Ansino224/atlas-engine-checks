@@ -124,6 +124,7 @@ pub use null::NullRenderer;
 pub use outline::{Outline, MAX_OUTLINE_WIDTH};
 pub use plan::FrameStats;
 pub use renderer::{DrawItem, Renderer};
+pub use shaders::shader_modules;
 pub use shadow::{Cascades, ShadowView, SunShadow, MAX_CASCADES};
 pub use skin::{SkinPath, SkinStats};
 pub use slots::{slot_of, Slots};

@@ -1,10 +1,11 @@
 //! The Rapier backend (ADR 0043): `rapier3d-f64` (or `rapier3d` with `rapier-f32`), pure Rust,
-//! with `enhanced-determinism`, and with `parallel` only under the opt-in `rapier-parallel`
-//! feature (PH-9): a step uses the rayon pool it is called in and gives the serial build's state
-//! hash at any thread count, but several worlds stepped at once in one pool hang
-//! (L-physics-33). Hooks and event handlers may run on its workers, so they read only
-//! what they are given and the events are sorted after the step. No Rapier type leaves this
-//! module.
+//! with `enhanced-determinism`, and with `parallel` under the opt-in `rapier-parallel` feature (PH-9):
+//! a step gives the serial build's state hash at any thread count. Each world steps in a pool
+//! of its own ([`RapierBackend::with_threads`], PH-9b), never in the caller's pool or rayon's
+//! global one, so several worlds stepped at once in one engine pool do not hang (L-physics-33:
+//! Rapier waits for a task it spawned with a blocking `recv`, and broadcasts to every worker).
+//! Hooks and event handlers may run on its workers, so they read only what they are given and
+//! the events are sorted after the step. No Rapier type leaves this module.
 //!
 //! While this backend runs, its queries are the one source of truth for rigid-body entities.
 
@@ -49,6 +50,10 @@ use rp::pipeline::{
 
 /// The backend's name in saved states and project settings.
 const NAME: &str = "rapier"; // fixed: the name `physics.backend` selects
+
+/// Whether this build runs Rapier's `parallel` (the `rapier-parallel` feature): a world's step
+/// then runs on [`RapierBackend::step_threads`] threads, else on one.
+pub const PARALLEL: bool = cfg!(feature = "rapier-parallel"); // fixed: what the build was made with
 
 /// A physics world run by Rapier.
 pub struct RapierBackend {
@@ -182,13 +187,33 @@ fn density_scale(desc: &BodyDesc) -> Result<Real> {
 }
 
 impl RapierBackend {
-    /// A new, empty world.
+    /// A new, empty world that steps on one thread ([`Self::with_threads`] with 1).
     ///
     /// # Errors
-    /// `ATL-PHYS-0002` for bad settings.
+    /// As [`Self::with_threads`].
     pub fn new(settings: PhysicsSettings) -> Result<Self> {
+        Self::with_threads(settings, 1)
+    }
+
+    /// A new, empty world whose step runs in a pool of its own of `threads` workers with
+    /// `rapier-parallel` ([`PARALLEL`]), and on the calling thread without it. The pool is the
+    /// world's alone: a step never uses the caller's pool or rayon's global one, so worlds
+    /// stepped at once from one pool do not wait for each other's workers (L-physics-33). The
+    /// state hash is the same at any count.
+    ///
+    /// # Errors
+    /// `ATL-PHYS-0002` for bad settings or no thread; `Internal` when the system cannot start
+    /// the threads.
+    pub fn with_threads(settings: PhysicsSettings, threads: usize) -> Result<Self> {
         settings.validate()?;
+        if threads == 0 {
+            return Err(err!(INVALID_VALUE, what = "step threads"));
+        }
         let mut world = PhysicsWorld::new();
+        #[cfg(feature = "rapier-parallel")]
+        world.configure_thread_pool(threads).map_err(|e| {
+            atlas_core::AtlasError::Internal(format!("the physics step threads: {e}"))
+        })?;
         world.gravity = vector(settings.gravity);
         let params = &mut world.integration_parameters;
         params.dt = settings.dt;
@@ -217,6 +242,21 @@ impl RapierBackend {
             collision_events: CollisionEvents::default(),
             samples: Samples::default(),
         })
+    }
+
+    /// The workers of the world's own pool a step runs on: the count it was made with under
+    /// `rapier-parallel`, 1 without it, and 0 if the world had lost its pool (it would then step
+    /// in the caller's pool).
+    #[must_use]
+    pub fn step_threads(&self) -> usize {
+        #[cfg(feature = "rapier-parallel")]
+        let threads = self
+            .world
+            .thread_pool()
+            .map_or(0, |pool| pool.current_num_threads());
+        #[cfg(not(feature = "rapier-parallel"))]
+        let threads = 1;
+        threads
     }
 
     fn rigid(&self, body: BodyId) -> Result<&RigidBody> {

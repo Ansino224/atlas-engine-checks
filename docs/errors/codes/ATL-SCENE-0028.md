@@ -12,7 +12,14 @@ The cooked scene `{file}` is damaged: {reason}
 ## Example: A cooked scene whose copy stopped halfway
 
 ```rust
-cooked(4, [1; 32])
+let key = [1; 32];
+let Ok(bytes) = cook_scene(&Flat::default(), &[], &key) else {
+    return unexpected();
+};
+let half = &bytes[..bytes.len() / 2];
+CookedScene::open("scenes/main.atl.cooked", half, &key)
+    .err()
+    .unwrap_or_else(unexpected)
 ```
 
 `.err().unwrap_or_else(unexpected)` takes the error the call is meant to return; `unexpected` is a helper of the test suite that makes the test fail if there was none.

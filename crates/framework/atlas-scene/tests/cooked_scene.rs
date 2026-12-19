@@ -134,18 +134,14 @@ fn mixed(entities: usize, seed: u64) -> String {
 type Row = (
     Entity,
     Option<String>,
-    Option<Vec<u64>>,
-    Option<Vec<u64>>,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
     Option<Parent>,
     [bool; 3],
 );
 
 fn rows(world: &World, entities: &[Entity]) -> Vec<Row> {
-    #[allow(
-        clippy::useless_conversion,
-        reason = "`Real` is f32 in the other precision"
-    )]
-    let bits = |v: &[Real]| v.iter().map(|x| f64::from(*x).to_bits()).collect();
+    let bits = |v: &[Real]| v.iter().flat_map(|x| x.to_le_bytes()).collect();
     entities
         .iter()
         .map(|&e| {

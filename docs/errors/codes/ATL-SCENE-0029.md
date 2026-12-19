@@ -12,7 +12,13 @@ The cooked scene `{file}` was not made from the scene beside it by this engine
 ## Example: A cooked scene beside a newer text of its scene
 
 ```rust
-cooked(0, [2; 32])
+let (old_text, new_text) = ([1; 32], [2; 32]);
+let Ok(bytes) = cook_scene(&Flat::default(), &[], &old_text) else {
+    return unexpected();
+};
+CookedScene::open("scenes/main.atl.cooked", &bytes, &new_text)
+    .err()
+    .unwrap_or_else(unexpected)
 ```
 
 `.err().unwrap_or_else(unexpected)` takes the error the call is meant to return; `unexpected` is a helper of the test suite that makes the test fail if there was none.
