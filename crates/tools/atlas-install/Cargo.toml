@@ -1,0 +1,46 @@
+[package]
+name = "atlas-install"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["verify", "payload", "system"]
+# The leftover scan checks each listed file's SHA-256 (own, `atlas-history`), not only its size.
+verify = ["dep:atlas-history"]
+# The payload zip and `release.atl` (INS-2): SHA-256 from `atlas-history`, inflate and CRC-32
+# from `atlas-image`, both own.
+payload = ["dep:atlas-history", "dep:atlas-image"]
+# The current user's registry behind the `Registry` trait (INS-3): the operating-system calls of
+# the confined crate `atlas-platform-glue` (ADR 0040), `HKCU` only.
+system = ["dep:atlas-platform-glue"]
+
+[dependencies]
+atlas-core.workspace = true
+atlas-format.workspace = true
+atlas-reflect.workspace = true
+atlas-history = { workspace = true, optional = true }
+atlas-image = { workspace = true, optional = true }
+atlas-platform-glue = { workspace = true, optional = true }
+
+[dev-dependencies]
+atlas-history.workspace = true
+atlas-image.workspace = true
+# Only to check that the project manifest's file name here is the one `atlas-project` writes.
+atlas-project.workspace = true
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true
