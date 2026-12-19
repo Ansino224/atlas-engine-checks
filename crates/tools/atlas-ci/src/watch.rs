@@ -409,11 +409,27 @@ impl Watch {
         // The binary keeps the error mode it inherits: the default mode of Windows shows a system
         // error box, which waits for a click, when a test starts a program that cannot start, and
         // the test then never ends (2026-12-18, the atlas-cli tests of a broken executable).
-        let mut child = crate::quiet::command(binary)
+        let started = crate::quiet::command(binary)
             .args(args)
             .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| cannot_start(binary, &e))?;
+            .spawn();
+        let mut child = match started {
+            Ok(child) => child,
+            Err(error) => {
+                let run = blocked(&error)
+                    .then(|| hosted_proof(&self.crashes, binary, clean_head().as_deref()))
+                    .flatten();
+                let Some(run) = run else {
+                    return Err(cannot_start(binary, &error));
+                };
+                let name = binary.file_name().unwrap_or_default().to_string_lossy();
+                let note = format!(
+                    "atlas-ci: {name} is blocked by the antivirus; its tests passed on this commit in hosted run {run}"
+                );
+                say(&mut std::io::stderr(), &note);
+                return Ok(0);
+            }
+        };
         let scratch = self.crashes.join(format!(".{}", child.id()));
         let attached = self
             .debugger
@@ -557,11 +573,43 @@ pub fn run(args: &[String]) -> i32 {
 /// `ERROR_VIRUS_INFECTED` and `ERROR_VIRUS_DELETED` of Windows: an antivirus kept the file from us.
 const ANTIVIRUS: [i32; 2] = [225, 226]; // fixed: Windows system error codes
 
+/// Whether an antivirus kept the file from us.
+fn blocked(error: &std::io::Error) -> bool {
+    cfg!(windows) && error.raw_os_error().is_some_and(|c| ANTIVIRUS.contains(&c))
+}
+
+/// The commit checked out, when no tracked file differs from it.
+fn clean_head() -> Option<String> {
+    let git = |args: &[&str]| {
+        let out = crate::quiet::command("git").args(args).output().ok()?;
+        let text = String::from_utf8(out.stdout).ok()?;
+        out.status.success().then(|| text.trim().to_owned())
+    };
+    git(&["status", "--porcelain", "--untracked-files=no"])?
+        .is_empty()
+        .then(|| git(&["rev-parse", "HEAD"]))?
+}
+
+/// The full green hosted run of exactly `head`, which stands in for a binary the antivirus keeps
+/// from running here (owner, 2026-12-19). `scripts/hosted.py` writes it; `crashes` is
+/// `target/ci/crashes`. The tests of `atlas-ci` itself do not run there, so they never count.
+pub(crate) fn hosted_proof(crashes: &Path, binary: &Path, head: Option<&str>) -> Option<String> {
+    if binary
+        .file_stem()?
+        .to_string_lossy()
+        .starts_with("atlas_ci")
+    {
+        return None;
+    }
+    let green = crashes.ancestors().nth(2)?.join("hosted/green").join(head?);
+    let run = fs::read_to_string(green).ok()?.trim().to_owned();
+    (!run.is_empty()).then_some(run)
+}
+
 /// Why `binary` did not start; a block by an antivirus is named, so that nobody reads it as a
 /// failed test.
 pub(crate) fn cannot_start(binary: &Path, error: &std::io::Error) -> String {
-    let blocked = cfg!(windows) && error.raw_os_error().is_some_and(|c| ANTIVIRUS.contains(&c));
-    let cause = if blocked {
+    let cause = if blocked(error) {
         "BLOCKED BY THE ANTIVIRUS, no test ran: "
     } else {
         ""

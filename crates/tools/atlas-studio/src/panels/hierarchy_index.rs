@@ -104,7 +104,7 @@ pub struct TreeIndex {
     /// Per node, the key of its id and its descendant count: what the visible walk reads, kept
     /// apart so the walk reads 16 bytes a node, not the whole node.
     steps: Vec<(u64, usize)>,
-    /// Every id in file order, then every name and lowercase text that is not one of them.
+    /// Every id, name and lowercase name, one after another in file order.
     text: String,
 }
 
