@@ -252,6 +252,15 @@ fn decl_nodes(decl: &Decl) -> u32 {
     count
 }
 
+/// What the app declares this frame: the whole tree, or the nodes to declare on their own.
+fn declarations(app: &mut dyn UiApp, view: &View<'_>) -> Vec<(Option<WidgetKey>, Decl)> {
+    if let Some(decl) = app.declare_if_changed(view) {
+        return vec![(None, decl)];
+    }
+    let parts = app.declare_parts(view).into_iter();
+    parts.map(|(key, decl)| (Some(key), decl)).collect()
+}
+
 fn logical(physical: u32, scale: f64) -> f32 {
     (f64::from(physical) / scale) as f32
 }
@@ -587,17 +596,7 @@ impl UiHost {
             scale: self.mapper.scale() as f32,
             time_ms: self.clock_us / 1000,
         };
-        let declared: Vec<(Option<WidgetKey>, Decl)> = atlas_profile::zone!(
-            "ui.declare",
-            match app.declare_if_changed(&view) {
-                Some(decl) => vec![(None, decl)],
-                None => app
-                    .declare_parts(&view)
-                    .into_iter()
-                    .map(|(key, decl)| (Some(key), decl))
-                    .collect(),
-            }
-        );
+        let declared = atlas_profile::zone!("ui.declare", declarations(app, &view));
         for (part, decl) in &declared {
             if let Err(message) = self.apply_declaration(app, *part, decl, &mut report) {
                 report.error = Some(message);

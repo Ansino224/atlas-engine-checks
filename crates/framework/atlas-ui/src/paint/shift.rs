@@ -264,11 +264,10 @@ impl Scrolled {
                         .and_then(|b| intersect(b, clip))
                         .and_then(|b| intersect(b, self.view));
                     if let Some(seen) = seen {
-                        let fills = matches!(cmd, DrawCmd::Rect { .. });
                         out.push(Fixed {
                             seen,
                             even: even(cmd, wide).and_then(|e| intersect(e, whole)),
-                            narrows: i < self.cmds.start || !fills,
+                            narrows: i < self.cmds.start,
                         });
                     }
                 }
@@ -284,7 +283,8 @@ struct Fixed {
     seen: PhysRect,
     /// Where it paints every pixel alike, or none.
     even: Option<PhysRect>,
-    /// What moves may narrow to `even`: the edge of the list or of what holds it.
+    /// It is behind the content: the edge of the list or of what holds it, so what moves may
+    /// narrow to `even`.
     narrows: bool,
 }
 
