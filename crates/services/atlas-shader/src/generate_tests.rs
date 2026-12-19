@@ -197,6 +197,8 @@ fn a_type_that_cannot_be_generated_is_atl_material_0001() {
         assert_eq!(error.code().to_string(), "ATL-MATERIAL-0001", "{field}");
         assert!(error.to_string().contains(&format!("({field})")), "{error}");
         assert!(error.to_string().contains("rock.atl"), "{error}");
+        let place = error.to_diagnostic().location.unwrap().file;
+        assert!(place.ends_with("rock.atl"), "{place}");
     }
     new((0..64).map(|i| f(&format!("v{i}"))).collect(), vec![]).unwrap();
     new(vec![], (0..8).map(|i| mask(&format!("s{i}"))).collect()).unwrap();
@@ -222,4 +224,17 @@ fn a_template_without_the_hook_or_without_a_file_says_so_at_its_place() {
     // The hook written over two lines is found.
     let spaced = PLAIN.replace("fn surface(", "fn\n  surface (");
     compose_material(&library(&spaced), "engine::lit", &ty).unwrap();
+}
+
+#[test]
+fn the_pictures_of_light_are_colour_and_the_others_data() {
+    let colour = TextureRole::NAMES.map(|(name, role)| (name, role.is_colour()));
+    let expected = [
+        ("base_color", true),
+        ("normal", false),
+        ("orm", false),
+        ("emissive", true),
+        ("mask", false),
+    ];
+    assert_eq!(colour, expected);
 }

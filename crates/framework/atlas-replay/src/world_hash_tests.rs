@@ -15,6 +15,8 @@ use crate::hash_world_v4;
 
 #[path = "world_hash_host_tests.rs"]
 mod host;
+#[path = "world_hash_typed_tests.rs"]
+mod typed;
 
 /// Reproduced outside Rust by `reference/world_hash_v5.py` (run it to see both numbers).
 const GOLDEN_V5: u64 = 0x254c_9f77_2a13_0f80;

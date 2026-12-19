@@ -173,6 +173,10 @@ fn a_change_to_a_shader_makes_the_material_again_and_a_fault_keeps_the_old_one()
     loader.forget_replaced(&mut library, &|name| name == second);
     assert!(library.surface(&first).is_none() && library.surface(&second).is_some());
     assert_eq!(library.texture_names().count(), 2, "its pictures went too");
+    // A picture painted again in its file is another material, so its pixels are uploaded.
+    dir.write("face.png", &png([9, 8, 7, 255]));
+    let third = loader.reload(&mut library, PATH).unwrap();
+    assert_ne!(second, third);
 }
 
 #[test]

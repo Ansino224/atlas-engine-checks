@@ -2,7 +2,7 @@
 //! a physics engine.
 
 use atlas_core::{AtlasError, Result};
-use atlas_math::Vec3;
+use atlas_math::{Aabb, Vec3};
 use atlas_nav::{NavCapsule, NavHit, NavSource};
 
 /// A solid of the fake world, on the collision layers of its mask.
@@ -132,6 +132,42 @@ fn ray(solid: &Solid, from: Vec3, far: f64) -> Option<NavHit> {
     })
 }
 
+/// Whether the solid comes into the space.
+fn enters(solid: &Solid, space: &Aabb) -> bool {
+    match *solid {
+        Solid::Box(min, max) => Aabb::new(min, max).intersects(space),
+        Solid::Below(point, normal) => {
+            let low = Vec3::new(
+                if normal.x > 0.0 {
+                    space.min.x
+                } else {
+                    space.max.x
+                },
+                space.min.y,
+                if normal.z > 0.0 {
+                    space.min.z
+                } else {
+                    space.max.z
+                },
+            );
+            (low - point).dot(normal) <= 0.0
+        }
+    }
+}
+
+/// Whether the solid is level ground under the whole space.
+fn carries(solid: &Solid, space: &Aabb) -> bool {
+    match *solid {
+        Solid::Box(min, max) => {
+            min.x <= space.min.x
+                && min.z <= space.min.z
+                && max.x >= space.max.x
+                && max.z >= space.max.z
+        }
+        Solid::Below(_, normal) => normal == Vec3::Y,
+    }
+}
+
 fn nearest(hits: impl Iterator<Item = NavHit>) -> Option<NavHit> {
     hits.min_by(|a, b| a.distance.total_cmp(&b.distance))
 }
@@ -161,5 +197,24 @@ impl NavSource for Fake {
             self.on(layers)
                 .filter_map(|s| down(s, capsule, from, max_distance)),
         ))
+    }
+
+    fn level_ground(&self, area: Aabb, capsule: NavCapsule, layers: u32) -> Result<Option<f64>> {
+        self.check()?;
+        let sky = Vec3::new(area.center().x, area.max.y, area.center().z);
+        let hit = self.ray_down(sky, area.max.y - area.min.y, layers)?;
+        let Some(hit) = hit.filter(|h| h.distance > 0.0) else {
+            return Ok(None);
+        };
+        let (top, margin) = (hit.point.y, 0.01);
+        let head = top + 2.0 * (capsule.half_height + capsule.radius);
+        let round = Vec3::new(capsule.radius, 0.0, capsule.radius) + Vec3::splat(margin);
+        let space = Aabb::new(
+            Vec3::new(area.min.x, top, area.min.z) - round,
+            Vec3::new(area.max.x, head.max(area.max.y), area.max.z) + round,
+        );
+        let mut inside = self.on(layers).filter(|s| enters(s, &space));
+        let alone = inside.next().is_some_and(|s| carries(s, &space)) && inside.next().is_none();
+        Ok(alone.then_some(top))
     }
 }

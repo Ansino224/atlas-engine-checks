@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use atlas_core::{err, AtlasError, Result};
+use atlas_core::{AtlasError, Diagnostic, ErrorInfo, Location, Result};
 
 use crate::errors::{BAD_REFERENCE, BAD_VALUE, INVALID_MATERIAL};
 use crate::layout::{ParamKind, ParamLayout};
@@ -94,27 +94,29 @@ pub struct MaterialType {
     textures: Vec<TextureSlot>,
 }
 
+/// The error `def` of the material document `path`, which is its place (a field has no line).
+fn document_error(def: &ErrorInfo, path: &str, field: &str, reason: &str) -> AtlasError {
+    let params = [("path", path), ("field", field), ("reason", reason)];
+    let params = params.map(|(name, value)| (name, value.to_owned()));
+    AtlasError::coded(Diagnostic::new(def, &params).at(Location::new(path, 1, 1)))
+}
+
 /// `ATL-MATERIAL-0001`: the material document `path` is not valid, at `field`, for `reason`.
 #[must_use]
 pub fn invalid_material(path: &str, field: &str, reason: &str) -> AtlasError {
-    err!(
-        INVALID_MATERIAL,
-        path = path,
-        field = field,
-        reason = reason
-    )
+    document_error(&INVALID_MATERIAL, path, field, reason)
 }
 
 /// `ATL-MATERIAL-0002`: what `field` of the material document `path` names cannot be used.
 #[must_use]
 pub fn bad_material_reference(path: &str, field: &str, reason: &str) -> AtlasError {
-    err!(BAD_REFERENCE, path = path, field = field, reason = reason)
+    document_error(&BAD_REFERENCE, path, field, reason)
 }
 
 /// `ATL-MATERIAL-0003`: the value at `field` of the material document `path` does not fit.
 #[must_use]
 pub fn bad_material_value(path: &str, field: &str, reason: &str) -> AtlasError {
-    err!(BAD_VALUE, path = path, field = field, reason = reason)
+    document_error(&BAD_VALUE, path, field, reason)
 }
 
 /// Checks the ids and names of one list: names a shader can hold, nothing twice.
