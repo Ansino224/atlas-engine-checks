@@ -206,15 +206,17 @@ impl GameApp {
             if kept.is_none() || !before.contains(&node) {
                 self.new_rows.insert(node);
             }
-            let decl = match kept {
-                Some((_, d)) => d,
-                None => {
-                    self.rows_built += 1;
-                    let ctx = Ctx::Row {
-                        screen,
-                        list: path,
-                        row: index,
-                    };
+            let decl = if let Some((_, d)) = kept {
+                d
+            } else {
+                self.rows_built += 1;
+                let ctx = Ctx::Row {
+                    screen,
+                    list: path,
+                    row: index,
+                };
+                self.decl(view, ctx, template, "", node)
+            };
                     self.decl(view, ctx, template, "", node)
                 }
             };
