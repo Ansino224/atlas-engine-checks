@@ -1,0 +1,32 @@
+[package]
+name = "atlas-script-lua"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-core.workspace = true
+atlas-ecs.workspace = true
+atlas-lang.workspace = true
+atlas-math.workspace = true
+atlas-reflect.workspace = true
+atlas-script-as.workspace = true
+mlua.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true
