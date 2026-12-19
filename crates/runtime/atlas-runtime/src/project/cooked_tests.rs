@@ -203,3 +203,21 @@ fn a_drawn_component_the_project_registers_is_still_drawn() {
     assert_eq!(a.iter().filter(|row| row.5.is_some()).count(), 2);
     assert_eq!(a, b);
 }
+
+/// A scene is made from its prefabs too: an edited one leaves the cooked form stale.
+#[test]
+fn a_cooked_scene_is_stale_when_a_prefab_changes() {
+    let folder = project();
+    let bytes = cook_entry_scene(pack(&folder, None).as_ref()).unwrap();
+    folder.write(
+        "prefabs/lamp.atl",
+        "//! atlas prefab 1\n{ entities: [ { id: \"ent_stand\", transform: {} } ] }\n",
+    );
+    let mut run = run(pack(&folder, Some(bytes)));
+    let lines = run.diagnostic_lines().unwrap();
+    assert!(
+        lines.iter().any(|l| l.contains("ATL-SCENE-0029")),
+        "{lines:?}"
+    );
+    assert_eq!(rows(&mut run).len(), 6);
+}

@@ -498,7 +498,7 @@ fn an_animation_that_cannot_play_is_named_and_not_packed() {
         report.not_shown[0].place,
         "anims/both.atl for scenes/main.atl entities[0].Animator.graph"
     );
-    assert!(report.products.is_empty(), "{:?}", report.products);
+    assert_eq!(report.products, made);
 }
 
 #[test]

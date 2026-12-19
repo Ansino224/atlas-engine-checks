@@ -466,3 +466,41 @@ fn a_deep_value_and_a_repeated_identifier_are_refused() {
     bytes.copy_within(ids..ids + length, ids + length);
     assert_eq!(load(&bytes), Err("ATL-SCENE-0028".to_owned()));
 }
+
+/// Rows out of order and a transform that is not a number are refused when the scene is opened.
+#[test]
+fn rows_out_of_order_and_a_transform_that_is_not_finite_are_refused() {
+    let text = "//! atlas prefab 1\n{ entities: [\n\
+        { id: \"ent_first\", transform: {} },\n\
+        { id: \"ent_second\", transform: {} },\n] }\n";
+    let bytes = cook_scene(&flat_of(text), &[], &KEY).unwrap();
+    assert!(CookedScene::open(FILE, &bytes, &KEY).is_ok());
+    // The transforms: how many, the row of each, then ten numbers of each.
+    let count = section(&bytes, 1);
+    let (rows, numbers) = (count + 4, count + 12);
+    let mut swapped = bytes.clone();
+    swapped[rows..rows + 4].copy_from_slice(&1_u32.to_le_bytes());
+    swapped[rows + 4..rows + 8].copy_from_slice(&0_u32.to_le_bytes());
+    let mut not_finite = bytes;
+    not_finite[numbers..numbers + 8].copy_from_slice(&f64::NAN.to_le_bytes());
+    for damaged in [swapped, not_finite] {
+        let error = CookedScene::open(FILE, &damaged, &KEY).err().unwrap();
+        assert_eq!(error.code().to_string(), "ATL-SCENE-0028", "{error}");
+    }
+}
+
+/// A new parent that closes a cycle is reported though every matrix still is the product it was.
+#[test]
+fn a_cycle_of_identities_made_by_a_new_parent_is_reported() {
+    let mut world = World::new();
+    let top = world.spawn((LocalTransform::default(),)).unwrap();
+    let below = world
+        .spawn((LocalTransform::default(), Parent(top)))
+        .unwrap();
+    let mut cache = HierarchyCache::default();
+    propagate_if_changed(&mut world, &mut cache).unwrap();
+    world.advance_tick();
+    world.insert(top, Parent(below));
+    let error = propagate_if_changed(&mut world, &mut cache).err().unwrap();
+    assert_eq!(error.code().to_string(), "ATL-SCENE-0001");
+}
