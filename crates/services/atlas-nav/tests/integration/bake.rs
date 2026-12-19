@@ -598,6 +598,8 @@ fn block_bake_equals_the_cell_by_cell_bake() {
             let counted = Counting::new(&scene);
             let fast = bake(jobs, &counted, &settings).unwrap();
             assert_eq!(fast.costs(), slow.costs(), "seed {seed}");
+            let cells = fast.width() as usize * fast.height() as usize;
+            assert_eq!(fast.cell_count(), cells, "seed {seed}");
             assert_eq!(fast.fingerprint(), slow.fingerprint(), "seed {seed}: steps");
             assert_eq!(fast.grid_hash(), slow.grid_hash(), "seed {seed}: heights");
             answered += counted.counts().1;
@@ -755,4 +757,19 @@ fn an_opened_door_joins_two_regions() {
     assert!(path(&grid, (1, 1), (68, 1)).is_some());
     rebake(&jobs, &mut grid, &shut, door).unwrap();
     assert!(!grid.regions().same_region(left, right));
+}
+
+#[test]
+fn a_closed_step_over_a_tile_border_parts_two_regions() {
+    // Cells of 2 m, so a thin wall between two centres leaves both cells open. The border of
+    // the first two tiles is at 64 m.
+    let thin = (63.99, 64.01);
+    let along_x = Fake::floor().block([thin.0, 0.0, -1.0], [thin.1, 3.0, 9.0]);
+    let along_z = Fake::floor().block([-1.0, 0.0, thin.0], [9.0, 3.0, thin.1]);
+    for (wall, (wide, deep)) in [(along_x, (80.0, 8.0)), (along_z, (8.0, 80.0))] {
+        let bounds = Aabb::new(Vec3::new(0.0, -1.0, 0.0), Vec3::new(wide, 5.0, deep));
+        let grid = baked(&wall, &BakeSettings::new(bounds, 2.0));
+        assert!(grid.costs().iter().all(|&c| c == 1));
+        assert_eq!(grid.regions().count(), 2, "{wide} by {deep}");
+    }
 }
