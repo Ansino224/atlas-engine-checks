@@ -18,3 +18,17 @@ fn a_document_without_a_target_folder_is_refused() {
         .contains("target_directory"));
     assert!(parse("not json", "/r").is_err());
 }
+
+/// 2026-12-19: a test of `atlas-runtime` was green with the crate's own features and red with the
+/// ones the workspace turns on (`debug-overlay`, from the Studio).
+#[test]
+fn the_features_are_the_ones_the_whole_workspace_turns_on() {
+    use crate::metadata::{load_features, parse_features};
+    let text = "a v0.1.0 (C:\\x (1)\\a)|default,window\nb v0.1.0 (C:\\x\\b)|\n";
+    assert_eq!(parse_features(text), ["a/default", "a/window"]);
+    let real = load_features(&crate::test_support::real_repo()).unwrap();
+    assert!(
+        real.contains(&"atlas-runtime/debug-overlay".to_string()),
+        "{real:?}"
+    );
+}

@@ -281,8 +281,9 @@ impl DrawTable {
         self.texture_ids
             .retain(|name, id| library.texture(name).is_some() || textures.remove(*id).is_none());
         let materials = &mut self.materials;
-        self.material_ids
-            .retain(|name, id| library.material_textures(name).is_some() || materials.remove(*id).is_none());
+        self.material_ids.retain(|name, id| {
+            library.material_textures(name).is_some() || materials.remove(*id).is_none()
+        });
     }
 
     /// Forgets the shapes, textures and materials no part of `parts` uses (the textures of a

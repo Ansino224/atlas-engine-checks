@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::lock::{acquire, acquire_as, now_secs, state, Config, Owner, State};
 use crate::lock_permits::{
-    base_of, count_path, find_token, parse_count, permit_count, permit_path, write_count,
+    base_of, count_path, find_token, parse_count, permit_count, permit_path, write_count, Presence,
 };
 use crate::lock_queue::{seats, yield_turn, Priority, Seat, Waiter};
 use crate::locked::{holder_env, status_report};
@@ -414,4 +414,23 @@ fn a_waiting_request_holds_no_permit() {
 fn the_default_wait_is_one_hour() {
     let cfg = Config::from_env(&|_| None).unwrap();
     assert_eq!(cfg.wait, Duration::from_hours(1));
+}
+
+/// The owner says where they are (`atlas-ci lock --owner away|here`); nothing guesses it. Two
+/// builds at once finish 1.7 times the work of one after another, a third adds nothing
+/// (measured 2026-12-19).
+#[test]
+fn the_owner_switch_gives_two_permits_away_and_one_here() {
+    let fixture = Fixture::new();
+    let base = fixture.root().join("lock");
+    for (word, count) in [("away", 2), ("here", 1)] {
+        let presence = Presence::parse(word).unwrap();
+        presence.write(&base).unwrap();
+        assert_eq!(permit_count(&base, None), count, "{word}");
+        assert_eq!(presence.permits(), count);
+    }
+    for bad in ["", "Away", "2", "home"] {
+        let message = Presence::parse(bad).unwrap_err();
+        assert!(message.contains("away or here"), "{message}");
+    }
 }

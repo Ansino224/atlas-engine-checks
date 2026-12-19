@@ -12,8 +12,9 @@
 //! - `--notes DIR` holds, for a branch `agent/x`, the Lead notes `agent-x.toml` (the input of
 //!   `scripts/record.py`) and the merge message `agent-x.txt` (one line).
 //! - A branch is taken only with a green T1 of its head (a passed, complete `t1` row of the
-//!   history of the worktree that has it checked out, for its commit or its tree);
-//!   `--skip-t1-check` takes it anyway.
+//!   history of the worktree that has it checked out, for its commit or its tree), or with a green
+//!   handoff (`scripts/ci.sh --handoff`, WF-18) when its package is small and it touches no
+//!   critical-logic crate and no never-batch file; `--skip-t1-check` takes it anyway.
 //!
 //! The outcome of every train is appended to `target/ci/train.jsonl`.
 
@@ -26,8 +27,12 @@ use atlas_mcp::Json;
 use crate::console::say;
 use crate::repo::Repo;
 use crate::report::Report;
-use crate::select::Workspace;
-use crate::train::{plan_groups, run_group, Candidate, GroupResult, Host, Probe, Verdict};
+use crate::select::{RootNarrow, Workspace};
+use crate::tier::Tier;
+use crate::train::{
+    handoff_refusal, plan_groups, run_group, size_of, taken_on, tier_of, Candidate, GroupResult,
+    Host, Probe, Verdict, ROOT_CARGO_FILES,
+};
 
 /// Where the tool under test is built (not `target/ci-tool`, which may be the running program).
 const TOOL_DIR: &str = "target/ci-train"; // fixed: the train's own build of atlas-ci
@@ -110,14 +115,47 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// The packages a branch's change of the root `Cargo.toml` and `Cargo.lock` touches, as the T1
+/// selection places it ([`crate::narrow`]); `None` when it changes neither.
+fn root_change(root: &Path, base: &str, branch: &str, changed: &[String]) -> Option<RootNarrow> {
+    if !changed
+        .iter()
+        .any(|p| ROOT_CARGO_FILES.contains(&p.as_str()))
+    {
+        return None;
+    }
+    let compare = || {
+        let from = git(root, &["merge-base", base, branch])?;
+        let show = |rev: &str, file: &str| git(root, &["show", &format!("{rev}:{file}")]);
+        let from = from.trim();
+        crate::narrow::narrow(
+            &show(from, "Cargo.lock")?,
+            &show(branch, "Cargo.lock")?,
+            &show(from, "Cargo.toml")?,
+            &show(branch, "Cargo.toml")?,
+        )
+    };
+    Some(compare())
+}
+
+/// The steps above T0 that compare the generated references with the code.
+const REGISTRY_STEPS: [&str; 2] = ["error registry", "settings reference"]; // fixed: the steps of `atlas-explain`
+
+/// True for a step that reads the generated files. Only the head of a train has them written
+/// again, so a probe at an earlier merge writes them first; without that every merge commit would
+/// be red and the first branch blamed.
+pub fn reads_generated(step: &str) -> bool {
+    tier_of(step) == Tier::T0 || REGISTRY_STEPS.contains(&step)
+}
+
 /// The file stem of a branch's notes: `agent/x` is `agent-x`.
 pub fn notes_stem(branch: &str) -> String {
     branch.replace(['/', '\\'], "-")
 }
 
-/// A passed, complete T1 row of `history` (JSON lines) for the commit `head` (full hash) or the
-/// tree `tree`: its commit, or `None`.
-pub fn t1_evidence(history: &str, head: &str, tree: &str) -> Option<String> {
+/// A passed, complete row of `history` (JSON lines) of the tier `tier` (`t1`, `handoff`) for the
+/// commit `head` (full hash) or the tree `tree`: its commit, or `None`.
+pub fn evidence(history: &str, tier: &str, head: &str, tree: &str) -> Option<String> {
     history.lines().rev().find_map(|line| {
         let row = atlas_mcp::parse(line).ok()?;
         let word = |key: &str| match row.get(key) {
@@ -128,7 +166,7 @@ pub fn t1_evidence(history: &str, head: &str, tree: &str) -> Option<String> {
         let commit = word("commit");
         let ours = (!commit.is_empty() && head.starts_with(&commit) && !flag("dirty"))
             || (!tree.is_empty() && word("tree") == tree);
-        (word("tier") == "t1" && flag("passed") && !flag("partial") && ours).then_some(commit)
+        (word("tier") == tier && flag("passed") && !flag("partial") && ours).then_some(commit)
     })
 }
 
@@ -153,7 +191,8 @@ fn worktrees(root: &Path) -> Vec<(String, PathBuf)> {
 struct Entry {
     candidate: Candidate,
     head: String,
-    t1: Option<String>,
+    /// What it is taken on ([`taken_on`]), or why it is left out.
+    taken: Result<String, String>,
     notes: Option<(PathBuf, String)>,
 }
 
@@ -163,6 +202,7 @@ fn gather(repo: &Repo, args: &TrainArgs) -> Result<Vec<Entry>, String> {
     let ws = Workspace::from_packages(&metadata.packages);
     let extras = crate::inputs::load(repo)?;
     let trees = worktrees(root);
+    let packages = std::fs::read_to_string(repo.path("docs/packages.toml")).unwrap_or_default();
     let mut entries = Vec::new();
     for branch in &args.branches {
         let head = git(root, &["rev-parse", "--verify", branch])?
@@ -176,22 +216,35 @@ fn gather(repo: &Repo, args: &TrainArgs) -> Result<Vec<Entry>, String> {
             .lines()
             .map(str::to_string)
             .collect();
-        let t1 = trees
-            .iter()
-            .filter(|(b, _)| b == branch)
-            .find_map(|(_, dir)| {
-                let history = std::fs::read_to_string(dir.join("target/ci/history.jsonl")).ok()?;
-                t1_evidence(&history, &head, &tree)
-            });
+        let passed = |tier: &str| {
+            trees
+                .iter()
+                .filter(|(b, _)| b == branch)
+                .find_map(|(_, dir)| {
+                    let history =
+                        std::fs::read_to_string(dir.join("target/ci/history.jsonl")).ok()?;
+                    evidence(&history, tier, &head, &tree)
+                })
+        };
         let notes = args.notes.as_ref().and_then(|dir| {
             let stem = notes_stem(branch);
             let message = std::fs::read_to_string(dir.join(format!("{stem}.txt"))).ok()?;
             Some((dir.join(format!("{stem}.toml")), message.trim().to_string()))
         });
+        let named = notes
+            .as_ref()
+            .and_then(|(toml, _)| std::fs::read_to_string(toml).ok());
+        let size = size_of(branch, named.as_deref(), &packages);
+        let taken = taken_on(
+            passed("t1").as_deref(),
+            passed(crate::run::HANDOFF).as_deref(),
+            handoff_refusal(&changed, size.as_deref(), &ws).as_deref(),
+        );
+        let root_change = root_change(root, &args.base, branch, &changed);
         entries.push(Entry {
-            candidate: Candidate::new(branch, changed, &ws, &extras),
+            candidate: Candidate::with_root(branch, changed, &ws, &extras, root_change.as_ref()),
             head,
-            t1,
+            taken,
             notes,
         });
     }
@@ -209,9 +262,7 @@ fn plan_lines(entries: &[Entry], args: &TrainArgs, out: &mut Vec<String>) -> Vec
             Some(names) if names.is_empty() => "no package (T0 only)".to_string(),
             Some(names) => format!("{} packages: {}", names.len(), names.join(", ")),
         };
-        let t1 =
-            e.t1.as_ref()
-                .map_or_else(|| "none found".to_string(), |c| format!("passed at {c}"));
+        let taken = e.taken.as_ref().map_or("no green check", String::as_str);
         let notes =
             e.notes.as_ref().map_or(
                 "missing",
@@ -224,7 +275,7 @@ fn plan_lines(entries: &[Entry], args: &TrainArgs, out: &mut Vec<String>) -> Vec
                 },
             );
         out.push(format!(
-            "  {} {}: {} files; reaches {reach}; T1 {t1}; notes {notes}",
+            "  {} {}: {} files; reaches {reach}; {taken}; notes {notes}",
             c.branch,
             e.head.get(..8).unwrap_or(&e.head),
             c.changed.len()
@@ -234,8 +285,8 @@ fn plan_lines(entries: &[Entry], args: &TrainArgs, out: &mut Vec<String>) -> Vec
         }
         let refuse = if c.changed.is_empty() {
             Some("no change against the base".to_string())
-        } else if e.t1.is_none() && !args.skip_t1_check {
-            Some("no green T1 of its head (--skip-t1-check takes it anyway)".to_string())
+        } else if let (Err(why), false) = (&e.taken, args.skip_t1_check) {
+            Some(format!("{why} (--skip-t1-check takes it anyway)"))
         } else if !args.dry_run && notes != "found" {
             Some("no notes (--notes DIR with <branch>.toml and <branch>.txt)".to_string())
         } else {
@@ -276,7 +327,7 @@ pub fn run(repo: &Repo, rest: &[String]) -> Result<Report, String> {
     }
     let mut report = Report::new();
     if args.dry_run {
-        lines.push("each train: merge every branch with scripts/merge.py --train onto train/<stamp>, regenerate, one T2; green: main fast-forwards to it (no push)".to_string());
+        lines.push("each train: merge every branch with scripts/merge.py --train onto train/<stamp>, regenerate, the dry check (T0 and every clippy leg), one T2; green: main fast-forwards to it (no push)".to_string());
         lines.push("red: suspects from the failing test's package, the failed step probed on the merge commits, the culprit dropped, one T2 for the rest".to_string());
         lines.push("dry run: nothing merged".to_string());
         for line in lines {
@@ -335,6 +386,8 @@ pub struct RealHost {
     runs: usize,
     /// The last merge commit before `regenerate` amended it, and after.
     amended: Option<(String, String)>,
+    /// The crates the last T2 tested first; a probe of that step tests the same.
+    first: Vec<String>,
 }
 
 impl RealHost {
@@ -359,11 +412,67 @@ impl RealHost {
             tool: root.join(TOOL_DIR).join("debug").join(exe),
             runs: 0,
             amended: None,
+            first: Vec::new(),
         }
+    }
+
+    /// A host on a test repository, with no notes.
+    #[cfg(test)]
+    pub(crate) fn for_tests(root: &Path) -> Self {
+        let args = TrainArgs {
+            base: "main".to_string(),
+            jobs: DEFAULT_JOBS.to_string(),
+            ..TrainArgs::default()
+        };
+        Self::new(root, &args, &[])
     }
 
     fn git(&self, args: &[&str]) -> Result<String, String> {
         git(&self.root, args)
+    }
+
+    /// The files that differ from the commit checked out: their two status letters and path.
+    pub(crate) fn edited(&self) -> Result<Vec<(String, String)>, String> {
+        let listed = self.git(&["-c", "core.quotePath=off", "status", "--porcelain", "-uall"])?;
+        Ok(listed
+            .lines()
+            .filter_map(|line| Some((line.get(..2)?.to_string(), line.get(3..)?.to_string())))
+            .collect())
+    }
+
+    /// Undoes what was written since `before`, and only that: another program may have left a file
+    /// in the main checkout while the train ran.
+    pub(crate) fn put_back(&self, before: &[(String, String)]) -> Result<(), String> {
+        for (status, path) in self.edited()? {
+            if before.iter().any(|(_, old)| *old == path) {
+                continue;
+            }
+            if status == "??" {
+                let file = self.root.join(&path);
+                std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+            } else {
+                self.git(&["checkout", "-q", "HEAD", "--", &path])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes the docs views again from the tree that is checked out.
+    fn write_views(&self) -> Result<(), String> {
+        for view in ["all", "index"] {
+            let mut command = crate::quiet::command(crate::steps::PYTHON);
+            command
+                .args(["-I", "scripts/views.py", view])
+                .current_dir(&self.root);
+            Self::must(command, &format!("views.py {view}"))?;
+        }
+        Ok(())
+    }
+
+    /// Writes the references and pages of `atlas-explain` again.
+    fn write_references(&self) -> Result<(), String> {
+        let tool = self.tool.display().to_string();
+        Self::must(self.shared(&tool, &["regen".to_string()]), "atlas-ci regen")
     }
 
     /// A command at the train's share of the machine (`res.py`: below-normal priority).
@@ -460,6 +569,10 @@ impl RealHost {
             ("test".to_string(), text(&|b| b.test.clone())),
             ("cause".to_string(), text(&|b| b.cause.word().to_string())),
             (
+                "dry_checks".to_string(),
+                Json::Int(i64::try_from(result.dry_checks).unwrap_or(0)),
+            ),
+            (
                 "gates".to_string(),
                 Json::Int(i64::try_from(result.gates).unwrap_or(0)),
             ),
@@ -515,15 +628,8 @@ impl Host for RealHost {
 
     fn regenerate(&mut self) -> Result<(), String> {
         self.build_tool()?;
-        let tool = self.tool.display().to_string();
-        Self::must(self.shared(&tool, &["regen".to_string()]), "atlas-ci regen")?;
-        for view in ["all", "index"] {
-            let mut command = crate::quiet::command(crate::steps::PYTHON);
-            command
-                .args(["-I", "scripts/views.py", view])
-                .current_dir(&self.root);
-            Self::must(command, &format!("views.py {view}"))?;
-        }
+        self.write_references()?;
+        self.write_views()?;
         let mut fmt = crate::quiet::command("cargo");
         fmt.args(["fmt", "--all"]).current_dir(&self.root);
         Self::must(fmt, "cargo fmt")?;
@@ -543,11 +649,24 @@ impl Host for RealHost {
         Ok(())
     }
 
-    fn gate(&mut self, branches: &[String]) -> Result<Verdict, String> {
+    fn dry_check(&mut self, branches: &[String]) -> Result<Verdict, String> {
         Ok(self.ci_run(
-            &["--tier".to_string(), "t2".to_string()],
+            &[
+                "--tier".to_string(),
+                "t2".to_string(),
+                "--dry-check".to_string(),
+            ],
             &branches.join(","),
         ))
+    }
+
+    fn gate(&mut self, branches: &[String], first: &[String]) -> Result<Verdict, String> {
+        self.first = first.to_vec();
+        let mut args = vec!["--tier".to_string(), "t2".to_string()];
+        if !first.is_empty() {
+            args.extend(["--first".to_string(), first.join(",")]);
+        }
+        Ok(self.ci_run(&args, &branches.join(",")))
     }
 
     fn probe(&mut self, commit: &str, probe: &Probe) -> Result<Verdict, String> {
@@ -556,7 +675,7 @@ impl Host for RealHost {
             _ => commit.to_string(),
         };
         self.git(&["checkout", "-q", "--detach", &commit])?;
-        let args = [
+        let mut args = vec![
             "--tier".to_string(),
             probe.tier.name().to_string(),
             "--only".to_string(),
@@ -564,7 +683,21 @@ impl Host for RealHost {
             "--base".to_string(),
             probe.base.clone(),
         ];
+        if probe.step == crate::steps::FIRST_STEP {
+            args.extend(["--first".to_string(), self.first.join(",")]);
+        }
+        let generated = reads_generated(&probe.step);
+        let before = self.edited()?;
+        if generated {
+            if REGISTRY_STEPS.contains(&probe.step.as_str()) {
+                self.write_references()?;
+            }
+            self.write_views()?;
+        }
         let verdict = self.ci_run(&args, "");
+        if generated {
+            self.put_back(&before)?;
+        }
         self.git(&["checkout", "-q", &self.train])?;
         Ok(verdict)
     }

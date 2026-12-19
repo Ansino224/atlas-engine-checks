@@ -3,13 +3,14 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use crate::exec::{Cmd, Runner};
 use crate::retry::run_classified;
 use crate::test_support::Fixture;
 use crate::watch::{
-    cargo_args, crash_name, crash_note, find_debugger, finished, keep_newest, unfinished, Watch,
-    KEPT,
+    cargo_args, crash_name, crash_note, find_debugger, finished, keep_newest, limit, over,
+    unfinished, Times, Watch, FLOOR, KEPT,
 };
 
 /// Not a check: the program the tests below start. It ends with the code Windows gives a process
@@ -28,12 +29,52 @@ fn played_an_abort() {
     std::process::abort();
 }
 
+/// Not a check: a test that hangs (it ends by itself long after the watcher gave up on it).
+#[test]
+#[ignore = "sleeps ten minutes; the watch tests start it and kill it"]
+fn played_a_hang() {
+    std::thread::sleep(Duration::from_mins(10));
+}
+
+/// Not a check: what a step of `atlas-ci run` starts, from a process of normal priority.
+#[cfg(windows)]
+#[test]
+#[ignore = "prints the priority of a step's child; a watch test starts it at normal priority"]
+fn played_a_step() {
+    let dir = Fixture::new();
+    let repo = dir.repo();
+    let ask = Cmd::new(
+        "priority",
+        "powershell",
+        &[
+            "-NoProfile",
+            "-Command",
+            "(Get-Process -Id $PID).PriorityClass",
+        ],
+    );
+    println!(
+        "child: {}",
+        Runner::new(&repo).capture(&ask).unwrap().trim()
+    );
+}
+
 /// Runs this binary for the tests `args` select under the watcher; its exit code and output.
 fn watched(crashes: &Path, debugger: Option<PathBuf>, args: &[&str]) -> (i32, String) {
+    watched_within(crashes, debugger, args, FLOOR)
+}
+
+/// [`watched`] with another shortest time limit.
+fn watched_within(
+    crashes: &Path,
+    debugger: Option<PathBuf>,
+    args: &[&str],
+    floor: Duration,
+) -> (i32, String) {
     let mut out = Vec::new();
     let watch = Watch {
         crashes: crashes.to_path_buf(),
         debugger,
+        floor,
     };
     let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
     let code = watch
@@ -253,4 +294,162 @@ fn a_failed_binary_is_named_after_its_output() {
     let (code, out) = watched(&crashes, None, &["--list"]);
     assert_eq!(code, 0);
     assert!(!out.contains(crate::watch::FAILED_BINARY), "{out}");
+}
+
+/// WF-19: a hung test held a T2 and its permit until somebody looked. The watcher ends the
+/// program, names it and the tests it did not finish, and the step fails with that line.
+#[test]
+fn a_test_program_past_its_limit_is_killed_and_named() {
+    let dir = Fixture::new();
+    let crashes = dir.root().join("crashes");
+    let (code, out) = watched_within(
+        &crashes,
+        None,
+        &["--ignored", "--exact", "watch_tests::played_a_hang"],
+        Duration::from_secs(2),
+    );
+    assert_eq!(code, 1, "{out}");
+    let me = std::env::current_exe().unwrap();
+    let name = me.file_name().unwrap().to_string_lossy().into_owned();
+    let line = crash_note(&out).expect("one line says what happened");
+    assert!(
+        line.starts_with(&format!("killed: {name} timed out after ")),
+        "{line}"
+    );
+    assert!(line.contains("watch_tests::played_a_hang"), "{line}");
+    assert!(out.contains(crate::watch::FAILED_BINARY), "{out}");
+    assert!(folders(&crashes).is_empty(), "no crash to keep");
+    assert_eq!(
+        Times::beside(&crashes).slowest(&me, &["--ignored".to_string()]),
+        None,
+        "only a pass is recorded"
+    );
+    // The step carries the line, and the train reads it as a time budget, not a change's fault.
+    let verdict = crate::train::Verdict {
+        note: format!("failed: tests ({line})"),
+        step: "tests (f64)".to_string(),
+        ..crate::train::Verdict::default()
+    };
+    assert_eq!(verdict.cause(), crate::train::Cause::Budget);
+}
+
+#[test]
+fn a_program_with_no_history_gets_the_floor() {
+    let minutes = Duration::from_mins;
+    assert_eq!(FLOOR, minutes(10));
+    assert_eq!(limit(None, FLOOR), minutes(10));
+    assert_eq!(limit(Some(Duration::from_secs(28)), FLOOR), minutes(10));
+    assert_eq!(limit(Some(minutes(21)), FLOOR), minutes(84), "four times");
+}
+
+/// The limit may never end an honest slow run: past it, a program that still reports tests goes
+/// on, and only one that said nothing for the whole floor is ended.
+#[test]
+fn a_slow_program_that_still_reports_is_not_ended() {
+    let (long, short) = (Duration::from_mins(30), Duration::from_mins(1));
+    let at_limit = Duration::from_mins(10);
+    assert!(
+        !over(long, short, at_limit, FLOOR),
+        "a test ended a minute ago"
+    );
+    assert!(over(long, FLOOR, at_limit, FLOOR));
+    assert!(!over(short, short, at_limit, FLOOR));
+    assert!(
+        !over(FLOOR, FLOOR, Duration::from_mins(84), FLOOR),
+        "its history allows more"
+    );
+}
+
+#[test]
+fn the_slowest_pass_of_a_program_is_kept_whatever_its_hash() {
+    let dir = Fixture::new();
+    let times = Times::beside(&dir.root().join("crashes"));
+    let build = |hash: &str| PathBuf::from(format!("C:/t/deps/atlas_x-{hash}.exe"));
+    let (one, two) = (build("0123456789abcdef"), build("fedcba9876543210"));
+    assert_eq!(times.slowest(&one, &[]), None);
+    for (seconds, kept) in [(30, 30), (90, 90), (40, 90)] {
+        times.passed(&one, &[], Duration::from_secs(seconds));
+        assert_eq!(times.slowest(&two, &[]), Some(Duration::from_secs(kept)));
+    }
+    // The ignored tests of a program are another run: the nested builds of atlas-cli take
+    // minutes, its plain tests seconds.
+    assert_eq!(times.slowest(&one, &["--ignored".to_string()]), None);
+    // A pass seen by the watcher is recorded.
+    let (code, _) = watched(&dir.root().join("crashes"), None, &["--list"]);
+    assert_eq!(code, 0);
+    let me = std::env::current_exe().unwrap();
+    assert!(times.slowest(&me, &[]).is_some());
+}
+
+/// The nested builds say nothing for as long as cargo compiles, 1 256 s on a loaded machine.
+#[test]
+fn the_nested_builds_get_a_longer_floor() {
+    let step = crate::steps::STEPS
+        .iter()
+        .find(|s| s.name == crate::steps::NATIVE_STEP)
+        .unwrap();
+    let crate::plan::Action::Build(commands) = step.action else {
+        panic!("a build step");
+    };
+    let plan = crate::plan::Plan {
+        tier: crate::tier::Tier::T2,
+        scope: crate::plan::Scope::Full,
+        target_dir: PathBuf::from("/t"),
+        base: None,
+        windows: false,
+        hosted_ci: false,
+        features: Vec::new(),
+        first: Vec::new(),
+    };
+    let env = commands(&plan)[0].env.clone();
+    assert_eq!(
+        env,
+        [(crate::watch::FLOOR_VAR.to_string(), "60".to_string())]
+    );
+    assert_eq!(crate::watch::floor(Some("60")), Duration::from_hours(1));
+    for other in [None, Some(""), Some("x"), Some("3")] {
+        assert_eq!(
+            crate::watch::floor(other),
+            FLOOR,
+            "never shorter: {other:?}"
+        );
+    }
+}
+
+/// WF-19: a test program ran at normal priority and starved every build below it (2026-12-19).
+/// What a step starts is below normal even when `atlas-ci` itself is not.
+#[cfg(windows)]
+#[test]
+fn a_child_of_a_step_runs_below_normal() {
+    use std::os::windows::process::CommandExt;
+    const NORMAL_PRIORITY_CLASS: u32 = 0x0000_0020;
+    let output = crate::quiet::command(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "--nocapture",
+            "watch_tests::played_a_step",
+        ])
+        .env_remove("ATLAS_LOW")
+        .creation_flags(crate::quiet::flags_with_priority(
+            NORMAL_PRIORITY_CLASS,
+            crate::quiet::this_process_on_terminal(),
+        ))
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(text.contains("child: BelowNormal"), "{text}");
+}
+
+#[test]
+fn only_the_named_packages_run_when_a_step_names_them() {
+    use crate::watch::left_alone;
+    assert!(!left_alone(None, Some("x")));
+    assert!(!left_alone(Some("x,y"), Some("y")));
+    assert!(left_alone(Some("x,y"), Some("z")));
+    assert!(left_alone(Some("xy"), Some("x")));
+    assert!(
+        !left_alone(Some("x"), None),
+        "a program of unknown package runs"
+    );
 }

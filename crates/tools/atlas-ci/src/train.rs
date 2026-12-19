@@ -8,11 +8,15 @@
 //!
 //! 1. **Plan** ([`plan_groups`]): branches are taken in the order given, at most four to a train; a
 //!    branch whose change reaches every build or the gate itself ([`never_batch_reason`]: the root
-//!    manifest or lock, `.cargo`, the toolchain, the CI tool, a base crate) runs alone.
-//! 2. **Gate**: the train merges each branch (one merge commit each, first parent the train),
-//!    regenerates the generated files, and runs one T2 on its head. Green lands it: `main` moves
-//!    to the train by a fast-forward. Nothing is pushed.
-//! 3. **Blame** ([`run_group`]): on red, the failed step's verdict gives the cause class
+//!    manifest or lock, `.cargo`, the toolchain, the CI tool, a base crate) runs alone. A root
+//!    manifest or lock change that [`crate::narrow`] places on packages shares a train
+//!    ([`Candidate::with_root`]).
+//! 2. **Dry check** (WF-16, 2026-12-19): the train merges each branch (one merge commit each,
+//!    first parent the train), regenerates the generated files, and runs the T0 checks and every
+//!    clippy leg on its head. A red dry check starts no T2 and is blamed like a red T2.
+//! 3. **Gate**: one T2 on the same head. Green lands it: `main` moves to the train by a
+//!    fast-forward. Nothing is pushed.
+//! 4. **Blame** ([`run_group`]): on red, the failed step's verdict gives the cause class
 //!    ([`Verdict::cause`]). Only a `real` failure is bisected: an `unstable` one reruns the step
 //!    once at the head (green there: a flake, nobody is blamed and nothing lands, red stays red;
 //!    red again: real), `tooling` and `budget` stop with the class. The suspects are the branches
@@ -23,7 +27,7 @@
 //!
 //! The line `culprit: <branch>, step <step>, test <test>, cause <class>` is printed and recorded.
 
-use crate::select::{is_ci_package, ExtraInput, Selection, Workspace};
+use crate::select::{is_ci_package, ExtraInput, RootNarrow, Selection, Workspace};
 use crate::tier::Tier;
 
 /// The most branches in one train (the research's estimate: four saves most of the T2 time, eight
@@ -42,6 +46,9 @@ const NEVER_BATCH_PATHS: [&str; 5] = [
     ".github/",
 ]; // fixed: the build configuration of every package
 
+/// The root files a placed change of which shares a train ([`Candidate::with_root`]).
+pub const ROOT_CARGO_FILES: [&str; 2] = ["Cargo.toml", "Cargo.lock"]; // fixed: the files `narrow` compares
+
 /// One branch that asks to merge.
 #[derive(Debug, Clone)]
 pub struct Candidate {
@@ -58,8 +65,28 @@ pub struct Candidate {
 impl Candidate {
     /// The candidate for `changed` paths in `ws`.
     pub fn new(branch: &str, changed: Vec<String>, ws: &Workspace, extras: &[ExtraInput]) -> Self {
-        let selection = crate::select::select(&changed, ws, extras, &[]);
-        let never_batch = never_batch_reason(&changed, ws);
+        Self::with_root(branch, changed, ws, extras, None)
+    }
+
+    /// [`Candidate::new`] with the packages its change of the root `Cargo.toml` and `Cargo.lock`
+    /// touches ([`crate::narrow`]). Placed on packages, that change shares a train: it has
+    /// suspects like any other, and the dry check builds the merged lock (`--locked`) before the
+    /// T2. One that cannot be placed (a profile, a lint table) still runs alone.
+    pub fn with_root(
+        branch: &str,
+        changed: Vec<String>,
+        ws: &Workspace,
+        extras: &[ExtraInput],
+        root: Option<&RootNarrow>,
+    ) -> Self {
+        let selection = crate::select::select_with(&changed, ws, extras, &[], root);
+        let placed = matches!(root, Some(Ok(_)));
+        let alone: Vec<String> = changed
+            .iter()
+            .filter(|path| !(placed && ROOT_CARGO_FILES.contains(&path.as_str())))
+            .cloned()
+            .collect();
+        let never_batch = never_batch_reason(&alone, ws);
         Self {
             branch: branch.to_string(),
             changed,
@@ -98,6 +125,114 @@ pub fn never_batch_reason(changed: &[String], ws: &Workspace) -> Option<String> 
             None
         }
     })
+}
+
+/// Crates where a wrong line loses data or breaks determinism or a format: a package that touches
+/// one runs its own T1 and mutation (the list of the worker brief, section 5).
+pub const CRITICAL_CRATES: [&str; 10] = [
+    "atlas-math",
+    "atlas-replay",
+    "atlas-wire",
+    "atlas-format",
+    "atlas-history",
+    "atlas-command",
+    "atlas-project",
+    "atlas-vm",
+    "atlas-ecs",
+    "atlas-sim",
+]; // fixed: docs/plans/worker-brief.md section 5, compared by a test
+
+/// The size of the packages that may leave their T1 to the train.
+pub const HANDOFF_SIZE: &str = "S"; // fixed: WF-18, owner 2026-12-19
+
+/// Why a change of a package of `size` may not leave its T1 to the train (WF-18): a size that is
+/// not [`HANDOFF_SIZE`] or unknown, a never-batch file (the root manifest and lock too, whatever
+/// they place), a crate of [`CRITICAL_CRATES`].
+pub fn handoff_refusal(changed: &[String], size: Option<&str>, ws: &Workspace) -> Option<String> {
+    if size != Some(HANDOFF_SIZE) {
+        return Some(format!(
+            "only a package of size {HANDOFF_SIZE} may, and this one is of size {}",
+            size.unwrap_or("unknown")
+        ));
+    }
+    never_batch_reason(changed, ws).or_else(|| {
+        changed.iter().find_map(|path| {
+            let name = &ws.package_of(path)?.name;
+            CRITICAL_CRATES
+                .contains(&name.as_str())
+                .then(|| format!("{path} changed ({name} is a critical-logic crate)"))
+        })
+    })
+}
+
+/// What a branch is taken on: its green T1, or a green handoff nothing refuses.
+///
+/// # Errors
+/// Why it is left out.
+pub fn taken_on(
+    t1: Option<&str>,
+    handoff: Option<&str>,
+    refusal: Option<&str>,
+) -> Result<String, String> {
+    match (t1, handoff, refusal) {
+        (Some(commit), _, _) => Ok(format!("T1 passed at {commit}")),
+        (None, Some(commit), None) => Ok(format!("handoff passed at {commit}")),
+        (None, Some(_), Some(why)) => Err(format!("its handoff needs a T1: {why}")),
+        (None, None, _) => Err("no green T1 or handoff of its head".to_string()),
+    }
+}
+
+/// The `[[package]]` tables of a TOML text: the id and the size of each.
+fn package_rows(text: &str) -> Vec<(String, String)> {
+    let mut rows = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') && line.ends_with(']') {
+            inside = line == "[[package]]";
+            if inside {
+                rows.push((String::new(), String::new()));
+            }
+            continue;
+        }
+        let value = |key: &str| {
+            let rest = line.strip_prefix(key)?.trim_start().strip_prefix('=')?;
+            let rest = rest.trim_start().strip_prefix('"')?;
+            Some(rest.split('"').next().unwrap_or_default().to_string())
+        };
+        if let Some(row) = rows.last_mut().filter(|_| inside) {
+            if let Some(id) = value("id") {
+                row.0 = id;
+            } else if let Some(size) = value("size") {
+                row.1 = size;
+            }
+        }
+    }
+    rows
+}
+
+/// The size of the packages a branch finishes: the ones its `notes` name, or the one called like
+/// the branch (`agent/wf-15` is `WF-15`), as `docs/packages.toml` (`packages`) says. Of several,
+/// the first that is not [`HANDOFF_SIZE`]; `None` when one of them has no row or no size.
+pub fn size_of(branch: &str, notes: Option<&str>, packages: &str) -> Option<String> {
+    let mut ids: Vec<String> = package_rows(notes.unwrap_or_default())
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect();
+    if ids.is_empty() {
+        ids.push(branch.rsplit('/').next().unwrap_or(branch).to_string());
+    }
+    let rows = package_rows(packages);
+    let sizes: Vec<String> = ids
+        .iter()
+        .map(|id| {
+            rows.iter()
+                .find(|(row, size)| row.eq_ignore_ascii_case(id) && !size.is_empty())
+                .map(|(_, size)| size.clone())
+        })
+        .collect::<Option<_>>()?;
+    let other = sizes.iter().find(|s| *s != HANDOFF_SIZE);
+    other.or(sizes.first()).cloned()
 }
 
 /// The trains of the candidates, in order: the batchable ones in groups of at most
@@ -322,6 +457,8 @@ pub struct GroupResult {
     pub suspects: Vec<String>,
     /// What happened, line by line.
     pub lines: Vec<String>,
+    /// Dry checks (T0 and the clippy legs on the merged batch).
+    pub dry_checks: usize,
     /// Full T2 runs.
     pub gates: usize,
     /// Step runs (probes and the rerun of an unstable step).
@@ -345,11 +482,17 @@ pub trait Host {
     /// # Errors
     /// A tool failure.
     fn regenerate(&mut self) -> Result<(), String>;
-    /// One T2 on the train's head, naming `branches` in its history row.
+    /// The T0 checks and every clippy leg on the train's head.
     ///
     /// # Errors
     /// The run could not start or left no report.
-    fn gate(&mut self, branches: &[String]) -> Result<Verdict, String>;
+    fn dry_check(&mut self, branches: &[String]) -> Result<Verdict, String>;
+    /// One T2 on the train's head, naming `branches` in its history row and testing the crates
+    /// `first` before the others.
+    ///
+    /// # Errors
+    /// The run could not start or left no report.
+    fn gate(&mut self, branches: &[String], first: &[String]) -> Result<Verdict, String>;
     /// Runs one step at `commit`.
     ///
     /// # Errors
@@ -407,15 +550,15 @@ pub fn find_culprit(
     Ok((hi, probes))
 }
 
-/// Merges `group` into a fresh train and gates it once; on red, names the culprit, drops it and
-/// gates the rest once more. Lands every green train; never pushes.
+/// Merges `group` into a fresh train, dry-checks it and gates it once; on red (of either), names
+/// the culprit, drops it and does the same once more for the rest. Lands every green train; never pushes.
 ///
 /// # Errors
 /// A host failure (a merge conflict, a run that could not start).
 pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResult, String> {
     let mut result = GroupResult::default();
     let names: Vec<String> = group.iter().map(|c| c.branch.clone()).collect();
-    let (commits, verdict) = merge_and_gate(host, &names, &mut result)?;
+    let (commits, verdict) = merge_and_gate(host, group, &mut result)?;
     if verdict.passed {
         host.land()?;
         result.landed = names;
@@ -430,6 +573,12 @@ pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResul
         .first()
         .map(FailedTest::full_name)
         .unwrap_or_default();
+    if verdict.tests.len() > 1 {
+        let all: Vec<String> = verdict.tests.iter().map(FailedTest::full_name).collect();
+        result
+            .lines
+            .push(format!("failed tests: {}", all.join(", ")));
+    }
     let probe = Probe {
         step: verdict.step.clone(),
         tier: tier_of(&verdict.step),
@@ -478,11 +627,11 @@ pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResul
     };
     result.lines.push(blame_line(&blame));
     result.blame = Some(blame);
-    let rest: Vec<String> = names
+    let rest: Vec<&Candidate> = group
         .iter()
         .enumerate()
         .filter(|(i, _)| i + 1 != culprit)
-        .map(|(_, n)| n.clone())
+        .map(|(_, c)| *c)
         .collect();
     if rest.is_empty() {
         host.stop()?;
@@ -491,7 +640,7 @@ pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResul
     let (_, again) = merge_and_gate(host, &rest, &mut result)?;
     if again.passed {
         host.land()?;
-        result.landed = rest;
+        result.landed = rest.iter().map(|c| c.branch.clone()).collect();
         result
             .lines
             .push(format!("landed: {}", result.landed.join(", ")));
@@ -506,30 +655,55 @@ pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResul
     Ok(result)
 }
 
-/// Starts a train, merges `names` in order, regenerates and runs one T2.
+/// `<check> passed: <branches>` or `<check> failed: <branches> (step <step>: <note>)`.
+fn verdict_line(check: &str, names: &[String], verdict: &Verdict) -> String {
+    let names = names.join(", ");
+    if verdict.passed {
+        format!("{check} passed: {names}")
+    } else {
+        format!(
+            "{check} failed: {names} (step {}: {})",
+            verdict.step, verdict.note
+        )
+    }
+}
+
+/// The crates two or more branches of `group` change themselves, in name order.
+pub fn shared_crates(group: &[&Candidate]) -> Vec<String> {
+    let mut seen = std::collections::BTreeMap::<String, usize>::new();
+    for name in group.iter().filter_map(|c| c.selection.changed()).flatten() {
+        *seen.entry(name).or_default() += 1;
+    }
+    seen.into_iter()
+        .filter(|(_, branches)| *branches > 1)
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// Starts a train, merges `names` in order, regenerates, runs the dry check and, when that is
+/// green, one T2. The verdict is the one of the last check that ran.
 fn merge_and_gate(
     host: &mut dyn Host,
-    names: &[String],
+    group: &[&Candidate],
     result: &mut GroupResult,
 ) -> Result<(Vec<String>, Verdict), String> {
+    let names: Vec<String> = group.iter().map(|c| c.branch.clone()).collect();
+    let names = names.as_slice();
     host.start()?;
     let mut commits = Vec::new();
     for name in names {
         commits.push(host.merge(name)?);
     }
     host.regenerate()?;
+    result.dry_checks += 1;
+    let dry = host.dry_check(names)?;
+    result.lines.push(verdict_line("dry check", names, &dry));
+    if !dry.passed {
+        return Ok((commits, dry));
+    }
     result.gates += 1;
-    let verdict = host.gate(names)?;
-    result.lines.push(if verdict.passed {
-        format!("T2 passed: {}", names.join(", "))
-    } else {
-        format!(
-            "T2 failed: {} (step {}: {})",
-            names.join(", "),
-            verdict.step,
-            verdict.note
-        )
-    });
+    let verdict = host.gate(names, &shared_crates(group))?;
+    result.lines.push(verdict_line("T2", names, &verdict));
     Ok((commits, verdict))
 }
 

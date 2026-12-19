@@ -12,6 +12,11 @@
 //! inherits an error mode that silences every other crash too. A debugger attached to the one
 //! process needs no setting of the machine. Without a debugger the binary gets the default error
 //! mode, so Windows records the crashes it does record.
+//!
+//! A program that hangs is ended too (WF-19, 2026-12-19): past four times its slowest recorded
+//! pass ([`Times`], never less than [`FLOOR`]) and silent for at least the floor, it is killed
+//! with everything it started and the line `killed: <program> timed out after ...` names it and
+//! the tests it did not finish.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -19,6 +24,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
+use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use crate::console::say;
@@ -38,6 +44,31 @@ pub const FAILED_BINARY: &str = "atlas-ci watch-test: failed binary ";
 
 /// The first words of the line that reports a crash.
 const CRASHED: &str = "crashed: ";
+
+/// The first words of the line that reports a program ended at its time limit.
+const KILLED: &str = "killed: ";
+
+/// The shortest time limit of a test program, and how long it must say nothing to be ended.
+pub const FLOOR: Duration = Duration::from_mins(10); // fixed: WF-19, the limit may never end an honest slow run
+
+/// How many times its slowest pass a test program may take.
+const SLACK: u32 = 4; // fixed: WF-19; a loaded machine made runs 3 to 6 times longer, and the floor covers the short ones
+
+/// The variable a step sets to give its test programs a longer floor, in minutes.
+pub const FLOOR_VAR: &str = "ATLAS_CI_TEST_FLOOR_MINUTES"; // fixed: set by the nested native builds
+
+/// The variable a step sets to run only the test programs of these packages (comma-separated). The
+/// build keeps the features of the whole workspace, which `-p` would change.
+pub const ONLY_VAR: &str = "ATLAS_CI_TEST_ONLY"; // fixed: set by the step that tests crates first
+
+/// How often the watcher looks at the clock while the program says nothing.
+const TICK: Duration = Duration::from_millis(200); // fixed: nothing next to a limit of minutes
+
+/// How long the last output of an ended program is waited for.
+const LAST_WORDS: Duration = Duration::from_secs(1); // fixed: its pipe is closed, or held by a stranger
+
+/// How many unfinished tests the line names.
+const NAMED: usize = 5; // fixed: a hang is one test and the few beside it
 
 /// `0xC0000000`: the exit codes of a process ended by an error have these two bits.
 const ERROR_BITS: u32 = 0xC000_0000; // fixed: the severity of a Windows status
@@ -102,10 +133,114 @@ pub fn unfinished(listed: &str, stdout: &str) -> Vec<String> {
         .collect()
 }
 
-/// The crash a watched test run reported on its standard output.
+/// The crashes and the ends at the time limit a watched test run reported on its standard output,
+/// one program after another.
 #[must_use]
-pub fn crash_note(stdout: &str) -> Option<&str> {
-    stdout.lines().find(|line| line.starts_with(CRASHED))
+pub fn crash_note(stdout: &str) -> Option<String> {
+    let notes: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.starts_with(CRASHED) || line.starts_with(KILLED))
+        .collect();
+    (!notes.is_empty()).then(|| notes.join("; "))
+}
+
+/// The time limit of a program whose slowest recorded pass took `slowest`.
+#[must_use]
+pub fn limit(slowest: Option<Duration>, floor: Duration) -> Duration {
+    slowest.map_or(floor, |pass| pass.saturating_mul(SLACK).max(floor))
+}
+
+/// True when a program is to be ended: past its `limit`, and `silent` for the whole `floor` (one
+/// that still reports tests is slow, not hung).
+#[must_use]
+pub fn over(elapsed: Duration, silent: Duration, limit: Duration, floor: Duration) -> bool {
+    elapsed >= limit && silent >= floor
+}
+
+/// True when a step asked for the packages `only` and `package`, the one cargo names in
+/// `CARGO_PKG_NAME`, is another.
+#[must_use]
+pub fn left_alone(only: Option<&str>, package: Option<&str>) -> bool {
+    match (only, package) {
+        (Some(only), Some(package)) => !only.split(',').any(|name| name == package),
+        _ => false,
+    }
+}
+
+/// The floor a step asks for in [`FLOOR_VAR`]; never shorter than [`FLOOR`].
+#[must_use]
+pub fn floor(asked: Option<&str>) -> Duration {
+    asked
+        .and_then(|text| text.trim().parse().ok())
+        .map_or(FLOOR, |minutes| Duration::from_mins(minutes).max(FLOOR))
+}
+
+/// The slowest pass of each test program, one file of milliseconds per program in
+/// `target/ci/test-times/`.
+#[derive(Debug, Clone)]
+pub struct Times(PathBuf);
+
+impl Times {
+    /// The times kept beside the folder of the crashes.
+    #[must_use]
+    pub fn beside(crashes: &Path) -> Self {
+        Self(crashes.with_file_name("test-times"))
+    }
+
+    /// The file of a program: its name without cargo's hash (a feature or a flag changes the
+    /// hash), and its ignored tests apart from the others. Programs of one name (`integration`)
+    /// share the slowest time of all, which only makes the limit longer.
+    fn file(&self, binary: &Path, args: &[String]) -> PathBuf {
+        let stem = binary.file_stem().unwrap_or_default().to_string_lossy();
+        let name = crate::retry::without_hash(&stem);
+        let ignored = args.iter().any(|a| a == "--ignored");
+        self.0.join(format!(
+            "{name}{}.txt",
+            if ignored { ".ignored" } else { "" }
+        ))
+    }
+
+    /// The slowest recorded pass.
+    #[must_use]
+    pub fn slowest(&self, binary: &Path, args: &[String]) -> Option<Duration> {
+        let text = fs::read_to_string(self.file(binary, args)).ok()?;
+        text.trim().parse().ok().map(Duration::from_millis)
+    }
+
+    /// Records a pass when it is the slowest so far. A file that cannot be written is left out:
+    /// the floor holds without it.
+    pub fn passed(&self, binary: &Path, args: &[String], took: Duration) {
+        if self.slowest(binary, args).is_none_or(|old| took > old) {
+            let _ = fs::create_dir_all(&self.0);
+            let _ = fs::write(self.file(binary, args), format!("{}\n", took.as_millis()));
+        }
+    }
+}
+
+/// Ends `child` and, on Windows, every program it started (a nested cargo build outlives its
+/// test otherwise, and keeps its output open).
+fn end(child: &mut Child) {
+    if cfg!(windows) {
+        let _ = crate::quiet::command("taskkill")
+            .args(["/F", "/T", "/PID", &child.id().to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+}
+
+/// The tests of a run of `binary` with no verdict in `seen`.
+fn not_finished(binary: &Path, args: &[String], seen: &str) -> Vec<String> {
+    let listed = crate::quiet::command(binary)
+        .args(args)
+        .args(["--list", "--format", "terse"])
+        .stdin(Stdio::null())
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    unfinished(&listed, seen)
 }
 
 /// Removes all but the newest [`KEPT`] crashes (their names start with the time).
@@ -210,11 +345,63 @@ pub struct Watch {
     pub crashes: PathBuf,
     /// The console debugger to attach, if any.
     pub debugger: Option<PathBuf>,
+    /// The shortest time limit ([`FLOOR`]).
+    pub floor: Duration,
 }
 
 impl Watch {
+    /// Copies what the program prints to `out` until it closes its output or is to be ended;
+    /// returns the text and, when it was ended, how long it ran.
+    fn copy(
+        &self,
+        child: &mut Child,
+        limit: Duration,
+        out: &mut dyn Write,
+    ) -> (Vec<u8>, Option<Duration>) {
+        let (send, chunks) = std::sync::mpsc::channel::<Vec<u8>>();
+        if let Some(mut stdout) = child.stdout.take() {
+            std::thread::spawn(move || {
+                let mut chunk = [0_u8; 8192]; // fixed: a read of a pipe
+                while let Ok(n @ 1..) = stdout.read(&mut chunk) {
+                    if send.send(chunk[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        let mut seen = Vec::new();
+        let mut keep = |chunk: &[u8]| {
+            let _ = out.write_all(chunk);
+            let _ = out.flush();
+            seen.extend_from_slice(chunk);
+        };
+        let start = Instant::now();
+        let mut last = start;
+        let ended = loop {
+            match chunks.recv_timeout(TICK) {
+                Ok(chunk) => {
+                    keep(&chunk);
+                    last = Instant::now();
+                }
+                Err(RecvTimeoutError::Disconnected) => break None,
+                Err(RecvTimeoutError::Timeout) => {
+                    let elapsed = start.elapsed();
+                    if over(elapsed, last.elapsed(), limit, self.floor) {
+                        end(child);
+                        while let Ok(chunk) = chunks.recv_timeout(LAST_WORDS) {
+                            keep(&chunk);
+                        }
+                        break Some(elapsed);
+                    }
+                }
+            }
+        };
+        (seen, ended)
+    }
+
     /// Runs the test binary with its own standard input and error, copies its standard output to
-    /// `out` and keeps what is known of a crash. Returns the exit code of the binary.
+    /// `out`, ends it past its time limit and keeps what is known of a crash. Returns the exit
+    /// code of the binary, 1 when it was ended.
     ///
     /// # Errors
     /// Why the binary cannot start or be waited for.
@@ -232,23 +419,25 @@ impl Watch {
             .debugger
             .as_ref()
             .and_then(|program| Attached::start(program, child.id(), binary, &scratch));
-        let mut seen = Vec::new();
-        if let Some(mut stdout) = child.stdout.take() {
-            let mut chunk = [0_u8; 8192]; // fixed: a read of a pipe
-            while let Ok(n @ 1..) = stdout.read(&mut chunk) {
-                let _ = out.write_all(&chunk[..n]);
-                let _ = out.flush();
-                seen.extend_from_slice(&chunk[..n]);
-            }
-        }
+        let times = Times::beside(&self.crashes);
+        let limit = limit(times.slowest(binary, args), self.floor);
+        let start = Instant::now();
+        let (seen, ended) = self.copy(&mut child, limit, out);
         let status = child
             .wait()
             .map_err(|e| format!("cannot wait for {}: {e}", binary.display()))?;
-        let code = status.code().unwrap_or(1); // fixed: a signal is a failure
+        let code = match (ended, status.code()) {
+            (None, Some(code)) => code,
+            _ => 1, // fixed: a signal or an ended program is a failure
+        };
         let crash = match status.code() {
+            _ if ended.is_some() => None,
             Some(code) => crash_name(code),
             None => Some("a signal"),
         };
+        if code == 0 {
+            times.passed(binary, args, start.elapsed());
+        }
         if let Some(attached) = attached {
             attached.finish(crash.is_some());
         }
@@ -256,6 +445,26 @@ impl Watch {
             // Names the binary of the failures above, so the run knows their package (WF-1).
             let stem = binary.file_stem().unwrap_or_default().to_string_lossy();
             say(out, &format!("{FAILED_BINARY}{stem}"));
+        }
+        if let Some(ran) = ended {
+            let seen = String::from_utf8_lossy(&seen);
+            let left = not_finished(binary, args, &seen);
+            let file = binary.file_name().unwrap_or_default().to_string_lossy();
+            let more = left.len().saturating_sub(NAMED);
+            let mut names = left[..left.len() - more].join(", ");
+            if more > 0 {
+                let _ = write!(names, " and {more} more");
+            }
+            say(out, "");
+            say(
+                out,
+                &format!(
+                    "{KILLED}{file} timed out after {} s (limit {} s: {SLACK} times its slowest pass, at least {} s); not finished: {names}",
+                    ran.as_secs(),
+                    limit.as_secs(),
+                    self.floor.as_secs()
+                ),
+            );
         }
         if let Some(name) = crash {
             let seen = String::from_utf8_lossy(&seen);
@@ -284,14 +493,7 @@ impl Watch {
         let folder = self
             .crashes
             .join(format!("{seconds:012}-{}-{file}", pid.trim_matches('.')));
-        let listed = crate::quiet::command(binary)
-            .args(args)
-            .args(["--list", "--format", "terse"])
-            .stdin(Stdio::null())
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default();
-        let left = unfinished(&listed, seen);
+        let left = not_finished(binary, args, seen);
         let mut text = format!(
             "binary: {}\narguments: {}\nsoftware adapter asked for: {}\nexit code: {code:#X} {name}\nfinished tests: {}\nnot finished:\n",
             binary.display(),
@@ -332,10 +534,16 @@ pub fn run(args: &[String]) -> i32 {
         );
         return 2; // fixed: exit code 2 means the command could not run
     };
+    let var = |name: &str| std::env::var(name).ok();
+    if left_alone(var(ONLY_VAR).as_deref(), var("CARGO_PKG_NAME").as_deref()) {
+        say(&mut out, "left for the step of all tests");
+        return 0;
+    }
     let binary = Path::new(binary);
     let watch = Watch {
         crashes: PathBuf::from(crashes),
         debugger: find_debugger().filter(|_| uses_graphics(binary)),
+        floor: floor(var(FLOOR_VAR).as_deref()),
     };
     watch.run(binary, rest, &mut out).unwrap_or_else(|message| {
         say(
