@@ -50,7 +50,9 @@ fn the_pointer_shows_what_it_is_over() {
     }
     // A text field of a panel.
     let panel = r.panel(hierarchy::ID).unwrap();
-    let field = r.under(panel, &["filter"]).expect("the filter field");
+    let field = r
+        .under(panel, &["search", "filter"])
+        .expect("the filter field");
     let at = r.centre(field);
     assert_eq!(over(&mut r, at), CursorShape::Text);
     // A button, and a point outside every node.

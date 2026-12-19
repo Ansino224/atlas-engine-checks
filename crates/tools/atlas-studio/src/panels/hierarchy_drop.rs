@@ -340,12 +340,11 @@ impl Hierarchy {
         Some(self.allowed(shared, ids, &drop).map(|()| drop))
     }
 
-    /// The folded row at `at`, which a drag that stays there unfolds; not one that is dragged,
-    /// and none under a filter, which shows every parent open.
+    /// The folded row at `at`, which a drag that stays there unfolds; not one that is dragged.
     fn folded_under(&self, area: Rect, offset: f32, drag: &RowDrag) -> Option<String> {
         let (row, _) = self.row_under(area, offset, drag.at)?;
         let row = self.rows.get(row)?;
-        let folded = row.has_children && !row.expanded && self.filter.trim().is_empty();
+        let folded = row.has_children && !row.expanded;
         (folded && !drag.ids.contains(&row.id)).then_some(row.id)
     }
 

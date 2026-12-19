@@ -310,7 +310,6 @@ fn viewport_overlays_never_leave_the_viewport_rect() {
     let mut r = rig("bug-marquee-clip");
     r.key(PKey::Char('Q'), &[]);
     let view = r.studio().viewport_rect(r.tree()).expect("a viewport");
-    let before = shown(&r);
     let left = view.x >= 40;
     let from = if left {
         (f64::from(view.x) + 30.0, f64::from(view.y) + 40.0)
@@ -321,7 +320,11 @@ fn viewport_overlays_never_leave_the_viewport_rect() {
         if left { from.0 - 60.0 } else { from.0 + 60.0 },
         from.1 + 60.0,
     );
-    hold(&mut r, from, to, &[]);
+    // The box inside the view first: what the pointer was over is the same in both pictures.
+    let edge = if left { -25.0 } else { 25.0 };
+    hold(&mut r, from, (from.0 + edge, to.1), &[]);
+    let before = shown(&r);
+    r.events(&[at(to.0, to.1)]);
     let mark = marquee(&r).expect("a box while dragging");
     let image = shown(&r);
     let mut over = 0;
