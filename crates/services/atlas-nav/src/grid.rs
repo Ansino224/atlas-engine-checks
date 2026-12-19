@@ -310,13 +310,13 @@ impl NavGrid {
         let mut regions = std::mem::replace(&mut self.regions, Regions::empty());
         regions.fill(jobs, self, &touched);
         self.regions = regions;
-        let mut hashes: Vec<(u32, [u64; 2])> = touched.iter().map(|&t| (t, [0; 2])).collect();
-        each(jobs, &mut hashes, |(tile, hash)| {
+        let mut made: Vec<(u32, [u64; 2])> = touched.iter().map(|&t| (t, [0; 2])).collect();
+        each(jobs, &mut made, |(tile, hash)| {
             *hash = self.hash_tile(Patch::tile(self, *tile));
         });
         let tiles = self.width.div_ceil(TILE) as usize * self.height.div_ceil(TILE) as usize;
         self.hashes.resize(tiles, [0; 2]);
-        for (tile, hash) in hashes {
+        for (tile, hash) in made {
             self.hashes[tile as usize] = hash;
         }
         let mut hasher = Fnv1a64::new();
