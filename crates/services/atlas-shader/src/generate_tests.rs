@@ -225,3 +225,16 @@ fn a_template_without_the_hook_or_without_a_file_says_so_at_its_place() {
     let spaced = PLAIN.replace("fn surface(", "fn\n  surface (");
     compose_material(&library(&spaced), "engine::lit", &ty).unwrap();
 }
+
+#[test]
+fn the_pictures_of_light_are_colour_and_the_others_data() {
+    let colour = TextureRole::NAMES.map(|(name, role)| (name, role.is_colour()));
+    let expected = [
+        ("base_color", true),
+        ("normal", false),
+        ("orm", false),
+        ("emissive", true),
+        ("mask", false),
+    ];
+    assert_eq!(colour, expected);
+}

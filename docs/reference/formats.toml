@@ -226,7 +226,8 @@ test = "old_prefs_fixtures_load"
 # The Studio's layouts of a project: the project's own (`studio.layout.atl`) and the person's
 # named ones (`.atlas/studio-layouts.atl`); the dock inside is the text of the `dock` format
 # (CU-1). The person's layout in use (`.atlas/studio-layout.atl`) is that text, then the line
-# `sort name` or `sort kind` when the Hierarchy is not in scene order (HO-6).
+# `marks on` when the Hierarchy shows component marks (HO-4) and the line `sort name` or
+# `sort kind` when it is not in scene order (HO-6).
 [[format]]
 name = "layout"
 crate = "crates/tools/atlas-studio"

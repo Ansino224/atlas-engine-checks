@@ -243,11 +243,21 @@ const SLACK: f32 = 2.0; // fixed: a pixel at each side
 
 /// The width of `title` as a tab shows it.
 fn title_width(title: &str, text: &TextBridge, tree: &UiTree) -> f32 {
+    label_width(Component::Text, title, text, tree)
+}
+
+/// The width of `title` as a label of `component`.
+pub(crate) fn label_width(
+    component: Component,
+    title: &str,
+    text: &TextBridge,
+    tree: &UiTree,
+) -> f32 {
     let Some(node) = tree.root() else {
         return 0.0;
     };
     let ctx = tree.style_context();
-    let style = atlas_ui_style::resolve(Component::Text, State::Rest, ctx.theme(), ctx.density());
+    let style = atlas_ui_style::resolve(component, State::Rest, ctx.theme(), ctx.density());
     let call = MeasureCall {
         node,
         kind: NodeKind::Label,
@@ -321,16 +331,10 @@ pub(super) fn fit_tabs(
     (shown, folds && keep.contains(&false))
 }
 
-/// `title` cut to `width` with its ellipsis.
-fn cut(title: &str, width: f32, text: &TextBridge, tree: &UiTree) -> String {
-    let mut chars: Vec<char> = title.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let mut short: String = chars.iter().collect();
-        short.push(ELLIPSIS);
-        if title_width(&short, text, tree) <= width {
-            return short;
-        }
-    }
-    ELLIPSIS.to_string()
+/// `title` cut to `width` with its ellipsis: the longest start that fits.
+pub(crate) fn cut(title: &str, width: f32, text: &TextBridge, tree: &UiTree) -> String {
+    let ends: Vec<usize> = title.char_indices().map(|(at, _)| at).collect();
+    let short = |end: usize| format!("{}{ELLIPSIS}", &title[..end]);
+    let fits = ends.partition_point(|end| title_width(&short(*end), text, tree) <= width);
+    short(fits.checked_sub(1).map_or(0, |i| ends[i]))
 }
