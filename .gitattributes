@@ -1,0 +1,45 @@
+# Line endings: the repository stores LF; text files are checked out as LF on every system.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.html text eol=lf
+*.wav binary
+*.f32 binary
+*.ttf binary
+*.otf binary
+*.glb binary
+
+# GitHub language statistics (linguist): design documents and their mockups are documentation, generated pictures are generated, and .as (AtlasScript, our own language based on AngelScript) is shown as AngelScript, the closest language GitHub knows, not ActionScript.
+*.as linguist-language=AngelScript
+docs/** linguist-documentation
+*.svg linguist-generated
+
+# Merges (WF-2, 2026-12-18): generated files take the driver atlas-generated (scripts/gitsetup.py: keeps one side,
+# merges pages with generated blocks by line, marks the path; merge.py and the post-merge hook regenerate). Install
+# it once per clone with `python -I scripts/gitsetup.py install` (the repository's own .git/config); without it git
+# merges these as text. The list is views.py's; test_gitsetup.py checks that these lines match it.
+docs/index/ids.tsv merge=atlas-generated
+docs/index/sections.tsv merge=atlas-generated
+docs/index/pages.tsv merge=atlas-generated
+docs/PROGRESS.md merge=atlas-generated
+docs/reference/progress.svg merge=atlas-generated
+docs/reference/progress.html merge=atlas-generated
+docs/reference/progress.json merge=atlas-generated
+docs/reference/treemap-code.svg merge=atlas-generated
+docs/reference/treemap-tests.svg merge=atlas-generated
+docs/reference/treemap-docs.svg merge=atlas-generated
+docs/reference/error-codes.md merge=atlas-generated
+docs/reference/settings.md merge=atlas-generated
+docs/errors/codes/*.md merge=atlas-generated
+docs/plans/backlog.md merge=atlas-generated
+docs/plans/essential-now.md merge=atlas-generated
+docs/ROADMAP.md merge=atlas-generated
+# Files that only grow: git's union keeps the lines of both sides, ours first.
+docs/plans/usage-ledger.md merge=union
+docs/plans/phase-close-ledger.md merge=union
+scripts/content-loss-allowed.txt merge=union
+docs/plans/auto-run-2026-11-28.md merge=union
+docs/plans/decisions.md merge=union
+docs/packages.toml merge=union
+*.state binary
