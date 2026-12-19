@@ -545,3 +545,28 @@ fn the_store_lists_and_removes_its_objects() {
     fs::create_dir_all(objects.join(&hex[..2]).join(&hex[2..])).unwrap();
     assert!(code(store.remove(&stored[0])).contains("ATL-HIST-0006"));
 }
+
+/// A `HEAD` that cannot be read is not a project without versions: the next save would start a
+/// new line and leave the old versions out of reach.
+#[test]
+fn a_head_that_cannot_be_read_is_an_error() {
+    let (_dir, repo) = project();
+    assert_eq!(repo.head().unwrap(), None);
+    fs::create_dir(repo.store().root().join("HEAD")).unwrap();
+    assert!(code(repo.head()).contains("ATL-HIST-0006"));
+    assert!(code(repo.snapshot("s", "", 1)).contains("ATL-HIST-0006"));
+}
+
+#[test]
+fn restoring_removes_the_folders_it_leaves_empty_and_no_other() {
+    let (dir, repo) = project();
+    let root = dir.path().join("project");
+    write(&root, "keep/a.txt", "a");
+    let first = repo.snapshot("first", "", 1).unwrap();
+    write(&root, "new/deep/b.txt", "b");
+    write(&root, "keep/deep/c.txt", "c");
+    repo.restore(&first, 2).unwrap();
+    assert!(!root.join("new").exists());
+    assert!(!root.join("keep/deep").exists());
+    assert_eq!(read(&root, "keep/a.txt").as_deref(), Some("a"));
+}
