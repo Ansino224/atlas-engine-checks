@@ -1,0 +1,3 @@
+//! atlas physics_material 1
+// Rubber: bouncy, and `max` wins, so a ball that falls on it bounces back up.
+{ friction: 1.0, restitution: 0.95, density: 1100.0, friction_combine: "average", restitution_combine: "max" }
