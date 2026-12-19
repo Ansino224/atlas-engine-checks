@@ -1,0 +1,19 @@
+//! atlas ui 1
+{
+  name: "hud",
+  reference: [320, 180],
+  safe_area: { left: 8, top: 8, right: 8, bottom: 8 },
+  theme: { base: "dark", colors: { accent: "#40c0e0" } },
+  elements: [
+    {
+      kind: "panel", key: "veil", anchor: { left: 60, top: 40 }, width: 200, height: 90, color: "#10305a80",
+      direction: "column", gap: 6, padding: 8,
+      children: [
+        { kind: "label", key: "title", text: "Parity" },
+        { kind: "label", key: "x", format: "x {}", bind: { entity: "ent_crate1", component: "LocalTransform", field: "translation.x" } },
+        { kind: "button", key: "push", text: "Push", width: 80, height: 24, event: "push" },
+        { kind: "image", key: "map", image: "view:map", anchor: { right: 8, top: 8 }, width: 48, height: 48 },
+      ],
+    },
+  ],
+}
