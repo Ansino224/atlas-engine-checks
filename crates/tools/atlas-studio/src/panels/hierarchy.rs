@@ -13,9 +13,7 @@ use atlas_reflect::Value;
 use atlas_ui::containers::{ListSource, VirtualList};
 use atlas_ui::input::{EventKind, Key, Modifiers, PointerKind};
 use atlas_ui::layout::{LayoutStyle, Len};
-use atlas_ui::widgets::{
-    button, menu, ButtonStyle, MenuEntry, MenuItemSpec, Metrics, Widget,
-};
+use atlas_ui::widgets::{button, menu, ButtonStyle, MenuEntry, MenuItemSpec, Metrics, Widget};
 use atlas_ui::{Action, Decl, LocalKey, NodeKind, NodeProps, UiNode};
 use atlas_ui_text::{FieldEvent, FieldSpec};
 
@@ -561,7 +559,9 @@ impl Panel for Hierarchy {
         let list = Widget::new(Decl::named(LIST, NodeKind::Scroll))
             .with_layout(list_style)
             .with_props(NodeProps::new().focusable(true));
-        let width = list_node.and_then(|n| view.tree.layout_rect(n)).map(|r| r.w);
+        let width = list_node
+            .and_then(|n| view.tree.layout_rect(n))
+            .map(|r| r.w);
         let list = self.list_rows(list, &window, width, view, &m);
         let mut content_style = LayoutStyle::column();
         content_style.grow = 1.0;

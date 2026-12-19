@@ -1,7 +1,7 @@
 //! Conformance tests of the `PhysicsBackend` trait on the Rapier backend.
 
 #![cfg(any(feature = "rapier", feature = "rapier-f32"))]
-#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
+#![expect(clippy::unwrap_used, clippy::expect_used, reason = "a test may unwrap")]
 
 mod body;
 mod bytes;

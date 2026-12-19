@@ -101,7 +101,7 @@ pub const COMMANDS: &[Command] = &[
     },
     Command {
         name: "lock",
-        summary: "who holds each permit of the build lock (--break-stale removes stale ones, --permits N sets the count)",
+        summary: "who holds each permit of the build lock (--break-stale removes stale ones, --owner away|here sets 2 or 1 permits, --permits N any count)",
         run: locked::run_status,
     },
     Command {

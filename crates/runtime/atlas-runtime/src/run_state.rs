@@ -478,6 +478,10 @@ mod classes {
                 Derived("listed anew each tick"),
             ),
             (
+                type_name::<crate::physics::PhysicsThreads>,
+                Derived("the run's threads, set when the world is made"),
+            ),
+            (
                 type_name::<crate::pointer::PointerShared>,
                 Section("scripts"),
             ),

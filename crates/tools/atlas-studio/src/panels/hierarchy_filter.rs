@@ -84,7 +84,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
     vec![
         one(FIND, "Type in the filter of the hierarchy").shortcut("Ctrl+F"),
         one(FILTER_OPEN, "Choose a filter of the hierarchy"),
-        one(FILTER_ADD, "Add a term to the filter of the hierarchy (term)"),
+        one(
+            FILTER_ADD,
+            "Add a term to the filter of the hierarchy (term)",
+        ),
         one(
             FILTER_REMOVE,
             "Take a term from the filter of the hierarchy (term)",
@@ -216,7 +219,9 @@ impl Hierarchy {
                 if !terms.is_empty() {
                     cx.set_field = Some((FILTER.to_owned(), rest.clone()));
                 }
-                terms.into_iter().for_each(|t| self.add_chip(t));
+                for term in terms {
+                    self.add_chip(term);
+                }
                 self.filter = rest;
                 self.filtered_anew();
             }
@@ -247,18 +252,15 @@ impl Hierarchy {
     }
 
     /// A command of this file: `true` when it took the call.
-    pub(super) fn filter_command(
-        &mut self,
-        cx: &mut PanelCx<'_>,
-        id: &str,
-        args: &Value,
-    ) -> bool {
+    pub(super) fn filter_command(&mut self, cx: &mut PanelCx<'_>, id: &str, args: &Value) -> bool {
         let terms = || Query::parse(&arg_text(args, "term").unwrap_or_default()).terms;
         match id {
             FIND => cx.focus_field = Some(FILTER.to_owned()),
             FILTER_CLEAR => self.clear_filter(cx),
             FILTER_ADD => {
-                terms().into_iter().for_each(|t| self.add_chip(t));
+                for term in terms() {
+                    self.add_chip(term);
+                }
                 self.filtered_anew();
             }
             FILTER_REMOVE => {
@@ -321,9 +323,11 @@ impl Hierarchy {
             top: Len::Px(0.0),
             bottom: Len::Px(0.0),
         });
-        let at = field.decl.children.iter().position(|c| {
-            c.local == LocalKey::named(FIELD_TEXT)
-        });
+        let at = field
+            .decl
+            .children
+            .iter()
+            .position(|c| c.local == LocalKey::named(FIELD_TEXT));
         if let Some(inner) = at.map(|at| field.decl.children.remove(at)) {
             field = field.child(
                 Widget::new(inner)
@@ -442,7 +446,12 @@ impl Hierarchy {
         let kinds = Kind::ALL.into_iter().filter_map(|kind| {
             let count = self.facets.kinds.get(&kind)?;
             let term = format!("{}:{}", Key::Type.word(), kind.name());
-            Some(choice(kind.name(), &kind_name(shared, kind), term, Some(*count)))
+            Some(choice(
+                kind.name(),
+                &kind_name(shared, kind),
+                term,
+                Some(*count),
+            ))
         });
         let components = self.facets.components.iter().map(|(name, count)| {
             let term = format!("{}:{name}", Key::Component.word());
@@ -450,7 +459,12 @@ impl Hierarchy {
         });
         let states = [State::Hidden, State::Locked, State::Problem].map(|state| {
             let term = format!("{}:{}", Key::State.word(), state.word());
-            choice(state.word(), &capital(&state_name(shared, state)), term, None)
+            choice(
+                state.word(),
+                &capital(&state_name(shared, state)),
+                term,
+                None,
+            )
         });
         let list = |id: &str, entries: Vec<MenuEntry>| MenuEntry::Submenu {
             id: id.to_owned(),

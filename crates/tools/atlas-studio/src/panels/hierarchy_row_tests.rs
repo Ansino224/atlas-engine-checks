@@ -3,7 +3,7 @@
 //! rest and the ellipsis of a long name.
 
 use atlas_core::Severity;
-use atlas_platform::{Key as PKey, PlatformEvent};
+use atlas_platform::{ButtonState, Key as PKey, MouseButton, PlatformEvent};
 use atlas_ui::UiNode;
 use atlas_ui_style::{ColorRole, Rgba};
 
@@ -27,10 +27,20 @@ fn sketch() -> String {
     };
     let cube = ", Look: { shape: \"cuboid\" }";
     add("ent_world", "World", ", Folder: {}", "");
-    add("ent_stairs", "Stairs and slopes", ", Group: {}", "ent_world");
+    add(
+        "ent_stairs",
+        "Stairs and slopes",
+        ", Group: {}",
+        "ent_world",
+    );
     add("ent_steps", "Steps", ", Group: {}", "ent_stairs");
     for i in 1..=5 {
-        add(&format!("ent_step{i}"), &format!("Step {i}"), cube, "ent_steps");
+        add(
+            &format!("ent_step{i}"),
+            &format!("Step {i}"),
+            cube,
+            "ent_steps",
+        );
     }
     add("ent_ramp40", "Ramp 40", cube, "ent_stairs");
     add("ent_ramp25", "Ramp 25", cube, "ent_stairs");
@@ -38,23 +48,57 @@ fn sketch() -> String {
     add("ent_materials", "Materials", ", Group: {}", "ent_world");
     add("ent_blocks", "Blocks", ", Group: {}", "ent_materials");
     for i in 1..=12 {
-        let body = if i % 2 == 0 { ", RigidBody: { kind: \"dynamic\" }" } else { "" };
+        let body = if i % 2 == 0 {
+            ", RigidBody: { kind: \"dynamic\" }"
+        } else {
+            ""
+        };
         let fields = format!("{cube}{body}");
-        add(&format!("ent_block{i}"), &format!("Block {i}"), &fields, "ent_blocks");
+        add(
+            &format!("ent_block{i}"),
+            &format!("Block {i}"),
+            &fields,
+            "ent_blocks",
+        );
     }
-    add("ent_icy01", "Ice ramp", ", RigidBody: { kind: \"dynamic\" }", "ent_materials");
+    add(
+        "ent_icy01",
+        "Ice ramp",
+        ", RigidBody: { kind: \"dynamic\" }",
+        "ent_materials",
+    );
     add("ent_platforms", "Platforms", ", Group: {}", "ent_world");
     for i in 1..=6 {
-        add(&format!("ent_plat{i}"), &format!("Platform {i}"), cube, "ent_platforms");
+        add(
+            &format!("ent_plat{i}"),
+            &format!("Platform {i}"),
+            cube,
+            "ent_platforms",
+        );
     }
     let walker = ", CharacterBody: { speed: 4.0 }, AudioSource: { volume: 1.0 }, RigidBody: { kind: \"kinematic\" }, Look: { shape: \"capsule\" }, Collider: { radius: 0.5 }, Health: { hp: 5, regen: 0.5 }";
     add("ent_walker", "Walker", walker, "ent_world");
     add("ent_lighting", "Lighting", ", Folder: {}", "");
-    add("ent_sunlight", "Sun", ", Light: { kind: \"directional\" }", "ent_lighting");
+    add(
+        "ent_sunlight",
+        "Sun",
+        ", Light: { kind: \"point\" }",
+        "ent_lighting",
+    );
     add("ent_cameras", "Cameras", ", Folder: {}", "");
-    add("ent_follow", "Follow camera", ", Camera: { priority: 1 }", "ent_cameras");
+    add(
+        "ent_follow",
+        "Follow camera",
+        ", Camera: { priority: 1 }",
+        "ent_cameras",
+    );
     add("ent_interface", "Interface", ", Folder: {}", "");
-    add("ent_panel", "Panel", ", UiRoot: { order: 1 }", "ent_interface");
+    add(
+        "ent_panel",
+        "Panel",
+        ", UiRoot: { order: 1 }",
+        "ent_interface",
+    );
     format!(
         "//! atlas scene 1\n{{\n  entities: [\n{}\n  ],\n  relations: [\n{}\n  ],\n}}\n",
         entities.join("\n"),
@@ -110,7 +154,10 @@ fn command(r: &mut Rig, id: &str) {
 fn indent_guides_mark_the_selected_branch() {
     let mut r = rig("ho4-guides");
     twisty(&mut r, "ent_stairs", &[]);
-    let (plain, strong) = (color(&r, ColorRole::Border), color(&r, ColorRole::BorderStrong));
+    let (plain, strong) = (
+        color(&r, ColorRole::Border),
+        color(&r, ColorRole::BorderStrong),
+    );
     assert_ne!(plain, strong);
     assert_eq!(guides(&r, "ent_world"), [], "none at the root");
     assert_eq!(guides(&r, "ent_ramp40"), [plain, plain], "one per level");
@@ -153,9 +200,15 @@ fn count_shows_on_folded_rows_only() {
 fn count_is_every_descendant() {
     let mut r = rig("ho4-count-deep");
     // Blocks and its twelve, and the ramp.
-    assert_eq!(text(&r, "ent_materials", hierarchy::COUNT).as_deref(), Some("14"));
+    assert_eq!(
+        text(&r, "ent_materials", hierarchy::COUNT).as_deref(),
+        Some("14")
+    );
     twisty(&mut r, "ent_world", &[]);
-    assert_eq!(text(&r, "ent_world", hierarchy::COUNT).as_deref(), Some("33"));
+    assert_eq!(
+        text(&r, "ent_world", hierarchy::COUNT).as_deref(),
+        Some("33")
+    );
 }
 
 #[test]
@@ -168,12 +221,22 @@ fn problem_badge_shows_the_worse_level() {
     problem(&mut r, "ent_walker", Severity::Warning, "slow");
     assert_eq!(badge(&r, "ent_walker").as_deref(), Some("warning"));
     let node = part(&r, "ent_walker", hierarchy::BADGE).expect("a badge");
-    assert_eq!(r.tree().style(node).expect("a style").fg, color(&r, ColorRole::Warning));
+    assert_eq!(
+        r.tree().style(node).expect("a style").fg,
+        color(&r, ColorRole::Warning)
+    );
     problem(&mut r, "ent_walker", Severity::Error, "broken");
     assert_eq!(badge(&r, "ent_walker").as_deref(), Some("error"));
     let node = part(&r, "ent_walker", hierarchy::BADGE).expect("a badge");
-    assert_eq!(r.tree().style(node).expect("a style").fg, color(&r, ColorRole::Danger));
-    assert_eq!(badge(&r, "ent_world"), None, "an open row shows its own only");
+    assert_eq!(
+        r.tree().style(node).expect("a style").fg,
+        color(&r, ColorRole::Danger)
+    );
+    assert_eq!(
+        badge(&r, "ent_world"),
+        None,
+        "an open row shows its own only"
+    );
     // It goes when the diagnostics do.
     r.s.app_mut().shared_mut().diagnostics.clear();
     r.settle();
@@ -230,7 +293,7 @@ fn badge_click_opens_problems_on_the_entity() {
     let close = r.under(chip, &["remove"]).expect("a close button");
     r.click_node(close, &[]);
     r.settle();
-    assert_eq!(list(&r), 3);
+    assert_eq!(list(&r), 3, "every problem again");
     let c = r.panel(console::ID).expect("the console");
     assert!(r.under(c, &[console::ONLY_ENTITY]).is_none());
 }
@@ -263,6 +326,7 @@ fn component_marks_follow_the_kind_order() {
     // The row's own icon is the character's; the collider is the fourth and stays out.
     assert_eq!(text(&r, "ent_walker", "icon").as_deref(), Some("character"));
     assert_eq!(marks(&r, "ent_walker"), ["entity", "audio", "rigid_body"]);
+    twisty(&mut r, "ent_stairs", &[]);
     assert!(marks(&r, "ent_sign1").is_empty(), "a cube alone");
     let mark = part(&r, "ent_walker", "mark0").expect("a mark");
     let style = r.tree().style(mark).expect("a style");
@@ -290,7 +354,10 @@ fn eye_and_lock_show_on_hover_or_when_set() {
     assert_eq!(shown(&r, "ent_walker"), ["visible", "unlock"]);
     let eye = part(&r, "ent_walker", hierarchy::EYE).expect("an eye");
     let lock = part(&r, "ent_walker", hierarchy::LOCK).expect("a lock");
-    assert!(r.centre(eye).0 < r.centre(lock).0, "count, badge, eye, lock");
+    assert!(
+        r.centre(eye).0 < r.centre(lock).0,
+        "count, badge, eye, lock"
+    );
     r.click_node(eye, &[]);
     over(&mut r, "ent_cameras");
     assert_eq!(shown(&r, "ent_walker"), ["hidden", ""], "always when set");
@@ -300,9 +367,18 @@ fn eye_and_lock_show_on_hover_or_when_set() {
 fn long_name_ends_in_an_ellipsis() {
     let long = "A platform with a name that says far more than its row has room for";
     let scene = sketch().replace("\"Walker\"", &format!("\"{long}\""));
-    let mut r = Rig::with("ho4-ellipsis", &scene, (1280, 1400), Lang::En, ThemeChoice::Dark);
+    let mut r = Rig::with(
+        "ho4-ellipsis",
+        &scene,
+        (1280, 1400),
+        Lang::En,
+        ThemeChoice::Dark,
+    );
     let name = text(&r, "ent_walker", hierarchy::NAME).expect("a name");
-    assert!(name.ends_with(crate::panel::ELLIPSIS) && name.len() > 12, "{name}");
+    assert!(
+        name.ends_with(crate::panel::ELLIPSIS) && name.len() > 12,
+        "{name}"
+    );
     assert!(long.starts_with(name.trim_end_matches(crate::panel::ELLIPSIS).trim_end()));
     let right = |r: &Rig, part_name: &str| {
         let n = part(r, "ent_walker", part_name).expect("a part");
@@ -310,7 +386,10 @@ fn long_name_ends_in_an_ellipsis() {
         (rect.x, rect.x + rect.w)
     };
     assert!(right(&r, hierarchy::NAME).1 <= right(&r, hierarchy::EYE).0);
-    assert_eq!(text(&r, "ent_platforms", hierarchy::NAME).as_deref(), Some("Platforms"));
+    assert_eq!(
+        text(&r, "ent_platforms", hierarchy::NAME).as_deref(),
+        Some("Platforms")
+    );
     // A badge takes room of the name, not of the row.
     problem(&mut r, "ent_walker", Severity::Error, "broken");
     let less = text(&r, "ent_walker", hierarchy::NAME).expect("a name");
@@ -328,7 +407,10 @@ fn alt_click_on_a_chevron_opens_the_branch() {
     twisty(&mut r, "ent_materials", &[]);
     let names = r.names();
     assert!(names.iter().any(|n| n == "Blocks"), "{names:?}");
-    assert!(!names.iter().any(|n| n == "Block 1"), "its branch folded too");
+    assert!(
+        !names.iter().any(|n| n == "Block 1"),
+        "its branch folded too"
+    );
 }
 
 #[test]
@@ -347,13 +429,31 @@ fn hierarchy_row_golden_1x_and_1_5x() {
         s.app_mut().open(dir.path()).expect("opens");
         let mut r = Rig { s, dir };
         r.settle();
+        // Platform events are physical pixels.
+        let click = |r: &mut Rig, node: UiNode| {
+            let (x, y) = r.centre(node);
+            let button = |state| PlatformEvent::MouseButton {
+                button: MouseButton::Left,
+                state,
+            };
+            r.events(&[
+                PlatformEvent::MouseMove {
+                    x: f64::from(x) * scale,
+                    y: f64::from(y) * scale,
+                },
+                button(ButtonState::Pressed),
+                button(ButtonState::Released),
+            ]);
+        };
         for id in ["ent_stairs", "ent_lighting", "ent_interface"] {
-            twisty(&mut r, id, &[]);
+            let chevron = part(&r, id, hierarchy::TWISTY).expect("a chevron");
+            click(&mut r, chevron);
         }
         problem(&mut r, "ent_block3", Severity::Warning, "no look");
-        r.click_row("ent_ramp40", &[]);
+        let name = part(&r, "ent_ramp40", hierarchy::NAME).expect("a name");
+        click(&mut r, name);
         let names = r.names();
-        assert_eq!(names.len(), 13, "{names:?}");
+        assert_eq!(names.len(), 14, "{names:?}");
         crate::tests::golden(&format!("hierarchy_row_en_dark_{tag}"), &r.s.png());
     }
 }

@@ -157,6 +157,18 @@ pub fn failed_by_binary(stdout: &str) -> Vec<(String, String)> {
 /// The length of the hash cargo appends to a test binary's name (`<name>-<16 hex digits>`).
 const HASH_DIGITS: usize = 16; // fixed: cargo's metadata hash
 
+/// The name of a built program without the hash cargo appends.
+pub fn without_hash(stem: &str) -> &str {
+    match stem.rsplit_once('-') {
+        Some((name, hash))
+            if hash.len() == HASH_DIGITS && hash.chars().all(|c| c.is_ascii_hexdigit()) =>
+        {
+            name
+        }
+        _ => stem,
+    }
+}
+
 /// The workspace package of a test binary named `binary` (file stem, with or without cargo's
 /// hash): `packages` are names and folders, `exists` tells whether a repository file exists. A
 /// unit-test binary carries the crate name (`-` written `_`); an integration test binary is named
@@ -166,14 +178,7 @@ pub fn package_of_binary(
     packages: &[(String, String)],
     exists: &dyn Fn(&str) -> bool,
 ) -> Option<String> {
-    let name = match binary.rsplit_once('-') {
-        Some((name, hash))
-            if hash.len() == HASH_DIGITS && hash.chars().all(|c| c.is_ascii_hexdigit()) =>
-        {
-            name
-        }
-        _ => binary,
-    };
+    let name = without_hash(binary);
     if name.is_empty() {
         return None;
     }

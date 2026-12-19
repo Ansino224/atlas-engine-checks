@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_core::Severity;
+use atlas_project::EntityRow;
 
 use super::super::index::{IndexCache, TreeIndex};
 use super::super::row_list::tests::entity_rows;
@@ -64,7 +65,11 @@ fn every_term_must_match() {
 fn type_component_tag_state_and_in_terms() {
     assert_eq!(found("t:light"), ["Lamp"]);
     assert_eq!(found("t:Light,camera"), ["Lamp", "Eye"]);
-    assert_eq!(found("t:physics"), ["Crate 2 m", "Wall"], "the drawn crate is not");
+    assert_eq!(
+        found("t:physics"),
+        ["Crate 2 m", "Wall"],
+        "the drawn crate is not"
+    );
     assert_eq!(found("t:phys"), ["Crate 2 m", "Wall"], "while it is typed");
     assert_eq!(found("c:rigid"), ["Crate 1 m", "Crate 2 m"]);
     assert_eq!(found("c:body"), [""; 0], "from the start of its name");
@@ -75,9 +80,17 @@ fn type_component_tag_state_and_in_terms() {
     assert_eq!(found("is:problem"), ["Lamp"]);
     assert_eq!(found("is:selected"), ["Eye"]);
     assert_eq!(found("is:prefab"), [""; 0]);
-    assert_eq!(found("in:world"), ["Crate 1 m", "Crate 2 m", "Wall"], "at any depth");
+    assert_eq!(
+        found("in:world"),
+        ["Crate 1 m", "Crate 2 m", "Wall"],
+        "at any depth"
+    );
     assert_eq!(found("in:\"crate 2 m\""), ["Wall"]);
-    assert_eq!(found("t: c: is:"), found(""), "a key alone keeps everything");
+    assert_eq!(
+        found("t: c: is:"),
+        found(""),
+        "a key alone keeps everything"
+    );
 }
 
 #[test]
@@ -94,7 +107,11 @@ fn minus_negates_any_term() {
 fn quoted_words_keep_spaces() {
     assert_eq!(found("\"Crate 1 m\""), ["Crate 1 m"]);
     assert_eq!(found("\"1 crate\""), [""; 0]);
-    assert_eq!(found("\"crate 1"), ["Crate 1 m"], "a quote left open runs to the end");
+    assert_eq!(
+        found("\"crate 1"),
+        ["Crate 1 m"],
+        "a quote left open runs to the end"
+    );
     let words = Query::parse("\"t:light\" \"-x\" Sign: - \"\"").terms;
     let words: Vec<_> = words.iter().map(|t| (&t.test, t.not)).collect();
     let word = |w: &str| Test::Word(w.to_owned());
@@ -136,13 +153,16 @@ impl Rng {
 
     fn text(&mut self, alphabet: &[char], most: usize) -> String {
         let n = self.below(most + 1);
-        (0..n).map(|_| alphabet[self.below(alphabet.len())]).collect()
+        (0..n)
+            .map(|_| alphabet[self.below(alphabet.len())])
+            .collect()
     }
 }
 
 /// What makes the parser work: its own marks, its keys' letters and wide characters.
 const ALPHABET: [char; 16] = [
-    ' ', '\t', '"', ':', ',', '-', 't', 'c', 'i', 's', 'n', 'A', '1', 'é', '木', '\u{a0}', // lang-ignore
+    ' ', '\t', '"', ':', ',', '-', 't', 'c', 'i', 's', 'n', 'A', '1', 'é', '木',
+    '\u{a0}', // lang-ignore
 ];
 
 #[test]
@@ -193,9 +213,17 @@ fn a_finished_key_term_leaves_the_text() {
     assert_eq!(take("t:light "), said("t:light", ""));
     assert_eq!(take("crate t:light lamp"), said("t:light", "crate lamp"));
     assert_eq!(take("-c:Look foo:bar x "), said("-c:Look foo:bar", "x "));
-    assert_eq!(take("t: light"), said("", "t: light"), "a key with no value waits");
+    assert_eq!(
+        take("t: light"),
+        said("", "t: light"),
+        "a key with no value waits"
+    );
     assert_eq!(take("in:\"a b\" "), said("in:\"a b\"", ""));
-    assert_eq!(take("in:\"a b "), said("", "in:\"a b "), "the quote is open");
+    assert_eq!(
+        take("in:\"a b "),
+        said("", "in:\"a b "),
+        "the quote is open"
+    );
 }
 
 #[test]
@@ -206,15 +234,21 @@ fn marks_are_the_letters_of_the_words() {
     };
     assert_eq!(marks("RA", "Crate rack"), ["ra", "ra"]);
     assert_eq!(marks("crate rate", "Crate 1"), ["Crate"], "joined");
+    assert_eq!(marks("cr ate", "Crate 1"), ["Crate"], "they touch");
     assert_eq!(marks("-crate t:light", "Crate"), [""; 0]);
 }
 
 #[test]
 fn the_feature_lab_filters_by_kind_component_and_problem() {
     // The proof of HO-5: the rows are the matches and the rows above them, and no more.
-    let entities = entity_rows(LAB);
+    // Every body of the lab is drawn, so a few lose their look here.
+    let mut entities = entity_rows(LAB);
+    let drawn = |e: &&mut EntityRow| e.fields.iter().any(|(n, _)| n == "RigidBody");
+    for e in entities.iter_mut().filter(drawn).take(12) {
+        e.fields.retain(|(n, _)| n != "Look");
+    }
     let query = Query::parse("t:physics -c:Look is:problem");
-    let is_physics = |e: &atlas_project::EntityRow| {
+    let is_physics = |e: &EntityRow| {
         let has = |start: &str| e.fields.iter().any(|(n, _)| n.starts_with(start));
         (has("RigidBody") || has("Collider")) && !has("Look")
     };
@@ -228,15 +262,16 @@ fn the_feature_lab_filters_by_kind_component_and_problem() {
     let mut cache = IndexCache::default();
     let text = atlas_history::Hash::of(b"lab");
     let _ = cache.index(&entities, 0, text, &problems);
-    let found = query.find(&entities, cache.current(), &|_, _| false);
-    let nodes = cache.current().nodes();
+    let index = TreeIndex::build(&entities, &problems);
+    let found = query.find(&entities, &index, &|_, _| false);
+    let nodes = index.nodes();
     let of = |at: &usize| &entities[nodes[*at].entity];
     assert!(!found.is_empty());
     for at in &found {
         assert!(problems.contains_key(of(at).id.as_str()));
         assert!(!of(at).fields.iter().any(|(n, _)| n.starts_with("Look")));
     }
-    let kinds = Query::parse("t:physics").find(&entities, cache.current(), &|_, _| false);
+    let kinds = Query::parse("t:physics").find(&entities, &index, &|_, _| false);
     assert!(!kinds.is_empty() && kinds.iter().all(|at| is_physics(of(at))));
     let shown = cache.found(&BTreeSet::new(), &found);
     let mut want: BTreeSet<&str> = BTreeSet::new();

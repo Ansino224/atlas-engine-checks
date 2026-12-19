@@ -7,7 +7,7 @@ use crate::select::Selection;
 use crate::steps::STEPS;
 use crate::tier::Tier;
 
-fn named(name: &str) -> &'static Step {
+pub(crate) fn named(name: &str) -> &'static Step {
     STEPS
         .iter()
         .find(|s| s.name == name)
@@ -27,7 +27,7 @@ fn full() -> Selection {
     Selection::Full(vec!["test".to_string()])
 }
 
-fn runs(tier: Tier, selection: &Selection, mode: Mode) -> Vec<&'static str> {
+pub(crate) fn runs(tier: Tier, selection: &Selection, mode: Mode) -> Vec<&'static str> {
     STEPS
         .iter()
         .filter(|s| matches!(decide(s, tier, selection, mode), Decision::Run(_)))
@@ -43,6 +43,8 @@ fn commands(step: &str, scope: Scope) -> Vec<Cmd> {
         base: None,
         windows: false,
         hosted_ci: false,
+        features: Vec::new(),
+        first: Vec::new(),
     };
     match named(step).action {
         Action::Build(f) => f(&plan),
@@ -77,6 +79,7 @@ fn t2_is_everything_the_ci_did_before_tiers_and_no_more() {
         "tier determinism (native CPU)",
         "headless determinism (1, 2, 4, 8 threads)",
         crate::steps::GATE_A_STEP,
+        "shader check (atlas shader check)",
         "windowed examples (GPU validation clean)",
     ] {
         assert!(names.contains(&expected), "T2 must run {expected}");
@@ -244,9 +247,15 @@ fn clippy_and_tests_get_the_scope_and_keep_their_flags() {
         ]
     );
     let tests = &commands("tests (f64)", scope)[0];
-    assert_eq!(tests.args, ["test", "--locked", "-p", "atlas-core"]);
+    assert_eq!(
+        tests.args,
+        ["test", "--locked", "--no-fail-fast", "-p", "atlas-core"]
+    );
     let whole = &commands("tests (f64)", Scope::Full)[0];
-    assert_eq!(whole.args, ["test", "--locked", "--workspace"]);
+    assert_eq!(
+        whole.args,
+        ["test", "--locked", "--no-fail-fast", "--workspace"]
+    );
 }
 
 #[test]
@@ -259,7 +268,7 @@ fn the_f32_steps_build_the_maths_and_physics_crates_in_f32() {
     ];
     let features = "atlas-math/precision-f32,atlas-physics/rapier-f32";
     let tests = &commands("tests (f32)", Scope::Full)[0];
-    let mut want = vec!["test", "--locked"];
+    let mut want = vec!["test", "--locked", "--no-fail-fast"];
     for p in all {
         want.extend(["-p", p]);
     }
@@ -281,6 +290,7 @@ fn the_f32_steps_build_the_maths_and_physics_crates_in_f32() {
         [
             "test",
             "--locked",
+            "--no-fail-fast",
             "-p",
             "atlas-collision",
             "--no-default-features",
@@ -343,13 +353,19 @@ fn the_f32_steps_build_the_runtime_with_its_renderer_in_f32() {
     assert_eq!(commands("tests (f32)", one).len(), 1);
 }
 
-fn strs(items: &[&str]) -> Vec<String> {
+pub(crate) fn strs(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_string()).collect()
 }
 
 #[test]
 fn the_feature_runs_are_two_invocations_for_the_packages_in_scope() {
-    let all = commands("feature runs (profiling, controllers)", Scope::Full);
+    let both = |scope: Scope| -> Vec<Cmd> {
+        [FEATURE_LINTS, "feature runs (profiling, controllers)"]
+            .iter()
+            .flat_map(|step| commands(step, scope.clone()))
+            .collect()
+    };
+    let all = both(Scope::Full);
     assert_eq!(all.len(), 2, "one clippy and one test run");
     assert_eq!(
         all[0].args,
@@ -375,10 +391,10 @@ fn the_feature_runs_are_two_invocations_for_the_packages_in_scope() {
         .args
         .iter()
         .any(|a| a.contains("atlas-platform/gamepad")));
-    let only_sim = commands(
-        "feature runs (profiling, controllers)",
-        Scope::Packages(vec!["atlas-sim".into(), "atlas-core".into()]),
-    );
+    let only_sim = both(Scope::Packages(vec![
+        "atlas-sim".into(),
+        "atlas-core".into(),
+    ]));
     assert!(only_sim[1]
         .args
         .iter()
@@ -464,6 +480,8 @@ fn determinism_and_window_steps_build_once_then_run_the_built_program() {
         base: None,
         windows: true,
         hosted_ci: false,
+        features: Vec::new(),
+        first: Vec::new(),
     });
     assert_eq!(windows.len(), 4, "one build, three runs");
     let build = &windows[0];
@@ -508,17 +526,22 @@ fn restrict_keeps_only_the_covered_tied_packages() {
 }
 
 const RUNTIME_LEGS: &str = "runtime without default features"; // fixed: the step name
+pub(crate) const RUNTIME_LINTS: &str = "clippy (runtime without default features)"; // fixed: the step name
+pub(crate) const FEATURE_LINTS: &str = "clippy (profiling, controllers)"; // fixed: the step name
 
 #[test]
 fn t1_runs_the_runtime_legs_when_the_runtime_is_affected() {
     let selection = packages(&["atlas-runtime", "atlas-scene"]);
-    assert_eq!(
-        decide(named(RUNTIME_LEGS), Tier::T1, &selection, Mode::Normal),
-        Decision::Run(Scope::Full)
-    );
-    let names: Vec<String> = commands(RUNTIME_LEGS, Scope::Full)
+    for step in [RUNTIME_LINTS, RUNTIME_LEGS] {
+        assert_eq!(
+            decide(named(step), Tier::T1, &selection, Mode::Normal),
+            Decision::Run(Scope::Full)
+        );
+    }
+    let names: Vec<String> = [RUNTIME_LINTS, RUNTIME_LEGS]
         .iter()
-        .map(|c| c.label.clone())
+        .flat_map(|step| commands(step, Scope::Full))
+        .map(|c| c.label)
         .collect();
     for leg in [
         "clippy (runtime, no default features)",
@@ -609,7 +632,7 @@ fn t0_runs_the_determinism_flags_check() {
     ));
 }
 
-const TEST_BUILD: &str = "test build (f64)"; // fixed: the step name
+pub(crate) const TEST_BUILD: &str = "test build (f64)"; // fixed: the step name
 
 /// The test build of `tests (f64)` is a step of its own (registry-step, 2026-12-01): when the
 /// registry steps built it, a T2 that recompiled 27 crates booked 104 s of `tests (f64)`'s
@@ -641,6 +664,8 @@ fn the_test_build_is_its_own_step_with_the_scope_and_flags_of_the_tests_step() {
         let tests = commands("tests (f64)", scope.clone());
         assert_eq!(build.len(), 1);
         let mut expected = tests[0].args.clone();
+        // It changes what runs after a failure, not what is built.
+        expected.retain(|a| a != "--no-fail-fast");
         expected.push("--no-run".to_string());
         assert_eq!(build[0].args, expected);
         assert_eq!(build[0].env, tests[0].env);
@@ -692,4 +717,178 @@ fn the_script_step_runs_the_changed_scripts_at_t1_and_every_script_above() {
         decide(step, Tier::T1, &packages(&[]), Mode::Rest),
         Decision::Skip(_)
     ));
+}
+
+/// The packages whose own change runs the nested builds at T1 (the native template is a file of
+/// `atlas-project`).
+const NATIVE_CRATES: [&str; 2] = ["atlas-cli", "atlas-project"];
+
+/// The selection of a change that touches `changed`; `dependents` join through the graph.
+pub(crate) fn changed(changed: &[&str], dependents: &[&str]) -> Selection {
+    let why = |names: &[&str], reason: &str| -> Vec<(String, String)> {
+        names
+            .iter()
+            .map(|n| ((*n).to_string(), reason.to_string()))
+            .collect()
+    };
+    let mut set: BTreeMap<String, String> = why(dependents, "depends on atlas-core")
+        .into_iter()
+        .collect();
+    set.extend(why(changed, "changed (src/lib.rs)"));
+    Selection::Packages(set)
+}
+
+/// WF-15: the two tests of `atlas-cli` that run a whole cargo build of a native project took 5 to
+/// 96 percent of `tests (f64)` (2026-12-19). They are ignored tests of a step of their own.
+#[test]
+fn t2_always_runs_the_native_project_step() {
+    let step = named(crate::steps::NATIVE_STEP);
+    for selection in [packages(&[]), packages(&["atlas-text"]), full()] {
+        for tier in [Tier::T2, Tier::T3] {
+            assert_eq!(
+                decide(step, tier, &selection, Mode::Normal),
+                Decision::Run(Scope::Full),
+                "{tier}"
+            );
+        }
+    }
+    let commands = commands(crate::steps::NATIVE_STEP, Scope::Full);
+    assert_eq!(commands.len(), 1);
+    assert_eq!(
+        commands[0].args,
+        [
+            "test",
+            "--locked",
+            "--no-fail-fast",
+            "--workspace",
+            "--lib",
+            "--",
+            "--ignored",
+            "native_tests::native_project_builds_and_moves_an_entity",
+            "export_tests::export_of_a_native_project_says_compiler_needed_and_builds_its_binary",
+        ],
+        "the scope of the tests step, so nothing is compiled with other features"
+    );
+}
+
+#[test]
+fn t1_runs_it_only_when_the_cli_the_project_or_the_template_changed() {
+    let step = named(crate::steps::NATIVE_STEP);
+    for name in NATIVE_CRATES {
+        let Decision::Run(scope) = decide(
+            step,
+            Tier::T1,
+            &changed(&[name], &["atlas-studio"]),
+            Mode::Normal,
+        ) else {
+            panic!("a change of {name} runs the nested builds");
+        };
+        assert_eq!(scope.restrict(&[name, "atlas-studio"]).len(), 2);
+    }
+    // A change below them reaches atlas-cli, and leaves the nested builds to the T2.
+    let below = changed(&["atlas-scene"], &["atlas-cli", "atlas-project"]);
+    let Decision::Skip(why) = decide(step, Tier::T1, &below, Mode::Normal) else {
+        panic!("only reached, not changed");
+    };
+    assert!(
+        why.contains("atlas-cli") && why.contains("not changed"),
+        "{why}"
+    );
+    assert!(matches!(
+        decide(step, Tier::T1, &packages(&[]), Mode::Normal),
+        Decision::Skip(_)
+    ));
+    assert_eq!(
+        decide(step, Tier::T1, &full(), Mode::Normal),
+        Decision::Run(Scope::Full)
+    );
+    // The audit's second pass runs what the first left out.
+    assert_eq!(
+        decide(step, Tier::T3, &below, Mode::Rest),
+        Decision::Run(Scope::Full)
+    );
+    assert!(matches!(
+        decide(step, Tier::T3, &changed(&["atlas-cli"], &[]), Mode::Rest),
+        Decision::Skip(_)
+    ));
+}
+
+#[test]
+fn the_plain_test_step_runs_no_nested_build() {
+    let nested: Vec<&str> = STEPS
+        .iter()
+        .filter_map(|step| match step.action {
+            Action::Build(_) => Some(step.name),
+            _ => None,
+        })
+        .filter(|name| {
+            commands(name, Scope::Full).iter().any(|c| {
+                c.args
+                    .iter()
+                    .any(|a| a == "--ignored" || a == "--include-ignored")
+            })
+        })
+        .collect();
+    assert_eq!(nested, [crate::steps::NATIVE_STEP]);
+    // Before the tests: a T2's other nested build (the Studio's Gate A test) finds it warm.
+    let at = |name: &str| STEPS.iter().position(|s| s.name == name).unwrap();
+    assert!(at(crate::steps::NATIVE_STEP) < at("tests (f64)"));
+    assert!(at(TEST_BUILD) < at(crate::steps::NATIVE_STEP));
+}
+
+/// WF-16: a lint took 542 s of a T2 to show (2026-12-19), because two of the legs ran after the
+/// tests. Every clippy command of a T2 is in a step before the first build of a test.
+#[test]
+fn every_clippy_leg_runs_before_the_first_test_build() {
+    let first_build = STEPS.iter().position(|s| s.name == TEST_BUILD).unwrap();
+    let mut legs = 0;
+    for (at, step) in STEPS.iter().enumerate() {
+        if step.tier > Tier::T2 || !matches!(step.action, Action::Build(_)) {
+            continue;
+        }
+        let cmds = commands(step.name, Scope::Full);
+        let lints = cmds
+            .iter()
+            .filter(|c| c.args.first().is_some_and(|a| a == "clippy"))
+            .count();
+        assert!(
+            lints == 0 || lints == cmds.len(),
+            "{} mixes lints and tests",
+            step.name
+        );
+        legs += lints;
+        assert_eq!(lints > 0, crate::steps::is_lint(step), "{}", step.name);
+        if lints > 0 {
+            assert!(at < first_build, "{} runs after the test build", step.name);
+        } else if cmds
+            .iter()
+            .any(|c| c.args.first().is_some_and(|a| a == "test"))
+        {
+            assert!(at >= first_build, "{} builds tests early", step.name);
+        }
+    }
+    assert_eq!(
+        legs, 7,
+        "f64, f32, window, features and three of the runtime"
+    );
+}
+
+/// `--dry-check` (the train, before its T2): T0 and every clippy leg. `clippy (f64)` checks every
+/// target of every package, so a `cargo check --all-targets` of its own would find nothing more.
+#[test]
+fn the_dry_check_is_t0_and_every_clippy_leg() {
+    let names: Vec<&str> = STEPS
+        .iter()
+        .filter(|s| crate::steps::in_dry_check(s))
+        .map(|s| s.name)
+        .collect();
+    for step in STEPS {
+        let cheap = step.tier == Tier::T0 || step.name.starts_with("clippy (");
+        assert_eq!(names.contains(&step.name), cheap, "{}", step.name);
+    }
+    let args = crate::run::parse_args(&strs(&["--tier", "t2", "--dry-check"])).unwrap();
+    assert!(
+        args.dry_check && args.partial(),
+        "never the verdict of a T2"
+    );
 }

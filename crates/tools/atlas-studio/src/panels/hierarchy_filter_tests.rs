@@ -114,8 +114,12 @@ fn finished_key_term_becomes_a_chip() {
     );
     let warn = part(&r, &[CHIPS, "chip4", "mark"]).expect("the warning icon");
     assert_eq!(r.tree().text(warn), Some("warning"));
-    // Its close button takes the term away.
+    // Its close button, whose icon is in line with the words, takes the term away.
     let close = part(&r, &[CHIPS, "chip2", "remove"]).expect("a close button");
+    let chip = r.centre(part(&r, &[CHIPS, "chip2"]).expect("a chip"));
+    let icon = r.centre(part(&r, &[CHIPS, "chip2", "remove", "icon"]).expect("an icon"));
+    assert!((chip.1 - icon.1).abs() < 0.6, "{chip:?} {icon:?}");
+    assert!((r.centre(close).0 - icon.0).abs() < 0.6);
     r.click_node(close, &[]);
     r.settle();
     assert_eq!(chips(&r), ["Light", "not Look", "in World", "foo:bar"]);
@@ -165,7 +169,12 @@ fn menu_lists_kinds_and_components_present() {
     assert_eq!(lists[0].0, "Kinds");
     assert_eq!(
         lists[0].1,
-        said(&[("Light", "2"), ("Drawn", "1"), ("Physics", "2"), ("Folder", "3")])
+        said(&[
+            ("Light", "2"),
+            ("Drawn", "1"),
+            ("Physics", "2"),
+            ("Folder", "3")
+        ])
     );
     assert_eq!(lists[1].0, "Components");
     assert_eq!(
@@ -229,10 +238,16 @@ fn ancestors_of_matches_are_tertiary_and_selectable() {
         let node = r.under(r.row("ent_world"), path).expect("a name");
         r.tree().style(node).expect("a style").fg
     };
-    let tertiary = r.tree().style_context().theme().color(ColorRole::TextTertiary);
+    let tertiary = r
+        .tree()
+        .style_context()
+        .theme()
+        .color(ColorRole::TextTertiary);
     assert_eq!(tone(&r, &[hierarchy::NAME]), tertiary);
     // The letters found are heavier, in the colour of the name.
-    let name = r.under(r.row("ent_crate1"), &[hierarchy::NAME]).expect("a name");
+    let name = r
+        .under(r.row("ent_crate1"), &[hierarchy::NAME])
+        .expect("a name");
     let parts: Vec<(String, u16)> = r
         .tree()
         .children(name)
@@ -242,12 +257,39 @@ fn ancestors_of_matches_are_tertiary_and_selectable() {
             (r.tree().text(n).unwrap_or("").to_owned(), style.font_weight)
         })
         .collect();
+    // The runs read as one name: the letters of one end where those of the next begin.
+    let ends: Vec<[f32; 2]> = r
+        .tree()
+        .children(name)
+        .map(|n| {
+            let rect = r.tree().layout_abs_rect(n).expect("laid out");
+            let pad = f32::from(r.tree().style(n).expect("a style").pad_x);
+            [rect.x + pad, rect.x + rect.w - pad]
+        })
+        .collect();
+    for two in ends.windows(2) {
+        assert!((two[0][1] - two[1][0]).abs() < 1.5, "{ends:?}");
+    }
     let texts: Vec<&str> = parts.iter().map(|(t, _)| t.as_str()).collect();
     assert_eq!(texts, ["C", "rate", " ", "1"]);
     let weights: Vec<u16> = parts.iter().map(|(_, w)| *w).collect();
-    assert!(weights[1] > weights[0] && weights[3] == weights[1], "{weights:?}");
+    assert!(
+        weights[1] > weights[0] && weights[3] == weights[1],
+        "{weights:?}"
+    );
     r.click_row("ent_world", &[]);
     assert_eq!(r.selected(), ["ent_world"]);
+    // A match whose children do not match has nothing to unfold.
+    let clear = part(&r, &[BAR, super::CLEAR]).expect("the clear button");
+    r.click_node(clear, &[]);
+    filter(&mut r, "stack");
+    assert_eq!(r.names(), ["World", "Stack"]);
+    let chevron = |r: &Rig, id: &str| {
+        let node = r.under(r.row(id), &[hierarchy::TWISTY]).expect("a slot");
+        r.tree().text(node).unwrap_or("").to_owned()
+    };
+    assert_eq!(chevron(&r, "ent_world"), "chevron_down");
+    assert_eq!(chevron(&r, "ent_stack1"), "");
 }
 
 #[test]
@@ -255,9 +297,15 @@ fn filtered_folding_leaves_the_person_folds() {
     let mut r = rig("ho5-folds");
     twisty(&mut r, "ent_lights");
     let before = r.names();
-    assert_eq!(before, ["World", "Stack", "Crate 1", "Crate 2", "Floor", "Lighting"]);
+    assert_eq!(
+        before,
+        ["World", "Stack", "Crate 1", "Crate 2", "Floor", "Lighting"]
+    );
     filter(&mut r, "a");
-    assert!(r.names().iter().any(|n| n == "Lamp"), "unfolded while filtering");
+    assert!(
+        r.names().iter().any(|n| n == "Lamp"),
+        "unfolded while filtering"
+    );
     twisty(&mut r, "ent_stack1");
     assert_eq!(r.names(), ["World", "Stack", "Lighting", "Lamp", "Lamp 2"]);
     r.click_row("ent_lamp01", &[]);
@@ -268,7 +316,10 @@ fn filtered_folding_leaves_the_person_folds() {
     assert_eq!(r.names(), before, "the person's folds are as they were");
     assert!(part(&r, &[BAR, super::CLEAR]).is_none());
     filter(&mut r, "a");
-    assert!(r.names().iter().any(|n| n == "Crate 1"), "a new filter starts open");
+    assert!(
+        r.names().iter().any(|n| n == "Crate 1"),
+        "a new filter starts open"
+    );
 }
 
 #[test]
@@ -342,4 +393,13 @@ fn problems_filter_follows_the_problems() {
     r.settle();
     assert_eq!(r.names(), ["World", "Stack", "Crate 2"]);
     assert_eq!(count(&r).as_deref(), Some("1"));
+}
+
+#[test]
+fn hierarchy_filter_golden() {
+    let mut r = rig("ho5-golden");
+    filter(&mut r, "c:Rigid -t:light foo:bar cr");
+    r.click_row("ent_crate1", &[]);
+    assert_eq!(chips(&r), ["Rigid", "not Light", "foo:bar"]);
+    crate::tests::golden("hierarchy_filter_en_dark", &r.s.png());
 }

@@ -649,7 +649,7 @@ impl PanelHost {
                     panel: i,
                     open_menu: cx.open_menu,
                     focus_field: cx.focus_field,
-            set_field: cx.set_field,
+                    set_field: cx.set_field,
                     copy: cx.copy,
                 });
             }

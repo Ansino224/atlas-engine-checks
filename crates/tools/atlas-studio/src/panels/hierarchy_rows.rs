@@ -20,10 +20,10 @@ use atlas_ui::input::HitMode;
 use atlas_ui::layout::{Align, Container, Edges, LayoutStyle, Len, Position};
 use atlas_ui::widgets::{text_field, with_tooltip, Access, FieldKind, Metrics, Role, Widget};
 use atlas_ui::{Decl, LocalKey, NodeKind, NodeProps, StyleOverrides};
-use atlas_ui_style::{ColorRole, Component, Rgba, StudioIcon, Theme};
+use atlas_ui_style::{ColorRole, Component, Rgba, State, StudioIcon, Theme};
 
-use crate::look::{icon, icon_in, no_fill, ICON_LIST};
 use crate::commands::PROBLEMS_SHOW;
+use crate::look::{icon, icon_in, no_fill, ICON_LIST};
 use crate::panel::{cut, label_width, Diagnostic, PanelView, Shared};
 use crate::project::{obj, text};
 
@@ -337,9 +337,10 @@ impl Badge {
 /// The icons of the components of `entity` other than `own`, its row's, in the order of the
 /// kinds: at most [`MARKS`].
 fn marks_of(entity: &EntityRow, own: StudioIcon, kinds: &Kinds) -> Vec<StudioIcon> {
-    let components = entity.fields.iter().filter(|(name, value)| {
-        matches!(value, Value::Struct(_)) && name != "transform"
-    });
+    let components = entity
+        .fields
+        .iter()
+        .filter(|(name, value)| matches!(value, Value::Struct(_)) && name != "transform");
     let mut found: Vec<(Kind, StudioIcon)> = components
         .filter_map(|(name, value)| {
             let icon = light_kind(component_icon(name), value)?;
@@ -393,7 +394,11 @@ impl Hierarchy {
         let theme = view.tree.style_context().theme();
         let accent = theme.color(ColorRole::Accent);
         let index = self.rows.index();
-        let mut up = view.shared.selection.primary().and_then(|id| index.find(id));
+        let mut up = view
+            .shared
+            .selection
+            .primary()
+            .and_then(|id| index.find(id));
         let mut branch = BTreeSet::new();
         while let Some(parent) = up.and_then(|at| index.nodes()[at].parent) {
             branch.insert(parent);
@@ -440,20 +445,31 @@ impl Hierarchy {
             .iter()
             .filter_map(|n: &Node| Some((n.row.id.as_str(), n.own?)))
             .collect();
-        let entity = nodes[at..=at + under].iter().find(|n| n.own == Some(level))?;
+        let entity = nodes[at..=at + under]
+            .iter()
+            .find(|n| n.own == Some(level))?;
         let of = |d: &&Diagnostic| {
             let id = d.entity.as_deref();
             d.is_issue() && id.is_some_and(|id| held.contains_key(id))
         };
-        let first = shared.diagnostics.iter().find(|d| {
-            d.level == level && d.entity.as_deref() == Some(entity.row.id.as_str())
-        })?;
-        let more = shared.diagnostics.iter().filter(of).count().saturating_sub(1);
+        let first = shared
+            .diagnostics
+            .iter()
+            .find(|d| d.level == level && d.entity.as_deref() == Some(entity.row.id.as_str()))?;
+        let more = shared
+            .diagnostics
+            .iter()
+            .filter(of)
+            .count()
+            .saturating_sub(1);
         let tip = if more == 0 {
             first.message.clone()
         } else {
             let count = more.to_string();
-            let args = [("message", first.message.as_str()), ("count", count.as_str())];
+            let args = [
+                ("message", first.message.as_str()),
+                ("count", count.as_str()),
+            ];
             shared.text("hierarchy.problem.more", &args)
         };
         Some(Badge {
@@ -533,7 +549,11 @@ impl Hierarchy {
             .filter(|_| shared.hierarchy_look().marks)
             .and_then(|n| {
                 let scene = shared.project.as_ref()?.scene()?;
-                Some(marks_of(scene.entities().get(n.entity)?, row.icon, &rows.kinds))
+                Some(marks_of(
+                    scene.entities().get(n.entity)?,
+                    row.icon,
+                    &rows.kinds,
+                ))
             })
             .unwrap_or_default();
         // What the name leaves free: the chevron and the icon before it, the marks after it, and
@@ -576,7 +596,12 @@ impl Hierarchy {
             .child(eye(&row.id, hovered, shared, theme))
             .child(lock(&row.id, hovered, shared, theme));
         if let Some((drop, accent)) = drop {
-            w = w.child(marker(drop, START + INDENT * row.depth as f32, ROW_H, accent));
+            w = w.child(marker(
+                drop,
+                START + INDENT * row.depth as f32,
+                ROW_H,
+                accent,
+            ));
         }
         w
     }
@@ -706,9 +731,14 @@ fn marked(
         let wide = |t: &str| label_width(component, t, view.text, view.tree);
         let mut style = LayoutStyle::for_kind(NodeKind::Label);
         style.shrink = 0.0;
+        // A label has its component's padding: the margin takes it back, so the letters touch.
+        let context = view.tree.style_context();
+        let values = atlas_ui_style::resolve(component, State::Rest, theme, context.density());
+        let pad = [values.pad_x, values.pad_y].map(f32::from);
+        style.margin = Edges::xy(Len::Px(-pad[0]), Len::Px(-pad[1]));
         // The measure of a text leaves out the spaces at its ends: they are measured inside.
         if run.starts_with(' ') || run.ends_with(' ') {
-            style.width = Len::Px(wide(&format!(".{run}.")) - wide(".."));
+            style.width = Len::Px(wide(&format!(".{run}.")) - wide("..") + 2.0 * pad[0]);
         }
         let label = Decl::named(&format!("run{i}"), NodeKind::Label)
             .component(component)

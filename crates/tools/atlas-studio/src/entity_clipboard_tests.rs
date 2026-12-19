@@ -345,7 +345,9 @@ fn select_all_takes_every_entity_or_the_rows_the_filter_shows() {
     assert_eq!(r.selected().len(), 4);
     // A filter: what it shows, and its text keeps the key while it has the focus.
     let h = r.panel(hierarchy::ID).unwrap();
-    let filter = r.under(h, &[hierarchy::filter::BAR, hierarchy::FILTER]).unwrap();
+    let filter = r
+        .under(h, &[hierarchy::filter::BAR, hierarchy::FILTER])
+        .unwrap();
     r.click_node(filter, &[]);
     r.s.app_mut().shared_mut().selection.clear();
     r.type_text("gam");

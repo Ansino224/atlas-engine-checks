@@ -134,12 +134,11 @@ impl Term {
     pub fn kinds(value: &str) -> Vec<Kind> {
         let mut kinds = Vec::new();
         for part in value.to_lowercase().split(',').filter(|p| !p.is_empty()) {
-            match Kind::from_name(part) {
-                Some(kind) => kinds.push(kind),
-                None => {
-                    let starts = |k: &Kind| k.name().starts_with(part);
-                    kinds.extend(Kind::ALL.into_iter().filter(starts));
-                }
+            if let Some(kind) = Kind::from_name(part) {
+                kinds.push(kind);
+            } else {
+                let starts = |k: &Kind| k.name().starts_with(part);
+                kinds.extend(Kind::ALL.into_iter().filter(starts));
             }
         }
         kinds

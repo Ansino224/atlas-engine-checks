@@ -81,7 +81,9 @@ fn filter_keeps_matches_and_parents() {
     r.key(atlas_platform::Key::Left, &[]);
     assert!(!r.names().iter().any(|n| n == "Arm"), "{:?}", r.names());
     let h = r.panel(hierarchy::ID).expect("hierarchy");
-    let field = r.under(h, &[hierarchy::filter::BAR, hierarchy::FILTER]).expect("a filter field");
+    let field = r
+        .under(h, &[hierarchy::filter::BAR, hierarchy::FILTER])
+        .expect("a filter field");
     r.click_node(field, &[]);
     r.type_text("arm");
     assert_eq!(r.names(), ["Crate", "Arm"]);
@@ -133,12 +135,12 @@ fn hidden_row_shows_the_hidden_eye() {
     // ICN-1: a hidden entity's eye is the eye with a slash, not a dimmer open eye.
     let mut r = rig("icn1-hidden-eye");
     let shown = |r: &Rig, id: &str| r.tree().text(eye(r, id)).unwrap_or_default().to_owned();
-    assert_eq!(shown(&r, "ent_sphere"), "visible");
+    assert_eq!(shown(&r, "ent_sphere"), "", "nothing at rest");
     r.click_node(eye(&r, "ent_sphere"), &[]);
     assert_eq!(shown(&r, "ent_sphere"), "hidden");
-    assert_eq!(shown(&r, "ent_crate"), "visible", "only that row");
+    assert_eq!(shown(&r, "ent_crate"), "", "only that row");
     r.click_node(eye(&r, "ent_sphere"), &[]);
-    assert_eq!(shown(&r, "ent_sphere"), "visible");
+    assert_eq!(shown(&r, "ent_sphere"), "visible", "under the pointer");
 }
 
 #[test]

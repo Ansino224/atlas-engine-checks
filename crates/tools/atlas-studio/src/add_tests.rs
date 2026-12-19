@@ -206,7 +206,9 @@ fn a_created_entity_has_a_transform_and_is_shown() {
     // While a filter hides it, the filter gives way.
     let mut r = rig("add_create_filter", SCENE);
     let h = r.panel(hierarchy::ID).unwrap();
-    let filter = r.under(h, &[hierarchy::filter::BAR, hierarchy::FILTER]).unwrap();
+    let filter = r
+        .under(h, &[hierarchy::filter::BAR, hierarchy::FILTER])
+        .unwrap();
     r.click_node(filter, &[]);
     r.type_text("loose");
     assert_eq!(r.names(), ["Loose"]);

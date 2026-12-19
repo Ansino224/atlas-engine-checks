@@ -9,7 +9,18 @@
 //! `--audit-selection` checks the T1 selection against a full run, `--keep-going` runs every step
 //! after a failure and lists each one at the end.
 //!
-//! A run with `--only` or `--skip` is **partial**: the report says so (`partial`, format 5) and
+//! `--dry-check` keeps the T0 checks and every clippy leg of the tier: what `atlas-ci train` runs on
+//! the merged batch before its T2.
+//!
+//! `--first a,b` runs the library tests of those packages right after the test build (the step
+//! `tests (first)`); `atlas-ci train` names the crates two of its branches changed.
+//!
+//! `--handoff` is the check of a small package that leaves its T1 to the train (WF-18): the T0
+//! checks, the clippy legs the changed packages touch and the tests of those packages, not of
+//! their dependants. It takes no lock (`scripts/ci.sh --handoff` gives it two build jobs) and its
+//! report says tier `handoff`, which no other command takes for a T1.
+//!
+//! A run with `--only`, `--skip` or `--dry-check` is **partial**: the report says so (`partial`, format 5) and
 //! records the steps it left out, and `atlas-ci last --tier` or `--head` never takes it as the
 //! verdict of a tier.
 //!
@@ -95,12 +106,30 @@ pub struct RunArgs {
     pub skip: Vec<String>,
     /// `--keep-going`: a failed step does not stop the run; every failure is listed at the end.
     pub keep_going: bool,
+    /// `--dry-check`: only the T0 steps and the clippy legs ([`crate::steps::in_dry_check`]).
+    pub dry_check: bool,
+    /// `--first a,b`: test these packages before everything slow ([`crate::steps::FIRST_STEP`]).
+    pub first: Vec<String>,
+    /// `--handoff`: the check of a package that leaves its T1 to the train.
+    pub handoff: bool,
 }
 
+/// The tier a `--handoff` run writes in its report and history.
+pub const HANDOFF: &str = "handoff"; // fixed: read by atlas-ci train
+
 impl RunArgs {
-    /// True when `--only` or `--skip` left steps out: the run is not the verdict of its tier.
+    /// The tier written in the report of a run of `tier`.
+    fn recorded_tier(&self, tier: Tier) -> &'static str {
+        if self.handoff {
+            HANDOFF
+        } else {
+            tier.name()
+        }
+    }
+
+    /// True when `--only`, `--skip` or `--dry-check` left steps out: the run is not the verdict of its tier.
     pub fn partial(&self) -> bool {
-        self.only.is_some() || !self.skip.is_empty()
+        self.only.is_some() || !self.skip.is_empty() || self.dry_check
     }
 }
 
@@ -113,7 +142,7 @@ pub fn left_out(all: &[Step], chosen: &[&Step]) -> Vec<StepRecord> {
             status: Status::Skipped,
             seconds: 0.0,
             units: crate::run_report::Units::default(),
-            note: "left out by --only or --skip".to_string(),
+            note: "left out by --only or --skip, or not asked for".to_string(),
             load: None,
             retried: Vec::new(),
             failed_tests: Vec::new(),
@@ -138,6 +167,9 @@ pub fn parse_args(rest: &[String]) -> Result<RunArgs, String> {
         windows: false,
         skip: Vec::new(),
         keep_going: false,
+        dry_check: false,
+        first: Vec::new(),
+        handoff: false,
     };
     let mut iter = rest.iter();
     while let Some(arg) = iter.next() {
@@ -161,11 +193,17 @@ pub fn parse_args(rest: &[String]) -> Result<RunArgs, String> {
             "--mutants" => parsed.mutants = true,
             "--windows" => parsed.windows = true,
             "--keep-going" => parsed.keep_going = true,
+            "--dry-check" => parsed.dry_check = true,
+            "--handoff" => parsed.handoff = true,
+            "--first" => {
+                let names = iter.next().ok_or("--first needs package names")?;
+                parsed.first = names.split(',').map(str::to_string).collect();
+            }
             "--skip" => parsed.skip.push(value("a step name")?),
             "--tier" => parsed.tier = Some(Tier::parse(&value("t0, t1, t2 or t3")?)?),
             _ => {
                 return Err(format!(
-                    "unknown argument '{arg}' (use --tier, --list, --only <step>, --skip <step>, --mutants, --windows, --keep-going, --explain, --audit-selection, --base <rev> or --timings-json <path>)"
+                    "unknown argument '{arg}' (use --tier, --list, --only <step>, --skip <step>, --mutants, --windows, --keep-going, --dry-check, --first <packages>, --handoff, --explain, --audit-selection, --base <rev> or --timings-json <path>)"
                 ))
             }
         }
@@ -211,6 +249,7 @@ fn rule_word(rule: Rule) -> String {
         Rule::Scoped => "affected packages".to_string(),
         Rule::Built => "affected packages at every tier".to_string(),
         Rule::Scripts => "changed scripts".to_string(),
+        Rule::Changed(names) => format!("when {} changed", names.join("/")),
         Rule::Tied(names) | Rule::Affected(names) => format!("when {} affected", names.join("/")),
     }
 }
@@ -257,6 +296,9 @@ struct Pass<'a> {
     windows: bool,
     keep_going: bool,
     explain_built: Cell<bool>,
+    first: Vec<String>,
+    handoff: bool,
+    features: Vec<String>,
 }
 
 impl Pass<'_> {
@@ -274,6 +316,8 @@ impl Pass<'_> {
             base: self.base.clone(),
             windows: self.windows,
             hosted_ci: ci_is_set(std::env::var_os("CI").as_deref()),
+            first: self.first.clone(),
+            features: self.features.clone(),
         };
         let packages: &[layers::Package] = self
             .metadata
@@ -374,6 +418,34 @@ pub fn index_holds_everything(status: &str) -> bool {
         .all(|line| !line.starts_with("??") && line.as_bytes().get(1) == Some(&b' '))
 }
 
+/// The generated views a branch leaves unstaged (`BRANCH_UNSTAGED` of `scripts/gitsetup.py`); the
+/// merge writes them again.
+pub const BRANCH_VIEWS: [&str; 11] = [
+    "docs/index/ids.tsv",
+    "docs/index/sections.tsv",
+    "docs/index/pages.tsv",
+    "docs/PROGRESS.md",
+    "docs/reference/progress.svg",
+    "docs/reference/progress.html",
+    "docs/reference/progress.json",
+    "docs/reference/treemap-code.svg",
+    "docs/reference/treemap-tests.svg",
+    "docs/reference/treemap-docs.svg",
+    "docs/plans/backlog.md",
+]; // fixed: the list of the script, compared by a test
+
+/// A `git status --porcelain` listing without the unstaged [`BRANCH_VIEWS`].
+pub fn without_views(status: &str) -> String {
+    status
+        .lines()
+        .filter(|line| {
+            !line
+                .strip_prefix(" M ")
+                .is_some_and(|path| BRANCH_VIEWS.contains(&path))
+        })
+        .fold(String::new(), |text, line| text + line + "\n")
+}
+
 /// The output of one git command in the repository, `None` when it fails.
 fn git_text(repo: &Repo, args: &[&str]) -> Option<String> {
     crate::quiet::command("git")
@@ -385,20 +457,24 @@ fn git_text(repo: &Repo, args: &[&str]) -> Option<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// What the repository holds now (three git calls).
-fn tested_now(repo: &Repo) -> Tested {
+/// What the repository holds now (three git calls). With `branch` (T0, T1, a handoff) the
+/// generated views it leaves unstaged do not count; a T2 tests the tree that is pushed.
+fn tested_now(repo: &Repo, branch: bool) -> Tested {
     let commit = git_text(repo, &["rev-parse", "--short", "HEAD"])
         .map(|t| t.trim().to_string())
         .unwrap_or_default();
     let status = git_text(repo, &["status", "--porcelain"]);
+    let holds_all = status.as_deref().is_some_and(index_holds_everything);
+    let status = status.map(|s| if branch { without_views(&s) } else { s });
     let dirty = status
         .as_deref()
         .is_none_or(|s| !s.bytes().all(|b| b.is_ascii_whitespace()));
-    let tree = match status.as_deref() {
-        Some(s) if index_holds_everything(s) => git_text(repo, &["write-tree"])
+    let tree = if holds_all {
+        git_text(repo, &["write-tree"])
             .map(|t| t.trim().to_string())
-            .unwrap_or_default(),
-        _ => String::new(),
+            .unwrap_or_default()
+    } else {
+        String::new()
     };
     Tested {
         commit,
@@ -424,8 +500,8 @@ pub fn settle(start: Tested, end: &Tested) -> (Tested, bool) {
 }
 
 /// [`settle`] against the repository now; says so on `err` when the tree changed.
-fn settle_now(repo: &Repo, at_start: Tested, err: &mut dyn Write) -> Tested {
-    let (tested, changed) = settle(at_start, &tested_now(repo));
+fn settle_now(repo: &Repo, branch: bool, at_start: Tested, err: &mut dyn Write) -> Tested {
+    let (tested, changed) = settle(at_start, &tested_now(repo, branch));
     if changed {
         say(
             err,
@@ -469,16 +545,45 @@ struct Setup {
     target_dir: PathBuf,
     needs_selection: bool,
     selection: Selection,
+    features: Vec<String>,
+}
+
+impl Setup {
+    /// What the passes of this run share.
+    fn pass<'a>(&'a self, repo: &'a Repo, args: &RunArgs) -> Pass<'a> {
+        Pass {
+            repo,
+            tier: self.tier,
+            metadata: &self.metadata,
+            target_dir: self.target_dir.clone(),
+            base: args.base.clone(),
+            windows: args.windows,
+            keep_going: args.keep_going,
+            explain_built: Cell::new(false),
+            first: args.first.clone(),
+            handoff: args.handoff,
+            features: self.features.clone(),
+        }
+    }
 }
 
 fn setup(repo: &Repo, args: &RunArgs) -> Result<Setup, String> {
-    let tier = args
-        .tier
-        .unwrap_or(if args.audit { Tier::T3 } else { Tier::T2 });
+    let tier = if args.handoff {
+        Tier::T1
+    } else {
+        args.tier
+            .unwrap_or(if args.audit { Tier::T3 } else { Tier::T2 })
+    };
     let mut chosen = select(STEPS, args.only.as_deref())?;
     for wanted in &args.skip {
         let gone = select(STEPS, Some(wanted))?;
         chosen.retain(|s| !gone.iter().any(|g| g.name == s.name));
+    }
+    if args.first.is_empty() {
+        chosen.retain(|s| s.name != crate::steps::FIRST_STEP);
+    }
+    if args.dry_check {
+        chosen.retain(|s| crate::steps::in_dry_check(s));
     }
     let metadata = crate::metadata::load(repo);
     let target_dir = metadata.as_ref().map_or_else(
@@ -491,6 +596,12 @@ fn setup(repo: &Repo, args: &RunArgs) -> Result<Setup, String> {
     } else {
         Selection::Full(vec![format!("tier {tier} runs everything")])
     };
+    let features = if args.handoff {
+        refuse_handoff(repo, args, metadata.as_ref(), &selection)?;
+        crate::metadata::load_features(repo)?
+    } else {
+        Vec::new()
+    };
     Ok(Setup {
         tier,
         chosen,
@@ -498,6 +609,28 @@ fn setup(repo: &Repo, args: &RunArgs) -> Result<Setup, String> {
         target_dir,
         needs_selection,
         selection,
+        features,
+    })
+}
+
+/// Refuses a handoff the train would refuse, before anything is built. The size of the package is
+/// the train's to check: it has the notes that name it.
+fn refuse_handoff(
+    repo: &Repo,
+    args: &RunArgs,
+    metadata: Result<&Metadata, &String>,
+    selection: &Selection,
+) -> Result<(), String> {
+    let why = match selection {
+        Selection::Full(reasons) => Some(reasons.join("; ")),
+        Selection::Packages(_) => {
+            let ws = crate::select::Workspace::from_packages(&metadata?.packages);
+            let changed = crate::changes::changed_paths(repo.root(), args.base.as_deref())?;
+            crate::train::handoff_refusal(&changed, Some(crate::train::HANDOFF_SIZE), &ws)
+        }
+    };
+    why.map_or(Ok(()), |why| {
+        Err(format!("no handoff for this change, run a T1: {why}"))
     })
 }
 
@@ -552,7 +685,9 @@ fn warn_if_default_target(repo: &Repo) {
 /// The decisions of the first (or only) pass: the tier and the selection, `--mutants`, and the
 /// deny step skipped on a machine without its tool.
 fn first_pass(repo: &Repo, args: &RunArgs, setup: &Setup) -> Vec<(&'static Step, Decision)> {
-    let mode = if args.audit {
+    let mode = if args.handoff {
+        Mode::Handoff
+    } else if args.audit {
         Mode::Selected
     } else {
         Mode::Normal
@@ -605,17 +740,9 @@ pub fn run(repo: &Repo, rest: &[String]) -> Result<Report, String> {
     }
     print_header(&mut out, &setup, &first);
     // The tree is taken before the first step and compared at the end (audit F-002).
-    let at_start = tested_now(repo);
-    let pass = Pass {
-        repo,
-        tier: setup.tier,
-        metadata: &setup.metadata,
-        target_dir: setup.target_dir.clone(),
-        base: args.base.clone(),
-        windows: args.windows,
-        keep_going: args.keep_going,
-        explain_built: Cell::new(false),
-    };
+    let branch = setup.tier <= Tier::T1;
+    let at_start = tested_now(repo, branch);
+    let pass = setup.pass(repo, &args);
     let mut state = RunState::start(setup.tier);
     let mut err = std::io::stderr();
     let mut records = Vec::new();
@@ -637,9 +764,9 @@ pub fn run(repo: &Repo, rest: &[String]) -> Result<Report, String> {
     records.extend(skipped_records(&first));
     records.extend(left_out(STEPS, &setup.chosen));
     lock.look();
-    let tested = settle_now(repo, at_start, &mut err);
+    let tested = settle_now(repo, branch, at_start, &mut err);
     let mut record = RunRecord {
-        tier: setup.tier.name().to_string(),
+        tier: args.recorded_tier(setup.tier).to_string(),
         started_unix,
         commit: tested.commit,
         lock_wait_secs: lock.waited,
@@ -732,7 +859,7 @@ fn run_pass(
         pass.keep_going,
         &mut |step| {
             lock.look();
-            if step.needs_lock() {
+            if step.needs_lock() && !pass.handoff {
                 lock.ensure()
             } else {
                 Ok(())

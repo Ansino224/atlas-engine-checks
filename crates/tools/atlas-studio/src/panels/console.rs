@@ -501,7 +501,10 @@ impl Panel for Console {
         let mut content = LayoutStyle::column();
         content.grow = 1.0;
         let mut fields = Vec::new();
-        let only = self.entity.as_deref().filter(|_| self.view == View::Problems);
+        let only = self
+            .entity
+            .as_deref()
+            .filter(|_| self.view == View::Problems);
         let only = only.map(|id| only_entity(shared, id, theme));
         let search = self.search_row(shared, Self::fits(shared, at), &mut fields, &m);
         // With no lines the log is blank (the interface rule); no problem is an answer.
