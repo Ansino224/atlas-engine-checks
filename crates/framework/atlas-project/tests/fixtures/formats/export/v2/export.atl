@@ -1,0 +1,23 @@
+//! atlas export 2
+{
+  presets: [
+    {
+      name: "Windows x64",
+      target: "windows-x64",
+      profile: "release",
+      out: "dist/windows",
+      include: [],
+      exclude: [],
+      symbols: false,
+      notices: true,
+      identity: {
+        icon: "art/icon.png",
+        company: "Acme",
+        copyright: "Copyright 2026 Acme",
+        product: "Fall Game",
+        version: "1.2.0",
+      },
+    },
+    { name: "Debug", target: "windows-x64", profile: "debug" },
+  ],
+}
