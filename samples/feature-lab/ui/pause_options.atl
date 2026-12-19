@@ -1,0 +1,25 @@
+//! atlas ui 1
+// The options, beside the pause menu (the panels are translucent): the volume of the sample's
+// sounds (`scripts/sounds.as` reads Quieter and Louder) and Back, which `scripts/menu.as` reads
+// as back does. The file sorts after `pause.atl`: the top modal screen is the last shown in path
+// order (L-ui-runtime-12), so back closes the options first.
+{
+  name: "options",
+  reference: [640, 360],
+  safe_area: { left: 16, top: 12, right: 16, bottom: 12 },
+  theme: { base: "dark", colors: { accent: "#40c0e0" } },
+  modal: true,
+  first_focus: "menu/quieter",
+  elements: [
+    {
+      kind: "panel", key: "menu", anchor: { left: 400, top: 64 }, width: 160, height: 164,
+      direction: "column", gap: 8, padding: 12,
+      children: [
+        { kind: "label", key: "title", text: "Volume" },
+        { kind: "button", key: "quieter", text: "Quieter", width: 136, height: 28, event: "quieter" },
+        { kind: "button", key: "louder", text: "Louder", width: 136, height: 28, event: "louder" },
+        { kind: "button", key: "back", text: "Back", width: 136, height: 28, event: "back" },
+      ],
+    },
+  ],
+}
