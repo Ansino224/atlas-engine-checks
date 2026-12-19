@@ -2,12 +2,12 @@
 {
   scenario: "sound_and_ui",
   engine: "0.1.0",
-  reason: "HO-8: the sections and the Groups are new entities; nothing else changed",
+  reason: "the course has a rock with a project surface (SH-4)",
   every: 30,
   checkpoints: [
     {
       tick: 336,
-      hash: "49b11c4920b67b2bcef74ed9723e6771c1128bc30067f1f35d6d7a8924738099",
+      hash: "684075bd534c980c9c087f1ce0ab96824c8d5c396a290d620a9cd45e35dea131",
       state: [
         {
           entity: "ent_audio1",
@@ -458,6 +458,21 @@
           entity: "ent_ramps1",
           field: "position.z",
           value: 0.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
         },
         {
           entity: "ent_stairs1",

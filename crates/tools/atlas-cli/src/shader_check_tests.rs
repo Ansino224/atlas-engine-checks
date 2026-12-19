@@ -140,8 +140,12 @@ fn a_material_type_is_checked_with_its_surface() {
     assert_eq!(outcome.code, 1, "{outcome:?}");
     let lines = errors(&outcome);
     assert_eq!(lines.len(), 2, "{lines:?}");
-    assert!(lines[0].starts_with("materials/bad.material-type.atl: ATL-MATERIAL-0001"));
-    assert!(lines[1].starts_with("shaders/rock.wgsl: ATL-SHADER-0002"));
+    for (line, start) in lines.iter().zip([
+        "materials/bad.material-type.atl: ATL-MATERIAL-0001",
+        "shaders/rock.wgsl: ATL-SHADER-0002",
+    ]) {
+        assert!(line.starts_with(start), "{lines:?}");
+    }
     assert!(lines[1].contains("shaders/rock.wgsl:4:"), "{lines:?}");
 }
 

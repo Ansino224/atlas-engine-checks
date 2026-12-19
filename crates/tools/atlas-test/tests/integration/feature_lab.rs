@@ -22,7 +22,7 @@ use atlas_test::{Options, Scenario, Status};
 
 /// The zones of the lab: the scenario of each, and the codes its log may hold (a zone that
 /// shows a warning on purpose names it).
-const ZONES: [(&str, &[&str]); 11] = [
+const ZONES: [(&str, &[&str]); 12] = [
     ("stairs_and_slopes", &[]),
     ("materials", &[]),
     ("platforms", &[]),
@@ -34,6 +34,7 @@ const ZONES: [(&str, &[&str]); 11] = [
     ("body_parameters", &[]),
     ("menus", &[]),
     ("shift_lock", &[]),
+    ("surfaces", &[]),
 ];
 
 /// A copy of the sample.
@@ -197,6 +198,7 @@ fn every_feature_lab_zone_is_a_group_in_world() {
             "Menus",
             "Crowd",
             "Shift lock",
+            "Surfaces",
         ]
     );
     assert_eq!(groups.len(), ZONES.len() + 1, "the ground and every zone");
@@ -321,6 +323,24 @@ fn feature_lab_crowd_draws_every_pillar() {
     assert_eq!(pillars, 144);
     let drawn = run.extract().items().len();
     assert!(drawn > 144, "{drawn} items drawn");
+}
+
+/// SH-4: the four rocks are one model, each drawn with the material its `Mesh` names.
+#[test]
+fn feature_lab_surfaces_draws_each_rock_with_its_material() {
+    zone_passes("surfaces");
+    let scratch = lab_copy("feature-lab-surfaces");
+    let mut run = run_project(scratch.path(), |_| {}).unwrap();
+    run.step().unwrap();
+    let names: std::collections::BTreeSet<String> = run
+        .extract()
+        .items()
+        .iter()
+        .filter_map(|i| run.draw_table().material(i.item.material?))
+        .filter(|name| name.starts_with("material/"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(names.len(), 4, "{names:?}");
 }
 
 #[test]
