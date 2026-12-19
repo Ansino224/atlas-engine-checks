@@ -19,7 +19,7 @@ use atlas_ui::commands::{
 
 use crate::panel::{PanelHost, Shared};
 use crate::panels::files;
-use crate::panels::hierarchy::several;
+use crate::panels::hierarchy::{filter, several};
 
 #[path = "commands_find.rs"]
 mod find_list;
@@ -660,6 +660,7 @@ pub fn bindings<'a>(specs: impl Iterator<Item = &'a CommandSpec>) -> (BindingTab
     let view_keys = When::parse(crate::viewport::panel::VIEW_KEYS_WHEN).ok();
     let entity_keys = When::parse(several::ENTITY_KEYS_WHEN).ok();
     let selection_keys = When::parse(several::SELECTION_KEYS_WHEN).ok();
+    let find_key = When::parse(filter::FIND_WHEN).ok();
     // The aliases first: the menus show the command's own key, the latest bound.
     for (id, text) in ALIASES {
         match Sequence::parse(text) {
@@ -688,6 +689,8 @@ pub fn bindings<'a>(specs: impl Iterator<Item = &'a CommandSpec>) -> (BindingTab
             view_keys.clone()
         } else if several::is_entity_key(&spec.id) {
             entity_keys.clone()
+        } else if spec.id == filter::FIND {
+            find_key.clone()
         } else if several::is_selection_key(&spec.id) {
             selection_keys.clone()
         } else if files::is_files_key(&spec.id) {

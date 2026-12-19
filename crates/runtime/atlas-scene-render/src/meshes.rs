@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use atlas_math::{Aabb, Mat4, Real, Vec3};
-use atlas_render::{Material, MeshData, Mips, SamplerDesc, Surface, SurfaceMaterial};
+use atlas_render::{Material, MeshData, Mips, SamplerDesc};
 
 use crate::items::Shape;
 
@@ -73,32 +73,6 @@ impl MaterialData {
     }
 }
 
-/// A material of a type with its own surface (a `material` document, SH-4), its textures by
-/// library name. It says the whole look of what it is on: the colour and the texture of the
-/// model are not used, only those the `Mesh` component gives.
-#[derive(Clone, Debug)]
-pub struct SurfaceData {
-    /// The type.
-    pub surface: Arc<Surface>,
-    /// One value per parameter of the type.
-    pub params: Vec<[f64; 4]>,
-    /// The texture in each slot of the type.
-    pub textures: Vec<Option<String>>,
-}
-
-impl SurfaceData {
-    /// The renderer's material with each texture name turned into an id by `id`; a name `id`
-    /// does not know is no texture.
-    pub fn resolve(&self, id: &mut dyn FnMut(&str) -> Option<usize>) -> SurfaceMaterial {
-        let look = |name: &Option<String>| name.as_deref().and_then(&mut *id);
-        SurfaceMaterial {
-            surface: Arc::clone(&self.surface),
-            params: self.params.clone(),
-            textures: self.textures.iter().map(look).collect(),
-        }
-    }
-}
-
 /// An RGBA8 picture and how it is sampled.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextureData {
@@ -131,7 +105,6 @@ pub struct MeshLibrary {
     models: BTreeMap<String, Vec<(ModelPart, Aabb)>>,
     textures: BTreeMap<String, TextureData>,
     materials: BTreeMap<String, MaterialData>,
-    surfaces: BTreeMap<String, SurfaceData>,
     /// The mips of the textures loaded on a worker (BL-1), by texture name.
     mips: BTreeMap<String, Arc<Mips>>,
     /// How many times something was forgotten.
@@ -146,7 +119,6 @@ impl Default for MeshLibrary {
             models: BTreeMap::new(),
             textures: BTreeMap::new(),
             materials: BTreeMap::new(),
-            surfaces: BTreeMap::new(),
             mips: BTreeMap::new(),
             removals: 0,
         }
@@ -241,35 +213,6 @@ impl MeshLibrary {
         self.materials.get(name)
     }
 
-    /// Adds (or replaces) a material with its own surface.
-    pub fn add_surface(&mut self, name: &str, material: SurfaceData) {
-        self.surfaces.insert(name.to_owned(), material);
-    }
-
-    /// A material with its own surface by name.
-    #[must_use]
-    pub fn surface(&self, name: &str) -> Option<&SurfaceData> {
-        self.surfaces.get(name)
-    }
-
-    /// The textures the material `name` samples, of either sort; `None` when there is none of
-    /// that name.
-    #[must_use]
-    pub fn material_textures(&self, name: &str) -> Option<Vec<&str>> {
-        if let Some(surface) = self.surfaces.get(name) {
-            return Some(surface.textures.iter().flatten().map(|t| &**t).collect());
-        }
-        Some(self.materials.get(name)?.texture_names().collect())
-    }
-
-    /// Whether what a file was loaded as is here: a model, a picture or a material.
-    #[must_use]
-    pub fn holds(&self, name: &str) -> bool {
-        self.models.contains_key(name)
-            || self.textures.contains_key(name)
-            || self.surfaces.contains_key(name)
-    }
-
     /// A texture by name.
     #[must_use]
     pub fn texture(&self, name: &str) -> Option<&TextureData> {
@@ -297,11 +240,9 @@ impl MeshLibrary {
         self.textures.values().map(|t| t.rgba.len()).sum()
     }
 
-    /// Forgets a model, or a material with its own surface, with its own textures and materials
-    /// (the ones named `<model>/...`).
+    /// Forgets a model with its own textures and materials (the ones named `<model>/...`).
     pub fn remove_model(&mut self, name: &str) {
         self.models.remove(name);
-        self.surfaces.remove(name);
         let own = format!("{name}/");
         self.textures.retain(|t, _| !t.starts_with(&own));
         self.mips.retain(|t, _| !t.starts_with(&own));

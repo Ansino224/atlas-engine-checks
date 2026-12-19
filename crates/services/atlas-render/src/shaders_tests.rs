@@ -1,6 +1,6 @@
 use atlas_shader::{validate, Options};
 
-use crate::shaders::{is_material_part, library, shader_modules, source, Program};
+use crate::shaders::{library, shader_modules, source, Program};
 
 /// The text of a module after its `import` lines, as the composer keeps it.
 fn without_imports(text: &str) -> String {
@@ -13,9 +13,6 @@ fn without_imports(text: &str) -> String {
 fn every_engine_shader_validates_without_a_gpu() {
     let library = library();
     for (name, file, _) in shader_modules() {
-        if is_material_part(name) {
-            continue;
-        }
         let composed = library
             .compose(name, &Options::new())
             .unwrap_or_else(|e| panic!("{file}: {e}"));
@@ -23,8 +20,6 @@ fn every_engine_shader_validates_without_a_gpu() {
             panic!("{file}: {}", e.to_diagnostic().message);
         }
     }
-    // The two parts of the standard type, whole.
-    crate::Surface::standard().unwrap();
 }
 
 #[test]
@@ -52,11 +47,11 @@ fn every_wgsl_file_of_the_crate_is_in_the_library() {
 
 #[test]
 fn composed_lit_shader_equals_the_concat_text() {
-    // Until SH-1 the casters, post and sky sources were `concat!(shader.wgsl, <own>.wgsl)`; the
+    // Until SH-1 the PBR, post and sky sources were `concat!(shader.wgsl, <own>.wgsl)`; the
     // composed text must be that same text, so every picture stays bit for bit.
     let common = include_str!("shader.wgsl");
     for (program, own) in [
-        (Program::Casters, include_str!("casters.wgsl")),
+        (Program::Pbr, include_str!("pbr.wgsl")),
         (Program::Post, include_str!("post.wgsl")),
         (Program::Sky, include_str!("sky.wgsl")),
     ] {

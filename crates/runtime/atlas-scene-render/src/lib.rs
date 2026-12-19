@@ -24,7 +24,6 @@ pub mod errors;
 pub mod items;
 pub mod lights;
 pub mod loader;
-mod material;
 pub mod meshes;
 pub mod model;
 pub mod product;
@@ -44,8 +43,6 @@ mod lights_tests;
 mod loader_tests;
 #[cfg(test)]
 mod look_tests;
-#[cfg(test)]
-mod material_tests;
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]
@@ -69,5 +66,5 @@ pub use items::{
 };
 pub use lights::{apply_lights, entity_light, light, LIGHT};
 pub use loader::{LoadCodes, ModelLoader, Models, ReadProduct};
-pub use meshes::{mesh_bounds, MaterialData, MeshLibrary, ModelPart, SurfaceData, TextureData};
-pub use table::{DrawTable, GpuObjects, Ids, MaterialUpload, Part, Uploads};
+pub use meshes::{mesh_bounds, MaterialData, MeshLibrary, ModelPart, TextureData};
+pub use table::{DrawTable, GpuObjects, Ids, Part, Uploads};

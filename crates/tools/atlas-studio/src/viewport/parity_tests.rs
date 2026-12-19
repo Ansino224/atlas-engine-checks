@@ -181,9 +181,7 @@ fn studio_and_runtime_apply_the_same_materials_and_shadow() {
         .find_map(|i| i.item.material)
         .expect("the run draws the material");
     assert_eq!(table.material(id), Some(name.as_str()));
-    let atlas_scene_render::MaterialUpload::Standard(resolved) = run.materials()[id] else {
-        panic!("a material of a model is a standard one");
-    };
+    let resolved = run.materials()[id];
     let expected = data.resolve(&mut |n: &str| table.texture_id_of(n));
     assert_eq!(resolved, expected, "the same material reaches the renderer");
     assert_eq!(

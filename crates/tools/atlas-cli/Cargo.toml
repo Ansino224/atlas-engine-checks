@@ -13,7 +13,7 @@ doctest = false
 
 [dependencies]
 atlas-anim.workspace = true
-atlas-assets = { workspace = true, features = ["materials"] }
+atlas-assets.workspace = true
 atlas-command.workspace = true
 atlas-core.workspace = true
 atlas-determinism.workspace = true

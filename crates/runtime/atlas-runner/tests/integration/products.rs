@@ -379,7 +379,6 @@ fn pack_holds_no_gltf_or_png() {
             "models/mannequin.glb.Walk.clip",
             "models/mannequin.glb.model",
             "models/mannequin.glb.skeleton",
-            "models/rock.glb.model",
         ]
     );
     // Nor their first bytes anywhere in the file.

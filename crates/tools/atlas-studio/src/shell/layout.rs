@@ -47,8 +47,8 @@ impl Studio {
         let person = layouts::load(&dir.join(LAYOUT_FILE), |_, text| {
             Ok(layouts::split_person(text))
         });
-        let sort = person.as_ref().ok().and_then(|p| p.as_ref());
-        self.shared.load_sort(sort.map(|p| p.1).unwrap_or_default());
+        let look = person.as_ref().ok().and_then(|p| p.as_ref());
+        self.shared.load_look(look.map(|p| p.1).unwrap_or_default());
         match person {
             Ok(Some((text, _))) if !text.trim().is_empty() => {
                 if let Err(e) = self.panels.load_layout(&text) {
@@ -71,7 +71,7 @@ impl Studio {
             return;
         }
         let text = self.panels.layout_text();
-        let text = layouts::person_layout(&text, self.shared.sort());
+        let text = layouts::person_layout(&text, self.shared.hierarchy_look());
         self.write_layout(LAYOUT_FILE, Ok(text));
     }
 
@@ -165,7 +165,9 @@ impl Studio {
             }
             commands::PROBLEMS_SHOW => {
                 self.show_panel(console::ID);
-                let (id, args) = (console::SHOW_PROBLEMS, console::shown_problems());
+                let entity = arg_text(args, "entity");
+                let args = console::shown_problems(entity.as_deref());
+                let id = console::SHOW_PROBLEMS;
                 let (shared, time) = (&mut self.shared, self.time_ms);
                 let _ = self.panels.command(shared, ui.tree, time, id, &args);
             }

@@ -107,18 +107,6 @@ impl Library {
         );
     }
 
-    /// The file and the text of the module `name`.
-    pub(crate) fn module(&self, name: &str) -> Option<(&str, &str)> {
-        self.modules.get(name).map(|m| (&*m.file, &*m.text))
-    }
-
-    /// Whether `file` is the file of a module of `package` (`project`, `atlas`).
-    pub(crate) fn has_file(&self, package: &str, file: &str) -> bool {
-        self.modules
-            .iter()
-            .any(|(name, m)| m.file == file && name.split("::").next() == Some(package))
-    }
-
     /// Composes the module `root`: its imports first, each once, then the module.
     ///
     /// # Errors
@@ -176,26 +164,8 @@ impl Library {
     }
 }
 
-/// The modules the text of a module imports, in order; none for a text whose `@if` or `import`
-/// is malformed, which composing it reports.
-#[must_use]
-pub fn imports_of(text: &str) -> Vec<String> {
-    prepare("", text, &Options::new()).map_or_else(
-        |_| Vec::new(),
-        |module| module.imports.into_iter().map(|(name, _)| name).collect(),
-    )
-}
-
-/// The file of a project's module: `project::a::b` is `shaders/a/b.wgsl`. `None` for a module of
-/// another package.
-#[must_use]
-pub fn project_module_file(name: &str) -> Option<String> {
-    let inner = name.strip_prefix("project::")?;
-    Some(format!("shaders/{}.wgsl", inner.replace("::", "/")))
-}
-
 /// `ATL-SHADER-0001` at `file:line`.
-pub(crate) fn compose_error(file: &str, line: u32, reason: String) -> AtlasError {
+fn compose_error(file: &str, line: u32, reason: String) -> AtlasError {
     AtlasError::coded(
         Diagnostic::new(
             &errors::COMPOSE,
@@ -230,7 +200,7 @@ fn is_ident(b: u8) -> bool {
 }
 
 /// The end of the comment starting at `i`, or `i` when no comment starts there.
-pub(crate) fn skip_comment(b: &[u8], i: usize) -> usize {
+fn skip_comment(b: &[u8], i: usize) -> usize {
     match (b.get(i), b.get(i + 1)) {
         (Some(b'/'), Some(b'/')) => b[i..]
             .iter()

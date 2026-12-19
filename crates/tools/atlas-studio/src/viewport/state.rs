@@ -134,8 +134,10 @@ impl ViewState {
             let Some(mesh) = atlas_scene_render::field(&e.fields, atlas_scene_render::MESH) else {
                 continue;
             };
-            for (path, _) in atlas_scene_render::mesh_files(mesh) {
-                paths.entry(path).or_insert(e.id.as_str());
+            for part in ["path", "texture"] {
+                if let Some(atlas_reflect::Value::Str(p)) = mesh.field(part) {
+                    paths.entry(p.as_str()).or_insert(e.id.as_str());
+                }
             }
         }
         for (path, entity) in paths {
@@ -462,15 +464,16 @@ impl ViewState {
         self.touch();
     }
 
-    /// Live reload of the file at `path` (one a `Mesh` of `scene` reads): the models and
-    /// materials that read it are read again and the picture too, then the entities
+    /// Live reload of the file at `path` (a model or picture a `Mesh` of `scene` reads): the
+    /// models that read it are imported again and the picture read again, then the entities
     /// that use them are drawn again. A file that does not import keeps the old picture and
     /// gives `ATL-ASSET-0010`; a file the scene does not read gives nothing.
     pub fn reload_file(&mut self, scene: &SceneDoc, path: &str) -> Option<AtlasError> {
         let uses = |e: &atlas_project::EntityRow, file: &str| {
             let mesh = atlas_scene_render::field(&e.fields, atlas_scene_render::MESH);
-            let files = mesh.map(atlas_scene_render::mesh_files);
-            files.unwrap_or_default().iter().any(|(p, _)| *p == file)
+            ["path", "texture"]
+                .iter()
+                .any(|part| matches!(mesh.and_then(|m| m.field(part)), Some(atlas_reflect::Value::Str(p)) if p == file))
         };
         let mut changed = self.loader.dependents(path);
         if scene.entities().iter().any(|e| uses(e, path)) && !changed.iter().any(|c| c == path) {
@@ -501,7 +504,6 @@ impl ViewState {
                 drawn.insert(model.clone());
             }
             drawn.extend(item.texture.clone());
-            drawn.extend(item.material.clone());
         }
         let drawn = |name: &str| drawn.contains(name);
         self.loader.forget_replaced(&mut self.meshes, &drawn);

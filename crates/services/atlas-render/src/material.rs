@@ -1,6 +1,6 @@
 //! The standard PBR material (render-core V1-7, materials-and-shaders MS-0 and the core of
 //! MS-1): the glTF metallic-roughness model with a normal map, occlusion and emission, as data
-//! the renderer draws with the engine's material type `standard` ([`crate::Renderer::add_material`]).
+//! the renderer turns into a uniform block and a bind group ([`crate::Renderer::add_material`]).
 //! The functions here are the CPU reference of `pbr.wgsl`, so the tests can hold the shader to
 //! the formulas.
 //!
@@ -10,12 +10,9 @@
 //! changes fast across a pixel (Tokuyoshi and Kaplanyan, "Improved Geometric Specular
 //! Antialiasing", I3D 2019; quality plan 2026-11-28 moved it into MS-1).
 
-use std::sync::Arc;
-
 use atlas_core::{err, Result};
 
 use crate::errors::INVALID_MATERIAL;
-use crate::surface::{Surface, SurfaceMaterial};
 
 /// The smallest perceptual roughness the shader uses: below it the GGX lobe of a point light is
 /// thinner than a pixel and flickers (the value Filament documents).
@@ -24,6 +21,8 @@ pub const MIN_ROUGHNESS: f32 = 0.045; // fixed: the GGX floor, same constant in 
 pub(crate) const SPECULAR_AA_VARIANCE: f32 = 0.25; // fixed: the paper's default, same in pbr.wgsl
 /// The most roughness squared the specular anti-aliasing adds (kappa of the paper).
 pub(crate) const SPECULAR_AA_LIMIT: f32 = 0.18; // fixed: the paper's default, same in pbr.wgsl
+/// Floats of one material's uniform block.
+pub(crate) const MATERIAL_FLOATS: usize = 16; // fixed: GPU uniform layout (four vec4)
 
 /// A standard PBR material: the parameters of a glTF metallic-roughness material with the
 /// textures it samples (ids from [`crate::Renderer::add_texture`]). Base-colour and emissive
@@ -128,23 +127,34 @@ impl Material {
         Ok(())
     }
 
-    /// The same material as one of the engine's type `standard`.
-    pub(crate) fn of_standard(&self, standard: &Arc<Surface>) -> SurfaceMaterial {
-        let one = |v: f32| [f64::from(v), 0.0, 0.0, 0.0];
-        let [r, g, b] = self.emissive;
-        // The order of `MaterialType::standard`.
-        SurfaceMaterial {
-            surface: Arc::clone(standard),
-            params: vec![
-                self.base_colour.map(f64::from),
-                [r, g, b, 1.0].map(f64::from),
-                one(self.metallic),
-                one(self.roughness),
-                one(self.normal_scale),
-                one(self.occlusion_strength),
-            ],
-            textures: self.textures().to_vec(),
-        }
+    /// The uniform block of `pbr.wgsl`: base colour; emissive and normal scale; metallic,
+    /// roughness, occlusion strength and whether a normal map is bound; padding.
+    pub(crate) fn floats(&self) -> [f32; MATERIAL_FLOATS] {
+        let b = self.base_colour;
+        let e = self.emissive;
+        let normal_map = if self.normal_texture.is_some() {
+            1.0
+        } else {
+            0.0
+        };
+        [
+            b[0],
+            b[1],
+            b[2],
+            b[3],
+            e[0],
+            e[1],
+            e[2],
+            self.normal_scale,
+            self.metallic,
+            self.roughness,
+            self.occlusion_strength,
+            normal_map,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ]
     }
 }
 

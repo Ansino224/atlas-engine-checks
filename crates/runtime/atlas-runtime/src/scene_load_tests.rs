@@ -183,7 +183,8 @@ fn background(folder: &Folder) -> ProjectRun {
 fn mesh(path: &str) -> Mesh {
     Mesh {
         path: path.to_owned(),
-        ..Mesh::default()
+        texture: String::new(),
+        color: Vec::new(),
     }
 }
 

@@ -79,6 +79,9 @@ pub struct PanelCx<'a> {
     pub open_menu: Option<(Vec<String>, [f32; 2])>,
     /// Give the focus to the field with this id after the next frame.
     pub focus_field: Option<String>,
+    /// The text a field is given while it is typed in: its id and the text (the value a field
+    /// declares waits for the end of the edit).
+    pub set_field: Option<(String, String)>,
     /// Text to put on the clipboard (the shell writes it through the platform clipboard).
     pub copy: Option<String>,
 }
@@ -169,7 +172,7 @@ pub const ON_DEMAND: [&str; 1] = [crate::panels::game::ID]; // fixed: the panels
 
 #[path = "panel_dock.rs"]
 mod dock;
-pub(crate) use dock::ELLIPSIS;
+pub(crate) use dock::{cut, label_width, ELLIPSIS};
 #[path = "panel_drag.rs"]
 pub mod drag;
 #[path = "panel_layout.rs"]
@@ -564,6 +567,7 @@ impl PanelHost {
             time_ms,
             open_menu: None,
             focus_field: None,
+            set_field: None,
             copy: None,
         }
     }
@@ -594,6 +598,7 @@ impl PanelHost {
             panel: index,
             open_menu: cx.open_menu,
             focus_field: cx.focus_field,
+            set_field: cx.set_field,
             copy: cx.copy,
         }
     }
@@ -644,6 +649,7 @@ impl PanelHost {
                     panel: i,
                     open_menu: cx.open_menu,
                     focus_field: cx.focus_field,
+                    set_field: cx.set_field,
                     copy: cx.copy,
                 });
             }
@@ -680,6 +686,8 @@ pub struct Requests {
     pub open_menu: Option<(Vec<String>, [f32; 2])>,
     /// A field to focus.
     pub focus_field: Option<String>,
+    /// A field and the text it is given.
+    pub set_field: Option<(String, String)>,
     /// Text to put on the clipboard.
     pub copy: Option<String>,
 }

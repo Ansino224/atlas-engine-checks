@@ -277,7 +277,7 @@ impl DepthPrepass {
     /// The prepass pipeline (the camera's view, reversed depth written, no culling so a mirrored
     /// or double-sided instance needs no other pipeline) and a one-texel texture.
     pub(crate) fn new(gpu: &Gpu, globals: &Buffer) -> Result<Self> {
-        let source = shaders::source(Program::Casters)?;
+        let source = shaders::source(Program::Pbr)?;
         let shader = gpu.create_shader("atlas-render depth prepass", &source)?;
         let pipeline = gpu.create_pipeline_with(
             &PipelineDesc {

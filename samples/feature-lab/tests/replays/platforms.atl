@@ -2,12 +2,12 @@
 {
   scenario: "platforms",
   engine: "0.1.0",
-  reason: "the lab has a zone of surfaces (SH-4)",
+  reason: "HO-8: the sections and the zones' Groups are new entities; nothing else changed",
   every: 30,
   checkpoints: [
     {
       tick: 210,
-      hash: "3ab64be672129b6e464f769a0b77e5476b664621c1fc2cf3d488cf01feff9ce4",
+      hash: "a9c0388274da3dc7fef71ea30f36de756d6d2565ea1081b7efcad2692efd3737",
       state: [
         {
           entity: "ent_audio1",
@@ -2965,21 +2965,6 @@
           value: -7.6,
         },
         {
-          entity: "ent_postsurfaces",
-          field: "position.x",
-          value: -18.0,
-        },
-        {
-          entity: "ent_postsurfaces",
-          field: "position.y",
-          value: 1.3,
-        },
-        {
-          entity: "ent_postsurfaces",
-          field: "position.z",
-          value: 20.5,
-        },
-        {
           entity: "ent_postteleport",
           field: "position.x",
           value: -1.6,
@@ -3068,66 +3053,6 @@
           entity: "ent_rampplain",
           field: "position.z",
           value: -5.64807621,
-        },
-        {
-          entity: "ent_rockbare",
-          field: "position.x",
-          value: -12.0,
-        },
-        {
-          entity: "ent_rockbare",
-          field: "position.y",
-          value: 0.75,
-        },
-        {
-          entity: "ent_rockbare",
-          field: "position.z",
-          value: 18.0,
-        },
-        {
-          entity: "ent_rockgold",
-          field: "position.x",
-          value: -24.0,
-        },
-        {
-          entity: "ent_rockgold",
-          field: "position.y",
-          value: 0.75,
-        },
-        {
-          entity: "ent_rockgold",
-          field: "position.z",
-          value: 18.0,
-        },
-        {
-          entity: "ent_rockmossy",
-          field: "position.x",
-          value: -16.0,
-        },
-        {
-          entity: "ent_rockmossy",
-          field: "position.y",
-          value: 0.75,
-        },
-        {
-          entity: "ent_rockmossy",
-          field: "position.z",
-          value: 18.0,
-        },
-        {
-          entity: "ent_rockred",
-          field: "position.x",
-          value: -20.0,
-        },
-        {
-          entity: "ent_rockred",
-          field: "position.y",
-          value: 0.75,
-        },
-        {
-          entity: "ent_rockred",
-          field: "position.z",
-          value: 18.0,
         },
         {
           entity: "ent_signanim",
@@ -3323,21 +3248,6 @@
           entity: "ent_signstairs",
           field: "position.z",
           value: -7.6,
-        },
-        {
-          entity: "ent_signsurfaces",
-          field: "position.x",
-          value: -18.0,
-        },
-        {
-          entity: "ent_signsurfaces",
-          field: "position.y",
-          value: 2.6,
-        },
-        {
-          entity: "ent_signsurfaces",
-          field: "position.z",
-          value: 20.5,
         },
         {
           entity: "ent_signteleport",
@@ -3621,21 +3531,6 @@
         },
         {
           entity: "ent_zonestairs",
-          field: "position.z",
-          value: 0.0,
-        },
-        {
-          entity: "ent_zonesurfaces",
-          field: "position.x",
-          value: 0.0,
-        },
-        {
-          entity: "ent_zonesurfaces",
-          field: "position.y",
-          value: 0.0,
-        },
-        {
-          entity: "ent_zonesurfaces",
           field: "position.z",
           value: 0.0,
         },

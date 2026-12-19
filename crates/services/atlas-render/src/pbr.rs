@@ -1,10 +1,9 @@
-//! The GPU side of materials and of the sun's shadow: the pipelines of each material type
-//! (`surface.rs`), one uniform block per material, the bind groups of each (material, base
+//! The GPU side of materials and of the sun's shadow: the PBR pipelines (`pbr.wgsl`, which imports
+//! `shader.wgsl`), one uniform block per material, the bind groups of each (material, base
 //! texture) pair a frame uses, and the shadow map with its depth-only pass.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::Arc;
 
 use atlas_core::{err, AtlasError, Result};
 use atlas_math::{Real, Vec3};
@@ -20,16 +19,15 @@ use crate::errors::UNKNOWN_MATERIAL;
 use crate::instances::{Facing, Instances, Run, INSTANCE_BYTES};
 use crate::lighting::GLOBALS_FLOATS;
 use crate::lit::{vertex_layouts, Entries, GpuTexture, LitPipelines, Shared};
+use crate::material::Material;
 use crate::plan::DEPTH_FORMAT;
 use crate::renderer::bytes;
 use crate::shaders::{self, Program};
 use crate::shadow::{cascade_matrix, touches, Cascades, MAX_CASCADES, SHADOW_FLOATS};
-use crate::surface::{Surface, SurfaceMaterial};
 use crate::textures::SamplerCache;
 use crate::Slots;
 
-/// The lit template of the material types.
-pub(crate) const PBR: Entries = Entries {
+const PBR: Entries = Entries {
     label: "atlas-render pbr",
     vertex: "vs_pbr",
     fragment: "fs_pbr",
@@ -49,132 +47,46 @@ pub(crate) fn lit_bindings() -> Vec<Binding> {
     ]
 }
 
-/// What every material of one shader draws with: the bindings and the pipelines.
-struct Kind {
-    key: u64,
-    layout: BindLayout,
-    pipelines: LitPipelines,
-}
-
-impl Kind {
-    fn new(
-        gpu: &Gpu,
-        surface: &Surface,
-        source: &str,
-        target: (TextureFormat, u32),
-    ) -> Result<Arc<Self>> {
-        let mut bindings = lit_bindings();
-        for (at, kind) in surface.material_type().bindings() {
-            bindings.push(match kind {
-                atlas_shader::BindingKind::Uniform => Binding::uniform(at.binding),
-                atlas_shader::BindingKind::Texture => Binding::texture(at.binding),
-                _ => Binding::sampler(at.binding),
-            });
-        }
-        let layout = gpu.create_bind_layout(PBR.label, &bindings)?;
-        let pipelines = LitPipelines::with_entries(gpu, source, PBR, target, &layout)?;
-        Ok(Arc::new(Self {
-            key: surface.key(),
-            layout,
-            pipelines,
-        }))
-    }
-}
-
-/// A material: its uniform block (`None` for a type that declares nothing), the textures it
-/// samples and the slot a draw's texture replaces.
-pub(crate) struct Entry {
-    kind: Arc<Kind>,
-    block: Option<Buffer>,
-    textures: Vec<Option<usize>>,
-    base: Option<usize>,
-}
-
 /// The materials added to a renderer and what draws them.
 pub(crate) struct Materials {
-    /// The colour format and the samples of the scene.
-    target: (TextureFormat, u32),
-    standard: Arc<Surface>,
-    /// The pipelines by the key of their shader: the standard type's always, another's while a
-    /// material uses it.
-    kinds: BTreeMap<u64, Arc<Kind>>,
-    all: Slots<Entry>,
+    layout: BindLayout,
+    pipelines: LitPipelines,
+    /// The uniform block of each material and the textures it samples.
+    all: Slots<(Buffer, [Option<usize>; 5])>,
     groups: BTreeMap<(usize, Option<usize>), BindGroup>,
 }
 
 impl Materials {
     pub(crate) fn new(gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<Self> {
-        let target = (color_format, samples);
-        let standard = Surface::standard()?;
-        let kind = Kind::new(gpu, &standard, standard.source(), target)?;
+        let mut bindings = lit_bindings();
+        bindings.push(Binding::uniform(5));
+        for slot in 0..4_u32 {
+            bindings.push(Binding::texture(6 + 2 * slot));
+            bindings.push(Binding::sampler(7 + 2 * slot));
+        }
+        let layout = gpu.create_bind_layout("atlas-render pbr", &bindings)?;
+        let source = shaders::source(Program::Pbr)?;
+        let pipelines =
+            LitPipelines::with_entries(gpu, &source, PBR, (color_format, samples), &layout)?;
         Ok(Self {
-            target,
-            kinds: BTreeMap::from([(kind.key, kind)]),
-            standard,
+            layout,
+            pipelines,
             all: Slots::default(),
             groups: BTreeMap::new(),
         })
     }
 
-    /// The type a [`crate::Material`] is one of.
-    pub(crate) fn standard(&self) -> &Arc<Surface> {
-        &self.standard
+    /// Adds a material already validated and returns its id.
+    pub(crate) fn add(&mut self, gpu: &Gpu, material: &Material) -> usize {
+        let floats = bytes(&material.floats());
+        let block = gpu.create_buffer_with("material", BufferUsage::UNIFORM, &floats);
+        self.all.insert((block, material.textures()))
     }
 
-    /// How many shaders there are pipelines of.
-    pub(crate) fn kind_count(&self) -> usize {
-        self.kinds.len()
-    }
-
-    /// Draws the standard type with `source` from now on, a shader with the same bindings.
-    #[cfg(test)]
-    pub(crate) fn draw_standard_with(&mut self, gpu: &Gpu, source: &str) -> Result<()> {
-        let kind = Kind::new(gpu, &self.standard, source, self.target)?;
-        self.kinds.insert(kind.key, kind);
-        Ok(())
-    }
-
-    /// Adds a material already validated and returns its id. The pipelines of a type are made
-    /// with its first material.
-    pub(crate) fn add(&mut self, gpu: &Gpu, material: &SurfaceMaterial) -> Result<usize> {
-        let surface = &material.surface;
-        let kind = if let Some(kind) = self.kinds.get(&surface.key()) {
-            Arc::clone(kind)
-        } else {
-            let kind = Kind::new(gpu, surface, surface.source(), self.target)?;
-            self.kinds.insert(kind.key, Arc::clone(&kind));
-            kind
-        };
-        let block = Some(material.block())
-            .filter(|bytes| !bytes.is_empty())
-            .map(|bytes| gpu.create_buffer_with("material", BufferUsage::UNIFORM, &bytes));
-        Ok(self.all.insert(Entry {
-            kind,
-            block,
-            textures: material.textures.clone(),
-            base: surface.material_type().base_slot(),
-        }))
-    }
-
-    /// Frees `material` with its bind groups, and the pipelines of its type when it was the last
-    /// of it; whether it was there.
+    /// Frees `material` with its bind groups; whether it was there.
     pub(crate) fn remove(&mut self, material: usize) -> bool {
         self.groups.retain(|(m, _), _| *m != material);
-        let Some(entry) = self.all.remove(material) else {
-            return false;
-        };
-        let key = entry.kind.key;
-        drop(entry);
-        // Only the table still holds the pipelines of a type without materials.
-        if key != self.standard.key()
-            && self
-                .kinds
-                .get(&key)
-                .is_some_and(|k| Arc::strong_count(k) == 1)
-        {
-            self.kinds.remove(&key);
-        }
-        true
+        self.all.remove(material).is_some()
     }
 
     /// Frees the bind groups that show `texture` as the base colour of an item.
@@ -185,7 +97,7 @@ impl Materials {
     /// A material that samples `texture`, if there is one.
     pub(crate) fn user_of(&self, texture: usize) -> Option<usize> {
         let mut all = self.all.iter();
-        all.find(|(_, entry)| entry.textures.contains(&Some(texture)))
+        all.find(|(_, (_, slots))| slots.contains(&Some(texture)))
             .map(|(id, _)| id)
     }
 
@@ -194,7 +106,7 @@ impl Materials {
     }
 
     /// The materials by id.
-    pub(crate) fn all(&self) -> &Slots<Entry> {
+    pub(crate) fn all(&self) -> &Slots<(Buffer, [Option<usize>; 5])> {
         &self.all
     }
 
@@ -212,7 +124,7 @@ impl Materials {
     /// Whether `material` names the texture id `texture`.
     pub(crate) fn uses(&self, material: usize, texture: usize) -> bool {
         let material = self.all.get(material);
-        material.is_some_and(|entry| entry.textures.contains(&Some(texture)))
+        material.is_some_and(|(_, slots)| slots.contains(&Some(texture)))
     }
 
     /// Makes the bind group of every (material, base texture) pair of `runs` that has none.
@@ -234,7 +146,7 @@ impl Materials {
             if self.groups.contains_key(&key) {
                 continue;
             }
-            let Some(entry) = self.all.get(material) else {
+            let Some((block, slots)) = self.all.get(material) else {
                 return Err(err!(
                     UNKNOWN_MATERIAL,
                     material = material,
@@ -248,10 +160,7 @@ impl Materials {
                 })?;
                 Ok((&t.texture, sampler))
             };
-            let own = entry
-                .base
-                .and_then(|slot| entry.textures.get(slot).copied().flatten());
-            let base = pick(run.texture.or(own))?;
+            let base = pick(run.texture.or(slots[0]))?;
             let mut resources = vec![
                 Resource::Buffer(shared.globals),
                 Resource::Texture(base.0),
@@ -259,17 +168,14 @@ impl Materials {
                 Resource::Texture(shared.shadow_map),
                 Resource::Sampler(shared.shadow_sampler),
                 Resource::Texture(shared.contact_depth),
+                Resource::Buffer(block),
             ];
-            resources.extend(entry.block.as_ref().map(Resource::Buffer));
-            for (index, slot) in entry.textures.iter().enumerate() {
-                if entry.base == Some(index) {
-                    continue;
-                }
+            for slot in &slots[1..] {
                 let (texture, sampler) = pick(*slot)?;
                 resources.push(Resource::Texture(texture));
                 resources.push(Resource::Sampler(sampler));
             }
-            let group = gpu.create_bind_group_for(&entry.kind.layout, &resources)?;
+            let group = gpu.create_bind_group_for(&self.layout, &resources)?;
             self.groups.insert(key, group);
         }
         Ok(())
@@ -279,15 +185,8 @@ impl Materials {
         self.groups.get(&(material, texture))
     }
 
-    /// The pipeline `material` is drawn with, and the key of its set.
-    pub(crate) fn pipeline(
-        &self,
-        material: usize,
-        facing: Facing,
-        blend: bool,
-    ) -> Option<(&RenderPipeline, u64)> {
-        let kind = &self.all.get(material)?.kind;
-        Some((kind.pipelines.get(facing, blend), kind.key))
+    pub(crate) fn pipeline(&self, facing: Facing, blend: bool) -> &RenderPipeline {
+        self.pipelines.get(facing, blend)
     }
 }
 
@@ -333,7 +232,7 @@ fn shadow_pipeline(
     globals: &Buffer,
     slope_bias: f32,
 ) -> Result<(RenderPipeline, BindGroup)> {
-    let source = shaders::source(Program::Casters)?;
+    let source = shaders::source(Program::Pbr)?;
     let shader = gpu.create_shader("atlas-render shadow", &source)?;
     let pipeline = gpu.create_pipeline_with(
         &PipelineDesc {

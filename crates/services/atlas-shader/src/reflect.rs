@@ -252,7 +252,7 @@ impl Reflection {
                 .find(|e| e.stage == *stage && e.name == *name);
             let Some(entry) = entry else {
                 let reason = format!("there is no {} entry point `{name}`", stage.name());
-                return Err(contract_error(&contract.name, &self.start, reason));
+                return Err(contract_error(contract, &self.start, reason));
             };
             for used in self.bindings.iter().filter(|b| entry.uses.contains(&b.at)) {
                 let offered = contract.bindings.iter().find(|(at, _)| *at == used.at);
@@ -270,7 +270,7 @@ impl Reflection {
                     ),
                     Some(_) => continue,
                 };
-                return Err(contract_error(&contract.name, &used.origin, reason));
+                return Err(contract_error(contract, &used.origin, reason));
             }
         }
         Ok(())
@@ -278,9 +278,9 @@ impl Reflection {
 }
 
 /// `ATL-SHADER-0003` at `at`.
-pub(crate) fn contract_error(pass: &str, at: &Origin, reason: String) -> AtlasError {
+fn contract_error(contract: &PassContract, at: &Origin, reason: String) -> AtlasError {
     let params = [
-        ("pass", pass.to_owned()),
+        ("pass", contract.name.clone()),
         ("file", at.file.clone()),
         ("line", at.line.to_string()),
         ("reason", reason),

@@ -9,8 +9,8 @@ use crate::exec::{Cmd, Runner};
 use crate::retry::run_classified;
 use crate::test_support::Fixture;
 use crate::watch::{
-    cannot_start, cargo_args, crash_name, crash_note, find_debugger, finished, keep_newest, limit,
-    over, unfinished, Times, Watch, FLOOR, KEPT,
+    cannot_start, cargo_args, crash_name, crash_note, find_debugger, finished, hosted_proof,
+    keep_newest, limit, over, unfinished, Times, Watch, FLOOR, KEPT,
 };
 
 /// Not a check: the program the tests below start. It ends with the code Windows gives a process
@@ -462,4 +462,21 @@ fn a_binary_blocked_by_the_antivirus_is_named_as_such() {
     };
     assert_eq!([says(225), says(226)], [cfg!(windows); 2]);
     assert!(!says(2), "a missing file is not a block");
+}
+
+#[test]
+fn only_a_green_hosted_run_of_the_same_commit_stands_in_for_a_blocked_binary() {
+    let dir = Fixture::new();
+    let target = dir.repo().root().join("target");
+    let crashes = target.join("ci/crashes");
+    let green = target.join("hosted/green");
+    fs::create_dir_all(&green).unwrap();
+    fs::write(green.join("aaa"), "123\n").unwrap();
+    fs::write(green.join("ccc"), "").unwrap();
+    let proof = |name, head| hosted_proof(&crashes, Path::new(name), head);
+    assert_eq!(proof("atlas_ui-1.exe", Some("aaa")).as_deref(), Some("123"));
+    assert_eq!(proof("atlas_ui-1.exe", Some("bbb")), None, "another commit");
+    assert_eq!(proof("atlas_ui-1.exe", Some("ccc")), None, "no run named");
+    assert_eq!(proof("atlas_ui-1.exe", None), None, "changed files");
+    assert_eq!(proof("atlas_ci-1.exe", Some("aaa")), None, "not run there");
 }

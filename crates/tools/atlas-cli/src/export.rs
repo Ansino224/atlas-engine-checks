@@ -36,8 +36,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use atlas_assets::{
-    cook_on, reach_products, BuildProducts, Cooked, EntryKind, MaterialRules, PackManifest,
-    Project, ProjectLimits, Reached,
+    cook_on, reach_products, BuildProducts, Cooked, EntryKind, PackManifest, Project,
+    ProjectLimits, Reached,
 };
 use atlas_core::{err, Result};
 use atlas_import::{ImportRules, ImporterSet};
@@ -431,7 +431,7 @@ fn build_and_cook(
     let mut reached = reach_products(
         &project,
         &root_refs,
-        &[&animators, &rules, &MaterialRules],
+        &[&animators, &rules],
         &limits,
         &packed,
     )?;

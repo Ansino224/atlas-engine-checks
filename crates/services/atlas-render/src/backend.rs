@@ -8,7 +8,7 @@ use atlas_math::Vec3;
 use atlas_rhi::{Gpu, Texture, TextureFormat, TextureUsage};
 
 use crate::plan::FrameStats;
-use crate::{Camera, DrawItem, Light, Material, MeshData, Renderer, SurfaceMaterial};
+use crate::{Camera, DrawItem, Light, Material, MeshData, Renderer};
 
 /// What a game needs from a renderer.
 pub trait RenderBackend {
@@ -29,14 +29,6 @@ pub trait RenderBackend {
     /// # Errors
     /// `ATL-RENDER-0014` if a value is outside its range or a texture id is unknown.
     fn add_material(&mut self, material: &Material) -> Result<usize>;
-
-    /// Adds a material of a type with its own surface and returns its id for
-    /// [`DrawItem::material`].
-    ///
-    /// # Errors
-    /// `ATL-RENDER-0014` if it does not fit its type or a texture id is unknown; the errors of
-    /// making the pipelines of the type.
-    fn add_surface_material(&mut self, material: &SurfaceMaterial) -> Result<usize>;
 
     /// Frees a mesh: its id is refused from now on.
     ///
@@ -131,10 +123,6 @@ impl RenderBackend for GpuBackend<'_> {
 
     fn add_material(&mut self, material: &Material) -> Result<usize> {
         self.renderer.add_material(self.gpu, material)
-    }
-
-    fn add_surface_material(&mut self, material: &SurfaceMaterial) -> Result<usize> {
-        self.renderer.add_surface_material(self.gpu, material)
     }
 
     fn remove_mesh(&mut self, id: usize) -> Result<()> {

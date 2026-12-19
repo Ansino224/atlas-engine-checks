@@ -253,7 +253,8 @@ fn prefab(folder: &Folder) {
 fn spawn(run: &mut ProjectRun) -> Entity {
     let mesh = Mesh {
         path: "assets/body.gltf".to_owned(),
-        ..Mesh::default()
+        texture: String::new(),
+        color: Vec::new(),
     };
     let place = LocalTransform::default();
     run.host.sim_mut().world.spawn((place, mesh)).unwrap()

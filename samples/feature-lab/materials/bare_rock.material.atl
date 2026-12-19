@@ -1,5 +1,0 @@
-//! atlas material 1
-{
-  id: "mat_barerock", type: "materials/rock.material-type.atl",
-  params: { p_moss: 0, p_grain: 5 },
-}

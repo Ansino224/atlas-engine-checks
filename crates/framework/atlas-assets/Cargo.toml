@@ -11,9 +11,6 @@ authors.workspace = true
 # The reader of the `sound_asset` document (AU-P5a), into the types of `atlas-audio`, and the
 # sound product of a pack (AU-P5b).
 audio = ["dep:atlas-audio"]
-# The readers of the `material_type` and `material` documents (SH-4), into the types of
-# `atlas-shader`.
-materials = ["dep:atlas-math", "dep:atlas-shader"]
 # The reader and writer of the `physics_material` document (PX-2), into the `Material` of
 # `atlas-physics`.
 physics = ["dep:atlas-math", "dep:atlas-physics"]
@@ -27,7 +24,6 @@ atlas-jobs.workspace = true
 atlas-math = { workspace = true, optional = true }
 atlas-physics = { workspace = true, optional = true }
 atlas-reflect.workspace = true
-atlas-shader = { workspace = true, optional = true }
 
 [dev-dependencies]
 divan.workspace = true
@@ -44,10 +40,6 @@ workspace = true
 [[test]]
 name = "sound_asset_formats"
 required-features = ["audio"]
-
-[[test]]
-name = "material_formats"
-required-features = ["materials"]
 
 [[test]]
 name = "physics_material_formats"

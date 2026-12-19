@@ -178,7 +178,7 @@ impl UiApp for Studio {
             let r = self
                 .panels
                 .field_event(&mut self.shared, ui.tree, self.time_ms, e);
-            self.requests(r);
+            self.requests(ui.tree, r);
         }
         for e in &out.events {
             if !matches!(e, WidgetEvent::Field { .. }) {
@@ -202,7 +202,7 @@ impl UiApp for Studio {
                     self.time_ms,
                     &PanelEvent::Action(a),
                 );
-                self.requests(Some(r));
+                self.requests(ui.tree, Some(r));
             }
         }
         self.commands(ui, actions);
@@ -357,7 +357,7 @@ impl Studio {
             .filter_map(|row| {
                 tree.children(row)
                     .find(|c| tree.local_key(*c) == Some(name))
-                    .and_then(|n| tree.text(n).map(str::to_owned))
+                    .and_then(|n| crate::look::shown_text(tree, n))
             })
             .collect()
     }

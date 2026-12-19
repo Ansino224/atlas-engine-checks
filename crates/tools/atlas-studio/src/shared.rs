@@ -12,7 +12,7 @@ use atlas_reflect::Value;
 use crate::errors::EDIT_DURING_RUN;
 use crate::history::versions::VersionRow;
 use crate::history::{History, Recovery};
-use crate::layouts::{person_layout, split_person};
+use crate::layouts::{person_layout, split_person, HierarchyLook};
 use crate::panels::hierarchy::view::Sort;
 use crate::play::{Play, PlayOutput};
 use crate::project::{obj, Project};
@@ -237,7 +237,7 @@ pub struct Shared {
     /// What the person locked, by scene path.
     locked: PersonSets,
     /// The order of siblings in the hierarchy, saved with the layout.
-    sort: Sort,
+    look: HierarchyLook,
     /// How many times a project opened.
     opens: u64,
     strings: Option<Strings>,
@@ -287,7 +287,7 @@ impl Shared {
             scene_stats: None,
             notice: None,
             locked: PersonSets::new(),
-            sort: Sort::default(),
+            look: HierarchyLook::default(),
             opens: 0,
             dialogs: false,
             strings: Strings::new().ok(),
@@ -553,25 +553,42 @@ impl Shared {
     /// The order of siblings in the hierarchy.
     #[must_use]
     pub fn sort(&self) -> Sort {
-        self.sort
+        self.look.sort
     }
 
-    /// Takes the order of siblings the layout of an opened project says.
-    pub fn load_sort(&mut self, sort: Sort) {
-        self.sort = sort;
+    /// How the person sees the hierarchy.
+    #[must_use]
+    pub fn hierarchy_look(&self) -> HierarchyLook {
+        self.look
+    }
+
+    /// Takes the look of the hierarchy the layout of an opened project says.
+    pub fn load_look(&mut self, look: HierarchyLook) {
+        self.look = look;
     }
 
     /// Sets the order of siblings in the hierarchy and saves it in the person's layout of the
     /// project, whose panels stay as they are in the file: never in the scene.
     pub fn set_sort(&mut self, sort: Sort) {
+        self.set_look(HierarchyLook { sort, ..self.look });
+    }
+
+    /// Shows the component marks of the hierarchy's rows, or hides them, and saves it like the
+    /// order.
+    pub fn toggle_marks(&mut self) {
+        let marks = !self.look.marks;
+        self.set_look(HierarchyLook { marks, ..self.look });
+    }
+
+    fn set_look(&mut self, look: HierarchyLook) {
         let root = self.project.as_ref().and_then(|p| p.root());
         let Some(file) = root.map(|r| r.join(LAYOUT_FILE)) else {
             return;
         };
-        if std::mem::replace(&mut self.sort, sort) != sort {
+        if std::mem::replace(&mut self.look, look) != look {
             let text = std::fs::read_to_string(file).unwrap_or_default();
             let (dock, _) = split_person(&text);
-            self.save_person(LAYOUT_FILE, &person_layout(&dock, sort), None);
+            self.save_person(LAYOUT_FILE, &person_layout(&dock, look), None);
         }
     }
 

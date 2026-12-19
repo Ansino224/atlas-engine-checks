@@ -14,7 +14,7 @@ use crate::errors::{TEXTURE_IN_USE, UNKNOWN_MATERIAL, UNKNOWN_MESH, UNKNOWN_TEXT
 use crate::instances::{Instances, MeshInfo, View};
 use crate::mesh::{mesh_centre, mesh_radius};
 use crate::plan::{check_items, check_texture, FrameStats, Layers, PlanCache, PostKey};
-use crate::{Camera, DrawItem, Light, Material, MeshData, Slots, SurfaceMaterial};
+use crate::{Camera, DrawItem, Light, Material, MeshData, Slots};
 
 /// A renderer that checks and counts instead of drawing.
 pub struct NullRenderer {
@@ -27,7 +27,7 @@ pub struct NullRenderer {
     meshes: Slots<(MeshInfo, u32)>,
     textures: Slots<()>,
     /// The textures each material samples.
-    materials: Slots<Vec<Option<usize>>>,
+    materials: Slots<[Option<usize>; 5]>,
     pending_line_vertices: u32,
     /// The anti-aliasing it plans frames with.
     aa: ResolvedAa,
@@ -95,12 +95,7 @@ impl RenderBackend for NullRenderer {
 
     fn add_material(&mut self, material: &Material) -> Result<usize> {
         material.validate(&|id| self.textures.contains(id))?;
-        Ok(self.materials.insert(material.textures().to_vec()))
-    }
-
-    fn add_surface_material(&mut self, material: &SurfaceMaterial) -> Result<usize> {
-        material.validate(&|id| self.textures.contains(id))?;
-        Ok(self.materials.insert(material.textures.clone()))
+        Ok(self.materials.insert(material.textures()))
     }
 
     fn remove_mesh(&mut self, id: usize) -> Result<()> {
