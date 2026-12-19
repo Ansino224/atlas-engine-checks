@@ -161,7 +161,7 @@ impl Rng {
 
 /// What makes the parser work: its own marks, its keys' letters and wide characters.
 const ALPHABET: [char; 16] = [
-    ' ', '\t', '"', ':', ',', '-', 't', 'c', 'i', 's', 'n', 'A', '1', 'é', '木',
+    ' ', '\t', '"', ':', ',', '-', 't', 'c', 'i', 's', 'n', 'A', '1', '\u{e9}', '\u{6728}',
     '\u{a0}', // lang-ignore
 ];
 
@@ -186,9 +186,8 @@ fn parser_never_fails_on_any_text() {
     texts.extend((0..5_000).map(|_| (0..12).map(|_| any(&mut rng)).collect()));
     for text in texts {
         let query = Query::parse(&text);
-        for mark in query.marks("Crate 1 é 木") {
-            // lang-ignore
-            assert!("Crate 1 é 木".get(mark).is_some(), "{text:?}"); // lang-ignore
+        for mark in query.marks("Crate 1 \u{e9} \u{6728}") {
+            assert!("Crate 1 \u{e9} \u{6728}".get(mark).is_some(), "{text:?}");
         }
         let (chips, rest) = Query::take_finished(&text);
         // Nothing is lost: the chips and what stays have the terms of the text.
