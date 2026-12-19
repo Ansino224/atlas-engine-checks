@@ -742,6 +742,12 @@ pub const STEPS: &[Step] = &[
     ),
     build(GATE_A_STEP, Tier::T2, Rule::Always, gate_a),
     custom(
+        "shader check (atlas shader check)",
+        Tier::T2,
+        Rule::Tied(&["atlas-cli", "atlas-render", "atlas-shader", "atlas-ui-host"]),
+        |ctx, out| atlas_ci_checks::shaders::step(ctx.repo, &ctx.plan.target_dir, CI_PROFILE, out),
+    ),
+    custom(
         "windowed examples (GPU validation clean)",
         Tier::T2,
         Rule::Always,

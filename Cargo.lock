@@ -974,6 +974,7 @@ version = "0.1.0"
 dependencies = [
  "atlas-core",
  "atlas-ecs",
+ "atlas-jobs",
  "atlas-math",
  "atlas-profile",
  "atlas-reflect",
