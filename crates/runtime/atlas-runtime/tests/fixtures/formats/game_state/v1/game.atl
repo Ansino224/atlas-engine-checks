@@ -1,0 +1,18 @@
+//! atlas game_state 1
+{
+  values: [
+    {
+      name: "course.clock",
+      number: 12.5,
+    },
+    {
+      name: "course.on",
+      flag: true,
+    },
+    {
+      name: "options.volume",
+      number: 0.1,
+    },
+  ],
+  paused: false,
+}

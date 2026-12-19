@@ -1,0 +1,65 @@
+use atlas_shader::{validate, Options};
+
+use crate::shaders::{library, source, Program, MODULES};
+
+/// The text of a module after its `import` lines, as the composer keeps it.
+fn without_imports(text: &str) -> String {
+    text.split_inclusive('\n')
+        .filter(|line| !line.trim_start().starts_with("import "))
+        .collect()
+}
+
+#[test]
+fn every_engine_shader_validates_without_a_gpu() {
+    let library = library();
+    for (name, file, _) in MODULES {
+        let composed = library
+            .compose(name, &Options::new())
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+        if let Err(e) = validate(&composed) {
+            panic!("{file}: {}", e.to_diagnostic().message);
+        }
+    }
+}
+
+#[test]
+fn every_wgsl_file_of_the_crate_is_in_the_library() {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files: Vec<String> = std::fs::read_dir(src)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| {
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("wgsl"))
+        })
+        .collect();
+    files.sort();
+    assert!(files.len() >= 8, "{files:?}");
+    for file in files {
+        let path = format!("atlas-render/src/{file}");
+        assert!(
+            MODULES.iter().any(|(_, f, _)| *f == path),
+            "{path} is not in shaders::MODULES"
+        );
+    }
+}
+
+#[test]
+fn composed_lit_shader_equals_the_concat_text() {
+    // Until SH-1 the PBR, post and sky sources were `concat!(shader.wgsl, <own>.wgsl)`; the
+    // composed text must be that same text, so every picture stays bit for bit.
+    let common = include_str!("shader.wgsl");
+    for (program, own) in [
+        (Program::Pbr, include_str!("pbr.wgsl")),
+        (Program::Post, include_str!("post.wgsl")),
+        (Program::Sky, include_str!("sky.wgsl")),
+    ] {
+        assert!(
+            own.lines().any(|l| l == "import atlas::lit_common;"),
+            "{program:?} does not import the lit common module"
+        );
+        let expected = format!("{common}{}", without_imports(own));
+        assert_eq!(source(program).unwrap(), expected, "{program:?}");
+    }
+}

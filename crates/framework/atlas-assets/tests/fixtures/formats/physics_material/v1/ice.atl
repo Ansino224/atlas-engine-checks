@@ -1,0 +1,8 @@
+//! atlas physics_material 1
+{
+  friction: 0.02,
+  restitution: 0.1,
+  density: 917.0,
+  friction_combine: "min",
+  restitution_combine: "multiply",
+}
