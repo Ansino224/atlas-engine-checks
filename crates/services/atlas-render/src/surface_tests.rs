@@ -453,7 +453,7 @@ fn a_material_that_does_not_fit_its_type_is_refused() {
     for (error, says) in [
         (refused(&|m| m.params[0][2] = f64::NAN), "base_color"),
         (refused(&|m| m.params[2][0] = f64::INFINITY), "metallic"),
-        (refused(&|m| drop(m.params.pop())), "parameters"),
+        (refused(&|m| m.params.truncate(5)), "parameters"),
         (refused(&|m| m.textures.push(None)), "textures"),
         (refused(&|m| m.textures[4] = Some(7)), "texture 7"),
     ] {
