@@ -4,6 +4,8 @@
 //! The cold flatten is linear since AP-21 (a hash lookup per relation endpoint and mark and a
 //! sorted key index for overrides, instead of a linear search), so parse and flatten run at all
 //! three sizes and `--report` loads the million too.
+//! A second table of `--report` loads the same scenes from their cooked form (TG-13, the form T-60
+//! is measured on), each in a process of its own with its peak working set.
 //!
 //! ```text
 //! cargo bench -p atlas-scene --bench flat                     the gated stages (divan)
@@ -16,6 +18,8 @@
 //! at 100 000 entities (`ATL-FORMAT-0002`) and `Limits::project` reads it up to a million (both
 //! are columns of the report); the stages read it with the measurement limits.
 
+#[path = "scale/cooked.rs"]
+mod cooked;
 #[path = "scale/flat.rs"]
 mod flat;
 #[path = "scale/load.rs"]
@@ -34,6 +38,16 @@ const SPAWN_SIZES: [usize; 2] = [1_000, 10_000]; // fixed: see the comment above
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(at) = args.iter().position(|a| a == cooked::CHILD_FLAG) {
+        return match args.get(at + 1).map(|path| cooked::child(path)) {
+            Some(Ok(())) => ExitCode::SUCCESS,
+            Some(Err(error)) => {
+                eprintln!("the cooked load failed: {error}");
+                ExitCode::from(2)
+            }
+            None => ExitCode::from(2),
+        };
+    }
     if args.iter().any(|a| a == "--report") {
         return report();
     }
@@ -96,6 +110,35 @@ fn report() -> ExitCode {
             }
         }
     }
+    report_cooked()
+}
+
+/// One load of the cooked form per scale step, each in a process of its own.
+fn report_cooked() -> ExitCode {
+    println!("the same scenes cooked; one process per size, its peak working set");
+    println!(
+        "{:>9} {:>10} {:>10} {:>10} {:>10} {:>12} {:>10} {:>10}",
+        "entities", "read", "open", "spawn", "first pass", "load", "file", "peak"
+    );
+    for entities in flat::SCALES {
+        match cooked::measure(entities) {
+            Ok(row) => {
+                let [read, open, spawn, pass] = row.stages;
+                let peak = row
+                    .peak
+                    .map_or_else(|| "unknown".to_owned(), |mb| format!("{mb:.0} MB"));
+                println!(
+                    "{entities:>9} {read:>7.1} ms {open:>7.1} ms {spawn:>7.1} ms {pass:>7.1} ms {:>9.1} ms {:>7.1} MB {peak:>10}",
+                    row.total(),
+                    row.file
+                );
+            }
+            Err(error) => {
+                eprintln!("{entities} cooked: {error}");
+                return ExitCode::from(2);
+            }
+        }
+    }
     ExitCode::SUCCESS
 }
 
@@ -139,4 +182,13 @@ fn spawn_propagate(bencher: divan::Bencher<'_, '_>, entities: usize) {
         let mut world = load::spawn(&flat)?;
         propagate(&mut world).map(|r| r.updated)
     });
+}
+
+/// Loading the cooked form from memory: the checks, the spawn and the first transform pass.
+#[divan::bench(args = SPAWN_SIZES, sample_count = 5, sample_size = 1)]
+fn load_cooked(bencher: divan::Bencher<'_, '_>, entities: usize) {
+    let Ok(bytes) = cooked::cooked(entities) else {
+        return;
+    };
+    bencher.bench_local(|| cooked::load_bytes(&bytes).map(|(_, world)| world.len()));
 }

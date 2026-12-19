@@ -9,8 +9,8 @@ use crate::exec::{Cmd, Runner};
 use crate::retry::run_classified;
 use crate::test_support::Fixture;
 use crate::watch::{
-    cargo_args, crash_name, crash_note, find_debugger, finished, keep_newest, limit, over,
-    unfinished, Times, Watch, FLOOR, KEPT,
+    cannot_start, cargo_args, crash_name, crash_note, find_debugger, finished, keep_newest, limit,
+    over, unfinished, Times, Watch, FLOOR, KEPT,
 };
 
 /// Not a check: the program the tests below start. It ends with the code Windows gives a process
@@ -452,4 +452,14 @@ fn only_the_named_packages_run_when_a_step_names_them() {
         !left_alone(Some("x"), None),
         "a program of unknown package runs"
     );
+}
+
+#[test]
+fn a_binary_blocked_by_the_antivirus_is_named_as_such() {
+    let says = |code| {
+        let error = std::io::Error::from_raw_os_error(code);
+        cannot_start(Path::new("a.exe"), &error).contains("BLOCKED BY THE ANTIVIRUS")
+    };
+    assert_eq!([says(225), says(226)], [cfg!(windows); 2]);
+    assert!(!says(2), "a missing file is not a block");
 }

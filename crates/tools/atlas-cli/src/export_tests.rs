@@ -119,7 +119,12 @@ fn export_of_a_data_project_writes_the_runner_renamed_and_its_pack() {
     let packed: Vec<&str> = report.entries.iter().map(|(p, _, _)| p.as_str()).collect();
     assert_eq!(
         packed,
-        vec!["project.atl", "scenes/main.atl", "settings.atl"]
+        vec![
+            "project.atl",
+            "scenes/main.atl",
+            "scenes/main.atl.cooked",
+            "settings.atl"
+        ]
     );
     let lines = report.lines();
     assert!(

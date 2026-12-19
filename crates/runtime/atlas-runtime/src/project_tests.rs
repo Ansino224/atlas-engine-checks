@@ -147,8 +147,8 @@ fn run_project_propagates_child_transforms() {
     let order = run.system_order().unwrap();
     // A scene without a camera has no camera system: propagation is the last system.
     assert_eq!(order.last().map(String::as_str), Some(PROPAGATE_SYSTEM));
-    // No pass at load: the matrices are made by the system inside the first tick.
-    assert_eq!(place(&mut run, "ent_child"), [0.0, 0.0, 0.0]);
+    // The scene is placed at load (TG-13: as one loaded cooked, which has its matrices).
+    assert_eq!(place(&mut run, "ent_child"), [1.0, 2.0, 0.0]);
     for _ in 0..15 {
         run.step().unwrap();
     }

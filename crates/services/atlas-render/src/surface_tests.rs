@@ -440,3 +440,27 @@ fn a_normal_slot_without_a_picture_reads_the_flat_normal() {
     assert!(is("vec3<f32>(0.5, 0.5, 1.0)"), "the flat normal");
     assert!(!is("vec3<f32>(1.0)"), "not white");
 }
+
+#[test]
+fn a_material_that_does_not_fit_its_type_is_refused() {
+    let whole = Material::default().of_standard(&Surface::standard().unwrap());
+    whole.validate(&|_| false).unwrap();
+    let refused = |change: &dyn Fn(&mut SurfaceMaterial)| {
+        let mut material = whole.clone();
+        change(&mut material);
+        material.validate(&|id| id == 3).unwrap_err().to_string()
+    };
+    for (error, says) in [
+        (refused(&|m| m.params[0][2] = f64::NAN), "base_color"),
+        (refused(&|m| m.params[2][0] = f64::INFINITY), "metallic"),
+        (refused(&|m| drop(m.params.pop())), "parameters"),
+        (refused(&|m| m.textures.push(None)), "textures"),
+        (refused(&|m| m.textures[4] = Some(7)), "texture 7"),
+    ] {
+        assert!(error.starts_with("ATL-RENDER-0014"), "{error}");
+        assert!(error.contains(says), "{error}");
+    }
+    let mut known = whole.clone();
+    known.textures[4] = Some(3);
+    known.validate(&|id| id == 3).unwrap();
+}

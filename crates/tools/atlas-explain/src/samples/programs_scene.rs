@@ -14,7 +14,8 @@ use super::*;
 use atlas_ecs::World;
 use atlas_math::{Transform, Vec3};
 use atlas_scene::{
-    set_group_pivot, set_local_transform, CameraLayer, Folder, LocalTransform, RenderLayers,
+    cook_scene, set_group_pivot, set_local_transform, CameraLayer, CookedScene, Flat, Folder,
+    LocalTransform, RenderLayers,
 };
 
 /// A tool moves a Folder: a folder only organises, so its transform stays the identity.
@@ -120,4 +121,27 @@ pub(super) fn scene_0027() -> AtlasError {
         limit = 4096,
         prefab = "crate"
     )
+}
+
+/// A cooked scene without its last bytes.
+pub(super) fn scene_0028() -> AtlasError {
+    let key = [1; 32];
+    let Ok(bytes) = cook_scene(&Flat::default(), &[], &key) else {
+        return unexpected();
+    };
+    let half = &bytes[..bytes.len() / 2];
+    CookedScene::open("scenes/main.atl.cooked", half, &key)
+        .err()
+        .unwrap_or_else(unexpected)
+}
+
+/// A cooked scene made from another text than the one beside it.
+pub(super) fn scene_0029() -> AtlasError {
+    let (old_text, new_text) = ([1; 32], [2; 32]);
+    let Ok(bytes) = cook_scene(&Flat::default(), &[], &old_text) else {
+        return unexpected();
+    };
+    CookedScene::open("scenes/main.atl.cooked", &bytes, &new_text)
+        .err()
+        .unwrap_or_else(unexpected)
 }

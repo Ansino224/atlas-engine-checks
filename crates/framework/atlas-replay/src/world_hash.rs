@@ -19,20 +19,25 @@
 //!    (count, sum, spread), the number of non-empty columns and, for each in name order, its type
 //!    id, count, sum and spread.
 //!
+//! The digests of step 3 come from one loop per column that knows the component type
+//! ([`ChunkColumn::digests`]); the value is that of visiting every row.
+//!
 //! Step 3 is a fold of associative, commutative sums, so the sums of one chunk can be kept and
-//! added again: [`HashCache`] does that for the chunks that did not change and shares step 5 with
-//! [`hash_world`], which makes its result the same value (module page, "Merkle layer").
+//! added again: [`hash_world_on`] adds those of several threads, and [`HashCache`] keeps those of
+//! the chunks that did not change. Both share step 5 with [`hash_world`], which makes their result
+//! the same value (module page, "Merkle layer").
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
 
 use atlas_core::{err, AtlasError, Result};
 use atlas_ecs::{ChunkKey, ChunkView, Entity, Timeline, World};
+use atlas_jobs::JobSystem;
 use atlas_math::fnv1a64;
 use atlas_reflect::{ChunkColumn, TypeRegistry};
 
 use crate::errors::{HASH_TYPE_ID_COLLISION, HASH_VERSION_MISMATCH};
-use crate::hash::{finalize, hash_world_v4, FastDigest, MIX};
+use crate::hash::{finalize, hash_world_v4, MIX};
 use crate::StateHasher;
 
 /// The version of the world hash this module computes, stored in `Recording::hash_version`.
@@ -70,14 +75,22 @@ struct ChunkSums {
     columns: Vec<(usize, Column)>,
 }
 
+/// Memory reused from one chunk to the next.
+#[derive(Default)]
+struct Scratch {
+    keys: Vec<u64>,
+    digests: Vec<u64>,
+}
+
 impl ChunkSums {
-    /// Steps 1 to 4 for one chunk; `keys` is scratch memory.
+    /// Steps 1 to 4 for one chunk.
     fn of(
         names: &[&'static str],
         entities: &[Entity],
         columns: &[ChunkColumn<'_>],
-        keys: &mut Vec<u64>,
+        scratch: &mut Scratch,
     ) -> Self {
+        let Scratch { keys, digests } = scratch;
         keys.clear();
         keys.extend(
             entities
@@ -91,22 +104,19 @@ impl ChunkSums {
         for &k in keys.iter() {
             sums.entities.add(k);
         }
+        let any_disabled = columns.first().is_some_and(ChunkColumn::chunk_has_disabled);
         for column in columns {
             let Ok(slot) = names.binary_search(&column.name) else {
                 continue;
             };
-            let id = type_id_of(column.name);
+            column.digests(type_id_of(column.name), digests);
             let mut target = Column::default();
-            for (row, &k) in keys.iter().enumerate() {
-                if let Some(component) = column.get(row) {
-                    let mut digest = FastDigest { state: id };
-                    component.visit(&mut digest);
-                    let mut z = digest.state.wrapping_add(k);
-                    if !column.is_enabled(row) {
-                        z ^= DISABLED;
-                    }
-                    target.add(finalize(z));
+            for (row, (&digest, &k)) in digests.iter().zip(keys.iter()).enumerate() {
+                let mut z = digest.wrapping_add(k);
+                if any_disabled && !column.is_enabled(row) {
+                    z ^= DISABLED;
                 }
+                target.add(finalize(z));
             }
             sums.columns.push((slot, target));
         }
@@ -133,6 +143,30 @@ impl Totals {
         for &(slot, column) in &chunk.columns {
             self.columns[slot].merge(column);
         }
+    }
+
+    /// Adds the chunks of one part of the world (`TypeRegistry::for_each_chunk_of_part`).
+    fn of_part(
+        world: &World,
+        registry: &TypeRegistry,
+        names: &[&'static str],
+        part: usize,
+        parts: usize,
+    ) -> Self {
+        let mut totals = Self::new(names.len());
+        let mut scratch = Scratch::default();
+        registry.for_each_chunk_of_part(world, part, parts, |entities, columns| {
+            totals.add(&ChunkSums::of(names, entities, columns, &mut scratch));
+        });
+        totals
+    }
+
+    fn merge(mut self, other: Self) -> Self {
+        self.entities.merge(other.entities);
+        for (column, more) in self.columns.iter_mut().zip(other.columns) {
+            column.merge(more);
+        }
+        self
     }
 
     /// Step 5.
@@ -196,12 +230,23 @@ pub fn check_hash_registry(registry: &TypeRegistry) -> Result<()> {
 #[must_use]
 pub fn hash_world(world: &World, registry: &TypeRegistry) -> u64 {
     let names: Vec<&'static str> = registry.names().collect();
-    let mut totals = Totals::new(names.len());
-    let mut keys = Vec::new();
-    registry.for_each_chunk(world, |entities, columns| {
-        totals.add(&ChunkSums::of(&names, entities, columns, &mut keys));
-    });
-    totals.finish(&names)
+    Totals::of_part(world, registry, &names, 0, 1).finish(&names)
+}
+
+/// [`hash_world`] with the chunks shared out between the threads of `jobs`: the same value on any
+/// number of threads, because the sums of the columns can be added in any order.
+#[must_use]
+pub fn hash_world_on(jobs: &JobSystem, world: &World, registry: &TypeRegistry) -> u64 {
+    let names: Vec<&'static str> = registry.names().collect();
+    let parts = jobs.threads();
+    jobs.parallel_reduce(
+        parts,
+        1,
+        Totals::new(names.len()),
+        |part| Totals::of_part(world, registry, &names, part.start, parts),
+        Totals::merge,
+    )
+    .finish(&names)
 }
 
 /// What the last call of [`HashCache::hash`] did, in chunks.
@@ -303,7 +348,7 @@ impl HashCache {
             reused: self.partials.len(),
         };
         if self.stats.rehashed != 0 {
-            let mut keys = Vec::new();
+            let mut scratch = Scratch::default();
             let mut stale = stale.into_iter();
             // The registry visits the same chunks in the same order as the pass above.
             registry.for_each_chunk(world, |entities, columns| {
@@ -312,7 +357,7 @@ impl HashCache {
                         tick: world.tick(),
                         change_ticks,
                         disabled,
-                        sums: ChunkSums::of(&names, entities, columns, &mut keys),
+                        sums: ChunkSums::of(&names, entities, columns, &mut scratch),
                     };
                     self.partials.insert(key, partial);
                 }
