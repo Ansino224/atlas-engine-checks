@@ -183,10 +183,11 @@ def main():
     for name, word in SIGNS.items():
         with open(os.path.join(folder, name + ".glb"), "wb") as file:
             file.write(gltf(word))
-    # The sign of a zone that is a project of its own inside the lab.
-    own = os.path.join(folder, "..", "..", "path_follow", "models", "sign.glb")
-    with open(own, "wb") as file:
-        file.write(gltf("PATH FOLLOW"))
+    # The signs of the zones that are a project of their own inside the lab.
+    for zone, word in (("path_follow", "PATH FOLLOW"), ("joints", "JOINTS")):
+        own = os.path.join(folder, "..", "..", zone, "models", "sign.glb")
+        with open(own, "wb") as file:
+            file.write(gltf(word))
     print(f"{len(SIGNS)} signs in {os.path.normpath(folder)}")
     return 0
 

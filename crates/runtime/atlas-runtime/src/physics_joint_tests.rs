@@ -516,13 +516,14 @@ fn weights(n: u8, force: impl Fn(u8) -> f64) -> String {
             [0.1; 3],
             "",
         );
-        out += &format!(
+        let load = format!(
             "    {{ id: \"ent_load{i}\", transform: {{ position: [{x:?}, 4.0, 0.0] }}, \
              RigidBody: {{ kind: \"dynamic\", mass: 10.0 }}, Collider: {{ shape: \"sphere\", radius: 0.2 }}, \
              Joint: {{ kind: \"ball\", other: \"ent_hook{i}\", anchor: {{ x: 0.0, y: 1.0, z: 0.0 }}, \
              break_force: {:?} }} }},\n",
             force(i)
         );
+        out += &load;
     }
     out
 }
