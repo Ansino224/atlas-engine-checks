@@ -1,0 +1,787 @@
+//! The Rapier backend (ADR 0043): `rapier3d-f64` (or `rapier3d` with `rapier-f32`), pure Rust,
+//! with `enhanced-determinism`, and with `parallel` under the opt-in `rapier-parallel` feature (PH-9):
+//! a step gives the serial build's state hash at any thread count. Each world steps in a pool
+//! of its own ([`RapierBackend::with_threads`], PH-9b), never in the caller's pool or rayon's
+//! global one, so several worlds stepped at once in one engine pool do not hang (L-physics-33:
+//! Rapier waits for a task it spawned with a blocking `recv`, and broadcasts to every worker).
+//! Hooks and event handlers may run on its workers, so they read only what they are given and
+//! the events are sorted after the step. No Rapier type leaves this module.
+//!
+//! While this backend runs, its queries are the one source of truth for rigid-body entities.
+
+mod bytes;
+mod convert;
+mod events;
+mod joints;
+mod layers;
+mod queries;
+mod state;
+
+#[cfg(test)]
+mod events_tests;
+
+#[cfg(all(feature = "precision-f32", not(feature = "rapier-f32")))]
+compile_error!("with `precision-f32` the Rapier backend needs the `rapier-f32` feature");
+
+#[cfg(feature = "rapier-f32")]
+use rapier3d as rp;
+#[cfg(not(feature = "rapier-f32"))]
+use rapier3d_f64 as rp;
+
+use atlas_collision::Response;
+use atlas_core::{err, Result};
+use atlas_math::{Quat, Real, Vec3};
+
+use crate::errors::{BAD_STATE, FOREIGN_STATE, INVALID_VALUE, UNKNOWN_BODY, UNSUPPORTED};
+use crate::{
+    BodyDesc, BodyId, BodyKind, BodyState, Capabilities, ContactEvent, ContactImpulse,
+    ContactPhase, ContactSample, JointDesc, JointId, Mass, Motor, PhysicsBackend, PhysicsSettings,
+    PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport, TeleportVelocity,
+};
+use convert::{body_handle, body_id, pose, quat, rotation, vec3, vector};
+use events::{CollisionEvents, ForceEvents, Samples, StepEvents};
+use layers::{LayerHooks, Tag};
+use rp::dynamics::{LockedAxes, MassProperties, RigidBody, RigidBodyBuilder, RigidBodyHandle};
+use rp::geometry::{Collider, ColliderHandle, SolverContact, SolverFlags};
+use rp::pipeline::{
+    ActiveEvents, ActiveHooks, ContactModificationContext, PairFilterContext, PhysicsHooks,
+    PhysicsWorld,
+};
+
+/// The backend's name in saved states and project settings.
+const NAME: &str = "rapier"; // fixed: the name `physics.backend` selects
+
+/// Whether this build runs Rapier's `parallel` (the `rapier-parallel` feature): a world's step
+/// then runs on [`RapierBackend::step_threads`] threads, else on one.
+pub const PARALLEL: bool = cfg!(feature = "rapier-parallel"); // fixed: what the build was made with
+
+/// A physics world run by Rapier.
+pub struct RapierBackend {
+    world: PhysicsWorld,
+    settings: PhysicsSettings,
+    tick: u64,
+    impulses: Vec<ContactImpulse>,
+    contacts: Vec<ContactEvent>,
+    forced: Vec<BodyId>,
+    /// The colliders of the bodies removed since the last step: Rapier reports their stopped
+    /// contacts during the next step, when the colliders are gone and name no body.
+    removed: Vec<(ColliderHandle, BodyId, Tag)>,
+    /// The collision events of a step by pair of bodies (kept to reuse its memory).
+    changes: Vec<((BodyId, BodyId, bool), isize)>,
+    /// For each layer, the layers it collides with (from the response matrix).
+    collide_rows: [u32; 32],
+    /// The response matrix ignores some pair of layers: every collider runs the pair filters.
+    ignoring: bool,
+    /// The response matrix senses some pair of layers: every collider reports collision events.
+    sensing: bool,
+    /// Rapier's contact force events of the step being run, drained into `impulses`.
+    force_events: ForceEvents,
+    /// Rapier's collision events of the step being run, drained into `contacts`.
+    collision_events: CollisionEvents,
+    /// The touching and overlapping pairs of the last step (GS-3a).
+    samples: Samples,
+}
+
+/// The hooks of one step: the layer filters, and the push of a deep contact at one point.
+struct StepHooks<'a> {
+    layers: LayerHooks<'a>,
+    /// `SolverSettings::deep_contact`.
+    deep: Option<Real>,
+}
+
+impl PhysicsHooks for StepHooks<'_> {
+    fn filter_contact_pair(&self, context: &PairFilterContext<'_>) -> Option<SolverFlags> {
+        self.layers.filter_contact_pair(context)
+    }
+
+    fn filter_intersection_pair(&self, context: &PairFilterContext<'_>) -> bool {
+        self.layers.filter_intersection_pair(context)
+    }
+
+    /// A manifold deeper than `deep` becomes one contact at the middle of its points, as deep
+    /// as its deepest. Rapier solves the points of a manifold one after the other; when every
+    /// point is deeper than its push can correct in a step, each asks for the same capped
+    /// speed, the first one solved turns the body, and nothing turns it back until it is out:
+    /// a cube spawned half inside the floor tipped 9 degrees while it rose and slid 15 cm.
+    /// One point under the middle pushes straight; the whole manifold returns once it is
+    /// shallower than `deep`.
+    fn modify_solver_contacts(&self, context: &mut ContactModificationContext<'_>) {
+        let (Some(deep), Some(manifold)) = (self.deep, context.rigid_mut()) else {
+            return;
+        };
+        let contacts = &mut *manifold.solver_contacts;
+        let deepest = contacts.iter().map(|c| c.dist).fold(0.0, Real::min);
+        if contacts.len() < 2 || deepest >= -deep {
+            return;
+        }
+        let count = contacts.len() as Real;
+        let middle = |anchor: fn(&SolverContact) -> rp::math::Vector| {
+            contacts
+                .iter()
+                .map(anchor)
+                .fold(rp::math::Vector::ZERO, |sum, a| sum + a)
+                / count
+        };
+        let (anchor1, anchor2) = (middle(|c| c.anchor1), middle(|c| c.anchor2));
+        contacts.truncate(1);
+        if let Some(one) = contacts.first_mut() {
+            one.anchor1 = anchor1;
+            one.anchor2 = anchor2;
+            one.dist = deepest;
+        }
+    }
+}
+
+fn finite(what: &str, value: Vec3) -> Result<()> {
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(err!(INVALID_VALUE, what = what))
+    }
+}
+
+/// Rapier's locked axes for the body's `lock_position` and `lock_rotation`.
+fn locked_axes(desc: &BodyDesc) -> LockedAxes {
+    let (p, r) = (desc.lock_position, desc.lock_rotation);
+    let mut axes = LockedAxes::empty();
+    for (locked, axis) in [
+        (p.x, LockedAxes::TRANSLATION_LOCKED_X),
+        (p.y, LockedAxes::TRANSLATION_LOCKED_Y),
+        (p.z, LockedAxes::TRANSLATION_LOCKED_Z),
+        (r.x, LockedAxes::ROTATION_LOCKED_X),
+        (r.y, LockedAxes::ROTATION_LOCKED_Y),
+        (r.z, LockedAxes::ROTATION_LOCKED_Z),
+    ] {
+        axes.set(axis, locked);
+    }
+    axes
+}
+
+/// What the densities of the solid colliders are multiplied by: 1 for a mass from the shapes,
+/// and for [`Mass::Total`] the total over the mass the shapes would have.
+///
+/// # Errors
+/// `ATL-PHYS-0002` for a total mass over solid colliders of no mass (every density 0).
+fn density_scale(desc: &BodyDesc) -> Result<Real> {
+    let Mass::Total(total) = desc.mass else {
+        return Ok(1.0);
+    };
+    let shaped: Real = desc
+        .colliders
+        .iter()
+        .filter(|c| !c.sensor)
+        .map(|c| {
+            convert::shape(&c.shape)
+                .mass_properties(c.material.density)
+                .mass()
+        })
+        .sum();
+    if shaped > 0.0 {
+        Ok(total / shaped)
+    } else {
+        Err(err!(
+            INVALID_VALUE,
+            what = "a total mass over colliders of density 0"
+        ))
+    }
+}
+
+impl RapierBackend {
+    /// A new, empty world that steps on one thread ([`Self::with_threads`] with 1).
+    ///
+    /// # Errors
+    /// As [`Self::with_threads`].
+    pub fn new(settings: PhysicsSettings) -> Result<Self> {
+        Self::with_threads(settings, 1)
+    }
+
+    /// A new, empty world whose step runs in a pool of its own of `threads` workers with
+    /// `rapier-parallel` ([`PARALLEL`]), and on the calling thread without it. The pool is the
+    /// world's alone: a step never uses the caller's pool or rayon's global one, so worlds
+    /// stepped at once from one pool do not wait for each other's workers (L-physics-33). The
+    /// state hash is the same at any count.
+    ///
+    /// # Errors
+    /// `ATL-PHYS-0002` for bad settings or no thread; `Internal` when the system cannot start
+    /// the threads.
+    pub fn with_threads(settings: PhysicsSettings, threads: usize) -> Result<Self> {
+        settings.validate()?;
+        if threads == 0 {
+            return Err(err!(INVALID_VALUE, what = "step threads"));
+        }
+        let mut world = PhysicsWorld::new();
+        #[cfg(feature = "rapier-parallel")]
+        world.configure_thread_pool(threads).map_err(|e| {
+            atlas_core::AtlasError::Internal(format!("the physics step threads: {e}"))
+        })?;
+        world.gravity = vector(settings.gravity);
+        let params = &mut world.integration_parameters;
+        params.dt = settings.dt;
+        // Rapier's iterations are substeps (TGS soft); its contacts default to 30 Hz between
+        // moving bodies and 60 Hz against fixed ones, which let a stack of 20 boxes sink 10 cm.
+        params.num_solver_iterations = usize::try_from(settings.solver.substeps)
+            .map_err(|_| err!(INVALID_VALUE, what = "solver substeps"))?;
+        let hertz = settings.contact_hertz();
+        params.contact_softness.natural_frequency = hertz;
+        params.static_contact_softness.natural_frequency = 2.0 * hertz;
+        // Rapier's `length_unit` stays 1 (metres), so the normalized speed is in m/s.
+        params.normalized_max_corrective_velocity = settings.solver.depenetration_speed;
+        Ok(Self {
+            world,
+            settings,
+            tick: 0,
+            impulses: Vec::new(),
+            contacts: Vec::new(),
+            forced: Vec::new(),
+            removed: Vec::new(),
+            changes: Vec::new(),
+            collide_rows: layers::collide_rows(&settings.response),
+            ignoring: layers::any(&settings.response, Response::Ignore),
+            sensing: layers::any(&settings.response, Response::Sense),
+            force_events: ForceEvents::default(),
+            collision_events: CollisionEvents::default(),
+            samples: Samples::default(),
+        })
+    }
+
+    /// The workers of the world's own pool a step runs on: the count it was made with under
+    /// `rapier-parallel`, 1 without it, and 0 if the world had lost its pool (it would then step
+    /// in the caller's pool).
+    #[must_use]
+    pub fn step_threads(&self) -> usize {
+        #[cfg(feature = "rapier-parallel")]
+        let threads = self
+            .world
+            .thread_pool()
+            .map_or(0, |pool| pool.current_num_threads());
+        #[cfg(not(feature = "rapier-parallel"))]
+        let threads = 1;
+        threads
+    }
+
+    fn rigid(&self, body: BodyId) -> Result<&RigidBody> {
+        self.world
+            .bodies
+            .get(body_handle(body))
+            .ok_or_else(|| err!(UNKNOWN_BODY, id = body.raw()))
+    }
+
+    fn rigid_mut(&mut self, body: BodyId) -> Result<&mut RigidBody> {
+        self.world
+            .bodies
+            .get_mut(body_handle(body))
+            .ok_or_else(|| err!(UNKNOWN_BODY, id = body.raw()))
+    }
+
+    /// The other bodies `body` touches (an active contact of the last step), in handle order.
+    fn touching(&self, body: BodyId) -> Result<Vec<RigidBodyHandle>> {
+        let colliders = self.rigid(body)?.colliders();
+        let mut out: Vec<RigidBodyHandle> = Vec::new();
+        for own in colliders {
+            for pair in self.world.narrow_phase.contact_pairs_with(*own) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let other = if pair.collider1 == *own {
+                    pair.collider2
+                } else {
+                    pair.collider1
+                };
+                if let Some(parent) = self.world.colliders.get(other).and_then(Collider::parent) {
+                    out.push(parent);
+                }
+            }
+        }
+        out.sort_by_key(|h| h.into_raw_parts());
+        out.dedup();
+        out.retain(|h| *h != body_handle(body));
+        Ok(out)
+    }
+
+    /// Rapier's contact force events of the last step as Atlas impulse events, in body order.
+    fn collect_impulses(&mut self) {
+        self.impulses.clear();
+        let dt = self.settings.dt;
+        let mut events = self.force_events.buffer();
+        for event in events.drain(..) {
+            let parent = |c| self.world.colliders.get(c).and_then(Collider::parent);
+            let (Some(a), Some(b)) = (parent(event.collider1), parent(event.collider2)) else {
+                continue;
+            };
+            let (a, b) = (body_id(a), body_id(b));
+            let direction = vec3(event.max_force_direction);
+            let (body_a, body_b, direction) = if a <= b {
+                (a, b, direction)
+            } else {
+                (b, a, -direction)
+            };
+            self.impulses.push(ContactImpulse {
+                body_a,
+                body_b,
+                impulse: event.total_force_magnitude * dt,
+                direction,
+            });
+        }
+        self.impulses.sort_by_key(|x| (x.body_a, x.body_b));
+    }
+
+    /// The body and tag of a collider, or of one removed since the last step.
+    fn owner(&self, collider: ColliderHandle) -> Option<(BodyId, Tag)> {
+        match self.world.colliders.get(collider) {
+            Some(own) => own.parent().map(|body| (body_id(body), Tag::of(own))),
+            None => self
+                .removed
+                .iter()
+                .find(|(gone, _, _)| *gone == collider)
+                .map(|(_, body, tag)| (*body, *tag)),
+        }
+    }
+
+    /// How many pairs of colliders of `a` and `b` touch (or, with `sensed`, overlap) now.
+    fn touching_pairs(&self, a: BodyId, b: BodyId, sensed: bool) -> isize {
+        let Ok(rigid) = self.rigid(a) else {
+            return 0;
+        };
+        let matrix = &self.settings.response;
+        let narrow = &self.world.narrow_phase;
+        let other_of = |own: ColliderHandle, c1: ColliderHandle, c2: ColliderHandle| {
+            let other = if c1 == own { c2 } else { c1 };
+            let collider = self.world.colliders.get(other)?;
+            (collider.parent() == Some(body_handle(b))).then(|| Tag::of(collider))
+        };
+        let mut count = 0;
+        for own in rigid.colliders() {
+            let Some(tag) = self.world.colliders.get(*own).map(Tag::of) else {
+                continue;
+            };
+            for pair in narrow.contact_pairs_with(*own) {
+                let other = other_of(*own, pair.collider1, pair.collider2);
+                if other.is_some_and(|other| {
+                    pair.has_any_active_contact() && layers::sensed(matrix, tag, other) == sensed
+                }) {
+                    count += 1;
+                }
+            }
+            if sensed {
+                for (c1, c2, intersecting) in narrow.intersection_pairs_with(*own) {
+                    if intersecting && other_of(*own, c1, c2).is_some() {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        count
+    }
+
+    /// Rapier's collision events of the last step as Atlas contact events, sorted by pair and
+    /// phase. Rapier reports pairs of colliders; a pair of bodies starts when its first pair of
+    /// colliders touches and stops when its last lets go, so the events of a step are summed
+    /// per pair of bodies and compared with what touches after it.
+    fn collect_contacts(&mut self) {
+        self.contacts.clear();
+        // Both buffers are taken and given back, so they keep what they have grown to.
+        let mut events = std::mem::take(&mut *self.collision_events.buffer());
+        let mut changes = std::mem::take(&mut self.changes);
+        for event in events.drain(..) {
+            let (Some((a, ta)), Some((b, tb))) =
+                (self.owner(event.collider1()), self.owner(event.collider2()))
+            else {
+                continue;
+            };
+            let sensed = layers::sensed(&self.settings.response, ta, tb);
+            if !sensed && !ta.asks && !tb.asks {
+                continue;
+            }
+            let step = if event.started() { 1 } else { -1 };
+            changes.push(((a.min(b), a.max(b), sensed), step));
+        }
+        *self.collision_events.buffer() = events;
+        changes.sort_unstable_by_key(|(pair, _)| *pair);
+        for group in changes.chunk_by(|x, y| x.0 == y.0) {
+            let Some(&((a, b, sensed), _)) = group.first() else {
+                continue;
+            };
+            let step: isize = group.iter().map(|(_, step)| step).sum();
+            let now = self.touching_pairs(a, b, sensed);
+            let phase = match (now - step > 0, now > 0, sensed) {
+                (false, true, false) => ContactPhase::Started,
+                (true, false, false) => ContactPhase::Stopped,
+                (false, true, true) => ContactPhase::Entered,
+                (true, false, true) => ContactPhase::Left,
+                _ => continue,
+            };
+            self.contacts.push(ContactEvent {
+                body_a: a,
+                body_b: b,
+                phase,
+            });
+        }
+        changes.clear();
+        self.changes = changes;
+        self.removed.clear();
+        self.contacts.sort();
+    }
+}
+
+impl PhysicsBackend for RapierBackend {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            multibody: true,
+            ccd: true,
+            snapshot: true,
+        }
+    }
+
+    fn settings(&self) -> PhysicsSettings {
+        self.settings
+    }
+
+    fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    fn add_body(&mut self, desc: &BodyDesc) -> Result<BodyId> {
+        desc.validate()?;
+        let builder = match desc.kind {
+            BodyKind::Static => RigidBodyBuilder::fixed(),
+            BodyKind::Dynamic => RigidBodyBuilder::dynamic(),
+            BodyKind::Kinematic => RigidBodyBuilder::kinematic_position_based(),
+        }
+        .pose(pose(desc.position, desc.rotation))
+        .linvel(vector(desc.linear_velocity))
+        .angvel(vector(desc.angular_velocity))
+        .ccd_enabled(desc.ccd)
+        .gravity_scale(desc.gravity_scale)
+        .linear_damping(desc.linear_damping)
+        .angular_damping(desc.angular_damping)
+        .can_sleep(desc.can_sleep)
+        .sleeping(desc.sleeping)
+        .locked_axes(locked_axes(desc));
+        let scale = density_scale(desc)?;
+        let mut events = ActiveEvents::empty();
+        if desc.impulse_events.is_some() {
+            events |= ActiveEvents::CONTACT_FORCE_EVENTS;
+        }
+        if desc.contact_events {
+            events |= ActiveEvents::COLLISION_EVENTS;
+        }
+        let handle = self.world.insert_body(builder);
+        for (index, own) in desc.colliders.iter().enumerate() {
+            let mut collider = convert::collider(own, &self.collide_rows, desc.contact_events);
+            collider = match desc.mass {
+                Mass::Explicit(props) if index == 0 => {
+                    collider.mass_properties(MassProperties::with_principal_inertia_frame(
+                        vector(props.center_of_mass),
+                        props.mass,
+                        vector(props.principal_inertia),
+                        rotation(props.inertia_frame),
+                    ))
+                }
+                Mass::FromShape | Mass::Total(_) if !own.sensor => {
+                    collider.density(own.material.density * scale)
+                }
+                _ => collider.density(0.0),
+            };
+            if let Some(threshold) = desc.impulse_events {
+                collider = collider.contact_force_event_threshold(threshold / self.settings.dt);
+            }
+            let mut own_events = events;
+            if own.sensor || self.sensing {
+                own_events |= ActiveEvents::COLLISION_EVENTS;
+            }
+            let mut hooks = ActiveHooks::empty();
+            if self.ignoring {
+                hooks |= ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::FILTER_INTERSECTION_PAIR;
+            }
+            // Only a moving body is pushed out; Rapier never recycles the contacts of a
+            // collider with hooks, so the others keep that saving.
+            let pushed = desc.kind == BodyKind::Dynamic && !own.sensor;
+            if pushed && self.settings.solver.deep_contact.is_some() {
+                hooks |= ActiveHooks::MODIFY_SOLVER_CONTACTS;
+            }
+            collider = collider.active_hooks(hooks);
+            self.world
+                .insert_collider(collider.active_events(own_events), Some(handle));
+        }
+        Ok(body_id(handle))
+    }
+
+    fn remove_body(&mut self, body: BodyId) -> Result<()> {
+        let rigid = self
+            .world
+            .bodies
+            .get(body_handle(body))
+            .ok_or_else(|| err!(UNKNOWN_BODY, id = body.raw()))?;
+        let colliders = rigid.colliders().iter().filter_map(|c| {
+            let tag = self.world.colliders.get(*c).map(Tag::of)?;
+            Some((*c, body, tag))
+        });
+        self.removed.extend(colliders);
+        self.world
+            .remove_body(body_handle(body))
+            .map(|_| ())
+            .ok_or_else(|| err!(UNKNOWN_BODY, id = body.raw()))
+    }
+
+    fn body(&self, body: BodyId) -> Result<BodyState> {
+        let rigid = self.rigid(body)?;
+        Ok(BodyState {
+            position: vec3(rigid.translation()),
+            rotation: quat(*rigid.rotation()),
+            linear_velocity: vec3(rigid.linvel()),
+            angular_velocity: vec3(rigid.angvel()),
+            sleeping: rigid.is_sleeping(),
+            kind: if rigid.is_dynamic() {
+                BodyKind::Dynamic
+            } else if rigid.is_kinematic() {
+                BodyKind::Kinematic
+            } else {
+                BodyKind::Static
+            },
+            mass: rigid.mass(),
+        })
+    }
+
+    fn set_velocity(&mut self, body: BodyId, linear: Vec3, angular: Vec3) -> Result<()> {
+        finite("linear velocity", linear)?;
+        finite("angular velocity", angular)?;
+        let rigid = self.rigid_mut(body)?;
+        rigid.set_linvel(vector(linear), true);
+        rigid.set_angvel(vector(angular), true);
+        Ok(())
+    }
+
+    fn set_kinematic_target(
+        &mut self,
+        body: BodyId,
+        position: Vec3,
+        orientation: Quat,
+    ) -> Result<()> {
+        finite("kinematic target", position)?;
+        if !orientation.is_finite() || !orientation.is_normalized() {
+            return Err(err!(INVALID_VALUE, what = "kinematic target rotation"));
+        }
+        let rigid = self.rigid_mut(body)?;
+        if !rigid.is_kinematic() {
+            return Err(err!(
+                INVALID_VALUE,
+                what = "a kinematic target for a body that is not kinematic"
+            ));
+        }
+        rigid.set_next_kinematic_position(pose(position, orientation));
+        Ok(())
+    }
+
+    fn set_pose(
+        &mut self,
+        body: BodyId,
+        position: Vec3,
+        orientation: Quat,
+        velocity: TeleportVelocity,
+    ) -> Result<()> {
+        finite("teleport position", position)?;
+        if !orientation.is_finite() || !orientation.is_normalized() {
+            return Err(err!(INVALID_VALUE, what = "teleport rotation"));
+        }
+        for handle in self.touching(body)? {
+            if let Some(rigid) = self.world.bodies.get_mut(handle) {
+                if !rigid.is_fixed() {
+                    rigid.wake_up(true);
+                }
+            }
+        }
+        let rigid = self.rigid_mut(body)?;
+        rigid.set_position(pose(position, orientation), true);
+        if velocity == TeleportVelocity::Clear {
+            rigid.set_linvel(vector(Vec3::ZERO), true);
+            rigid.set_angvel(vector(Vec3::ZERO), true);
+        }
+        if !rigid.is_fixed() {
+            rigid.wake_up(true);
+        }
+        Ok(())
+    }
+
+    fn apply_force(&mut self, body: BodyId, force: Vec3) -> Result<()> {
+        finite("force", force)?;
+        self.rigid_mut(body)?.add_force(vector(force), true);
+        self.forced.push(body);
+        Ok(())
+    }
+
+    fn apply_impulse(&mut self, body: BodyId, impulse: Vec3) -> Result<()> {
+        finite("impulse", impulse)?;
+        self.rigid_mut(body)?.apply_impulse(vector(impulse), true);
+        Ok(())
+    }
+
+    fn apply_impulse_at_point(&mut self, body: BodyId, impulse: Vec3, point: Vec3) -> Result<()> {
+        finite("impulse", impulse)?;
+        finite("impulse point", point)?;
+        self.rigid_mut(body)?
+            .apply_impulse_at_point(vector(impulse), vector(point), true);
+        Ok(())
+    }
+
+    fn add_joint(&mut self, desc: &JointDesc) -> Result<JointId> {
+        self.rigid(desc.body_a)?;
+        self.rigid(desc.body_b)?;
+        joints::add(&mut self.world, desc)
+    }
+
+    fn remove_joint(&mut self, joint: JointId) -> Result<()> {
+        joints::remove(&mut self.world, joint)
+    }
+
+    fn joint_bodies(&self, joint: JointId) -> Result<(BodyId, BodyId)> {
+        joints::bodies(&self.world, joint)
+    }
+
+    fn set_joint_motor(&mut self, joint: JointId, motor: Motor) -> Result<()> {
+        joints::set_motor(&mut self.world, joint, &motor)
+    }
+
+    fn step(&mut self) -> Result<StepReport> {
+        let events = StepEvents {
+            forces: &self.force_events,
+            collisions: &self.collision_events,
+        };
+        let hooks = StepHooks {
+            layers: LayerHooks(&self.settings.response),
+            deep: self.settings.solver.deep_contact,
+        };
+        self.world.step_with_events(&hooks, &events);
+        self.tick += 1;
+        for body in std::mem::take(&mut self.forced) {
+            if let Some(rigid) = self.world.bodies.get_mut(body_handle(body)) {
+                rigid.reset_forces(false);
+            }
+        }
+        self.collect_impulses();
+        self.collect_contacts();
+        self.samples
+            .collect(&self.world, &self.settings.response, self.sensing);
+        let bodies = self.world.bodies.len();
+        let contact_pairs = self
+            .world
+            .narrow_phase
+            .contact_pairs()
+            .filter(|pair| pair.has_any_active_contact())
+            .count();
+        let limits = self.settings.limits;
+        Ok(StepReport {
+            tick: self.tick,
+            bodies,
+            contact_pairs,
+            overflow: bodies > limits.max_bodies || contact_pairs > limits.max_contact_pairs,
+        })
+    }
+
+    fn contact_impulses(&self) -> &[ContactImpulse] {
+        &self.impulses
+    }
+
+    fn contact_events(&self) -> &[ContactEvent] {
+        &self.contacts
+    }
+
+    fn contact_samples(&self) -> &[ContactSample] {
+        self.samples.samples()
+    }
+
+    fn cast_ray(
+        &self,
+        origin: Vec3,
+        direction: Vec3,
+        max_distance: Real,
+        filter: QueryFilter,
+    ) -> Result<Option<RayHit>> {
+        queries::cast_ray(&self.world, origin, direction, max_distance, filter)
+    }
+
+    fn cast_shape(
+        &self,
+        probe: &Shape,
+        position: Vec3,
+        orientation: Quat,
+        direction: Vec3,
+        max_distance: Real,
+        filter: QueryFilter,
+    ) -> Result<Option<ShapeHit>> {
+        queries::cast_shape(
+            &self.world,
+            probe,
+            position,
+            orientation,
+            direction,
+            max_distance,
+            filter,
+        )
+    }
+
+    fn overlap(
+        &self,
+        probe: &Shape,
+        position: Vec3,
+        orientation: Quat,
+        filter: QueryFilter,
+    ) -> Result<Vec<BodyId>> {
+        queries::overlap(&self.world, probe, position, orientation, filter)
+    }
+
+    fn refresh_queries(&mut self) {
+        let world = &mut self.world;
+        for (handle, collider) in world.colliders.iter() {
+            let params = &world.integration_parameters;
+            let bounds = collider.compute_broad_phase_aabb(params, &world.bodies);
+            // The broad phase leaves these out too: the step names the body.
+            if bounds.mins.is_finite() && bounds.maxs.is_finite() {
+                world.broad_phase.set_aabb(params, handle, bounds);
+            }
+        }
+    }
+
+    fn save_state(&self) -> Result<PhysicsState> {
+        Ok(PhysicsState::new(
+            NAME,
+            self.tick,
+            Box::new(state::save(&self.world)),
+        ))
+    }
+
+    fn restore_state(&mut self, saved: &PhysicsState) -> Result<()> {
+        let data: &state::Saved = saved.data(NAME)?;
+        state::restore(&mut self.world, data);
+        self.tick = saved.tick();
+        self.impulses.clear();
+        self.contacts.clear();
+        self.samples.clear();
+        self.forced.clear();
+        self.removed.clear();
+        Ok(())
+    }
+
+    fn encode_state(&self, saved: &PhysicsState) -> Result<Vec<u8>> {
+        let data: &state::Saved = saved.data(NAME)?;
+        state::to_bytes(data, saved.tick())
+            .map_err(|reason| err!(UNSUPPORTED, backend = NAME, feature = reason))
+    }
+
+    fn decode_state(&self, bytes: &[u8]) -> Result<PhysicsState> {
+        match state::from_bytes(bytes) {
+            Ok((data, tick)) => Ok(PhysicsState::new(NAME, tick, Box::new(data))),
+            Err(state::Unread::Foreign(from)) => {
+                Err(err!(FOREIGN_STATE, from = from, to = state::this_writer()))
+            }
+            Err(state::Unread::Damaged(reason)) => Err(err!(BAD_STATE, reason = reason)),
+        }
+    }
+
+    fn state_hash(&self) -> u64 {
+        state::hash(&self.world, self.tick)
+    }
+}
