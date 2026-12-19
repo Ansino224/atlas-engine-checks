@@ -1,0 +1,8 @@
+//! atlas scene 1
+{
+  entities: [
+    { id: "ent_floor", transform: { position: [0.0, -0.5, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] }, RigidBody: { kind: "static", ccd: false }, Collider: { shape: "box", half_extents: { x: 10.0, y: 0.5, z: 10.0 }, radius: 0.0, half_height: 0.0, boxes: [], friction: 0.5, restitution: 0.0, density: 1000.0 } },
+    { id: "ent_crate", transform: { position: [0.0, 3.0, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] }, RigidBody: { kind: "dynamic", ccd: false }, Collider: { shape: "box", half_extents: { x: 0.5, y: 0.5, z: 0.5 }, radius: 0.0, half_height: 0.0, boxes: [], friction: 0.5, restitution: 0.0, density: 1000.0 } },
+    { id: "ent_marker", transform: { position: [4.0, 0.0, 0.0] } },
+  ],
+}
