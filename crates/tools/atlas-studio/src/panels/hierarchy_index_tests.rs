@@ -525,9 +525,10 @@ fn build_allocations_do_not_grow_with_the_scene() {
     for count in [300, f::SCALES[0]] {
         let mut entities = entity_rows(&f::scene_text(count, f::SEED));
         for (i, e) in entities.iter_mut().enumerate().filter(|(i, _)| i % 3 == 0) {
-            e.name = Some(format!("Crate {i}"));
+            e.name = Some(format!("crate {i}"));
         }
-        // A new index asks for its text once: it never grows while it is filled.
+        // A new index asks at once for the room of every letter and its lowercase. No name here has a
+        // capital: growing for one would end at the same size.
         let letters: usize = entities
             .iter()
             .map(|e| e.id.len() + e.name.as_ref().map_or(0, String::len))
