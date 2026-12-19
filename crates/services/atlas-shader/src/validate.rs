@@ -5,8 +5,8 @@ use std::error::Error;
 use std::fmt::Write as _;
 
 use atlas_core::{AtlasError, Diagnostic, Location, Result};
-use naga::valid::{Capabilities, ValidationFlags, Validator};
-use naga::SourceLocation;
+use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
+use naga::{Module, SourceLocation};
 
 use crate::compose::{Composed, Library, Options};
 use crate::errors;
@@ -17,6 +17,11 @@ use crate::errors;
 /// # Errors
 /// `ATL-SHADER-0002` at the original file and line when `naga` refuses the text.
 pub fn validate(composed: &Composed) -> Result<()> {
+    checked(composed).map(|_| ())
+}
+
+/// [`validate`], with the module and what its analysis found.
+pub(crate) fn checked(composed: &Composed) -> Result<(Module, ModuleInfo)> {
     let text = composed.text();
     let module = naga::front::wgsl::parse_str(text).map_err(|e| {
         let mut reason = e.message().to_owned();
@@ -27,7 +32,7 @@ pub fn validate(composed: &Composed) -> Result<()> {
         }
         invalid(composed, e.location(text), reason)
     })?;
-    Validator::new(ValidationFlags::all(), Capabilities::default())
+    let info = Validator::new(ValidationFlags::all(), Capabilities::default())
         .validate(&module)
         .map_err(|e| {
             let mut reason = e.as_inner().to_string();
@@ -38,7 +43,7 @@ pub fn validate(composed: &Composed) -> Result<()> {
             }
             invalid(composed, e.location(text), reason)
         })?;
-    Ok(())
+    Ok((module, info))
 }
 
 /// Composes one module with no imports and no options on, then validates it.

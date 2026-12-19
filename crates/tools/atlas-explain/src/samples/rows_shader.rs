@@ -23,4 +23,14 @@ pub(super) const ROWS: &[Sample] = &[
         "A shader calls a function that does not exist",
         shader_0002
     ),
+    sample!(
+        "ATL-SHADER-0003",
+        "A shader reads a texture its pass does not set",
+        shader_0003
+    ),
+    sample!(
+        "ATL-SHADER-0004",
+        "A parameter block has a padding member of its own",
+        shader_0004
+    ),
 ];

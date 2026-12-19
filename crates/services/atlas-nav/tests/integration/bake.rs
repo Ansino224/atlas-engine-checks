@@ -678,25 +678,26 @@ fn wide() -> BakeSettings {
 fn edits(seed: u64, threads: usize, check: impl Fn(&NavGrid, &NavGrid)) {
     let jobs = JobSystem::new(threads).unwrap();
     let mut dice = Dice(seed);
-    let mut scene = Fake::floor();
-    let mut grid = bake(&jobs, &scene, &wide()).unwrap();
+    let mut walls: Vec<(Vec3, Vec3)> = Vec::new();
+    let world = |walls: &[(Vec3, Vec3)]| {
+        let add = |scene: Fake, &(min, max): &(Vec3, Vec3)| scene.solid(1, Solid::Box(min, max));
+        walls.iter().fold(Fake::floor(), add)
+    };
+    let mut grid = bake(&jobs, &world(&walls), &wide()).unwrap();
     for k in 0..100 {
         // Long thin walls, so that regions are cut and joined; one in three goes again.
         let changed = if k % 3 == 2 {
-            let at = 1 + dice.between(0.0, (scene.solids.len() - 1) as f64) as usize;
-            scene.solids.remove(at).1
+            walls.remove(dice.between(0.0, walls.len() as f64) as usize)
         } else {
             let (x, z) = (dice.place(0.0, 33.0), dice.place(0.0, 18.0));
             let long = dice.place(1.0, 14.0);
             let size = if k % 2 == 0 { (0.3, long) } else { (long, 0.3) };
             let max = Vec3::new(x + size.0, 3.0, z + size.1);
-            scene = scene.block([x, 0.0, z], [max.x, max.y, max.z]);
-            Solid::Box(Vec3::new(x, 0.0, z), max)
+            walls.push((Vec3::new(x, 0.0, z), max));
+            (Vec3::new(x, 0.0, z), max)
         };
-        let Solid::Box(min, max) = changed else {
-            panic!("only boxes come and go");
-        };
-        rebake(&jobs, &mut grid, &scene, Aabb::new(min, max)).unwrap();
+        let scene = world(&walls);
+        rebake(&jobs, &mut grid, &scene, Aabb::new(changed.0, changed.1)).unwrap();
         check(&grid, &bake(&jobs, &scene, &wide()).unwrap());
     }
     assert!(grid.regions().count() > 1, "seed {seed}: nothing was cut");

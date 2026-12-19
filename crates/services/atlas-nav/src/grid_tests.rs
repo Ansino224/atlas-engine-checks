@@ -1,7 +1,5 @@
 //! What a change of a grid fills again: the tiles it touches, and no other.
 
-#![expect(clippy::unwrap_used, reason = "a test unwraps its own data")]
-
 use atlas_jobs::JobSystem;
 use atlas_math::{Aabb, Vec3};
 
@@ -16,7 +14,7 @@ fn open_grid(jobs: &JobSystem) -> NavGrid {
     let all = vec![u8::MAX; 7000];
     whole.join(&mut links, &all, &[0, 2, 4, 5]);
     let settings = BakeSettings::new(bounds, 1.0);
-    NavGrid::baked(jobs, settings, whole, &[Some(0.0); 7000], links)
+    NavGrid::baked(jobs, settings, whole, &vec![Some(0.0); 7000], links)
 }
 
 fn patch(x: u32, z: u32, width: u32, height: u32) -> Patch {

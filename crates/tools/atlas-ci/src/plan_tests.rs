@@ -77,6 +77,7 @@ fn t2_is_everything_the_ci_did_before_tiers_and_no_more() {
         "tier determinism (native CPU)",
         "headless determinism (1, 2, 4, 8 threads)",
         crate::steps::GATE_A_STEP,
+        "shader check (atlas shader check)",
         "windowed examples (GPU validation clean)",
     ] {
         assert!(names.contains(&expected), "T2 must run {expected}");

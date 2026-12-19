@@ -7,11 +7,16 @@
 
 use atlas_core::{err, Result};
 use atlas_ecs::{AllocatorState, Entity, SimLod, World};
-use atlas_reflect::{TypeRegistry, Value};
+use atlas_jobs::JobSystem;
+use atlas_reflect::{Reflect, TypeRegistry, Value};
 
+use crate::codec::{
+    begin_list, begin_struct, check_size, put_bool, put_name, put_str, put_uint, room, write_value,
+    SinkWriter,
+};
 use crate::errors::{INVALID_SNAPSHOT, SCHEMA_MISMATCH};
 use crate::schema::schema_hash;
-use crate::{decode, encode};
+use crate::{decode_with, Limits};
 
 /// An entity with its registered components.
 #[derive(Clone, Debug, PartialEq)]
@@ -273,19 +278,336 @@ impl Snapshot {
         })
     }
 
-    /// Encodes the snapshot in the canonical format.
+    /// Encodes the snapshot in the canonical format, with the default [`Limits`] (which refuse a
+    /// snapshot over 64 MB: a world of 1 000 000 entities needs [`Snapshot::encode_with`]).
     ///
     /// # Errors
-    /// `ATL-WIRE-0005` if a value is nested too deeply.
+    /// `ATL-WIRE-0005` if a value is nested too deeply or the message is too large.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        atlas_profile::zone!("wire.snapshot_encode", encode(&self.to_value()))
+        self.encode_with(&Limits::default())
     }
 
-    /// Decodes a snapshot.
+    /// Encodes the snapshot respecting `limits`. The bytes are those of
+    /// `encode_with(&self.to_value(), limits)`, written without building the value tree.
     ///
     /// # Errors
-    /// Those of [`decode`], and `ATL-WIRE-0008` if the shape is not that of a snapshot.
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        atlas_profile::zone!("wire.snapshot_decode", Self::from_value(&decode(bytes)?))
+    /// `ATL-WIRE-0005` if the depth or the size is exceeded.
+    pub fn encode_with(&self, limits: &Limits) -> Result<Vec<u8>> {
+        atlas_profile::zone!("wire.snapshot_encode");
+        let mut out = Vec::new();
+        write_head(
+            self.tick,
+            self.schema,
+            &self.allocator,
+            self.entities.len(),
+            &mut out,
+            limits,
+        )?;
+        for e in &self.entities {
+            write_entity(e, &mut out, limits)?;
+        }
+        check_size(out.len(), limits)?;
+        Ok(out)
     }
+
+    /// Encodes the world's snapshot straight from the world: the bytes of
+    /// `Snapshot::capture(world, registry).encode_with(limits)`, without the snapshot or a value
+    /// tree, on the calling thread.
+    ///
+    /// # Errors
+    /// `ATL-WIRE-0005` if the depth or the size is exceeded.
+    pub fn encode_world(
+        world: &World,
+        registry: &TypeRegistry,
+        limits: &Limits,
+    ) -> Result<Vec<u8>> {
+        encode_world_in(None, world, registry, limits)
+    }
+
+    /// Like [`Snapshot::encode_world`], with ranges of identifiers encoded on the threads of
+    /// `jobs` into buffers of their own and joined in identifier order: the bytes are the same on
+    /// any number of threads.
+    ///
+    /// # Errors
+    /// As [`Snapshot::encode_world`].
+    pub fn encode_world_on(
+        jobs: &JobSystem,
+        world: &World,
+        registry: &TypeRegistry,
+        limits: &Limits,
+    ) -> Result<Vec<u8>> {
+        encode_world_in(Some(jobs), world, registry, limits)
+    }
+
+    /// Decodes a snapshot with the default [`Limits`].
+    ///
+    /// # Errors
+    /// Those of [`crate::decode`], and `ATL-WIRE-0008` if the shape is not that of a snapshot.
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode_with(bytes, &Limits::default())
+    }
+
+    /// Decodes a snapshot respecting `limits`.
+    ///
+    /// # Errors
+    /// As [`Snapshot::decode`].
+    pub fn decode_with(bytes: &[u8], limits: &Limits) -> Result<Self> {
+        atlas_profile::zone!(
+            "wire.snapshot_decode",
+            Self::from_value(&decode_with(bytes, limits)?)
+        )
+    }
+}
+
+// The direct writer of a snapshot. The depths are those `write_value` gives the value tree of
+// `Snapshot::to_value`: the snapshot struct at 0, its allocator and entity list at 1, an entity
+// at 2, its component struct and disabled list at 3, a component value at 4.
+
+/// Depth of an entity's struct in a snapshot and in a delta.
+pub(crate) const ENTITY_DEPTH: usize = 2; // fixed: snapshot struct, then entity list, then entity
+/// Depth of the parts of an entity or a change: its component struct and its lists of names.
+pub(crate) const PART_DEPTH: usize = 3; // fixed: one below the entity
+/// Depth of a component's value.
+pub(crate) const VALUE_DEPTH: usize = 4; // fixed: one below the component struct
+
+/// A list of names, a part of an entity or a change.
+pub(crate) fn write_names(names: &[String], out: &mut Vec<u8>, limits: &Limits) -> Result<()> {
+    begin_list(names.len(), out, PART_DEPTH, limits)?;
+    for name in names {
+        put_str(name, out);
+    }
+    Ok(())
+}
+
+pub(crate) fn write_allocator(
+    a: &AllocatorState,
+    out: &mut Vec<u8>,
+    limits: &Limits,
+) -> Result<()> {
+    begin_struct(3, out, 1, limits)?;
+    // A slot takes 3 bytes, a generation under 128 and its flag: a million-slot state fits.
+    out.reserve(room(a.generations.len(), 3));
+    put_name("generations", out);
+    begin_list(a.generations.len(), out, 2, limits)?;
+    for g in &a.generations {
+        put_uint(u64::from(*g), out);
+    }
+    put_name("alive", out);
+    begin_list(a.alive.len(), out, 2, limits)?;
+    for alive in &a.alive {
+        put_bool(*alive, out);
+    }
+    put_name("free", out);
+    begin_list(a.free.len(), out, 2, limits)?;
+    for f in &a.free {
+        put_uint(u64::from(*f), out);
+    }
+    Ok(())
+}
+
+/// The fields of an entity before its components: struct head, index, generation, level.
+fn write_entity_head(
+    index: u32,
+    generation: u32,
+    lod: SimLod,
+    disabled: bool,
+    out: &mut Vec<u8>,
+    limits: &Limits,
+) -> Result<()> {
+    begin_struct(if disabled { 5 } else { 4 }, out, ENTITY_DEPTH, limits)?;
+    put_name("index", out);
+    put_uint(u64::from(index), out);
+    put_name("generation", out);
+    put_uint(u64::from(generation), out);
+    put_name("lod", out);
+    put_uint(lod.index() as u64, out);
+    put_name("components", out);
+    Ok(())
+}
+
+pub(crate) fn write_entity(e: &EntitySnapshot, out: &mut Vec<u8>, limits: &Limits) -> Result<()> {
+    let disabled = !e.disabled.is_empty();
+    write_entity_head(e.index, e.generation, e.lod, disabled, out, limits)?;
+    begin_struct(e.components.len(), out, PART_DEPTH, limits)?;
+    for (name, value) in &e.components {
+        put_name(name, out);
+        write_value(value, out, VALUE_DEPTH, limits)?;
+    }
+    if disabled {
+        put_name("disabled", out);
+        write_names(&e.disabled, out, limits)?;
+    }
+    Ok(())
+}
+
+/// The snapshot struct up to the head of its entity list.
+fn write_head(
+    tick: u64,
+    schema: u64,
+    allocator: &AllocatorState,
+    entities: usize,
+    out: &mut Vec<u8>,
+    limits: &Limits,
+) -> Result<()> {
+    begin_struct(4, out, 0, limits)?;
+    put_name("tick", out);
+    put_uint(tick, out);
+    put_name("schema", out);
+    put_uint(schema, out);
+    put_name("allocator", out);
+    write_allocator(allocator, out, limits)?;
+    put_name("entities", out);
+    begin_list(entities, out, 1, limits)
+}
+
+/// Ranges per thread of the world writer, so a slow range does not leave threads idle.
+const RANGES_PER_THREAD: usize = 4; // fixed: load balance against per-range cost
+/// The fewest entities in a range: below it a range costs more to schedule than to write.
+const MIN_RANGE: usize = 256; // fixed: a few microseconds of work per range
+
+/// Writes entities of one world into one buffer, as `capture` lists them.
+struct WorldWriter<'w, 'o> {
+    world: &'w World,
+    registry: &'w TypeRegistry,
+    limits: &'o Limits,
+    sink: SinkWriter<'o>,
+    /// The components of the entity being written: name, value, disabled.
+    found: Vec<(&'static str, &'w dyn Reflect, bool)>,
+    /// Most worlds disable nothing: then no component needs its own enabled lookup.
+    any_off: bool,
+}
+
+impl WorldWriter<'_, '_> {
+    fn entity(&mut self, entity: Entity) -> Result<()> {
+        let (world, limits, any_off) = (self.world, self.limits, self.any_off);
+        let found = &mut self.found;
+        found.clear();
+        self.registry
+            .for_each_component(world, entity, |name, component| {
+                // The test `capture` makes with `is_component_enabled`, by the component's type.
+                let id = component.as_any().type_id();
+                let off = any_off && world.is_enabled_id(entity, id) == Some(false);
+                found.push((name, component, off));
+            });
+        let disabled = found.iter().filter(|c| c.2).count();
+        let lod = world.lod_of(entity).unwrap_or(SimLod::Active);
+        write_entity_head(
+            entity.index(),
+            entity.generation(),
+            lod,
+            disabled != 0,
+            self.sink.out(),
+            limits,
+        )?;
+        begin_struct(found.len(), self.sink.out(), PART_DEPTH, limits)?;
+        for (name, component, _) in found.iter() {
+            put_name(name, self.sink.out());
+            self.sink.write(*component, VALUE_DEPTH)?;
+        }
+        if disabled != 0 {
+            put_name("disabled", self.sink.out());
+            begin_list(disabled, self.sink.out(), PART_DEPTH, limits)?;
+            for (name, _, _) in found.iter().filter(|c| c.2) {
+                put_str(name, self.sink.out());
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Appends the entities `ids` (in that order) of the world to `out`.
+fn write_world_entities(
+    world: &World,
+    registry: &TypeRegistry,
+    ids: &[Entity],
+    limits: &Limits,
+    out: &mut Vec<u8>,
+) -> Result<()> {
+    let Some((first, rest)) = ids.split_first() else {
+        return Ok(());
+    };
+    let start = out.len();
+    let mut writer = WorldWriter {
+        world,
+        registry,
+        limits,
+        sink: SinkWriter::new(out, limits),
+        found: Vec::new(),
+        any_off: world.disabled_count() != 0,
+    };
+    writer.entity(*first)?;
+    // Room for the rest at the size of the first.
+    let buffer = writer.sink.out();
+    let each = buffer.get(start..).map_or(0, <[u8]>::len);
+    buffer.reserve(room(rest.len(), each));
+    for entity in rest {
+        writer.entity(*entity)?;
+    }
+    Ok(())
+}
+
+/// Entities in each range when `threads` threads write `count` entities.
+pub(crate) fn range_size(count: usize, threads: usize) -> usize {
+    count.div_ceil(threads * RANGES_PER_THREAD).max(MIN_RANGE)
+}
+
+fn encode_world_in(
+    jobs: Option<&JobSystem>,
+    world: &World,
+    registry: &TypeRegistry,
+    limits: &Limits,
+) -> Result<Vec<u8>> {
+    atlas_profile::zone!("wire.snapshot_encode_world");
+    let mut ids: Vec<Entity> = world.iter_entities().collect();
+    // A world spawned in batches is usually stored in identifier order already.
+    if !ids.is_sorted() {
+        match jobs {
+            Some(jobs) => jobs.parallel_sort_by_key(&mut ids, |e| *e),
+            None => ids.sort_unstable(),
+        }
+    }
+    let head = |out: &mut Vec<u8>| {
+        let schema = schema_hash(registry);
+        let allocator = world.allocator_state();
+        write_head(world.tick(), schema, &allocator, ids.len(), out, limits)
+    };
+    let mut out = Vec::new();
+    let range = range_size(ids.len(), jobs.map_or(1, JobSystem::threads));
+    let ranges: Vec<&[Entity]> = ids.chunks(range).collect();
+    // One range, or no threads: written in place.
+    let (Some(jobs), [_, _, ..]) = (jobs, ranges.as_slice()) else {
+        head(&mut out)?;
+        write_world_entities(world, registry, &ids, limits, &mut out)?;
+        check_size(out.len(), limits)?;
+        return Ok(out);
+    };
+    let mut parts: Vec<Result<Vec<u8>>> = ranges.iter().map(|_| Ok(Vec::new())).collect();
+    // The head (the allocator state is a million slots in a large world) is written while the
+    // ranges are.
+    let (written, ()) = jobs.join(
+        || head(&mut out),
+        || {
+            jobs.parallel_map_into(&ranges, &mut parts, 1, |_, ids| {
+                let mut part = Vec::new();
+                write_world_entities(world, registry, ids, limits, &mut part).map(|()| part)
+            });
+        },
+    );
+    written?;
+    // The first error in identifier order, as the one-thread writer meets it.
+    let parts = parts.into_iter().collect::<Result<Vec<_>>>()?;
+    let total = out.len() + parts.iter().map(Vec::len).sum::<usize>();
+    check_size(total, limits)?;
+    // Joined on the threads too: a zeroed buffer costs nothing until its pages are written, and
+    // each thread copies (and faults in) its own pieces.
+    let mut joined = vec![0_u8; total];
+    let mut pieces: Vec<(&mut [u8], &[u8])> = Vec::with_capacity(parts.len() + 1);
+    let mut rest = joined.as_mut_slice();
+    for part in std::iter::once(&out).chain(&parts) {
+        let (piece, tail) = rest.split_at_mut(part.len());
+        pieces.push((piece, part));
+        rest = tail;
+    }
+    jobs.parallel_for_each_mut(&mut pieces, |(to, from)| to.copy_from_slice(from));
+    Ok(joined)
 }

@@ -107,15 +107,15 @@ fn only(width: u32, height: u32, open: &[(u32, u32)]) -> NavGrid {
 fn diagonal_neighbours_over_a_tile_corner_follow_the_corner_rule() {
     // The four cells round the corner of four tiles of 32 cells.
     let (a, b, c, d) = ((31, 31), (32, 31), (31, 32), (32, 32));
-    for (x, y) in [(a, d), (b, c)] {
-        let grid = only(64, 64, &[x, y]);
-        assert_eq!(grid.regions().count(), 2, "{x:?} {y:?}");
-        let (x, y) = (Cell::new(x.0, x.1), Cell::new(y.0, y.1));
-        assert!(!grid.regions().same_region(x, y) && !grid.is_step_open(x, y));
+    for (one, other) in [(a, d), (b, c)] {
+        let grid = only(64, 64, &[one, other]);
+        assert_eq!(grid.regions().count(), 2, "{one:?} {other:?}");
+        let [from, to] = [one, other].map(|(x, z)| Cell::new(x, z));
+        assert!(!grid.regions().same_region(from, to) && !grid.is_step_open(from, to));
     }
-    for (x, y, side) in [(a, d, b), (a, d, c), (b, c, a), (b, c, d)] {
-        let grid = only(64, 64, &[x, y, side]);
-        assert_eq!(grid.regions().count(), 1, "{x:?} {y:?} by {side:?}");
+    for (one, other, side) in [(a, d, b), (a, d, c), (b, c, a), (b, c, d)] {
+        let grid = only(64, 64, &[one, other, side]);
+        assert_eq!(grid.regions().count(), 1, "{one:?} {other:?} by {side:?}");
     }
     let all = only(64, 64, &[a, b, c, d]);
     assert_eq!(all.regions().count(), 1);

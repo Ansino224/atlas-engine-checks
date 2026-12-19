@@ -81,9 +81,7 @@ pub fn encode(value: &Value) -> Result<Vec<u8>> {
 pub fn encode_with(value: &Value, limits: &Limits) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     write_value(value, &mut out, 0, limits)?;
-    if out.len() > limits.max_bytes {
-        return Err(limit("message size", limits.max_bytes));
-    }
+    check_size(out.len(), limits)?;
     Ok(out)
 }
 
@@ -99,57 +97,224 @@ fn write_len(len: usize, out: &mut Vec<u8>) {
     write_varint(len as u64, out);
 }
 
-fn write_value(value: &Value, out: &mut Vec<u8>, depth: usize, limits: &Limits) -> Result<()> {
+// The direct writer (TG-4, TG-12): the pieces `write_value` is made of, so the delta and the
+// snapshot write their canonical bytes without building a `Value` tree first. A container at
+// `depth` is refused exactly where `write_value` refuses it, and the message size is checked
+// once at the end ([`check_size`]), so both paths give the same bytes and the same errors.
+
+pub(crate) fn put_bool(b: bool, out: &mut Vec<u8>) {
+    out.push(if b { TRUE } else { FALSE });
+}
+
+pub(crate) fn put_int(i: i64, out: &mut Vec<u8>) {
+    out.push(INT);
+    write_varint(((i << 1) ^ (i >> 63)) as u64, out);
+}
+
+pub(crate) fn put_uint(u: u64, out: &mut Vec<u8>) {
+    out.push(UINT);
+    write_varint(u, out);
+}
+
+pub(crate) fn put_float(f: f64, out: &mut Vec<u8>) {
+    out.push(FLOAT);
+    let bits = if f.is_nan() {
+        CANONICAL_NAN
+    } else {
+        f.to_bits()
+    };
+    out.extend_from_slice(&bits.to_le_bytes());
+}
+
+pub(crate) fn put_str(s: &str, out: &mut Vec<u8>) {
+    out.push(STR);
+    write_len(s.len(), out);
+    out.extend_from_slice(s.as_bytes());
+}
+
+/// The name of the next field of a struct.
+pub(crate) fn put_name(name: &str, out: &mut Vec<u8>) {
+    write_len(name.len(), out);
+    out.extend_from_slice(name.as_bytes());
+}
+
+/// The head of a list of `len` items at `depth`.
+pub(crate) fn begin_list(
+    len: usize,
+    out: &mut Vec<u8>,
+    depth: usize,
+    limits: &Limits,
+) -> Result<()> {
+    if depth >= limits.max_depth {
+        return Err(limit("nesting depth", limits.max_depth));
+    }
+    out.push(LIST);
+    write_len(len, out);
+    Ok(())
+}
+
+/// The head of a struct of `len` fields at `depth`.
+pub(crate) fn begin_struct(
+    len: usize,
+    out: &mut Vec<u8>,
+    depth: usize,
+    limits: &Limits,
+) -> Result<()> {
+    if depth >= limits.max_depth {
+        return Err(limit("nesting depth", limits.max_depth));
+    }
+    out.push(STRUCT);
+    write_len(len, out);
+    Ok(())
+}
+
+/// Bytes to reserve for `count` items of about `each` bytes: an eighth more than that, so a buffer
+/// grows once instead of doubling (each doubling copies it and faults its pages in again).
+pub(crate) fn room(count: usize, each: usize) -> usize {
+    let exact = count.saturating_mul(each);
+    exact.saturating_add(exact / 8)
+}
+
+/// The size check `encode_with` makes on a finished message.
+pub(crate) fn check_size(len: usize, limits: &Limits) -> Result<()> {
+    if len > limits.max_bytes {
+        return Err(limit("message size", limits.max_bytes));
+    }
+    Ok(())
+}
+
+pub(crate) fn write_value(
+    value: &Value,
+    out: &mut Vec<u8>,
+    depth: usize,
+    limits: &Limits,
+) -> Result<()> {
     match value {
         Value::Null => out.push(NULL),
-        Value::Bool(false) => out.push(FALSE),
-        Value::Bool(true) => out.push(TRUE),
-        Value::Int(i) => {
-            out.push(INT);
-            write_varint(((*i << 1) ^ (*i >> 63)) as u64, out);
-        }
-        Value::UInt(u) => {
-            out.push(UINT);
-            write_varint(*u, out);
-        }
-        Value::Float(f) => {
-            out.push(FLOAT);
-            let bits = if f.is_nan() {
-                CANONICAL_NAN
-            } else {
-                f.to_bits()
-            };
-            out.extend_from_slice(&bits.to_le_bytes());
-        }
-        Value::Str(s) => {
-            out.push(STR);
-            write_len(s.len(), out);
-            out.extend_from_slice(s.as_bytes());
-        }
+        Value::Bool(b) => put_bool(*b, out),
+        Value::Int(i) => put_int(*i, out),
+        Value::UInt(u) => put_uint(*u, out),
+        Value::Float(f) => put_float(*f, out),
+        Value::Str(s) => put_str(s, out),
         Value::List(items) => {
-            if depth >= limits.max_depth {
-                return Err(limit("nesting depth", limits.max_depth));
-            }
-            out.push(LIST);
-            write_len(items.len(), out);
+            begin_list(items.len(), out, depth, limits)?;
             for item in items {
                 write_value(item, out, depth + 1, limits)?;
             }
         }
         Value::Struct(fields) => {
-            if depth >= limits.max_depth {
-                return Err(limit("nesting depth", limits.max_depth));
-            }
-            out.push(STRUCT);
-            write_len(fields.len(), out);
+            begin_struct(fields.len(), out, depth, limits)?;
             for (name, field) in fields {
-                write_len(name.len(), out);
-                out.extend_from_slice(name.as_bytes());
+                put_name(name, out);
                 write_value(field, out, depth + 1, limits)?;
             }
         }
     }
     Ok(())
+}
+
+/// Writes a reflected value through [`atlas_reflect::Reflect::visit`]: the bytes `write_value`
+/// gives for its `to_value`, without the tree. One writer is reused for many values, so its
+/// stack of open containers allocates once.
+pub(crate) struct SinkWriter<'a> {
+    out: &'a mut Vec<u8>,
+    limits: &'a Limits,
+    base: usize,
+    /// Items still to come in each open container, innermost last.
+    open: Vec<usize>,
+    failed: Option<atlas_core::AtlasError>,
+}
+
+impl<'a> SinkWriter<'a> {
+    pub(crate) fn new(out: &'a mut Vec<u8>, limits: &'a Limits) -> Self {
+        Self {
+            out,
+            limits,
+            base: 0,
+            open: Vec::new(),
+            failed: None,
+        }
+    }
+
+    /// The buffer being written.
+    pub(crate) fn out(&mut self) -> &mut Vec<u8> {
+        self.out
+    }
+
+    /// Writes `value` as a value at `depth`.
+    pub(crate) fn write(&mut self, value: &dyn atlas_reflect::Reflect, depth: usize) -> Result<()> {
+        self.base = depth;
+        self.open.clear();
+        value.visit(self);
+        self.failed.take().map_or(Ok(()), Err)
+    }
+
+    /// A value is complete: count it in its container, and close every container it fills.
+    fn done(&mut self) {
+        while let Some(left) = self.open.last_mut() {
+            *left -= 1;
+            if *left > 0 {
+                return;
+            }
+            self.open.pop();
+        }
+    }
+
+    fn begin(&mut self, len: usize, list: bool) {
+        if self.failed.is_some() {
+            return;
+        }
+        let depth = self.base + self.open.len();
+        let head = if list {
+            begin_list(len, self.out, depth, self.limits)
+        } else {
+            begin_struct(len, self.out, depth, self.limits)
+        };
+        match head {
+            Err(e) => self.failed = Some(e),
+            Ok(()) if len == 0 => self.done(),
+            Ok(()) => self.open.push(len),
+        }
+    }
+
+    fn primitive(&mut self, write: impl FnOnce(&mut Vec<u8>)) {
+        if self.failed.is_none() {
+            write(self.out);
+            self.done();
+        }
+    }
+}
+
+impl atlas_reflect::ValueSink for SinkWriter<'_> {
+    fn null(&mut self) {
+        self.primitive(|out| out.push(NULL));
+    }
+    fn bool(&mut self, value: bool) {
+        self.primitive(|out| put_bool(value, out));
+    }
+    fn int(&mut self, value: i64) {
+        self.primitive(|out| put_int(value, out));
+    }
+    fn uint(&mut self, value: u64) {
+        self.primitive(|out| put_uint(value, out));
+    }
+    fn float(&mut self, value: f64) {
+        self.primitive(|out| put_float(value, out));
+    }
+    fn str(&mut self, value: &str) {
+        self.primitive(|out| put_str(value, out));
+    }
+    fn begin_list(&mut self, len: usize) {
+        self.begin(len, true);
+    }
+    fn begin_struct(&mut self, len: usize) {
+        self.begin(len, false);
+    }
+    fn field_name(&mut self, name: &str) {
+        if self.failed.is_none() {
+            put_name(name, self.out);
+        }
+    }
 }
 
 /// Decodes a message that is exactly one value, with the default limits.

@@ -68,6 +68,10 @@ use crate::physics_bounds::{characters_out, remove_fallen, Limits};
 pub use crate::physics_desc::lock_axes;
 use crate::physics_desc::{active, enabled};
 pub(crate) use crate::physics_desc::{asks_for_body, wanted, Wanted};
+
+#[cfg(test)]
+#[path = "physics_pool_tests.rs"]
+mod pool_tests;
 #[cfg(feature = "anim")]
 use crate::physics_frame::world_vector;
 use crate::physics_frame::{local_pose, world_pose};
@@ -596,11 +600,15 @@ fn move_characters(ctx: &mut SimContext<'_>) -> Result<()> {
     Ok(())
 }
 
+/// The workers of the pool the run's physics world steps in (its backend's own pool).
+pub(crate) struct PhysicsThreads(usize);
+
 /// Adds the [`Physics`] resource and the two physics systems to `sim` when its world holds a
 /// [`RigidBody`] or a [`CharacterController`], or one of the prefabs a run may spawn does
 /// (`prefabs`, one copy of each); a run without either runs no physics system.
 /// The world is made with the project's physics settings (`atlas_project::physics_settings`:
-/// the backend, Rapier today, the gravity and the solver, [`world_settings`]) at the run's step.
+/// the backend, Rapier today, the gravity and the solver, [`world_settings`]) at the run's step,
+/// and steps in a pool of its own with as many workers as the run ([`ProjectRun::physics_threads`]).
 /// Its world bounds (`physics.kill_height`, `physics.bounds`), when set, are kept with an empty
 /// [`OutOfBounds`]. The `physics_material` documents the colliders of both name are read from
 /// `source` once each ([`PhysicsMaterials`]).
@@ -622,9 +630,16 @@ pub(crate) fn add_physics(
         return Ok(());
     }
     let settings = world_settings(project, sim.step_seconds() as Real)?;
-    let backend = match project.backend {
-        atlas_project::PhysicsEngine::Rapier => Box::new(RapierBackend::new(settings)?),
+    // The world steps in a pool of its own as large as the run's (`boot.threads`), never in
+    // the run's pool or rayon's global one (PH-9b, L-physics-33).
+    let (backend, threads) = match project.backend {
+        atlas_project::PhysicsEngine::Rapier => {
+            let rapier = RapierBackend::with_threads(settings, sim.jobs().threads())?;
+            let threads = rapier.step_threads();
+            (Box::new(rapier), threads)
+        }
     };
+    sim.resources.insert(PhysicsThreads(threads));
     let names = project
         .layer_names
         .split(',')
@@ -662,6 +677,16 @@ impl ProjectRun {
     #[must_use]
     pub fn physics(&self) -> Option<&Physics> {
         self.host.sim().resources.get::<Physics>()
+    }
+
+    /// The workers of the pool the run's physics world steps in: the run's threads with
+    /// Rapier's `parallel` (`atlas_physics::rapier::PARALLEL`), 1 without it; `None` without a
+    /// physics world. The pool is the world's own, so runs stepped at once never share it.
+    #[must_use]
+    pub fn physics_threads(&self) -> Option<usize> {
+        let sim = self.host.sim();
+        sim.resources.get::<Physics>()?;
+        sim.resources.get::<PhysicsThreads>().map(|t| t.0)
     }
 
     /// [`Physics::state_hash`] of the run's physics world.

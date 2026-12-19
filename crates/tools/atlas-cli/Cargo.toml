@@ -29,13 +29,17 @@ atlas-math.workspace = true
 atlas-mcp.workspace = true
 atlas-project.workspace = true
 atlas-reflect.workspace = true
+# The engine's shader texts for `atlas shader check` (SH-2); the runtime links them already.
+atlas-render.workspace = true
 atlas-replay.workspace = true
 atlas-runtime.workspace = true
 atlas-scenarios.workspace = true
 atlas-scene.workspace = true
 atlas-scene-render.workspace = true
+atlas-shader.workspace = true
 atlas-sim.workspace = true
 atlas-test.workspace = true
+atlas-ui-host.workspace = true
 
 [features]
 default = ["window"]

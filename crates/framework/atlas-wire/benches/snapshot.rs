@@ -12,7 +12,10 @@
 //! `encode_value` times the byte codec alone; `encode_snapshot` also includes `Snapshot::to_value`
 //! (and `decode_snapshot` `Snapshot::from_value`). The default limits of `Snapshot::encode` (64 MB)
 //! refuse a world of 1 000 000 entities (99 MB), so every size uses `encode_with` and raised
-//! limits. `restore` runs at every size since its lookup per entity is a binary search (AP-27;
+//! limits. `encode_direct` is `Snapshot::encode_with` (no value tree, TG-12); `encode_world` and
+//! `encode_world_threads` write the bytes straight from the world (`Snapshot::encode_world`, on
+//! the calling thread and on a pool of `THREADS`). `delta_encode` is the direct writer of TG-4,
+//! `delta_encode_tree` the value tree it replaced. `restore` runs at every size since its lookup per entity is a binary search (AP-27;
 //! the linear find before took 19 ms at 10 000 and 1.5 s at 100 000).
 //! Gated by `atlas-ci bench` (group `snapshot`); its ratio check reads the `restore` series.
 #![expect(clippy::unwrap_used, reason = "a benchmark may unwrap its own setup")]
@@ -20,6 +23,7 @@
 use std::sync::OnceLock;
 
 use atlas_ecs::World;
+use atlas_jobs::JobSystem;
 use atlas_reflect::{reflect, TypeRegistry, Value};
 use atlas_wire::{decode_with, encode_with, Delta, Limits, Snapshot};
 
@@ -47,6 +51,14 @@ reflect!(Hp { value: u32 });
 
 const SIZES: [usize; 3] = [10_000, 100_000, 1_000_000];
 const CHANGES: usize = 10_000;
+/// Threads of the pool of `encode_world_threads`: half of the 12 logical threads of the
+/// reference machine, as `res.py` gives a build.
+const THREADS: usize = 6; // fixed: the bench's pool size
+
+fn jobs() -> &'static JobSystem {
+    static JOBS: OnceLock<JobSystem> = OnceLock::new();
+    JOBS.get_or_init(|| JobSystem::new(THREADS).unwrap())
+}
 
 /// `Snapshot::encode` uses the default limits (1 048 576 items, 64 MB), which a world of
 /// 1 000 000 entities exceeds; the benchmark raises them to measure the codec itself.
@@ -103,6 +115,8 @@ fn build(n: usize) -> Fixture {
     let bytes = encode_with(&value, &limits()).unwrap();
     let decoded = Snapshot::from_value(&decode_with(&bytes, &limits()).unwrap()).unwrap();
     assert_eq!(decoded, snapshot, "round trip");
+    let direct = Snapshot::encode_world_on(jobs(), &world, &registry, &limits()).unwrap();
+    assert!(direct == bytes, "the world writer gives the tree's bytes");
     eprintln!(
         "{n} entities: {} bytes; Snapshot::encode with default limits ok: {}",
         bytes.len(),
@@ -124,6 +138,10 @@ fn build(n: usize) -> Fixture {
     assert_eq!(delta.changed.len(), CHANGES, "the delta holds every change");
     assert_eq!(delta.apply(&snapshot).unwrap(), changed, "delta round trip");
     let delta_bytes = delta.encode().unwrap();
+    assert!(
+        delta_bytes == encode_with(&delta.to_value(), &Limits::default()).unwrap(),
+        "the direct delta gives the tree's bytes"
+    );
     Fixture {
         world,
         registry,
@@ -152,6 +170,30 @@ fn capture(n: usize) -> usize {
 fn encode_snapshot(n: usize) -> usize {
     let f = fixture(n);
     let bytes = encode_with(&f.snapshot.to_value(), &limits()).unwrap();
+    assert_eq!(bytes.len(), f.bytes.len());
+    bytes.len()
+}
+
+#[divan::bench(args = SIZES, sample_count = 10, sample_size = 1)]
+fn encode_direct(n: usize) -> usize {
+    let f = fixture(n);
+    let bytes = f.snapshot.encode_with(&limits()).unwrap();
+    assert_eq!(bytes.len(), f.bytes.len());
+    bytes.len()
+}
+
+#[divan::bench(args = SIZES, sample_count = 10, sample_size = 1)]
+fn encode_world(n: usize) -> usize {
+    let f = fixture(n);
+    let bytes = Snapshot::encode_world(&f.world, &f.registry, &limits()).unwrap();
+    assert_eq!(bytes.len(), f.bytes.len());
+    bytes.len()
+}
+
+#[divan::bench(args = SIZES, sample_count = 10, sample_size = 1)]
+fn encode_world_threads(n: usize) -> usize {
+    let f = fixture(n);
+    let bytes = Snapshot::encode_world_on(jobs(), &f.world, &f.registry, &limits()).unwrap();
     assert_eq!(bytes.len(), f.bytes.len());
     bytes.len()
 }
@@ -201,6 +243,14 @@ fn delta_encode(n: usize) -> usize {
     let f = fixture(n);
     let bytes = f.delta.encode().unwrap();
     assert_eq!(bytes.len(), f.delta_bytes.len());
+    bytes.len()
+}
+
+#[divan::bench(args = SIZES, sample_count = 20, sample_size = 1)]
+fn delta_encode_tree(n: usize) -> usize {
+    let f = fixture(n);
+    let bytes = encode_with(&f.delta.to_value(), &Limits::default()).unwrap();
+    assert_eq!(bytes, f.delta_bytes);
     bytes.len()
 }
 
