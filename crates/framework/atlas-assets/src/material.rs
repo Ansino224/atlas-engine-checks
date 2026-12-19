@@ -222,7 +222,7 @@ fn value_of(param: &Param, value: &Value) -> std::result::Result<[f64; 4], Strin
         if !(min..=max).contains(&n) {
             return Err(format!("{n} is not from {min} to {max}"));
         }
-        if matches!(param.kind, ParamKind::I32 | ParamKind::U32) && n.trunc() != n {
+        if matches!(param.kind, ParamKind::I32 | ParamKind::U32) && n.fract().abs() > 0.0 {
             return Err(format!("{n} is not a whole number"));
         }
         *place = n;

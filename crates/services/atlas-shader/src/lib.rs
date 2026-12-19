@@ -18,7 +18,7 @@ mod reflect;
 mod source_map;
 mod validate;
 
-pub use compose::{Composed, Library, Options};
+pub use compose::{imports_of, project_module_file, Composed, Library, Options};
 pub use generate::{compile_material, compose_material, has_surface};
 pub use layout::{ParamField, ParamKind, ParamLayout};
 pub use material::{

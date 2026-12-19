@@ -2,11 +2,14 @@
 //! what they refuse (`ATL-MATERIAL-0001` to `0003`, naming the file and the field) and damaged
 //! text.
 
+#![expect(clippy::float_cmp, reason = "the values are written and read exactly")]
+
 use atlas_core::fuzz::mutations;
 use atlas_core::AtlasError;
 use atlas_shader::{MaterialType, ParamKind, TextureRole};
 
-use crate::{material_of, material_type_of};
+use crate::testutil::Scratch;
+use crate::{material_of, material_type_of, reach_products, EntryKind, MaterialRules, Packed, Project};
 
 const TYPE: &str = "//! atlas material_type 1\n{ id: \"mt_paint0001\", template: \"project::paint\",\n  params: [\n    { id: \"p_tint\", name: \"tint\", kind: \"color\", default: [1, 0.5, 0] },\n    { id: \"p_gloss\", name: \"gloss\", kind: \"f32\", range: [0, 2], default: 1.5 },\n    { id: \"p_count\", name: \"count\", kind: \"i32\", default: -3 },\n    { id: \"p_bits\", name: \"bits\", kind: \"u32\" },\n    { id: \"p_on\", name: \"on\", kind: \"bool\" },\n    { id: \"p_size\", name: \"size\", kind: \"vec2\", range: [-1, 1], default: [1, -1] },\n  ],\n  textures: [ { id: \"t_base\", name: \"picture\", role: \"base_color\" },\n    { id: \"t_mask\", name: \"mask\", role: \"mask\" } ] }\n";
 
@@ -267,4 +270,58 @@ fn damaged_material_documents_never_panic() {
         }
     }
     assert!(read > 100, "{read} damaged documents still read");
+}
+
+/// A `material` reaches its type, the surface's module, what that imports, and its pictures; what
+/// no document names is left out, and a module that is not there is a problem of the export.
+#[test]
+fn an_export_reaches_every_file_of_a_material() {
+    let dir = Scratch::new();
+    dir.write("materials/paint.material-type.atl", TYPE);
+    dir.write(
+        "wet.atl",
+        &material("textures: { t_base: \"a.png\", t_mask: \"\" }"),
+    );
+    dir.write("plain.atl", "//! atlas material 1\n{ type: \"standard\" }\n");
+    dir.write("a.png", "a picture");
+    dir.write(
+        "shaders/paint.wgsl",
+        "import project::deep::noise;\nimport atlas::surface;\n",
+    );
+    dir.write("shaders/deep/noise.wgsl", "const N: f32 = 1.0;\n");
+    dir.write("shaders/unused.wgsl", "");
+    let project = Project::open(dir.path()).unwrap();
+    let reach = || {
+        let packed = |named: &crate::Named| {
+            if named.place == "textures.t_base" {
+                Packed::Product(EntryKind::Picture)
+            } else {
+                Packed::AsIs
+            }
+        };
+        let limits = atlas_format::Limits::default();
+        let roots = ["wet.atl", "plain.atl"];
+        reach_products(&project, &roots, &[&MaterialRules], &limits, &packed).unwrap()
+    };
+    let reached = reach();
+    assert!(reached.problems.is_empty(), "{:?}", reached.problems);
+    let files: Vec<&str> = reached.files.keys().map(|p| p.as_str()).collect();
+    assert_eq!(
+        files,
+        [
+            "materials/paint.material-type.atl",
+            "plain.atl",
+            "shaders/deep/noise.wgsl",
+            "shaders/paint.wgsl",
+            "wet.atl",
+        ]
+    );
+    let products: Vec<&str> = reached.products.keys().map(|p| p.as_str()).collect();
+    assert_eq!(products, ["a.png.picture"]);
+    let unused: Vec<&str> = reached.unused.iter().map(|p| p.as_str()).collect();
+    assert_eq!(unused, ["shaders/unused.wgsl"]);
+    std::fs::remove_file(dir.path().join("shaders/deep/noise.wgsl")).unwrap();
+    let problems = reach().problems;
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].to_string().contains("import project::deep::noise"));
 }

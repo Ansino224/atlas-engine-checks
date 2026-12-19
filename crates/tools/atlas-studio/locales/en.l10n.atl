@@ -495,7 +495,7 @@
   { key: "field.radius", text: "Radius" },
   { key: "field.half_height", text: "Half Height" },
   { key: "field.boxes", text: "Boxes" },
-  { key: "field.material", text: "Physics Material" },
+  { key: "field.material", text: "Material" },
   { key: "field.friction", text: "Friction" },
   { key: "field.restitution", text: "Bounciness" },
   { key: "field.density", text: "Density" },

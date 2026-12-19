@@ -1,6 +1,8 @@
 //! The declarations generated for a material type: the block against the declared parameters, the
 //! accessors, the bindings of the textures, the bytes, and what a type or its template may not be.
 
+#![expect(clippy::float_cmp, reason = "the values are packed and read exactly")]
+
 use proptest::prelude::*;
 
 use crate::{
@@ -173,15 +175,19 @@ fn a_type_that_cannot_be_generated_is_atl_material_0001() {
     let mask = |name: &str| slot(name, TextureRole::Mask);
     let mut same_id = f("b");
     same_id.id = "p_a".into();
+    let mut same_name = f("a");
+    same_name.id = "p_b".into();
+    let mut same_slot = mask("a");
+    same_slot.id = "t_b".into();
     for (field, made) in [
-        ("params[1].name", new(vec![f("a"), f("a")], vec![])),
+        ("params[1].name", new(vec![f("a"), same_name], vec![])),
         ("params[1].id", new(vec![f("a"), same_id], vec![])),
         ("params[0].name", new(vec![f("Tint")], vec![])),
         ("params[0].name", new(vec![f("")], vec![])),
         ("params[0].name", new(vec![f("1a")], vec![])),
         ("params[0].name", new(vec![f("a b")], vec![])),
         ("params", new(many, vec![])),
-        ("textures[1].name", new(vec![], vec![mask("a"), mask("a")])),
+        ("textures[1].name", new(vec![], vec![mask("a"), same_slot])),
         (
             "textures",
             new(vec![], (0..9).map(|i| mask(&format!("s{i}"))).collect()),

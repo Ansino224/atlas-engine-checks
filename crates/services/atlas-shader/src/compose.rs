@@ -176,6 +176,24 @@ impl Library {
     }
 }
 
+/// The modules the text of a module imports, in order; none for a text whose `@if` or `import`
+/// is malformed, which composing it reports.
+#[must_use]
+pub fn imports_of(text: &str) -> Vec<String> {
+    prepare("", text, &Options::new()).map_or_else(
+        |_| Vec::new(),
+        |module| module.imports.into_iter().map(|(name, _)| name).collect(),
+    )
+}
+
+/// The file of a project's module: `project::a::b` is `shaders/a/b.wgsl`. `None` for a module of
+/// another package.
+#[must_use]
+pub fn project_module_file(name: &str) -> Option<String> {
+    let inner = name.strip_prefix("project::")?;
+    Some(format!("shaders/{}.wgsl", inner.replace("::", "/")))
+}
+
 /// `ATL-SHADER-0001` at `file:line`.
 pub(crate) fn compose_error(file: &str, line: u32, reason: String) -> AtlasError {
     AtlasError::coded(

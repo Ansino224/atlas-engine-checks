@@ -40,6 +40,7 @@ fn takes(component: &str, field: &str, path: &str, listing: &Listing) -> bool {
     let document = |kind: &str| listing.document_type(path) == Some(kind);
     match (component, field) {
         ("Mesh", "path") | ("Animator", "skeleton") => is_model(path),
+        ("Mesh", "material") => document("material"),
         ("Mesh", "texture") => is(&["png", "jpg", "jpeg"]),
         ("AudioSource", "sound") => is(&["wav", "ogg", "qoa"]) || document("sound_asset"),
         ("Animator", "graph") => document("anim_graph"),
@@ -263,6 +264,7 @@ mod tests {
             ("b.atl", "ui"),
             ("c.atl", "scene"),
             ("d.atl", "physics_material"),
+            ("e.atl", "material"),
         ] {
             std::fs::write(dir.join(name), format!("//! atlas {head} 1\n{{}}\n")).unwrap();
         }
@@ -272,7 +274,7 @@ mod tests {
             .take(1, crate::panels::files::list::walk(&open))
             .is_none());
         let files = [
-            "m.glb", "p.png", "p.jpeg", "s.wav", "s.ogg", "a.atl", "b.atl", "c.atl", "d.atl",
+            "m.glb", "p.png", "p.jpeg", "s.wav", "s.ogg", "a.atl", "b.atl", "c.atl", "d.atl", "e.atl",
         ];
         let taken: Vec<(&str, &str, Vec<&str>)> = SCENE_FILE_FIELDS
             .iter()
@@ -291,6 +293,7 @@ mod tests {
                 ("Collider", "material", vec!["d.atl"]),
                 ("Mesh", "path", vec!["m.glb"]),
                 ("Mesh", "texture", vec!["p.png", "p.jpeg"]),
+                ("Mesh", "material", vec!["e.atl"]),
                 ("UiScreen", "document", vec!["b.atl"]),
             ]
         );

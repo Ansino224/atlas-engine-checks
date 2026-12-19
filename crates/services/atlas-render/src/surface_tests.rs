@@ -383,9 +383,10 @@ fn a_surface_may_have_no_parameter_and_every_role() {
         .enumerate()
         .map(|(i, r)| slot(&format!("s{i}"), *r))
         .collect();
-    let reads: String = (0..8)
+    let reads = (0..8)
         .map(|i| format!("    out.emissive += sample_s{i}(input.uv).rgb * 0.1;\n"))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let text = format!("fn surface(input: SurfaceInput) -> SurfaceOutput {{\n    var out = surface_defaults(input);\n    out.normal = surface_normal_from_map(input, sample_s1(input.uv).xyz, 1.0);\n{reads}    return out;\n}}\n");
     let compile = |slots: Vec<TextureSlot>, text: &str| {
         let ty = MaterialType::new("a.atl", "project::a", Vec::new(), slots).unwrap();

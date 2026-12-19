@@ -40,7 +40,7 @@ fn lit_contract() -> PassContract {
                     Bound::Uniform => BindingKind::Uniform,
                     Bound::Texture | Bound::DepthTexture => BindingKind::Texture,
                     Bound::Sampler | Bound::ComparisonSampler => BindingKind::Sampler,
-                    _ => BindingKind::Other,
+                    Bound::Storage { .. } => BindingKind::Other,
                 };
                 (Binding::new(0, b.binding), kind)
             })

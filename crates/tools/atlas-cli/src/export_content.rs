@@ -58,6 +58,8 @@ const PACKED_FIELDS: [(&str, Packed); 3] = [
     // The entries of its skeleton and clips are added after the walk: the clips are not files.
     (".Animator.skeleton", Packed::LeftOut),
 ]; // fixed: the fields of atlas_project::SCENE_FILE_FIELDS that name a source the engine imports
+/// Where a `material` document names its pictures; no other document of the engine has the field.
+const MATERIAL_TEXTURES: &str = "textures."; // fixed: the field of atlas-assets' material document
 /// The extensions of the models the engine imports.
 const MODELS: [&str; 2] = ["gltf", "glb"]; // fixed: the model sources of atlas-import
 /// The label prefix of a clip inside a model; an animator names the clip without it.
@@ -74,6 +76,10 @@ fn is_model(path: &str) -> bool {
 pub(crate) fn packed(named: &Named) -> Packed {
     if is_sound(&named.target) {
         return Packed::Product(EntryKind::CookedSound);
+    }
+    // A picture of a material, which `MaterialRules` names.
+    if named.place.starts_with(MATERIAL_TEXTURES) {
+        return Packed::Product(EntryKind::Picture);
     }
     match PACKED_FIELDS
         .iter()

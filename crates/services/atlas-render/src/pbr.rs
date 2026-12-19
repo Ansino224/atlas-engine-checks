@@ -138,13 +138,12 @@ impl Materials {
     /// with its first material.
     pub(crate) fn add(&mut self, gpu: &Gpu, material: &SurfaceMaterial) -> Result<usize> {
         let surface = &material.surface;
-        let kind = match self.kinds.get(&surface.key()) {
-            Some(kind) => Arc::clone(kind),
-            None => {
-                let kind = Kind::new(gpu, surface, surface.source(), self.target)?;
-                self.kinds.insert(kind.key, Arc::clone(&kind));
-                kind
-            }
+        let kind = if let Some(kind) = self.kinds.get(&surface.key()) {
+            Arc::clone(kind)
+        } else {
+            let kind = Kind::new(gpu, surface, surface.source(), self.target)?;
+            self.kinds.insert(kind.key, Arc::clone(&kind));
+            kind
         };
         let block = Some(material.block())
             .filter(|bytes| !bytes.is_empty())
