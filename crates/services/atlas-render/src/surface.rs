@@ -1,0 +1,155 @@
+//! A material type ready to draw with (shader-system SH-4): the lit template of the engine
+//! (`pbr.wgsl`) joined with the type's `surface` function and its generated declarations,
+//! validated and checked against the pass without a graphics card, and a material of such a type.
+
+use std::sync::{Arc, OnceLock};
+
+use atlas_core::{err, Result};
+use atlas_math::fnv1a64;
+use atlas_rhi::BindingKind as Bound;
+use atlas_shader::{compile_material, Binding, BindingKind, MaterialType, PassContract, Stage};
+
+use crate::errors::INVALID_MATERIAL;
+use crate::pbr::{lit_bindings, PBR};
+use crate::shaders::library;
+
+/// The module that calls the `surface` function.
+const TEMPLATE: &str = "atlas::pbr"; // fixed: the lit template of shaders.rs
+
+/// A material type composed and checked. Making one needs no graphics card, so a broken surface
+/// is an error at its file and line before anything is drawn.
+#[derive(Debug)]
+pub struct Surface {
+    ty: MaterialType,
+    source: String,
+    key: u64,
+}
+
+/// What the lit pass calls and sets, the type's own bindings aside.
+fn lit_contract() -> PassContract {
+    PassContract {
+        name: "lit".to_owned(),
+        entry_points: vec![
+            (Stage::Vertex, PBR.vertex.to_owned()),
+            (Stage::Fragment, PBR.fragment.to_owned()),
+        ],
+        bindings: lit_bindings()
+            .iter()
+            .map(|b| {
+                let kind = match b.kind {
+                    Bound::Uniform => BindingKind::Uniform,
+                    Bound::Texture | Bound::DepthTexture => BindingKind::Texture,
+                    Bound::Sampler | Bound::ComparisonSampler => BindingKind::Sampler,
+                    Bound::Storage { .. } => BindingKind::Other,
+                };
+                (Binding::new(0, b.binding), kind)
+            })
+            .collect(),
+    }
+}
+
+impl Surface {
+    /// Joins `ty` with the engine's template. `modules` are the shader modules of the project,
+    /// each an import name (`project::rock`), its file and its text; the type's template and
+    /// what it imports are among them.
+    ///
+    /// # Errors
+    /// `ATL-SHADER-0001` to `0004` at the file and line the author wrote: a module or a
+    /// `surface` function that is not there, WGSL that does not validate, a binding the pass
+    /// does not set.
+    pub fn compile(ty: MaterialType, modules: &[(String, String, String)]) -> Result<Arc<Self>> {
+        let mut library = library();
+        for (name, file, text) in modules {
+            library.add(name, file, text);
+        }
+        let composed = compile_material(&library, TEMPLATE, &ty, &lit_contract())?;
+        let source = composed.text().to_owned();
+        Ok(Arc::new(Self {
+            key: fnv1a64(source.as_bytes()),
+            ty,
+            source,
+        }))
+    }
+
+    /// The engine's own type ([`MaterialType::standard`]), made once.
+    ///
+    /// # Errors
+    /// As [`Surface::compile`], if the engine's own modules were broken (a test keeps them
+    /// whole).
+    pub fn standard() -> Result<Arc<Self>> {
+        static STANDARD: OnceLock<Arc<Surface>> = OnceLock::new();
+        if let Some(made) = STANDARD.get() {
+            return Ok(Arc::clone(made));
+        }
+        let made = Self::compile(MaterialType::standard(), &[])?;
+        Ok(Arc::clone(STANDARD.get_or_init(|| made)))
+    }
+
+    /// The type.
+    #[must_use]
+    pub fn material_type(&self) -> &MaterialType {
+        &self.ty
+    }
+
+    /// The composed WGSL.
+    pub(crate) fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// What the pipelines of the type are kept by: the hash of the composed shader, so two
+    /// types with one shader share them and a value never asks for another.
+    #[must_use]
+    pub fn key(&self) -> u64 {
+        self.key
+    }
+}
+
+/// A material of a type: its values and textures, in the order the type declares them.
+#[derive(Clone, Debug)]
+pub struct SurfaceMaterial {
+    /// The type.
+    pub surface: Arc<Surface>,
+    /// One value per parameter; a kind of fewer than four numbers uses the first ones.
+    pub params: Vec<[f64; 4]>,
+    /// The texture id of each slot (from [`crate::Renderer::add_texture`]); `None` is white.
+    pub textures: Vec<Option<usize>>,
+}
+
+impl SurfaceMaterial {
+    /// Checks that there is one finite value per parameter and one entry per slot, and that
+    /// every texture is `known`.
+    ///
+    /// # Errors
+    /// `ATL-RENDER-0014` for the first that is not.
+    pub fn validate(&self, known: &dyn Fn(usize) -> bool) -> Result<()> {
+        let invalid = |reason: String| err!(INVALID_MATERIAL, reason = reason);
+        let ty = self.surface.material_type();
+        for (what, given, declared) in [
+            ("parameters", self.params.len(), ty.params().len()),
+            ("textures", self.textures.len(), ty.textures().len()),
+        ] {
+            if given != declared {
+                return Err(invalid(format!(
+                    "it has {given} {what}, and its type declares {declared}"
+                )));
+            }
+        }
+        for (param, value) in ty.params().iter().zip(&self.params) {
+            if !value.iter().all(|v| v.is_finite()) {
+                return Err(invalid(format!("`{}` is not finite", param.name)));
+            }
+        }
+        if let Some(t) = self.textures.iter().flatten().find(|t| !known(**t)) {
+            return Err(invalid(format!(
+                "it names texture {t}, which is not in the renderer"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The bytes of its block.
+    pub(crate) fn block(&self) -> Vec<u8> {
+        let bound: Vec<bool> = self.textures.iter().map(Option::is_some).collect();
+        self.surface.material_type().block(&self.params, &bound)
+    }
+}
