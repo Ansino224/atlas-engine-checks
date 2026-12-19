@@ -98,7 +98,11 @@ fn old_cooked_scene_fixtures_load() {
     let entities = scene.spawn(&mut cooked, &Registry::new()).unwrap();
     propagate(&mut cooked).unwrap();
     let mut text = World::new();
-    spawn_flat_registered(&mut text, &house(), &Registry::new()).unwrap();
+    let mut flat = house();
+    for entity in &mut flat.entities {
+        entity.fields.retain(|(name, _)| name == "transform");
+    }
+    spawn_flat_registered(&mut text, &flat, &Registry::new()).unwrap();
     propagate(&mut text).unwrap();
     assert_eq!(entities.len(), 8);
     for entity in entities {

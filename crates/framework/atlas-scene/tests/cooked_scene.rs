@@ -88,9 +88,8 @@ fn mixed(entities: usize, seed: u64) -> String {
             );
         }
         match kind {
-            0 => text.push_str(", Group: { primary: \"\" }"),
             7 => text.push_str(", Folder: {}"),
-            8 => text.push_str(", Group: { primary: \"\" }"),
+            0 | 8 => text.push_str(", Group: { primary: \"\" }"),
             _ => {}
         }
         if rng.below(3) == 0 {
@@ -142,6 +141,10 @@ type Row = (
 );
 
 fn rows(world: &World, entities: &[Entity]) -> Vec<Row> {
+    #[allow(
+        clippy::useless_conversion,
+        reason = "`Real` is f32 in the other precision"
+    )]
     let bits = |v: &[Real]| v.iter().map(|x| f64::from(*x).to_bits()).collect();
     entities
         .iter()
@@ -245,7 +248,7 @@ fn load(bytes: &[u8]) -> Result<usize, String> {
         scene.document(|name| name == "Look")?;
         Ok(spawned)
     });
-    if result.is_err() && world.len() != 0 {
+    if result.is_err() && !world.is_empty() {
         // Only the document, read after the spawn, may refuse with a world made.
         let scene = CookedScene::open(FILE, bytes, &KEY).unwrap();
         assert!(
@@ -391,4 +394,79 @@ fn a_scene_the_text_path_refuses_is_not_cooked() {
     );
     let error = cook_scene(&cycle, &[], &KEY).unwrap_err();
     assert_eq!(error.code().to_string(), "ATL-SCENE-0001");
+}
+
+/// Where the bytes of the section `index` of a cooked scene start.
+fn section(bytes: &[u8], index: usize) -> usize {
+    let mut at = 64;
+    for _ in 0..index {
+        let size = u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+        at += 8 + usize::try_from(size).unwrap();
+    }
+    at + 8
+}
+
+/// A matrix that is not the product it should be does no harm: the first pass writes it, and those
+/// below it.
+#[test]
+fn a_wrong_cooked_matrix_is_computed_again() {
+    let flat = flat_of(&mixed(120, 4));
+    let [(mut text, _), (cooked, entities)] = both(&flat, true);
+    drop(cooked);
+    let mut bytes = cook_scene(&flat, &[], &KEY).unwrap();
+    let matrices = section(&bytes, 6);
+    // The place of every matrix, a whole number away.
+    for at in (matrices + 12 * size_of::<Real>()..bytes.len()).step_by(16 * size_of::<Real>()) {
+        bytes[at + size_of::<Real>() - 1] ^= 0x80;
+    }
+    let scene = CookedScene::open(FILE, &bytes, &KEY).unwrap();
+    let mut cooked = World::new();
+    scene.spawn(&mut cooked, &registry(true)).unwrap();
+    assert_ne!(rows(&cooked, &entities), rows(&text, &entities));
+    let first = propagate_if_changed(&mut cooked, &mut HierarchyCache::default())
+        .unwrap()
+        .unwrap();
+    assert!(first.updated > 0);
+    propagate(&mut text).unwrap();
+    assert_eq!(rows(&cooked, &entities), rows(&text, &entities));
+}
+
+/// A cycle no cook writes is reported by the first pass, as for a scene of text.
+#[test]
+fn a_cycle_in_a_cooked_scene_is_reported_by_the_first_pass() {
+    let text = "//! atlas prefab 1\n{ entities: [\n\
+        { id: \"ent_first\", transform: {} },\n\
+        { id: \"ent_second\", transform: {} },\n\
+        { id: \"ent_third\", transform: {} },\n\
+        ], relations: [ { kind: \"parent\", from: \"ent_second\", to: \"ent_first\" } ] }\n";
+    let mut bytes = cook_scene(&flat_of(text), &[], &KEY).unwrap();
+    let parents = section(&bytes, 2);
+    assert_eq!(bytes[parents..parents + 4], u32::MAX.to_le_bytes());
+    bytes[parents..parents + 4].copy_from_slice(&1_u32.to_le_bytes());
+    let scene = CookedScene::open(FILE, &bytes, &KEY).unwrap();
+    let mut world = World::new();
+    scene.spawn(&mut world, &registry(true)).unwrap();
+    let error = propagate_if_changed(&mut world, &mut HierarchyCache::default())
+        .err()
+        .unwrap();
+    assert_eq!(error.code().to_string(), "ATL-SCENE-0001");
+}
+
+/// A value nested deeper than a document may be is refused, not followed down the stack; two rows of
+/// one identifier are refused.
+#[test]
+fn a_deep_value_and_a_repeated_identifier_are_refused() {
+    let mut value = Value::Null;
+    for _ in 0..70 {
+        value = Value::List(vec![value]);
+    }
+    let mut flat = flat_of(&mixed(3, 2));
+    flat.entities[1].fields.push(("Look".to_owned(), value));
+    let bytes = cook_scene(&flat, &[], &KEY).unwrap();
+    assert_eq!(load(&bytes), Err("ATL-SCENE-0028".to_owned()));
+    let mut bytes = cook_scene(&flat_of(&mixed(3, 2)), &[], &KEY).unwrap();
+    let ids = section(&bytes, 0) + 3;
+    let length = flat.entities[0].id.as_str().len();
+    bytes.copy_within(ids..ids + length, ids + length);
+    assert_eq!(load(&bytes), Err("ATL-SCENE-0028".to_owned()));
 }

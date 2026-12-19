@@ -151,7 +151,7 @@ fn run_child(path: &std::path::Path, entities: usize, file: f64) -> Result<Row> 
         .filter_map(|n| n.trim().parse().ok())
         .collect();
     match numbers.as_slice() {
-        [read, open, spawn, pass, spawned] if *spawned == entities as f64 => Ok(Row {
+        [read, open, spawn, pass, spawned] if (*spawned - entities as f64).abs() < 0.5 => Ok(Row {
             stages: [*read, *open, *spawn, *pass],
             file,
             peak,

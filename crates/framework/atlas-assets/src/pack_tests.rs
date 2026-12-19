@@ -377,10 +377,10 @@ fn pack_names_a_missing_feature() {
 
 #[test]
 fn entry_kind_codes_round_trip() {
-    for code in 0..12 {
+    for code in 0..14 {
         assert_eq!(EntryKind::from_code(code).unwrap().code(), code);
     }
-    assert_eq!(EntryKind::from_code(13), None);
+    assert_eq!(EntryKind::from_code(14), None);
     assert_eq!(EntryKind::from_code(255), None);
 }
 
