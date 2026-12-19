@@ -285,7 +285,8 @@ atlas_reflect::reflect!(CollisionLayers: Persisted {
 ///
 /// `motor` drives a hinge or a slider (PH-13): `target` to `motor_target` (degrees or metres) as
 /// a spring of `stiffness` and `damping`, `speed` at `motor_speed` (a second), reached as fast
-/// as `damping` lets it; never with more than `motor_force` (N, or N m for a hinge).
+/// as `damping` lets it, both for the turn of the body about its own middle (a hinge far from it
+/// pulls less for its weight); never with more than `motor_force` (N, or N m for a hinge).
 ///
 /// A joint that carries more than `break_force` newtons in a step breaks: it is gone and
 /// `broken` is on, which a save keeps. Turn `broken` off and the joint is made again.

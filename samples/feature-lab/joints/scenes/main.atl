@@ -17,7 +17,7 @@
       RigidBody: { kind: "dynamic", ccd: false },
       Collider: { shape: "box", half_extents: { x: 0.5, y: 0.9, z: 0.05 } },
       Joint: { kind: "hinge", other: "ent_post1", anchor: { x: -0.6, y: 0.0, z: 0.0 },
-        limited: true, min: 0.0, max: 110.0, motor: "target", motor_target: 80.0, stiffness: 20.0, damping: 10.0 },
+        limited: true, min: 0.0, max: 110.0, motor: "target", motor_target: 80.0 },
       Look: { r: 0.8, g: 0.55, b: 0.3, sx: 1.0, sy: 1.8, sz: 0.1 } },
 
     // A lift on a slider; its motor takes the crate up 1.5 metres.
