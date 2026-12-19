@@ -13,7 +13,7 @@ mod contacts;
 pub use contacts::{ContactEvent, ContactImpulse, ContactPhase, ContactSample};
 
 mod joints;
-pub use joints::{JointDesc, JointKind, Motor};
+pub use joints::{BrokenJoint, JointDesc, JointImpulse, JointKind, Motor};
 
 /// A rigid body of one physics world. The raw value belongs to the backend that made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -9,7 +9,7 @@
 use atlas_reflect::{Describe, Reflect};
 
 use crate::look::LOOK_SHAPES;
-use crate::physics::{BODY_KINDS, COLLIDER_SHAPES, JOINT_KINDS};
+use crate::physics::{BODY_KINDS, COLLIDER_SHAPES, JOINT_KINDS, JOINT_MOTORS};
 use crate::{
     Animator, AudioListener, AudioSource, Camera, CameraFollow, CameraLayer, CameraShake,
     CharacterController, Collider, Colliders, CollisionLayers, Environment, Folder, Group, Joint,
@@ -138,6 +138,7 @@ pub fn field_meaning(component: &str, field: &str) -> Option<FieldMeaning> {
         ("Light", "kind") => FieldMeaning::OneOf(LIGHT_KINDS),
         ("RigidBody", "kind") => FieldMeaning::OneOf(BODY_KINDS),
         ("Joint", "kind") => FieldMeaning::OneOf(JOINT_KINDS),
+        ("Joint", "motor") => FieldMeaning::OneOf(JOINT_MOTORS),
         ("Collider", "shape") => FieldMeaning::OneOf(COLLIDER_SHAPES),
         ("Environment", "exposure") => FieldMeaning::OneOf(EXPOSURES),
         ("Environment", "tone_curve") => FieldMeaning::OneOf(TONE_CURVES),
@@ -204,7 +205,10 @@ pub fn is_advanced(component: &str, field: &str) -> bool {
                     | "lock_rotation"
             )
             | ("Collider", "density")
-            | ("Joint", "rest_rotation" | "collide")
+            | (
+                "Joint",
+                "rest_rotation" | "collide" | "motor_force" | "broken"
+            )
             | (
                 "CharacterController",
                 "skin" | "snap" | "gravity" | "up" | "mass" | "depenetration_speed"

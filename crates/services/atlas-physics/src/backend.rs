@@ -5,8 +5,8 @@ use atlas_math::{Quat, Real, Vec3};
 
 use crate::types::{
     BodyDesc, BodyId, BodyState, Capabilities, ContactEvent, ContactImpulse, ContactSample,
-    JointDesc, JointId, Motor, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit,
-    StepReport, TeleportVelocity,
+    JointDesc, JointId, JointImpulse, Motor, PhysicsSettings, PhysicsState, QueryFilter, RayHit,
+    Shape, ShapeHit, StepReport, TeleportVelocity,
 };
 
 /// A rigid-body physics world. The caller never sees which backend runs it.
@@ -121,6 +121,13 @@ pub trait PhysicsBackend: Send + Sync {
     /// `ATL-PHYS-0005` for an unknown joint, `ATL-PHYS-0002` for a bad motor or a joint kind
     /// without a free axis.
     fn set_joint_motor(&mut self, joint: JointId, motor: Motor) -> Result<()>;
+
+    /// What each joint carried during the last step, in no given order; empty for a backend that
+    /// does not know it, whose joints never break. The multibody joints of a backend may be
+    /// left out.
+    fn joint_impulses(&self) -> Vec<JointImpulse> {
+        Vec::new()
+    }
 
     /// Advances the world by one fixed step.
     ///

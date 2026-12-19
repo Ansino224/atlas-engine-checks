@@ -6,6 +6,7 @@
 //! entities: nothing else answers "what does this ray hit" for them.
 
 mod backend;
+mod breaking;
 mod controller;
 pub mod errors;
 mod fixed_step;
@@ -18,13 +19,15 @@ mod types;
 /// The layer response of `atlas-collision`: physics layers use the same model.
 pub use atlas_collision::{Response, ResponseMatrix};
 pub use backend::PhysicsBackend;
+pub use breaking::break_joints;
 pub use controller::{
     CharacterController, CharacterMove, CharacterPush, CharacterSettings, CharacterState, Ground,
 };
 pub use fixed_step::{Advance, FixedStep, FrameReport};
 pub use types::{
-    Axes, BodyDesc, BodyId, BodyKind, BodyState, BoxPart, Capabilities, ColliderDesc, CombineRule,
-    ContactEvent, ContactImpulse, ContactPhase, ContactSample, JointDesc, JointId, JointKind,
-    Limits, Mass, MassProperties, Material, Motor, PhysicsSettings, PhysicsState, QueryFilter,
-    RayHit, Shape, ShapeHit, SolverSettings, StepReport, TeleportVelocity,
+    Axes, BodyDesc, BodyId, BodyKind, BodyState, BoxPart, BrokenJoint, Capabilities, ColliderDesc,
+    CombineRule, ContactEvent, ContactImpulse, ContactPhase, ContactSample, JointDesc, JointId,
+    JointImpulse, JointKind, Limits, Mass, MassProperties, Material, Motor, PhysicsSettings,
+    PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, SolverSettings, StepReport,
+    TeleportVelocity,
 };

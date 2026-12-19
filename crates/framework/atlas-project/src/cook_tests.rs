@@ -502,7 +502,7 @@ fn a_missing_file_at_any_depth_stops_the_export_naming_the_field() {
 /// follows or listed here as something else: a new one fails this test until it is one of the two.
 #[test]
 fn every_text_field_of_an_engine_component_is_a_file_field_or_known_not_to_be_one() {
-    const NOT_FILES: [&str; 26] = [
+    const NOT_FILES: [&str; 27] = [
         "Animator.clip",
         "AudioSource.bus",
         "CameraFollow.target",
@@ -521,6 +521,7 @@ fn every_text_field_of_an_engine_component_is_a_file_field_or_known_not_to_be_on
         "Folder.place[]",
         "Group.primary",
         "Joint.kind",
+        "Joint.motor",
         "Joint.other",
         "Light.kind",
         "Look.shape",

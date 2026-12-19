@@ -3,7 +3,7 @@
 
 use atlas_math::{Quat, Real, Vec3};
 
-use super::BodyId;
+use super::{BodyId, JointId};
 
 /// A joint motor: drives the joint coordinate towards a target position and velocity.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,4 +99,28 @@ impl JointDesc {
             multibody: false,
         }
     }
+}
+
+/// What a joint carried during the last step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JointImpulse {
+    /// The joint.
+    pub joint: JointId,
+    /// Size of the impulse between its two bodies (N s): divided by the step it is the force,
+    /// its limits and its motor included. Torques are not counted.
+    pub impulse: Real,
+}
+
+/// A joint that carried more than it holds and was removed
+/// ([`break_joints`](crate::break_joints)).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BrokenJoint {
+    /// The joint, no longer in the world.
+    pub joint: JointId,
+    /// Its first body.
+    pub body_a: BodyId,
+    /// Its second body.
+    pub body_b: BodyId,
+    /// The force it carried (N).
+    pub force: Real,
 }

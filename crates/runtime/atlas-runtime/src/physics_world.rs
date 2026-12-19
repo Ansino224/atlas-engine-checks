@@ -15,7 +15,7 @@ use atlas_scene::LocalTransform;
 use crate::physics::{about, asks_for_body, PhysicsMaterials, Wanted};
 use crate::physics_desc::{asked_text, made_of, made_text};
 use crate::physics_frame::{depth, local_pose, world_pose};
-use crate::physics_joints::Joints;
+use crate::physics_joints::{Joints, Kept};
 use crate::physics_requests::Queued;
 use crate::script_contacts::{entity_events, index, ByEntity, EntityContact, ScriptContact};
 use crate::InterpolationCut;
@@ -142,7 +142,7 @@ pub struct PhysicsSave {
     characters: BTreeMap<Entity, CharacterState>,
     refused: BTreeMap<Entity, String>,
     poses: BTreeMap<Entity, (Vec3, Quat)>,
-    joints: Joints,
+    joints: Kept,
 }
 
 impl PhysicsSave {
@@ -621,7 +621,7 @@ impl Physics {
             characters: self.characters.clone(),
             refused: self.refused.clone(),
             poses,
-            joints: self.joints.clone(),
+            joints: self.joints.kept.clone(),
         })
     }
 
@@ -635,7 +635,7 @@ impl Physics {
         self.bodies.clone_from(&save.bodies);
         self.characters.clone_from(&save.characters);
         self.refused.clone_from(&save.refused);
-        self.joints.clone_from(&save.joints);
+        self.joints_back(&save.joints, world);
         self.events.clear();
         self.script.clear();
         self.departed.clear();

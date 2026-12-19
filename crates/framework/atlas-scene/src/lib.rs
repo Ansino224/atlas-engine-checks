@@ -96,7 +96,7 @@ pub use mesh::Mesh;
 pub use navigation::{NavArea, PathFollower};
 pub use physics::{
     CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers, Joint,
-    RigidBody, BODY_KINDS, COLLIDER_SHAPES, JOINT_KINDS, PART_SHAPES,
+    RigidBody, BODY_KINDS, COLLIDER_SHAPES, JOINT_KINDS, JOINT_MOTORS, PART_SHAPES,
 };
 pub use prefab::{
     Entity, Instance, MarkKind, Override, OverrideOp, PathMark, Prefab, Relation, PREFAB_VERSION,

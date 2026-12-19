@@ -6,10 +6,11 @@ use atlas_math::{Real, Vec3};
 use super::convert::{body_handle, body_id, joint_handle, joint_id, rotation, vector, JointHandle};
 use super::rp;
 use crate::errors::{INVALID_VALUE, UNKNOWN_JOINT};
-use crate::{BodyId, JointDesc, JointId, JointKind, Motor};
+use crate::{BodyId, JointDesc, JointId, JointImpulse, JointKind, Motor};
 use rp::dynamics::{
-    FixedJointBuilder, GenericJoint, JointAxesMask, JointAxis, MotorModel, PrismaticJointBuilder,
-    RevoluteJointBuilder, RopeJointBuilder, SphericalJointBuilder, SpringJointBuilder,
+    FixedJointBuilder, GenericJoint, ImpulseJoint, JointAxesMask, JointAxis, MotorModel,
+    PrismaticJointBuilder, RevoluteJointBuilder, RopeJointBuilder, SphericalJointBuilder,
+    SpringJointBuilder,
 };
 use rp::pipeline::PhysicsWorld;
 
@@ -40,6 +41,16 @@ fn check_limits(limits: Option<[Real; 2]>) -> Result<()> {
     }
 }
 
+/// The most a spring or a motor with these gains pulls with: nothing without any, which Rapier
+/// would take for one that cannot be moved at all.
+fn pull(stiffness: Real, damping: Real, most: Real) -> Real {
+    if stiffness > 0.0 || damping > 0.0 {
+        most
+    } else {
+        0.0
+    }
+}
+
 /// Puts a motor on the free axis of a joint.
 fn put_motor(joint: &mut GenericJoint, axis: JointAxis, motor: &Motor) {
     joint.set_motor(
@@ -49,7 +60,7 @@ fn put_motor(joint: &mut GenericJoint, axis: JointAxis, motor: &Motor) {
         motor.stiffness,
         motor.damping,
     );
-    joint.set_motor_max_force(axis, motor.max_force);
+    joint.set_motor_max_force(axis, pull(motor.stiffness, motor.damping, motor.max_force));
 }
 
 /// A length, a stiffness or a damping of a joint.
@@ -130,16 +141,20 @@ fn generic(desc: &JointDesc) -> Result<GenericJoint> {
             length,
             stiffness,
             damping,
-        } => SpringJointBuilder::new(
-            check_size("joint length", *length)?,
-            check_size("joint stiffness", *stiffness)?,
-            check_size("joint damping", *damping)?,
-        )
-        .spring_model(MotorModel::AccelerationBased)
-        .local_anchor1(a)
-        .local_anchor2(b)
-        .build()
-        .into(),
+        } => {
+            let mut joint: GenericJoint = SpringJointBuilder::new(
+                check_size("joint length", *length)?,
+                check_size("joint stiffness", *stiffness)?,
+                check_size("joint damping", *damping)?,
+            )
+            .spring_model(MotorModel::AccelerationBased)
+            .local_anchor1(a)
+            .local_anchor2(b)
+            .build()
+            .into();
+            joint.set_motor_max_force(JointAxis::LinX, pull(*stiffness, *damping, Real::MAX));
+            joint
+        }
     };
     // Both frames were made from the axis in body B's frame: body A sees it turned by the rest.
     joint.local_frame1.rotation = rotation(desc.rotation) * joint.local_frame1.rotation;
@@ -235,4 +250,24 @@ pub(super) fn set_motor(world: &mut PhysicsWorld, id: JointId, motor: &Motor) ->
         }
     }
     Ok(())
+}
+
+/// What each impulse joint carried during the last step. Rapier writes back the impulses of the
+/// last substep only (it starts every one from nothing), so that one stands for them all.
+pub(super) fn impulses(world: &PhysicsWorld) -> Vec<JointImpulse> {
+    let substeps = world.integration_parameters.num_solver_iterations as Real;
+    let carried = |joint: &ImpulseJoint| {
+        let along = |axis: usize| {
+            joint.impulses[axis] + joint.data.limits[axis].impulse + joint.data.motors[axis].impulse
+        };
+        Vec3::new(along(0), along(1), along(2)).length() * substeps
+    };
+    world
+        .impulse_joints
+        .iter()
+        .map(|(handle, joint)| JointImpulse {
+            joint: joint_id(JointHandle::Impulse(handle)),
+            impulse: carried(joint),
+        })
+        .collect()
 }

@@ -6,15 +6,16 @@
 //! `collision.response`) and two systems that end each tick before transform propagation:
 //!
 //! 1. [`PHYSICS_SYSTEM`] adds a body for every entity that got a `RigidBody` with a `Collider`
-//!    and/or `Colliders` (or a `CharacterController`: a kinematic capsule) and removes the
-//!    bodies of entities that lost them or were despawned, makes and removes the joints of the
-//!    `Joint` components (PH-12), carries out the teleports the tick's scripts asked for (`teleport`, L-runtime-42), moves kinematic bodies to their
-//!    `LocalTransform`, steps the world once (the run's fixed step), keeps the step's contact
-//!    and sensor events by entity ([`Physics::contact_events`], PH-4) and writes the pose of
-//!    every dynamic body back to its `LocalTransform`; a dynamic body whose state is not
-//!    finite after the step is taken out of the world and named once (`ATL-PHYS-0007`), and a
-//!    body entity's non-finite `LocalTransform` is put back on its body and named once
-//!    (`ATL-SCENE-0018`; EP-5);
+//!    and/or `Colliders` (or a `CharacterController`: a kinematic capsule) and removes the bodies
+//!    of entities that lost them or were despawned, makes and removes the joints of the `Joint`
+//!    components (PH-12), carries out the teleports the tick's scripts asked for (`teleport`,
+//!    L-runtime-42), moves kinematic bodies to their `LocalTransform`, steps the world once (the
+//!    run's fixed step), keeps the step's contact and sensor events by entity
+//!    ([`Physics::contact_events`], PH-4) and the joints it broke ([`Physics::joints_broken`],
+//!    PH-13) and writes the pose of every dynamic body back to its `LocalTransform`; a dynamic
+//!    body whose state is not finite after the step is taken out of the world and named once
+//!    (`ATL-PHYS-0007`), and a body entity's non-finite `LocalTransform` is put back on its body
+//!    and named once (`ATL-SCENE-0018`; EP-5);
 //! 2. [`CHARACTER_SYSTEM`] moves every character with the controller of `atlas-physics` from
 //!    the tick's `move` and `jump` actions (`TickInput`): `move` x along the entity's right,
 //!    y along its forward (-z), at `speed`; `jump` pressed jumps at `jump_speed`; its queries
@@ -85,6 +86,7 @@ pub const PHYSICS_SYSTEM: &str = "physics.step"; // fixed: a system name diagnos
 /// The name of the system that moves the characters.
 pub const CHARACTER_SYSTEM: &str = "physics.characters"; // fixed: a system name diagnostics and orders use
 
+pub use crate::physics_joints::JointBroken;
 pub use atlas_scene::{
     CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers, Joint,
     RigidBody,
@@ -493,6 +495,7 @@ fn step_bodies(ctx: &mut SimContext<'_>) -> Result<()> {
     physics.push_targets(world, &mut refused)?;
     physics.backend_mut().step()?;
     physics.forward_events();
+    physics.break_joints(world)?;
     physics.write_back(world, &mut refused, &mut quarantined)?;
     name_quarantined(diagnostics, tick, &quarantined);
     name_refused(diagnostics, tick, physics, &refused);
