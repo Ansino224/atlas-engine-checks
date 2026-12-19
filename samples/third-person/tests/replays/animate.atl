@@ -2,7 +2,7 @@
 {
   scenario: "animate",
   engine: "0.1.0",
-  reason: "the course has a rock with a project surface (SH-4)",
+  reason: "fix-gravity: the player jumps at 6 m/s under 15 m/s2, 1.5 times that falling; the scripts read the ground with that gravity",
   every: 1,
   checkpoints: [
     {

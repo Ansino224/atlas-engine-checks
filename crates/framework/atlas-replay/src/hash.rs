@@ -3,7 +3,7 @@
 
 use atlas_ecs::World;
 use atlas_math::{fnv1a64, StateHasher as Core};
-use atlas_reflect::{Reflect, TypeRegistry, Value, ValueSink};
+use atlas_reflect::{Reflect, TypeRegistry, Value, ValueSink, WordDigest};
 
 /// Typed hash writer: values are encoded with a tag and a length, so `1u64`, `1.0` and `"1"`
 /// never produce the same hash by chance.
@@ -113,8 +113,6 @@ pub fn hash_value(value: &Value) -> u64 {
 }
 
 pub(crate) const MIX: u64 = 0x9E37_79B9_7F4A_7C15;
-const NULL_WORD: u64 = 0xA5A5_A5A5_5A5A_5A5A;
-const CANONICAL_NAN: u64 = 0x7ff8_0000_0000_0000;
 
 /// `SplitMix64` finaliser: a bijection with strong avalanche.
 pub(crate) fn finalize(value: u64) -> u64 {
@@ -122,72 +120,6 @@ pub(crate) fn finalize(value: u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     z ^ (z >> 31)
-}
-
-/// A fast 64-bit digest of the values of one entity.
-///
-/// Each word goes through `(state ^ word) * odd constant` and a right xor-shift, both bijections,
-/// so for fixed neighbours a change in any one word **always** changes the digest (it can only be
-/// cancelled by changes in several words at once). It writes values only, no names and no tags:
-/// the layout of a component is fixed by its type, and an absent optional value has its own
-/// marker word. It is a state-divergence detector, not a cryptographic hash.
-pub(crate) struct FastDigest {
-    pub(crate) state: u64,
-}
-
-impl FastDigest {
-    pub(crate) fn word(&mut self, word: u64) {
-        let x = (self.state ^ word).wrapping_mul(MIX);
-        self.state = x ^ (x >> 29);
-    }
-}
-
-impl ValueSink for FastDigest {
-    fn null(&mut self) {
-        self.word(NULL_WORD);
-    }
-
-    fn bool(&mut self, value: bool) {
-        self.word(u64::from(value));
-    }
-
-    fn int(&mut self, value: i64) {
-        self.word(u64::from_le_bytes(value.to_le_bytes()));
-    }
-
-    fn uint(&mut self, value: u64) {
-        self.word(value);
-    }
-
-    fn float(&mut self, value: f64) {
-        // Canonical bits (ADR 0025): one NaN, and -0.0 is +0.0.
-        let bits = if value.is_nan() {
-            CANONICAL_NAN
-        } else if value == 0.0 {
-            0
-        } else {
-            value.to_bits()
-        };
-        self.word(bits);
-    }
-
-    fn str(&mut self, value: &str) {
-        self.word(value.len() as u64);
-        for chunk in value.as_bytes().chunks(8) {
-            let mut word = [0_u8; 8];
-            word[..chunk.len()].copy_from_slice(chunk);
-            self.word(u64::from_le_bytes(word));
-        }
-    }
-
-    fn begin_list(&mut self, len: usize) {
-        self.word(len as u64);
-    }
-
-    // The fields of a struct are fixed by its type: names and counts are not written.
-    fn begin_struct(&mut self, _len: usize) {}
-
-    fn field_name(&mut self, _name: &str) {}
 }
 
 /// Returns the hash of a world's state **in the format of world hash version 4** (the one
@@ -204,7 +136,7 @@ pub fn hash_world_v4(world: &World, registry: &TypeRegistry) -> u64 {
     registry.for_each_chunk(world, |entities, columns| {
         let names: Vec<u64> = columns.iter().map(|c| fnv1a64(c.name.as_bytes())).collect();
         for (row, entity) in entities.iter().enumerate() {
-            let mut digest = FastDigest { state: 0 };
+            let mut digest = WordDigest::new(0);
             for (column, name) in columns.iter().zip(&names) {
                 digest.word(*name);
                 if let Some(component) = column.get(row) {
@@ -212,7 +144,7 @@ pub fn hash_world_v4(world: &World, registry: &TypeRegistry) -> u64 {
                 }
             }
             let key = (u64::from(entity.index()) << 32) | u64::from(entity.generation());
-            let contribution = finalize(digest.state.wrapping_add(finalize(key)));
+            let contribution = finalize(digest.finish().wrapping_add(finalize(key)));
             count += 1;
             sum = sum.wrapping_add(contribution);
             spread = spread.wrapping_add(finalize(contribution ^ MIX));

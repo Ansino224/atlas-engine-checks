@@ -1,5 +1,6 @@
 //! Atlas properties and reflection: dynamic values, paths and type registry.
 
+mod digest;
 mod ecs;
 mod info;
 mod math;
@@ -10,6 +11,7 @@ mod sink;
 mod value;
 mod watch;
 
+pub use digest::WordDigest;
 pub use ecs::ChunkColumn;
 pub use info::{
     FieldInfo, FieldRange, FieldSchema, Persistence, TypeInfo, VariantInfo, VariantKind,

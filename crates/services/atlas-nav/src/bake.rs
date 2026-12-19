@@ -12,8 +12,12 @@
 //! height, not counting what the slopes there explain. A diagonal step also needs the four side
 //! steps around it, so the regions (which join sides only) are exactly what paths can join.
 //!
-//! Rows are baked in parallel and put together in row order; each cell asks only the source, so
-//! the grid is the same at any thread count.
+//! **Open floor** is asked for in blocks first (NAV-10): where the source knows that the agent
+//! stands on one level ground all over a block of cells, the cells and the steps between them are
+//! open and nothing else is asked. The grid is the one the tests point by point give, bit for bit.
+//!
+//! Bands of rows are baked in parallel and put together in row order; each cell asks only the
+//! source, so the grid is the same at any thread count.
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, SQRT_2};
 
@@ -38,6 +42,9 @@ const SAME_FACE: f64 = 0.9995; // fixed: above the error of a contact normal of 
 /// not always get over the edge of a steeper one, such as the side of a ramp (measured by the
 /// walk test of `atlas-runtime`), so no cell there is open.
 const LEVEL: f64 = 0.985; // fixed: the walk test found no tread below it the controller fails on
+
+/// The side of the largest block of cells asked for at once, and the rows of one job.
+const BLOCK: u32 = 8; // fixed: the block of the design; a tile of 32 rows is four jobs
 
 /// The side steps baked at each cell, towards the next column and the next row.
 const SIDES: [usize; 2] = [0, 2]; // fixed: indices in STEPS; the other two are their mirrors
@@ -115,6 +122,37 @@ impl BakeSettings {
         }
         Ok((width as u32, height as u32))
     }
+
+    /// The radius of the agent's capsule grown by its skin.
+    fn radius(&self) -> Real {
+        self.agent_radius + self.agent_skin
+    }
+
+    /// How far from a cell's centre, or from a point of a step, a collider can change it.
+    fn reach(&self) -> Real {
+        self.radius() + self.agent_skin + TOLERANCE
+    }
+
+    /// How far the capsule is raised to pass over a step or the foot of a ramp: a ball rests
+    /// this much higher in the foot of the steepest ramp than on the floor.
+    fn raise(&self) -> Real {
+        let foot = self.radius() / det::cos(wide(self.max_slope)) as Real - self.radius();
+        self.step_height.max(foot)
+    }
+
+    /// The space over the cells of `block`, as high as the bounds.
+    fn space(&self, block: Patch) -> Aabb {
+        let corner = |x: u32, z: u32, y: Real| {
+            let (x, z) = (real(x) * self.cell_size, real(z) * self.cell_size);
+            Vec3::new(self.bounds.min.x + x, y, self.bounds.min.z + z)
+        };
+        let (from, bounds) = (block.from, &self.bounds);
+        let (x, z) = (from.x + block.width, from.z + block.height);
+        Aabb::new(
+            corner(from.x, from.z, bounds.min.y),
+            corner(x, z, bounds.max.y),
+        )
+    }
 }
 
 fn bad(reason: &str) -> atlas_core::AtlasError {
@@ -133,12 +171,61 @@ pub fn bake(jobs: &JobSystem, source: &dyn NavSource, settings: &BakeSettings) -
         height,
     };
     let (heights, links) = Baker::new(source, *settings).patch(jobs, whole)?;
-    Ok(NavGrid::baked(*settings, whole, &heights, links))
+    Ok(NavGrid::baked(jobs, *settings, whole, &heights, links))
+}
+
+/// The cells of `grid` a change inside `area` can have changed; `None` when it is out of reach.
+fn touched(grid: &NavGrid, settings: &BakeSettings, area: Aabb) -> Option<Patch> {
+    // What stands within the capsule's reach of a cell, or of a step from it, can change it;
+    // past a step's end is the next cell, hence one cell more on each side.
+    let far = settings.reach();
+    let cells = |min: Real, max: Real, count: u32| {
+        let first = ((min - far) / settings.cell_size).floor() - 1.0;
+        let last = ((max + far) / settings.cell_size).floor() + 1.0;
+        let end = (last + 1.0).clamp(0.0, real(count)) as u32;
+        (first.clamp(0.0, real(count)) as u32, end)
+    };
+    let (low, high) = (area.min - grid.origin(), area.max - grid.origin());
+    let (x0, x1) = cells(low.x, high.x, grid.width());
+    let (z0, z1) = cells(low.z, high.z, grid.height());
+    (x0 < x1 && z0 < z1).then(|| Patch {
+        from: Cell::new(x0, z0),
+        width: x1 - x0,
+        height: z1 - z0,
+    })
+}
+
+/// The settings `grid` was baked with, once the area of a change is checked.
+fn settings_for(grid: &NavGrid, area: Aabb) -> Result<BakeSettings> {
+    let Some(settings) = grid.bake_settings().copied() else {
+        return Err(bad("the grid was not baked from colliders"));
+    };
+    if !(area.min.is_finite() && area.max.is_finite()) {
+        return Err(bad("the area is not finite"));
+    }
+    Ok(settings)
+}
+
+/// The space in which a [`rebake`] of `area` asks its source: what does not touch it changes
+/// nothing, so the source may leave it out. `None` when the area is too far from the grid to
+/// change it.
+///
+/// # Errors
+/// `ATL-NAV-0004` when the grid was not baked or the area is not finite.
+pub fn rebake_reach(grid: &NavGrid, area: Aabb) -> Result<Option<Aabb>> {
+    let settings = settings_for(grid, area)?;
+    Ok(touched(grid, &settings, area).map(|patch| {
+        let cells = settings.space(patch);
+        let reach = Vec3::splat(settings.reach());
+        let head = settings.agent_height + settings.raise();
+        Aabb::new(cells.min - reach, cells.max + reach + Vec3::Y * head)
+    }))
 }
 
 /// Bakes again what a change inside `area` can have changed, with the settings `grid` was baked
 /// with: the grid is then the one a full [`bake`] gives. `area` holds the old and the new place
-/// of what changed (two calls do as well); its height does not count. The regions are rebuilt.
+/// of what changed (two calls do as well); its height does not count. Only the tiles
+/// of the grid it touches have their regions and hashes made again.
 ///
 /// # Errors
 /// `ATL-NAV-0004` when the grid was not baked or the area is not finite; the error of a query
@@ -149,35 +236,12 @@ pub fn rebake(
     source: &dyn NavSource,
     area: Aabb,
 ) -> Result<()> {
-    let Some(settings) = grid.bake_settings().copied() else {
-        return Err(bad("the grid was not baked from colliders"));
-    };
-    if !(area.min.is_finite() && area.max.is_finite()) {
-        return Err(bad("the area is not finite"));
-    }
-    let baker = Baker::new(source, settings);
-    // What stands within the capsule's reach of a cell, or of a step from it, can change it;
-    // past a step's end is the next cell, hence one cell more on each side.
-    let far = baker.capsule.radius + settings.agent_skin + TOLERANCE;
-    let cells = |min: Real, max: Real, count: u32| {
-        let first = ((min - far) / settings.cell_size).floor() - 1.0;
-        let last = ((max + far) / settings.cell_size).floor() + 1.0;
-        let end = (last + 1.0).clamp(0.0, real(count)) as u32;
-        (first.clamp(0.0, real(count)) as u32, end)
-    };
-    let (low, high) = (area.min - grid.origin(), area.max - grid.origin());
-    let (x0, x1) = cells(low.x, high.x, grid.width());
-    let (z0, z1) = cells(low.z, high.z, grid.height());
-    if x0 >= x1 || z0 >= z1 {
+    let settings = settings_for(grid, area)?;
+    let Some(patch) = touched(grid, &settings, area) else {
         return Ok(());
-    }
-    let patch = Patch {
-        from: Cell::new(x0, z0),
-        width: x1 - x0,
-        height: z1 - z0,
     };
-    let (heights, links) = baker.patch(jobs, patch)?;
-    grid.replace(patch, &heights, &links);
+    let (heights, links) = Baker::new(source, settings).patch(jobs, patch)?;
+    grid.replace(jobs, patch, &heights, &links);
     Ok(())
 }
 
@@ -210,32 +274,72 @@ struct Baker<'a> {
 
 impl<'a> Baker<'a> {
     fn new(source: &'a dyn NavSource, settings: BakeSettings) -> Self {
-        let radius = settings.agent_radius + settings.agent_skin;
-        let cos_slope = det::cos(wide(settings.max_slope));
-        // A ball rests this much higher in the foot of the steepest ramp than on the floor.
-        let foot = radius / cos_slope as Real - radius;
         Self {
             source,
             settings,
             capsule: NavCapsule {
                 half_height: 0.5 * settings.agent_height - settings.agent_radius,
-                radius,
+                radius: settings.radius(),
             },
-            cos_slope,
-            raise: settings.step_height.max(foot),
+            cos_slope: det::cos(wide(settings.max_slope)),
+            raise: settings.raise(),
         }
+    }
+
+    /// The level ground of each cell that stands in a block the source knows; `None` is left
+    /// to the tests point by point.
+    fn levels(&self, jobs: &JobSystem, patch: Patch) -> Result<Vec<Option<Real>>> {
+        bands(jobs, patch, |band| {
+            let mut out = vec![None; band.width as usize * band.height as usize];
+            self.level(band, band, BLOCK, &mut out)?;
+            Ok(out)
+        })
+    }
+
+    /// Asks for the blocks of `size` cells in `part` of `band`, and for the quarters of those
+    /// the source does not know, down to one cell.
+    fn level(&self, band: Patch, part: Patch, size: u32, out: &mut [Option<Real>]) -> Result<()> {
+        for block in part.blocks(size) {
+            // The bounds of a cell and the rounding of a point on them.
+            let mut area = self.settings.space(block);
+            let slack = Vec3::new(TOLERANCE, 0.0, TOLERANCE);
+            (area.min, area.max) = (area.min - slack, area.max + slack);
+            let known = self
+                .source
+                .level_ground(area, self.capsule, self.settings.layers)?;
+            if known.is_some() {
+                for cell in block.cells() {
+                    out[band.index(cell)] = known;
+                }
+            } else if size > 1 {
+                self.level(band, block, size / 2, out)?;
+            }
+        }
+        Ok(())
     }
 
     /// The ground heights (`None` is blocked) and the open steps inside `patch` of its cells.
     fn patch(&self, jobs: &JobSystem, patch: Patch) -> Result<(Vec<Option<Real>>, Vec<u8>)> {
+        let levels = self.levels(jobs, patch)?;
         let grounds = rows(jobs, patch, |cell| {
             let at = cell_center(self.settings.bounds.min, self.settings.cell_size, cell);
-            self.stand(at.x, at.z)
+            match levels[patch.index(cell)] {
+                Some(y) => Ok(Some(Ground {
+                    at: Vec3::new(at.x, y, at.z),
+                    normal: Vec3::Y,
+                })),
+                None => self.stand(at.x, at.z),
+            }
         })?;
         let walk = |cell: Cell, step: usize| -> Result<u8> {
             let Some(next) = patch.neighbour(cell, step) else {
                 return Ok(0);
             };
+            // Every point of the step is over one of the two cells, or on the corner they share.
+            let level = levels[patch.index(cell)];
+            if level.is_some() && level == levels[patch.index(next)] {
+                return Ok(1 << step);
+            }
             match (grounds[patch.index(cell)], grounds[patch.index(next)]) {
                 (Some(a), Some(b)) => Ok(u8::from(self.walks(a, b, step)?) << step),
                 _ => Ok(0),
@@ -385,22 +489,37 @@ fn wide<T: Into<f64>>(value: T) -> f64 {
     value.into()
 }
 
-/// `f` of every cell of `patch`, row after row, the rows in parallel; the first error in cell
-/// order ends it.
+/// `f` of every cell of `patch`, row after row.
 fn rows<T: Send>(
     jobs: &JobSystem,
     patch: Patch,
     f: impl Fn(Cell) -> Result<T> + Sync,
 ) -> Result<Vec<T>> {
-    let mut out: Vec<(u32, Result<Vec<T>>)> =
-        (0..patch.height).map(|z| (z, Ok(Vec::new()))).collect();
-    jobs.parallel_for_each_mut(&mut out, |(z, row)| {
-        let cells = (0..patch.width).map(|x| Cell::new(patch.from.x + x, patch.from.z + *z));
-        *row = cells.map(&f).collect();
-    });
+    bands(jobs, patch, |band| band.cells().map(&f).collect())
+}
+
+/// `f` of the bands of [`BLOCK`] rows of `patch` in parallel, joined in row order; the first
+/// error in that order ends it.
+fn bands<T: Send>(
+    jobs: &JobSystem,
+    patch: Patch,
+    f: impl Fn(Patch) -> Result<Vec<T>> + Sync,
+) -> Result<Vec<T>> {
+    let mut out: Vec<(Patch, Result<Vec<T>>)> = (0..patch.height)
+        .step_by(BLOCK as usize)
+        .map(|z| {
+            let band = Patch {
+                from: Cell::new(patch.from.x, patch.from.z + z),
+                width: patch.width,
+                height: BLOCK.min(patch.height - z),
+            };
+            (band, Ok(Vec::new()))
+        })
+        .collect();
+    jobs.parallel_for_each_mut(&mut out, |(band, done)| *done = f(*band));
     let mut all = Vec::with_capacity(patch.width as usize * patch.height as usize);
-    for (_, row) in out {
-        all.extend(row?);
+    for (_, band) in out {
+        all.extend(band?);
     }
     Ok(all)
 }

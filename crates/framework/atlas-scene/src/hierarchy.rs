@@ -182,8 +182,11 @@ pub struct HierarchyCache {
 /// The matrices written equal those of [`propagate`] exactly.
 ///
 /// The first call (and a call after which the table could not be trusted, which also covers a
-/// cycle, or on a world swapped since the last pass, such as a loaded save) runs the full pass. The report of a later pass counts `updated` as the matrices that
-/// changed and `depth` as the deepest level looked at; `orphans` is always the whole scene.
+/// cycle, or on a world swapped since the last pass, such as a loaded save) runs the full pass,
+/// unless every placed entity has a world matrix already (a cooked scene, [`crate::CookedScene`]):
+/// then each is compared with the product it should be and only those that differ are written. The
+/// report of such a pass and of a later one counts `updated` as the matrices that changed and
+/// `depth` as the deepest level looked at; `orphans` is always the whole scene.
 ///
 /// # Errors
 /// As [`propagate`].
@@ -217,10 +220,25 @@ pub fn propagate_if_changed(
     }
     // The first call, or the table cannot be trusted: nothing is kept if the pass fails.
     *cache = HierarchyCache::default();
+    if has_every_matrix(world, count)? {
+        if let (table, Outcome::Done(report)) = incremental::check(world)? {
+            cache.table = table;
+            cache.last = Some((tick, count, timeline));
+            return Ok(Some(report));
+        }
+    }
     let report = propagate(world)?;
     cache.table = incremental::rebuild(world)?;
     cache.last = Some((tick, count, timeline));
     Ok(Some(report))
+}
+
+/// Whether the `count` placed entities of `world`, if any, all have a world matrix.
+fn has_every_matrix(world: &mut World, count: usize) -> Result<bool> {
+    let mut with = 0;
+    world
+        .for_each_chunk::<(&LocalTransform, &WorldMatrix)>(|entities, _| with += entities.len())?;
+    Ok(count > 0 && with == count)
 }
 
 /// Turns the local matrices in `matrices` into world matrices: `parent * local`, level by level

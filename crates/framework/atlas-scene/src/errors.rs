@@ -31,6 +31,8 @@ define_errors! {
     VIEW_TEXTURE_LIMIT = "SCENE", 25, Content, Error, "The view texture `{view}` is over a limit: {what} is {value}, it must be {limit}", "Keep the size of a view texture and the number of view textures within the limit; several places can show the same one.";
     UNKNOWN_SPAWN = "SCENE", 26, Usage, Warning, "{caller} asked to spawn the prefab `{prefab}`, which is not in the prefabs of the run (it has: {known})", "Put a prefab document of that name under `prefabs/`, or fix the name; the name of a prefab is its file name without `.atl`.";
     SPAWN_LIMIT = "SCENE", 27, Usage, Error, "{caller} asked for more than {limit} spawns in one tick: the spawn of `{prefab}` is refused", "Spawn fewer entities in one tick, spread over several ticks; the limit keeps a mistake in a loop from taking the machine.";
+    COOKED_SCENE_DAMAGED = "SCENE", 28, Content, Error, "The cooked scene `{file}` is damaged: {reason}", "Export the game again: a cooked scene is made from the scene's text and is never edited.";
+    COOKED_SCENE_STALE = "SCENE", 29, Content, Error, "The cooked scene `{file}` was not made from the scene beside it by this engine", "Export the game again, or load the scene from its text, which is the source.";
 }
 
 #[cfg(test)]

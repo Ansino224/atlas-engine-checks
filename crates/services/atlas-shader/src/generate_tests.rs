@@ -197,6 +197,8 @@ fn a_type_that_cannot_be_generated_is_atl_material_0001() {
         assert_eq!(error.code().to_string(), "ATL-MATERIAL-0001", "{field}");
         assert!(error.to_string().contains(&format!("({field})")), "{error}");
         assert!(error.to_string().contains("rock.atl"), "{error}");
+        let place = error.to_diagnostic().location.unwrap().file;
+        assert!(place.ends_with("rock.atl"), "{place}");
     }
     new((0..64).map(|i| f(&format!("v{i}"))).collect(), vec![]).unwrap();
     new(vec![], (0..8).map(|i| mask(&format!("s{i}"))).collect()).unwrap();
