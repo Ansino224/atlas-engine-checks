@@ -4,6 +4,7 @@ use atlas_core::{err, Result};
 use atlas_math::{Real, Vec3};
 
 use super::convert::{body_handle, body_id, joint_handle, joint_id, rotation, vector, JointHandle};
+use super::knocks::Knocks;
 use super::rp;
 use crate::errors::{INVALID_VALUE, UNKNOWN_JOINT};
 use crate::{BodyId, JointDesc, JointId, JointImpulse, JointKind, Motor};
@@ -253,8 +254,9 @@ pub(super) fn set_motor(world: &mut PhysicsWorld, id: JointId, motor: &Motor) ->
 }
 
 /// What each impulse joint carried during the last step. Rapier writes back the impulses of the
-/// last substep only (it starts every one from nothing), so that one stands for them all.
-pub(super) fn impulses(world: &PhysicsWorld) -> Vec<JointImpulse> {
+/// last substep only (it starts every one from nothing), so that one stands for them all, or
+/// the blow of the first one when it was larger.
+pub(super) fn impulses(world: &PhysicsWorld, knocks: &Knocks) -> Vec<JointImpulse> {
     let substeps = world.integration_parameters.num_solver_iterations as Real;
     let carried = |joint: &ImpulseJoint| {
         let along = |axis: usize| {
@@ -265,9 +267,12 @@ pub(super) fn impulses(world: &PhysicsWorld) -> Vec<JointImpulse> {
     world
         .impulse_joints
         .iter()
-        .map(|(handle, joint)| JointImpulse {
-            joint: joint_id(JointHandle::Impulse(handle)),
-            impulse: carried(joint),
+        .map(|(handle, joint)| {
+            let id = joint_id(JointHandle::Impulse(handle));
+            JointImpulse {
+                joint: id,
+                impulse: carried(joint).max(knocks.of(id)),
+            }
         })
         .collect()
 }

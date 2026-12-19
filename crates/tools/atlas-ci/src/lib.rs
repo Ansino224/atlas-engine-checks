@@ -77,6 +77,8 @@ mod nightly_tests;
 #[cfg(test)]
 mod own_temp_tests;
 #[cfg(test)]
+mod plan_handoff_tests;
+#[cfg(test)]
 mod plan_tests;
 #[cfg(test)]
 mod preflight_tests;

@@ -19,6 +19,8 @@ fn plan(windows: bool, hosted_ci: bool) -> Plan {
         base: None,
         windows,
         hosted_ci,
+        features: Vec::new(),
+        first: Vec::new(),
     }
 }
 

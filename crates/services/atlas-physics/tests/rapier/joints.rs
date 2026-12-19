@@ -43,21 +43,26 @@ fn a_distance_joint_holds_its_length_and_lets_nearer() {
 
 #[test]
 fn a_spring_joint_hangs_where_its_pull_is_the_weight() {
-    let mut world = world();
-    let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
-    let weight = ball(&mut world, BodyKind::Dynamic, Vec3::new(0.0, -1.0, 0.0));
-    let kind = JointKind::Spring {
-        length: 1.0,
-        stiffness: 50.0,
-        damping: 5.0,
-    };
-    world
-        .add_joint(&JointDesc::new(hook, weight, kind))
-        .unwrap();
-    run(&mut world, 1200);
-    // Per kilogram: 9.81 / 50 below its length.
-    let sag = -world.body(weight).unwrap().position.y - 1.0;
-    assert!((sag - real(0.1962)).abs() < 0.01, "{sag}");
+    for mass in [1.0, 5.0] {
+        let mut world = world();
+        let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
+        let place = Vec3::new(0.0, -1.0, 0.0);
+        let mut desc = BodyDesc::new(BodyKind::Dynamic, Shape::Sphere { radius: 0.1 }, place);
+        desc.mass = atlas_physics::Mass::Total(mass);
+        let weight = world.add_body(&desc).unwrap();
+        let kind = JointKind::Spring {
+            length: 1.0,
+            stiffness: 50.0,
+            damping: 5.0,
+        };
+        world
+            .add_joint(&JointDesc::new(hook, weight, kind))
+            .unwrap();
+        run(&mut world, 1200);
+        // Per kilogram: 9.81 / 50 below its length, whatever it weighs.
+        let sag = -world.body(weight).unwrap().position.y - 1.0;
+        assert!((sag - real(0.1962)).abs() < 0.01, "{mass} kg: {sag}");
+    }
 }
 
 #[test]
@@ -281,6 +286,81 @@ fn the_impulse_of_a_joint_is_the_load_it_carries() {
             );
         }
     }
+}
+
+/// The force on a ball of 2 kg at the end of `kind`, below its hook, given the speed `blow` just
+/// before the step, held
+/// `arm` from its middle.
+fn struck(kind: JointKind, arm: Vec3, blow: Vec3) -> Real {
+    let mut world = weightless();
+    let dt = PhysicsSettings::default().dt;
+    let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
+    let mut desc = BodyDesc::new(
+        BodyKind::Dynamic,
+        Shape::Sphere { radius: 0.5 },
+        Vec3::new(0.0, -1.0, 0.0),
+    );
+    desc.mass = atlas_physics::Mass::Total(2.0);
+    let load = world.add_body(&desc).unwrap();
+    let mut joint = JointDesc::new(hook, load, kind);
+    if !matches!(kind, JointKind::Distance { .. }) {
+        joint.anchor_a = Vec3::new(0.0, -1.0, 0.0) + arm;
+    }
+    joint.anchor_b = arm;
+    joint.contacts = false;
+    let joint = world.add_joint(&joint).unwrap();
+    run(&mut world, 2);
+    assert!(forces(&world, dt)[&joint] < 1e-6, "{kind:?} at rest");
+    world.apply_impulse(load, blow).unwrap();
+    run(&mut world, 1);
+    let force = forces(&world, dt)[&joint];
+    run(&mut world, 1);
+    let after = forces(&world, dt)[&joint];
+    // One held away from its middle turns on, and its joint carries that.
+    let still = arm == Vec3::ZERO;
+    assert!(
+        !still || after < force.max(1.0) * 0.2,
+        "{kind:?}: {after} N after it"
+    );
+    force * dt
+}
+
+#[test]
+fn a_blow_between_two_steps_is_the_impulse_the_joint_took_up() {
+    let slider = JointKind::Prismatic {
+        axis: Vec3::X,
+        limits: Some([0.0, 5.0]),
+        motor: None,
+    };
+    let rope = JointKind::Distance { length: 1.0 };
+    let near = |got: Real, want: Real| assert!((got - want).abs() < 0.02, "{got} N s, not {want}");
+    let none = Vec3::ZERO;
+    let down = Vec3::new(0.0, -6.0, 0.0);
+    // A ball held at its middle takes the whole blow, whatever its direction.
+    near(struck(JointKind::Spherical, none, down), 6.0);
+    near(
+        struck(JointKind::Fixed, none, Vec3::new(3.0, 4.0, 0.0)),
+        5.0,
+    );
+    // Held a metre from its middle it turns: the share of 1/m to 1/m + r2/I, with I 0.2 kg m2.
+    near(
+        struck(JointKind::Spherical, Vec3::X, down),
+        6.0 * 0.5 / (0.5 + 1.0 / 0.2),
+    );
+    // A slider holds across its axis, and along it only at its limit.
+    near(struck(slider, none, Vec3::new(3.0, -4.0, 0.0)), 4.0);
+    near(struck(slider, none, Vec3::new(-3.0, 0.0, 0.0)), 3.0);
+    // A rope holds when it is taut, against what stretches it.
+    near(struck(rope, none, down), 6.0);
+    near(struck(rope, none, -down), 0.0);
+    near(
+        struck(
+            JointKind::Distance { length: 1.5 },
+            none,
+            Vec3::new(0.0, -1.0, 0.0),
+        ),
+        0.0,
+    );
 }
 
 #[test]

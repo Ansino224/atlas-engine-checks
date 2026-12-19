@@ -412,6 +412,7 @@ fn cargo_available() -> bool {
 }
 
 #[test]
+#[ignore = "a whole nested cargo build; the CI step `native project build` runs it"]
 fn export_of_a_native_project_says_compiler_needed_and_builds_its_binary() {
     let scratch = Scratch::new();
     let dir = scratch.path().join("native");

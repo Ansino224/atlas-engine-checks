@@ -18,7 +18,9 @@
 use std::process::Command as Process;
 
 use crate::lock::{self, Config, State};
-use crate::lock_permits::{base_of, parse_count, permit_count, permits, write_count, MAX_PERMITS};
+use crate::lock_permits::{
+    base_of, parse_count, permit_count, permits, write_count, Presence, MAX_PERMITS,
+};
 use crate::lock_queue::{live_waiters, status_line, yielding_note};
 use crate::machine_room::{gb, granted};
 use crate::repo::Repo;
@@ -38,8 +40,10 @@ pub fn low_priority_requested() -> bool {
 pub const HEADLESS_WINDOWS_VAR: &str = "ATLAS_HEADLESS_WINDOWS";
 
 /// A command ready to start: it carries `ATLAS_LOCK_HELD=1` and `ATLAS_HEADLESS_WINDOWS=1`
-/// (cargo hands it on to the tests and they to the programs they start), and with `low` also the
-/// idle priority and the build-job limit.
+/// (cargo hands it on to the tests and they to the programs they start). On Windows it runs below
+/// normal priority, whatever this process runs at, and hands that on as well: one test program at
+/// normal priority starved every build of the machine (WF-19, 2026-12-19). With `low` it gets the
+/// idle priority and the build-job limit instead.
 pub fn prepare(program: &str, args: &[String], low: bool) -> Process {
     let mut command = if low && cfg!(not(windows)) {
         let mut nice = crate::quiet::command("nice");
@@ -52,18 +56,21 @@ pub fn prepare(program: &str, args: &[String], low: bool) -> Process {
         .args(args)
         .env("ATLAS_LOCK_HELD", "1")
         .env(HEADLESS_WINDOWS_VAR, "1");
-    if low {
-        if std::env::var_os("CARGO_BUILD_JOBS").is_none() {
-            command.env("CARGO_BUILD_JOBS", "4"); // fixed: the job limit of the old script
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(crate::quiet::creation_flags(
-                true,
-                crate::quiet::this_process_on_terminal(),
-            ));
-        }
+    if low && std::env::var_os("CARGO_BUILD_JOBS").is_none() {
+        command.env("CARGO_BUILD_JOBS", "4"); // fixed: the job limit of the old script
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let class = if low {
+            crate::quiet::IDLE_PRIORITY_CLASS
+        } else {
+            crate::quiet::BELOW_NORMAL_PRIORITY_CLASS
+        };
+        command.creation_flags(crate::quiet::flags_with_priority(
+            class,
+            crate::quiet::this_process_on_terminal(),
+        ));
     }
     command
 }
@@ -123,7 +130,8 @@ pub fn run_locked(_repo: &Repo, rest: &[String]) -> Result<Report, String> {
 }
 
 /// `atlas-ci lock`: who holds each permit of the lock. `--break-stale` removes stale permits;
-/// `--permits N` writes the permit count (1 to 4; 1 restores one build at a time).
+/// `--owner away|here` writes the permit count from where the owner is (two away, one at the PC);
+/// `--permits N` writes it by hand (1 to 4; 1 restores one build at a time).
 ///
 /// # Errors
 /// A message for an unknown argument or an unreadable configuration.
@@ -138,7 +146,16 @@ pub fn run_status(_repo: &Repo, rest: &[String]) -> Result<Report, String> {
             write_count(&base_of(&config.path), count)?;
             false
         }
-        _ => return Err("usage: atlas-ci lock [--break-stale | --permits N]".to_string()),
+        [flag, word] if flag == "--owner" => {
+            Presence::parse(word)?.write(&base_of(&config.path))?;
+            false
+        }
+        _ => {
+            return Err(
+                "usage: atlas-ci lock [--break-stale | --owner away|here | --permits N]"
+                    .to_string(),
+            )
+        }
     };
     status_report(&config, &lock::process_alive, lock::now_secs(), break_stale)
 }

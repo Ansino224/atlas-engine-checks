@@ -7,6 +7,8 @@
 //!   affected packages only (`-p`), or nothing when no package is affected.
 //! - `Tied(packages)`: a run tied to specific packages (a feature run, the generated
 //!   references). T1 runs it only when one of them is affected; T2 and T3 always run it.
+//! - `Changed(packages)`: T1 runs it only when the change itself touches one of them, not when it
+//!   only reaches one through a dependency; T2 and T3 always run it (the nested native builds).
 //! - `Affected(packages)`: a run that runs only when one of the packages is affected, at every
 //!   tier that contains it (the window feature from T2, the runtime legs from T1). A full
 //!   selection runs it.
@@ -84,6 +86,9 @@ pub enum Mode {
     Selected,
     /// Only what the selection left out (second half of a selection audit).
     Rest,
+    /// The check of a package that leaves its T1 to the train (`run --handoff`, WF-18): the T0
+    /// steps, and the lints and tests of the packages the change itself touches.
+    Handoff,
 }
 
 /// How the selection applies to a step.
@@ -95,6 +100,8 @@ pub enum Rule {
     Scoped,
     /// Tied to these packages: T1 runs it only when one is affected, T2 and T3 always.
     Tied(&'static [&'static str]),
+    /// T1 runs it only when the change itself touches one of these packages, T2 and T3 always.
+    Changed(&'static [&'static str]),
     /// Only when one of these packages is affected, at every tier that contains the step. A full
     /// selection runs it.
     Affected(&'static [&'static str]),
@@ -121,6 +128,11 @@ pub struct Plan {
     pub windows: bool,
     /// The `CI` variable is set: nobody is at the keyboard, so the stress step runs.
     pub hosted_ci: bool,
+    /// `--first`: the packages whose library tests run before every other test.
+    pub first: Vec<String>,
+    /// The features the tests turn on, as `<package>/<feature>`: in a handoff the ones the whole
+    /// workspace turns on, else empty.
+    pub features: Vec<String>,
 }
 
 /// Everything a custom step needs.
@@ -187,6 +199,14 @@ fn names_of(selection: &Selection) -> Option<Vec<String>> {
 
 /// Decides one step for a tier, a selection and a mode.
 pub fn decide(step: &Step, tier: Tier, selection: &Selection, mode: Mode) -> Decision {
+    if mode == Mode::Handoff {
+        // At its own tier, so a clippy leg of T2 counts and the script tests stay narrow.
+        return if crate::steps::in_handoff(step) {
+            decide(step, step.tier, &selection.only_changed(), Mode::Selected)
+        } else {
+            Decision::Skip("left to the T2 of the train".to_string())
+        };
+    }
     if step.tier > tier {
         return Decision::Skip(format!("belongs to tier {}", step.tier));
     }
@@ -213,6 +233,16 @@ pub fn decide(step: &Step, tier: Tier, selection: &Selection, mode: Mode) -> Dec
             }
             _ => Decision::Run(Scope::Full),
         },
+        Rule::Changed(linked) => match (applies, names_of(selection)) {
+            (true, Some(names)) => {
+                if touches(selection, linked) {
+                    Decision::Run(Scope::Packages(names))
+                } else {
+                    Decision::Skip(format!("{} not changed", linked.join(", ")))
+                }
+            }
+            _ => Decision::Run(Scope::Full),
+        },
         Rule::Affected(linked) => match names_of(selection) {
             Some(names) if !names.iter().any(|n| linked.contains(&n.as_str())) => {
                 Decision::Skip(format!("{} not affected", linked.join(", ")))
@@ -234,6 +264,13 @@ pub fn decide(step: &Step, tier: Tier, selection: &Selection, mode: Mode) -> Dec
     }
 }
 
+/// True when the change itself touches one of `linked`.
+fn touches(selection: &Selection, linked: &[&str]) -> bool {
+    selection
+        .changed()
+        .is_none_or(|names| names.iter().any(|n| linked.contains(&n.as_str())))
+}
+
 fn decide_rest(step: &Step, selection: &Selection) -> Decision {
     let Some(names) = names_of(selection) else {
         return Decision::Skip("the selection is the whole workspace".to_string());
@@ -244,6 +281,8 @@ fn decide_rest(step: &Step, selection: &Selection) -> Decision {
             Decision::Skip("ran over the workspace in the selected pass".to_string())
         }
         Rule::Scoped | Rule::Built => Decision::Run(Scope::Complement(names)),
+        Rule::Changed(linked) if !touches(selection, linked) => Decision::Run(Scope::Full),
+        Rule::Changed(_) => Decision::Skip("ran in the selected pass".to_string()),
         Rule::Tied(linked) | Rule::Affected(linked) => {
             if names.iter().any(|n| linked.contains(&n.as_str())) {
                 Decision::Skip("ran in the selected pass".to_string())
