@@ -23,16 +23,12 @@ pub fn in_engine_folder(dir: &Path, name: &str) -> bool {
     })
 }
 
-/// One spelling per folder: the canonical path without the Windows verbatim prefix, or, when the
-/// folder is gone, the path made absolute with its `.` and `..` resolved by text.
+/// One spelling per folder: the canonical path without the Windows verbatim prefix. Of a folder that
+/// is gone, the nearest parent that is still there is made canonical, so a short Windows name or a
+/// link above it is spelled as the folder it is compared with.
 fn plain(path: &Path) -> PathBuf {
-    if let Ok(real) = std::fs::canonicalize(path) {
-        let disk = real
-            .to_string_lossy()
-            .strip_prefix(r"\\?\")
-            .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
-            .map(PathBuf::from);
-        return disk.unwrap_or(real);
+    if let Some(real) = canonical(path) {
+        return real;
     }
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut out = PathBuf::new();
@@ -45,7 +41,22 @@ fn plain(path: &Path) -> PathBuf {
             other => out.push(other),
         }
     }
-    out
+    let found = out.ancestors().skip(1).find_map(|there| {
+        let rest = out.strip_prefix(there).ok()?;
+        Some(canonical(there)?.join(rest))
+    });
+    found.unwrap_or(out)
+}
+
+/// The canonical path of a folder that exists, without the Windows verbatim prefix.
+fn canonical(path: &Path) -> Option<PathBuf> {
+    let real = std::fs::canonicalize(path).ok()?;
+    let disk = real
+        .to_string_lossy()
+        .strip_prefix(r"\\?\")
+        .filter(|rest| rest.as_bytes().get(1) == Some(&b':'))
+        .map(PathBuf::from);
+    Some(disk.unwrap_or(real))
 }
 
 /// Whether `path` is `folder` or inside it, by whole names (letter case ignored on Windows).
