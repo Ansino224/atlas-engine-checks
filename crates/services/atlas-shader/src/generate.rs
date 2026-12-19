@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use atlas_core::{AtlasError, Result};
 
 use crate::compose::{compose_error, skip_comment, Composed, Library, Options};
-use crate::material::{MaterialType, BOUND, MATERIAL_BLOCK};
+use crate::material::{MaterialType, TextureRole, BOUND, MATERIAL_BLOCK};
 use crate::reflect::{contract_error, reflect, PassContract};
 use crate::source_map::Origin;
 
@@ -69,9 +69,15 @@ impl MaterialType {
                 );
                 own
             };
+            // The pass binds white where there is no picture, which is no normal.
+            let none = if slot.role == TextureRole::Normal {
+                format!("\n    if (!has_{name}()) {{ return vec4<f32>(0.5, 0.5, 1.0, 1.0); }}")
+            } else {
+                String::new()
+            };
             let _ = writeln!(
                 out,
-                "fn sample_{name}(uv: vec2<f32>) -> vec4<f32> {{ return textureSample({texture}, {sampler}, uv); }}\nfn has_{name}() -> bool {{ return (material_block.{BOUND} & {}u) != 0u; }}",
+                "fn sample_{name}(uv: vec2<f32>) -> vec4<f32> {{\n    let texel = textureSample({texture}, {sampler}, uv);{none}\n    return texel;\n}}\nfn has_{name}() -> bool {{ return (material_block.{BOUND} & {}u) != 0u; }}",
                 1_u32 << index
             );
         }

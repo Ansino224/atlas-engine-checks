@@ -1,6 +1,8 @@
 //! Old `material_type` and `material` fixtures still load
 //! (docs/design/foundations/format-upgrades.md).
 
+#![expect(clippy::float_cmp, reason = "the values are read exactly")]
+
 use atlas_assets::{material_of, material_type_of};
 use atlas_shader::{ParamKind, TextureRole};
 

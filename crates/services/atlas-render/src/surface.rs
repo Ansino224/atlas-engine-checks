@@ -111,7 +111,8 @@ pub struct SurfaceMaterial {
     pub surface: Arc<Surface>,
     /// One value per parameter; a kind of fewer than four numbers uses the first ones.
     pub params: Vec<[f64; 4]>,
-    /// The texture id of each slot (from [`crate::Renderer::add_texture`]); `None` is white.
+    /// The texture id of each slot (from [`crate::Renderer::add_texture`]); `None` is white, and
+    /// the flat normal in a normal map.
     pub textures: Vec<Option<usize>>,
 }
 

@@ -31,14 +31,14 @@ impl Surfaces {
     ) -> Result<Arc<Surface>> {
         let table = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let known = table().get(&key).and_then(Weak::upgrade);
-        if let Some(made) = known {
-            return Ok(made);
+        if let Some(surface) = known {
+            return Ok(surface);
         }
-        let made = make()?;
+        let surface = make()?;
         let mut table = table();
-        table.retain(|_, surface| surface.strong_count() > 0);
-        table.insert(key, Arc::downgrade(&made));
-        Ok(made)
+        table.retain(|_, used| used.strong_count() > 0);
+        table.insert(key, Arc::downgrade(&surface));
+        Ok(surface)
     }
 }
 

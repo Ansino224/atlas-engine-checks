@@ -44,6 +44,8 @@ mod explain_tests;
 pub mod export;
 pub mod export_content;
 #[cfg(test)]
+mod export_material_tests;
+#[cfg(test)]
 mod export_names_tests;
 #[cfg(test)]
 mod export_options_tests;
