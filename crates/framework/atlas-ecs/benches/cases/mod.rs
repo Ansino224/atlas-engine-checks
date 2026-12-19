@@ -114,9 +114,11 @@ pub fn movers<T: Number>(count: usize) -> Result<World> {
 }
 
 /// Bytes [`movers`] may need: the columns, and per entity 8 bytes of identifier and 37 of index
-/// (generation, alive flag, location) in tables that may be twice as large as they must.
+/// (generation, alive flag, location) in tables that may be twice as large as they must, and half a
+/// kilobyte of bookkeeping per chunk.
 pub fn movers_bytes<T>(count: usize) -> u64 {
-    (count * (size_of::<Pos<T>>() + size_of::<Vel<T>>() + 8 + 2 * 37)) as u64
+    let rows = count * (size_of::<Pos<T>>() + size_of::<Vel<T>>() + 8 + 2 * 37);
+    (rows + count.div_ceil(CHUNK_CAPACITY) * 512) as u64
 }
 
 /// Memory the large case leaves to the rest of the machine.
