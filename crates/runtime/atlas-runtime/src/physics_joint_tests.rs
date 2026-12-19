@@ -437,3 +437,204 @@ fn joints_of_an_older_physics_section_are_made_again() {
     let (_, opened) = swing(&mut run, 240);
     assert!((89.0..91.5).contains(&opened), "{opened}");
 }
+
+// PH-13: motors and breaking.
+
+/// The joint component of `id`, to write to.
+fn joint_mut<'a>(run: &'a mut ProjectRun, id: &str) -> &'a mut Joint {
+    let entity = entity(run, id);
+    run.host.sim_mut().world.get_mut::<Joint>(entity).unwrap()
+}
+
+fn joint_id(run: &ProjectRun, id: &str) -> Option<atlas_physics::JointId> {
+    run.physics().unwrap().joint_of(entity(run, id))
+}
+
+#[test]
+fn motorised_hinge_reaches_its_target() {
+    let folder = Folder::new(&door(), &[]);
+    let mut run = open(&folder, 1);
+    let joint = joint_mut(&mut run, "ent_door1");
+    joint.motor = "target".to_owned();
+    joint.motor_target = 60.0;
+    hashes(&mut run, 180);
+    assert!((angle(&run) - 60.0).abs() < 1.0, "{}", angle(&run));
+    let first = joint_id(&run, "ent_door1");
+    assert!(first.is_some());
+    // Another target turns the same joint, which the bodies asleep on it hear of.
+    joint_mut(&mut run, "ent_door1").motor_target = -10.0;
+    hashes(&mut run, 180);
+    assert!((angle(&run) + 10.0).abs() < 1.0, "{}", angle(&run));
+    // A speed, for as long as the limits let it.
+    let joint = joint_mut(&mut run, "ent_door1");
+    joint.motor = "speed".to_owned();
+    joint.motor_speed = 45.0;
+    hashes(&mut run, 30);
+    let from = angle(&run);
+    hashes(&mut run, 60);
+    let turned = angle(&run) - from;
+    assert!((turned - 45.0).abs() < 1.5, "{turned} in a second");
+    assert_eq!(joint_id(&run, "ent_door1"), first, "only its motor changed");
+    // Off, it turns free again: the push takes it to its limit and it stays there.
+    joint_mut(&mut run, "ent_door1").motor = "off".to_owned();
+    push(&mut run, "ent_door1", Vec3::new(-800.0, 0.0, 0.0));
+    let (closed, _) = swing(&mut run, 240);
+    assert!((-21.5..-19.0).contains(&closed), "{closed}");
+    assert_eq!(run.diagnostic_lines().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn a_motor_too_weak_for_its_load_does_not_move_it() {
+    // A slider that lifts 10 kg: 98.1 N of weight.
+    let lift = ", Joint: { kind: \"slider\", other: \"ent_post1\", other_anchor: { x: 3.0, y: 0.0, z: 0.0 }, \
+                axis: { x: 0.0, y: 1.0, z: 0.0 }, limited: true, min: 0.0, max: 2.0, \
+                motor: \"target\", motor_target: 1.5, motor_force: 90.0 }";
+    let scene = door() + &body("ent_lift1", "dynamic", [3.0, 1.0, 0.0], [0.2; 3], lift);
+    let folder = Folder::new(&scene, &[]);
+    let mut run = open(&folder, 1);
+    let lift = entity(&run, "ent_lift1");
+    let world = &mut run.host.sim_mut().world;
+    world.get_mut::<RigidBody>(lift).unwrap().mass = 10.0;
+    hashes(&mut run, 120);
+    assert!((place(&run, "ent_lift1").y - 1.0).abs() < 0.02);
+    joint_mut(&mut run, "ent_lift1").motor_force = 500.0;
+    hashes(&mut run, 240);
+    let up = place(&run, "ent_lift1").y;
+    assert!((up - 2.5).abs() < 0.15, "{up}");
+}
+
+/// `n` weights of 10 kg (98.1 N each), each a ball joint under its own hook; the one with index
+/// `i` breaks above `force(i)` newtons.
+fn weights(n: u8, force: impl Fn(u8) -> f64) -> String {
+    let mut out = String::new();
+    for i in 0..n {
+        let x = 2.0 * f64::from(i);
+        out += &body(
+            &format!("ent_hook{i}"),
+            "static",
+            [x, 5.0, 0.0],
+            [0.1; 3],
+            "",
+        );
+        out += &format!(
+            "    {{ id: \"ent_load{i}\", transform: {{ position: [{x:?}, 4.0, 0.0] }}, \
+             RigidBody: {{ kind: \"dynamic\", mass: 10.0 }}, Collider: {{ shape: \"sphere\", radius: 0.2 }}, \
+             Joint: {{ kind: \"ball\", other: \"ent_hook{i}\", anchor: {{ x: 0.0, y: 1.0, z: 0.0 }}, \
+             break_force: {:?} }} }},\n",
+            force(i)
+        );
+    }
+    out
+}
+
+/// What broke in the last step, by scene id, with the force.
+fn broken(run: &ProjectRun) -> Vec<(String, String, Real)> {
+    let world = &run.host().sim().world;
+    let id = |entity: Entity| world.get::<SceneId>(entity).unwrap().0.clone();
+    let events = run.physics().unwrap().joints_broken();
+    events
+        .iter()
+        .map(|e| (id(e.entity), id(e.other), e.force))
+        .collect()
+}
+
+#[test]
+fn joint_breaks_once_above_its_force() {
+    let folder = Folder::new(&weights(2, |i| [90.0, 0.0][usize::from(i)]), &[]);
+    let mut run = open(&folder, 1);
+    let mut events = Vec::new();
+    for _ in 0..120 {
+        run.step().unwrap();
+        events.extend(broken(&run));
+    }
+    assert_eq!(events.len(), 1, "{events:?}");
+    let (who, other, force) = &events[0];
+    assert_eq!((who.as_str(), other.as_str()), ("ent_load0", "ent_hook0"));
+    assert!((force - 98.1).abs() < 2.0, "{force} N carried");
+    assert_eq!(joints(&run), 1, "the one without a force never breaks");
+    assert!(joint_mut(&mut run, "ent_load0").broken);
+    assert!(!joint_mut(&mut run, "ent_load1").broken);
+    assert!(place(&run, "ent_load0").y < 0.0, "it fell");
+    assert!((place(&run, "ent_load1").y - 4.0).abs() < 0.01);
+    // Another break force does not mend it; `broken` taken off does.
+    joint_mut(&mut run, "ent_load0").break_force = 0.0;
+    hashes(&mut run, 1);
+    assert_eq!(joints(&run), 1);
+    joint_mut(&mut run, "ent_load0").broken = false;
+    hashes(&mut run, 1);
+    assert_eq!(joints(&run), 2);
+    assert_eq!(run.diagnostic_lines().unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn joint_below_its_force_holds() {
+    let folder = Folder::new(&weights(1, |_| 110.0), &[]);
+    let mut run = open(&folder, 1);
+    for _ in 0..300 {
+        run.step().unwrap();
+        assert_eq!(broken(&run), Vec::new());
+    }
+    assert!((place(&run, "ent_load0").y - 4.0).abs() < 0.01);
+    // A force changed while it holds keeps the joint, and is the one that counts from then on.
+    let held = joint_id(&run, "ent_load0");
+    joint_mut(&mut run, "ent_load0").break_force = 400.0;
+    hashes(&mut run, 2);
+    assert_eq!(joint_id(&run, "ent_load0"), held);
+    // A pull down of 4 m/s at once: more than it holds.
+    push(&mut run, "ent_load0", Vec3::new(0.0, -40.0, 0.0));
+    run.step().unwrap();
+    let events = broken(&run);
+    assert_eq!(events.len(), 1);
+    assert!(events[0].2 > 400.0, "{events:?}");
+    run.step().unwrap();
+    assert_eq!(broken(&run), Vec::new(), "told once");
+}
+
+/// What a tick left: the joints it broke and the hash of the state.
+type Tick = (Vec<(String, String, Real)>, u64);
+
+/// Steps the ticks `ticks` of eight [`weights`] pushed down ever harder.
+fn press(run: &mut ProjectRun, ticks: std::ops::Range<u8>) -> Vec<Tick> {
+    ticks
+        .map(|tick| {
+            for i in 0..8_u8 {
+                let load = entity(run, &format!("ent_load{i}"));
+                let down = Vec3::new(0.0, -0.5 * Real::from(tick), 0.0);
+                let physics = physics(run);
+                let body = physics.body_of(load).unwrap();
+                physics.backend_mut().apply_impulse(body, down).unwrap();
+            }
+            run.step().unwrap();
+            (broken(run), run.state_hash().unwrap())
+        })
+        .collect()
+}
+
+#[test]
+fn broken_joint_event_is_the_same_at_every_thread_count() {
+    // The joints break at different ticks, two in each.
+    let folder = Folder::new(&weights(8, |i| 150.0 + 40.0 * f64::from(i % 4)), &[]);
+    let ready = |threads: usize| {
+        let mut run = open(&folder, threads);
+        hashes(&mut run, 2);
+        run
+    };
+    let one = press(&mut ready(1), 0..20);
+    let names: Vec<_> = one.iter().flat_map(|t| &t.0).map(|e| &e.0).collect();
+    assert_eq!(names.len(), 8, "every joint, once: {names:?}");
+    for (events, _) in &one {
+        assert!(events.is_sorted_by_key(|e| e.0.clone()), "{events:?}");
+    }
+    let first = one.iter().position(|t| t.0.len() > 1).unwrap();
+    assert_eq!(press(&mut ready(2), 0..20), one);
+    assert_eq!(press(&mut ready(4), 0..20), one);
+    // Saved after the first ones broke: they stay broken and the others break as they did.
+    let half = u8::try_from(first).unwrap() + 1;
+    let mut run = ready(4);
+    press(&mut run, 0..half);
+    run.save_slot("half").unwrap();
+    let mut new = open(&folder, 4);
+    new.load_slot("half").unwrap();
+    assert_eq!(broken(&new), Vec::new(), "an event is not told twice");
+    assert_eq!(press(&mut new, half..20), one[usize::from(half)..]);
+}

@@ -35,8 +35,9 @@ use atlas_math::{Quat, Real, Vec3};
 use crate::errors::{BAD_STATE, FOREIGN_STATE, INVALID_VALUE, UNKNOWN_BODY, UNSUPPORTED};
 use crate::{
     BodyDesc, BodyId, BodyKind, BodyState, Capabilities, ContactEvent, ContactImpulse,
-    ContactPhase, ContactSample, JointDesc, JointId, Mass, Motor, PhysicsBackend, PhysicsSettings,
-    PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport, TeleportVelocity,
+    ContactPhase, ContactSample, JointDesc, JointId, JointImpulse, Mass, Motor, PhysicsBackend,
+    PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport,
+    TeleportVelocity,
 };
 use convert::{body_handle, body_id, pose, quat, rotation, vec3, vector};
 use events::{CollisionEvents, ForceEvents, Samples, StepEvents};
@@ -643,6 +644,10 @@ impl PhysicsBackend for RapierBackend {
 
     fn set_joint_motor(&mut self, joint: JointId, motor: Motor) -> Result<()> {
         joints::set_motor(&mut self.world, joint, &motor)
+    }
+
+    fn joint_impulses(&self) -> Vec<JointImpulse> {
+        joints::impulses(&self.world)
     }
 
     fn step(&mut self) -> Result<StepReport> {

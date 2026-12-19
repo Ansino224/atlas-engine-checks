@@ -442,8 +442,8 @@ pub use pace::{tick_pacer, tick_wait, WAITS_HZ};
 #[cfg(feature = "physics")]
 pub use physics::{
     CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers,
-    EntityContact, Joint, OutOfBounds, Physics, PhysicsMaterials, PhysicsSave, RigidBody,
-    ScriptContact, ScriptPhase, CHARACTER_SYSTEM, PHYSICS_SYSTEM,
+    EntityContact, Joint, JointBroken, OutOfBounds, Physics, PhysicsMaterials, PhysicsSave,
+    RigidBody, ScriptContact, ScriptPhase, CHARACTER_SYSTEM, PHYSICS_SYSTEM,
 };
 pub use pipe::{SnapshotPipe, View};
 #[cfg(feature = "project")]

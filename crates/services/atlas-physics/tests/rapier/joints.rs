@@ -1,9 +1,16 @@
 //! Joints of the trait (PH-12): the rope and the spring, the rest rotation, jointed bodies that
-//! pass through each other, and the removal of one joint.
+//! pass through each other, and the removal of one joint; what a joint
+//! carries, and the joints that break of it (PH-13).
+
+use std::collections::BTreeMap;
 
 use atlas_math::{Quat, Real, Vec3};
 use atlas_physics::errors::{UNKNOWN_BODY, UNKNOWN_JOINT};
-use atlas_physics::{BodyDesc, BodyId, BodyKind, JointDesc, JointKind, PhysicsBackend, Shape};
+use atlas_physics::rapier::RapierBackend;
+use atlas_physics::{
+    break_joints, BodyDesc, BodyId, BodyKind, JointDesc, JointId, JointKind, Motor, PhysicsBackend,
+    PhysicsSettings, Shape,
+};
 
 use crate::common::{angle_between, real, run, weightless, world};
 
@@ -218,4 +225,153 @@ fn a_bad_length_spring_or_rest_rotation_is_refused() {
         let error = world.add_joint(&desc).unwrap_err();
         assert_eq!(error.code().to_string(), "ATL-PHYS-0002", "{desc:?}");
     }
+}
+
+/// The force on every joint in the last step (N).
+fn forces(world: &RapierBackend, dt: Real) -> BTreeMap<JointId, Real> {
+    let impulses = world.joint_impulses();
+    impulses.iter().map(|i| (i.joint, i.impulse / dt)).collect()
+}
+
+#[test]
+fn the_impulse_of_a_joint_is_the_load_it_carries() {
+    let kinds = [
+        JointKind::Fixed,
+        JointKind::Spherical,
+        JointKind::Revolute {
+            axis: Vec3::Z,
+            limits: None,
+            motor: None,
+        },
+        // On its limit, along the axis that is free within it.
+        JointKind::Prismatic {
+            axis: Vec3::Y,
+            limits: Some([0.0, 1.0]),
+            motor: None,
+        },
+        JointKind::Distance { length: 1.0 },
+        JointKind::Spring {
+            length: 1.0,
+            stiffness: 400.0,
+            damping: 30.0,
+        },
+    ];
+    for kind in kinds {
+        for substeps in [4, 10] {
+            let mut settings = PhysicsSettings::default();
+            settings.solver.substeps = substeps;
+            let dt = settings.dt;
+            let mut world = RapierBackend::new(settings).unwrap();
+            let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
+            let drop = Vec3::new(0.0, -1.0, 0.0);
+            let mut desc = BodyDesc::new(BodyKind::Dynamic, Shape::Sphere { radius: 0.1 }, drop);
+            desc.mass = atlas_physics::Mass::Total(10.0);
+            desc.can_sleep = false;
+            let load = world.add_body(&desc).unwrap();
+            let mut joint = JointDesc::new(hook, load, kind);
+            if !matches!(kind, JointKind::Distance { .. } | JointKind::Spring { .. }) {
+                joint.anchor_a = drop;
+            }
+            let joint = world.add_joint(&joint).unwrap();
+            run(&mut world, 300);
+            let force = forces(&world, dt)[&joint];
+            assert!(
+                (force - 98.1).abs() < 1.0,
+                "{kind:?}, {substeps} substeps: {force} N"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_motor_pulls_with_the_force_it_reports() {
+    let mut world = weightless();
+    let dt = PhysicsSettings::default().dt;
+    let rail = ball(&mut world, BodyKind::Static, Vec3::ZERO);
+    let cart = ball(&mut world, BodyKind::Dynamic, Vec3::ZERO);
+    let kind = JointKind::Prismatic {
+        axis: Vec3::X,
+        limits: None,
+        motor: Some(Motor {
+            target_position: 0.0,
+            target_velocity: 100.0,
+            stiffness: 0.0,
+            damping: 1000.0,
+            max_force: 5.0,
+        }),
+    };
+    let mut joint = JointDesc::new(rail, cart, kind);
+    joint.contacts = false;
+    let joint = world.add_joint(&joint).unwrap();
+    run(&mut world, 10);
+    let force = forces(&world, dt)[&joint];
+    assert!((force - 5.0).abs() < 0.1, "{force} N");
+}
+
+#[test]
+fn a_spring_or_a_motor_without_gains_does_not_pull() {
+    let motor = Motor {
+        target_position: 3.0,
+        target_velocity: 5.0,
+        stiffness: 0.0,
+        damping: 0.0,
+        max_force: 1e6,
+    };
+    let kinds = [
+        JointKind::Spring {
+            length: 1.0,
+            stiffness: 0.0,
+            damping: 0.0,
+        },
+        JointKind::Prismatic {
+            axis: Vec3::Y,
+            limits: None,
+            motor: Some(motor),
+        },
+    ];
+    for kind in kinds {
+        let mut world = world();
+        let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
+        let load = ball(&mut world, BodyKind::Dynamic, Vec3::new(0.0, -1.0, 0.0));
+        let free = ball(&mut world, BodyKind::Dynamic, Vec3::new(5.0, -1.0, 0.0));
+        world.add_joint(&JointDesc::new(hook, load, kind)).unwrap();
+        run(&mut world, 60);
+        let fell = |body| world.body(body).unwrap().position.y;
+        assert!((fell(load) - fell(free)).abs() < 1e-3, "{kind:?}");
+    }
+}
+
+#[test]
+fn only_a_joint_above_its_force_breaks() {
+    let dt = PhysicsSettings::default().dt;
+    let mut world = world();
+    let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
+    let mut hang = |x: Real| {
+        let load = ball(&mut world, BodyKind::Dynamic, Vec3::new(x, -1.0, 0.0));
+        let mut joint = JointDesc::new(hook, load, JointKind::Spherical);
+        joint.anchor_a = Vec3::new(x, -1.0, 0.0);
+        (world.add_joint(&joint).unwrap(), load)
+    };
+    // Each carries 9.81 N.
+    let (weak, load) = hang(0.0);
+    let (strong, _) = hang(1.0);
+    let (unnamed, _) = hang(2.0);
+    let limits = BTreeMap::from([(weak, 9.0), (strong, 11.0)]);
+    assert_eq!(
+        break_joints(&mut world, &limits, dt).unwrap(),
+        Vec::new(),
+        "before a step nothing is carried"
+    );
+    run(&mut world, 5);
+    let broken = break_joints(&mut world, &limits, dt).unwrap();
+    assert_eq!(broken.len(), 1, "{broken:?}");
+    assert_eq!(
+        (broken[0].joint, broken[0].body_a, broken[0].body_b),
+        (weak, hook, load)
+    );
+    assert!((broken[0].force - 9.81).abs() < 0.2, "{broken:?}");
+    assert!(world.joint_bodies(weak).is_err());
+    assert!(world.joint_bodies(strong).is_ok() && world.joint_bodies(unnamed).is_ok());
+    run(&mut world, 5);
+    assert_eq!(break_joints(&mut world, &limits, dt).unwrap(), Vec::new());
 }
