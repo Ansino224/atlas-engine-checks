@@ -500,9 +500,10 @@ impl Finder {
             }
             last => {
                 self.tested = last.as_ref().map_or(index.nodes().len(), Vec::len);
-                let terms = Query {
-                    terms: terms.clone(),
-                };
+                // What the last terms found matches those that stay.
+                let stays = |t: &&Term| last.is_some() && self.terms.contains(t);
+                let terms = terms.iter().filter(|t| !stays(t)).cloned().collect();
+                let terms = Query { terms };
                 terms.find(entities, index, is, last.as_deref())
             }
         };

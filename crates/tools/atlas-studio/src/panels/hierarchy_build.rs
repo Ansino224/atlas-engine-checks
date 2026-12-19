@@ -82,6 +82,9 @@ pub(super) struct Build {
     slots: Vec<u32>,
     /// The key of its id.
     keys: Vec<u64>,
+    /// Its id in the text of the index: a parent is told by it in one block of memory, not where
+    /// each entity lies.
+    ids: Vec<Span>,
     /// The entity it is under.
     parent: Vec<u32>,
     /// Its first child; one more place holds the first root.
@@ -95,30 +98,34 @@ pub(super) struct Build {
 impl Build {
     /// The slot of the entity `id`, whose key is `key`: one that holds it, or the free one it
     /// would take. Half of the slots at least are free, so there is one.
-    fn slot(&self, entities: &[EntityRow], id: &str, key: u64) -> usize {
+    fn slot(&self, text: &str, id: &str, key: u64) -> usize {
         let mask = self.slots.len() - 1;
         let mut at = key as usize & mask;
         loop {
             let held = self.slots[at] as usize;
-            if entities
-                .get(held)
-                .is_none_or(|e| self.keys[held] == key && e.id == id)
-            {
+            let same = |s: &Span| {
+                let held_id = text.get(s.start as usize..s.end as usize);
+                self.keys[held] == key && held_id == Some(id)
+            };
+            if self.ids.get(held).is_none_or(same) {
                 return at;
             }
             at = (at + 1) & mask;
         }
     }
 
-    /// Works out the place and the depth of every entity a root holds, and gives their number.
-    fn order(&mut self, entities: &[EntityRow]) -> usize {
+    /// Writes the ids to `text`, works out the place and the depth of every entity a root holds,
+    /// and gives their number.
+    fn order(&mut self, text: &mut String, entities: &[EntityRow]) -> usize {
         let n = entities.len();
         self.keys.clear();
         self.keys.extend(entities.iter().map(|e| key_of(&e.id)));
+        self.ids.clear();
+        self.ids.extend(entities.iter().map(|e| put(text, &e.id)));
         self.slots.clear();
         self.slots.resize((2 * n).next_power_of_two(), NONE);
         for (i, e) in entities.iter().enumerate() {
-            let at = self.slot(entities, &e.id, self.keys[i]);
+            let at = self.slot(text, &e.id, self.keys[i]);
             // Of two entities with one id the first keeps it.
             if self.slots[at] == NONE {
                 self.slots[at] = small(i);
@@ -127,7 +134,7 @@ impl Build {
         self.parent.clear();
         for e in entities {
             let above = e.parent.as_deref();
-            let held = above.map(|p| self.slots[self.slot(entities, p, key_of(p))]);
+            let held = above.map(|p| self.slots[self.slot(text, p, key_of(p))]);
             self.parent.push(held.unwrap_or(NONE));
         }
         // Read from the last, so each entity goes before the siblings after it.
@@ -168,14 +175,14 @@ impl Build {
         entities: &[EntityRow],
         problems: &BTreeMap<&str, Severity>,
     ) {
-        let count = self.order(entities);
         let TreeIndex { nodes, steps, text } = index;
-        nodes.resize(count, BLANK);
-        steps.resize(count, (0, 0));
         // Room for every letter and its lowercase.
         let name = |e: &EntityRow| e.name.as_ref().map_or(0, String::len);
         text.clear();
         text.reserve(2 * entities.iter().map(|e| e.id.len() + name(e)).sum::<usize>());
+        let count = self.order(text, entities);
+        nodes.resize(count, BLANK);
+        steps.resize(count, (0, 0));
         let kinds = Kinds::new();
         for (i, e) in entities.iter().enumerate() {
             let (at, depth) = self.place[i];
@@ -183,7 +190,7 @@ impl Build {
                 continue;
             }
             let (kind, icon) = kind_and_icon(e, self.child[i] != NONE, &kinds);
-            let id = put(text, &e.id);
+            let id = self.ids[i];
             let name = e.name.as_deref().map(|name| (name, put(text, name)));
             let lower_id = put_lower(text, &e.id, id);
             let lower_name = name.map_or(lower_id, |(name, at)| put_lower(text, name, at));
@@ -219,13 +226,14 @@ impl Build {
 
     /// Where each buffer lies and how much it holds.
     #[cfg(test)]
-    pub(super) fn buffers(&self) -> [(usize, usize); 6] {
+    pub(super) fn buffers(&self) -> [(usize, usize); 7] {
         fn of<T>(v: &Vec<T>) -> (usize, usize) {
             (v.as_ptr() as usize, v.capacity())
         }
         [
             of(&self.slots),
             of(&self.keys),
+            of(&self.ids),
             of(&self.parent),
             of(&self.child),
             of(&self.next),
