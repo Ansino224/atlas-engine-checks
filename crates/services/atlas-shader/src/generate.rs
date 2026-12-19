@@ -97,7 +97,7 @@ fn hook_line(text: &str) -> Option<u32> {
             i += n;
         } else {
             if b[i] == b'(' && words[0] == "fn" && words[1] == HOOK {
-                let line = b[..start[0]].iter().filter(|&&c| c == b'\n').count() + 1;
+                let line = text[..start[0]].matches('\n').count() + 1;
                 return u32::try_from(line).ok();
             }
             if !b[i].is_ascii_whitespace() {
@@ -140,7 +140,8 @@ fn hook(library: &Library, ty: &MaterialType) -> Result<Origin> {
         line,
     };
     hook_line(text).map(origin).ok_or_else(|| {
-        let reason = format!("there is no function `{HOOK}`, which the template of a material type has");
+        let reason =
+            format!("there is no function `{HOOK}`, which the template of a material type has");
         contract_error("surface", &origin(1), reason)
     })
 }

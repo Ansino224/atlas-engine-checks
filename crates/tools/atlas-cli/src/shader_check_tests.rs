@@ -132,7 +132,10 @@ fn a_material_type_is_checked_with_its_surface() {
     // A parameter the type does not declare is an error of the surface, at its line.
     let broken = SURFACE.replace("params_moss", "params_snow");
     dir.write("game/shaders/rock.wgsl", &broken);
-    dir.write("game/materials/bad.material-type.atl", "//! atlas material_type 1\n{}\n");
+    dir.write(
+        "game/materials/bad.material-type.atl",
+        "//! atlas material_type 1\n{}\n",
+    );
     let outcome = run(&dir, &["shader", "check", "game"]);
     assert_eq!(outcome.code, 1, "{outcome:?}");
     let lines = errors(&outcome);

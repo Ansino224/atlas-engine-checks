@@ -22,8 +22,8 @@ pub use compose::{Composed, Library, Options};
 pub use generate::{compile_material, compose_material, has_surface};
 pub use layout::{ParamField, ParamKind, ParamLayout};
 pub use material::{
-    bad_material_reference, bad_material_value, invalid_material, MaterialType, Param,
-    TextureRole, TextureSlot, MATERIAL_BLOCK, MAX_PARAMS, MAX_TEXTURES,
+    bad_material_reference, bad_material_value, invalid_material, MaterialType, Param, TextureRole,
+    TextureSlot, MATERIAL_BLOCK, MAX_PARAMS, MAX_TEXTURES,
 };
 pub use reflect::{
     reflect, Binding, BindingKind, Block, BoundResource, EntryPoint, Member, Override,

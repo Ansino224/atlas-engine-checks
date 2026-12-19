@@ -9,7 +9,11 @@ fn old_material_type_fixtures_load() {
     let text = include_str!("fixtures/formats/material_type/v1/rock.material-type.atl");
     let ty = material_type_of("rock.material-type.atl", text).unwrap();
     assert_eq!(ty.template(), "project::rock");
-    let kinds: Vec<_> = ty.params().iter().map(|p| (p.name.as_str(), p.kind)).collect();
+    let kinds: Vec<_> = ty
+        .params()
+        .iter()
+        .map(|p| (p.name.as_str(), p.kind))
+        .collect();
     assert_eq!(
         kinds,
         [
@@ -38,5 +42,8 @@ fn old_material_fixtures_load() {
     assert_eq!(values.params[2][0], 3.0);
     assert_eq!(values.params[3][0], 0.0);
     assert_eq!(values.params[4], [1.0, 0.0, -2.5, 0.0]);
-    assert_eq!(values.textures, [Some("textures/rock.png".to_owned()), None]);
+    assert_eq!(
+        values.textures,
+        [Some("textures/rock.png".to_owned()), None]
+    );
 }

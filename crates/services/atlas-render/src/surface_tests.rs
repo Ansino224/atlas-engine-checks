@@ -24,9 +24,7 @@ fn gpu() -> Option<Gpu> {
     } else {
         Gpu::shared_headless()
     };
-    device
-        .map_err(|e| eprintln!("skipping GPU test: {e}"))
-        .ok()
+    device.map_err(|e| eprintln!("skipping GPU test: {e}")).ok()
 }
 
 fn item(mesh: usize, at: Vec3, material: usize) -> DrawItem {
@@ -111,9 +109,7 @@ fn standard_type_draws_the_v1_7_picture() {
         let mut mesh = MeshData::uv_sphere(0.7, 32);
         mesh.tangents = vec![[1.0, 0.0, 0.0, 1.0]; mesh.positions.len()];
         let sphere = r.add_mesh(&gpu, &mesh).unwrap();
-        let mut texture = |texel: [u8; 16], srgb| {
-            r.add_texture(&gpu, 2, 2, &texel, srgb).unwrap()
-        };
+        let mut texture = |texel: [u8; 16], srgb| r.add_texture(&gpu, 2, 2, &texel, srgb).unwrap();
         let checks = [
             255, 255, 255, 255, 90, 140, 200, 255, 90, 140, 200, 255, 255, 255, 255, 255,
         ];
@@ -198,7 +194,8 @@ fn paint_type_with(default: [f64; 4], range: Option<[f64; 2]>) -> MaterialType {
 
 /// A surface that shows its tint times its picture as light, with no lighting.
 const PAINT: &str = "import project::mask;\n\nfn surface(input: SurfaceInput) -> SurfaceOutput {\n    var out = surface_defaults(input);\n    out.base_color = vec3<f32>(0.0);\n    out.emissive = params_tint().rgb * sample_picture(input.uv).rgb * params_glow() * mask(input.uv);\n    return out;\n}\n";
-const MASK: &str = "fn mask(uv: vec2<f32>) -> f32 {\n    return select(0.0, 1.0, uv.x >= 0.0);\n}\n";
+const MASK: &str =
+    "fn mask(uv: vec2<f32>) -> f32 {\n    return select(0.0, 1.0, uv.x >= 0.0);\n}\n";
 
 fn modules(paint: &str) -> Vec<(String, String, String)> {
     let own = |name: &str, file: &str, text: &str| (name.into(), file.into(), text.into());
@@ -277,16 +274,24 @@ fn value_change_never_changes_the_pipeline_key() {
     assert_eq!(r.surface_count(), 1, "the standard type");
     let mut seen = Vec::new();
     let mut ids = Vec::new();
-    for (i, tint) in [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]]
-        .into_iter()
-        .enumerate()
+    for (i, tint) in [
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 1.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+    ]
+    .into_iter()
+    .enumerate()
     {
         let from = if i == 1 { &other } else { &surface };
         let id = r
             .add_surface_material(&gpu, &painted(from, tint, 0.5))
             .unwrap();
         assert_eq!(r.surface_count(), 2, "one set of pipelines for every value");
-        seen.push(centre(&picture(&gpu, &mut r, &[item(mesh, Vec3::ZERO, id)])));
+        seen.push(centre(&picture(
+            &gpu,
+            &mut r,
+            &[item(mesh, Vec3::ZERO, id)],
+        )));
         ids.push(id);
     }
     for (i, colour) in seen.iter().enumerate() {

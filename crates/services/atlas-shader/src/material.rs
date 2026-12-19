@@ -125,8 +125,9 @@ fn check_names<'a>(
 ) -> Result<()> {
     let (mut ids, mut names) = (BTreeSet::new(), BTreeSet::new());
     for (index, (id, name)) in items.enumerate() {
-        let refuse =
-            |key: &str, reason: &str| invalid_material(file, &format!("{list}[{index}].{key}"), reason);
+        let refuse = |key: &str, reason: &str| {
+            invalid_material(file, &format!("{list}[{index}].{key}"), reason)
+        };
         if id.is_empty() {
             return Err(refuse("id", "it is empty"));
         }
@@ -210,7 +211,12 @@ impl MaterialType {
             template: "atlas::standard".to_owned(),
             params: vec![
                 param("base_color", ParamKind::Vec4, one, [0.0, 1.0]),
-                param("emissive", ParamKind::Vec4, [0.0, 0.0, 0.0, 1.0], [0.0, 16.0]),
+                param(
+                    "emissive",
+                    ParamKind::Vec4,
+                    [0.0, 0.0, 0.0, 1.0],
+                    [0.0, 16.0],
+                ),
                 param("metallic", ParamKind::F32, [0.0; 4], [0.0, 1.0]),
                 param("roughness", ParamKind::F32, [0.5; 4], [0.0, 1.0]),
                 param("normal_scale", ParamKind::F32, one, [-16.0, 16.0]),
@@ -307,10 +313,7 @@ impl MaterialType {
         for index in (0..self.textures.len()).filter(|i| Some(*i) != self.base_slot()) {
             let at = self.texture_binding(index);
             all.push((at, BindingKind::Texture));
-            all.push((
-                Binding::new(at.group, at.binding + 1),
-                BindingKind::Sampler,
-            ));
+            all.push((Binding::new(at.group, at.binding + 1), BindingKind::Sampler));
         }
         all
     }

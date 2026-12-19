@@ -252,11 +252,19 @@ fn range(at: At<'_>, kind: ParamKind) -> Result<Option<[f64; 2]>> {
         ParamKind::U32 => [0.0, f64::from(u32::MAX)],
         _ => [f64::from(f32::MIN), f64::from(f32::MAX)],
     };
-    match items.iter().map(number).collect::<Option<Vec<_>>>().as_deref() {
+    match items
+        .iter()
+        .map(number)
+        .collect::<Option<Vec<_>>>()
+        .as_deref()
+    {
         Some(&[min, max]) if min <= max && holds[0] <= min && max <= holds[1] => {
             Ok(Some([min, max]))
         }
-        _ => Err(at.refuse("range", "it must be `[least, most]`, numbers the kind can hold")),
+        _ => Err(at.refuse(
+            "range",
+            "it must be `[least, most]`, numbers the kind can hold",
+        )),
     }
 }
 
@@ -289,7 +297,9 @@ fn param(at: At<'_>) -> Result<Param> {
 fn slot(at: At<'_>) -> Result<TextureSlot> {
     at.only(&SLOT_KEYS)?;
     let (id, name, role_name) = (at.named("id")?, at.named("name")?, at.named("role")?);
-    let known = TextureRole::NAMES.iter().find(|(known, _)| *known == role_name);
+    let known = TextureRole::NAMES
+        .iter()
+        .find(|(known, _)| *known == role_name);
     let Some((_, role)) = known else {
         let names = TextureRole::NAMES.map(|(known, _)| known).join(", ");
         return Err(at.refuse("role", &format!("it is one of: {names}")));

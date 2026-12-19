@@ -36,7 +36,10 @@ fn a_type_reads_its_parameters_and_slots() {
     // A colour is written as a picture editor shows it and kept as light.
     let tint = &ty.params()[0];
     assert!(tint.colour && tint.kind == ParamKind::Vec4);
-    assert_eq!((tint.default[0], tint.default[2], tint.default[3]), (1.0, 0.0, 1.0));
+    assert_eq!(
+        (tint.default[0], tint.default[2], tint.default[3]),
+        (1.0, 0.0, 1.0)
+    );
     assert!((tint.default[1] - 0.214_041).abs() < 1e-5, "{tint:?}");
     assert_eq!(ty.params()[2].default[0], -3.0);
     assert_eq!(ty.params()[5].default[..2], [1.0, -1.0]);
@@ -57,7 +60,11 @@ fn a_material_takes_its_values_and_the_defaults_of_its_type() {
         .unwrap();
     assert_eq!(values.params[1][0], 2.0);
     let tint = values.params[0];
-    assert_eq!((tint[0], tint[1], tint[3]), (0.0, 1.0, 0.25), "alpha is no light");
+    assert_eq!(
+        (tint[0], tint[1], tint[3]),
+        (0.0, 1.0, 0.25),
+        "alpha is no light"
+    );
     assert!((tint[2] - 0.214_041).abs() < 1e-5);
     assert_eq!(values.params[2][0], -3.0, "the default");
     assert_eq!(values.params[3][0], 4_294_967_295.0);
@@ -103,7 +110,11 @@ fn a_bad_material_names_its_field() {
         ("0001", "params", "params: [1]"),
         ("0001", "textures", "textures: \"a.png\""),
         ("0001", "id", "id: 4"),
-        ("0002", "textures.t_base", "textures: { t_base: \"../a.png\" }"),
+        (
+            "0002",
+            "textures.t_base",
+            "textures: { t_base: \"../a.png\" }",
+        ),
         ("0003", "textures.t_base", "textures: { t_base: 3 }"),
         ("0003", "params.p_gloss", "params: { p_gloss: 2.001 }"),
         ("0003", "params.p_gloss", "params: { p_gloss: -0.001 }"),
@@ -132,38 +143,97 @@ fn a_bad_material_names_its_field() {
         ("type", "//! atlas material 1\n{}\n"),
         ("type", "//! atlas material 1\n{ type: \"\" }\n"),
         ("the document", "//! atlas material 1\n[1]\n"),
-        ("the header", "//! atlas material 2\n{ type: \"standard\" }\n"),
+        (
+            "the header",
+            "//! atlas material 2\n{ type: \"standard\" }\n",
+        ),
         ("the header", "//! atlas scene 1\n{ type: \"standard\" }\n"),
         ("the text", "type"),
     ] {
         let error = material_of("m.material.atl", text).unwrap_err();
-        assert_eq!(refused(&error, "m.material.atl", field), "ATL-MATERIAL-0001");
+        assert_eq!(
+            refused(&error, "m.material.atl", field),
+            "ATL-MATERIAL-0001"
+        );
     }
 }
 
 #[test]
 fn a_bad_type_names_its_field() {
-    let ty = |body: &str| format!("//! atlas material_type 1\n{{ template: \"project::a\", {body} }}\n");
-    let param = |body: &str| ty(&format!("params: [ {{ id: \"p_a\", name: \"a\", {body} }} ]"));
+    let ty =
+        |body: &str| format!("//! atlas material_type 1\n{{ template: \"project::a\", {body} }}\n");
+    let param = |body: &str| {
+        ty(&format!(
+            "params: [ {{ id: \"p_a\", name: \"a\", {body} }} ]"
+        ))
+    };
     for (code, field, text) in [
-        ("0001", "template", "//! atlas material_type 1\n{}\n".to_owned()),
-        ("0002", "template", "//! atlas material_type 1\n{ template: \"shaders/a.wgsl\" }\n".to_owned()),
+        (
+            "0001",
+            "template",
+            "//! atlas material_type 1\n{}\n".to_owned(),
+        ),
+        (
+            "0002",
+            "template",
+            "//! atlas material_type 1\n{ template: \"shaders/a.wgsl\" }\n".to_owned(),
+        ),
         ("0001", "kind", ty("kind: \"post\"")),
         ("0001", "options", ty("options: []")),
         ("0001", "params", ty("params: 3")),
         ("0001", "params[0]", ty("params: [3]")),
         ("0001", "params[0].kind", param("kind: \"mat4\"")),
-        ("0001", "params[0].kind", ty("params: [ { id: \"p_a\", name: \"a\" } ]")),
-        ("0001", "params[0].name", ty("params: [ { id: \"p_a\", kind: \"f32\" } ]")),
-        ("0001", "params[0].per_instance", param("kind: \"f32\", per_instance: true")),
-        ("0001", "params[0].range", param("kind: \"f32\", range: [1, 0]")),
-        ("0001", "params[0].range", param("kind: \"f32\", range: [1]")),
-        ("0001", "params[0].range", param("kind: \"bool\", range: [0, 1]")),
-        ("0003", "params[0].default", param("kind: \"f32\", range: [1, 2], default: 3")),
+        (
+            "0001",
+            "params[0].kind",
+            ty("params: [ { id: \"p_a\", name: \"a\" } ]"),
+        ),
+        (
+            "0001",
+            "params[0].name",
+            ty("params: [ { id: \"p_a\", kind: \"f32\" } ]"),
+        ),
+        (
+            "0001",
+            "params[0].per_instance",
+            param("kind: \"f32\", per_instance: true"),
+        ),
+        (
+            "0001",
+            "params[0].range",
+            param("kind: \"f32\", range: [1, 0]"),
+        ),
+        (
+            "0001",
+            "params[0].range",
+            param("kind: \"f32\", range: [1]"),
+        ),
+        (
+            "0001",
+            "params[0].range",
+            param("kind: \"bool\", range: [0, 1]"),
+        ),
+        (
+            "0003",
+            "params[0].default",
+            param("kind: \"f32\", range: [1, 2], default: 3"),
+        ),
         // Without a default it is zero, which must be in the range too.
-        ("0003", "params[0].default", param("kind: \"f32\", range: [1, 2]")),
-        ("0001", "textures[0].role", ty("textures: [ { id: \"t_a\", name: \"a\", role: \"gloss\" } ]")),
-        ("0001", "textures[0].filter", ty("textures: [ { id: \"t_a\", name: \"a\", role: \"mask\", filter: \"nearest\" } ]")),
+        (
+            "0003",
+            "params[0].default",
+            param("kind: \"f32\", range: [1, 2]"),
+        ),
+        (
+            "0001",
+            "textures[0].role",
+            ty("textures: [ { id: \"t_a\", name: \"a\", role: \"gloss\" } ]"),
+        ),
+        (
+            "0001",
+            "textures[0].filter",
+            ty("textures: [ { id: \"t_a\", name: \"a\", role: \"mask\", filter: \"nearest\" } ]"),
+        ),
     ] {
         let error = material_type_of("a.material-type.atl", &text).unwrap_err();
         assert_eq!(
@@ -185,7 +255,8 @@ fn damaged_material_documents_never_panic() {
             read += 1;
         }
     }
-    let text = material("params: { p_gloss: 1.25, p_size: [0.5, 0.5] }, textures: { t_mask: \"a.png\" }");
+    let text =
+        material("params: { p_gloss: 1.25, p_size: [0.5, 0.5] }, textures: { t_mask: \"a.png\" }");
     let ty = ty();
     for bytes in mutations(text.as_bytes(), 10_000) {
         let damaged = String::from_utf8_lossy(&bytes);

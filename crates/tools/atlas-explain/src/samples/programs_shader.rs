@@ -13,8 +13,8 @@ use super::*;
 
 use atlas_assets::{material_of, material_type_of};
 use atlas_shader::{
-    reflect, validate_wgsl, Binding, Library, MaterialType, Options, ParamKind, ParamLayout, PassContract,
-    Reflection, Stage,
+    reflect, validate_wgsl, Binding, Library, MaterialType, Options, ParamKind, ParamLayout,
+    PassContract, Reflection, Stage,
 };
 
 pub(super) fn shader_0001() -> AtlasError {
@@ -67,8 +67,7 @@ pub(super) fn shader_0004() -> AtlasError {
 
 /// The error of a material of the engine's own type with the parameters `params`.
 fn standard_material(params: &str) -> AtlasError {
-    let text =
-        format!("//! atlas material 1\n{{ type: \"standard\", params: {{ {params} }} }}\n");
+    let text = format!("//! atlas material 1\n{{ type: \"standard\", params: {{ {params} }} }}\n");
     material_of("materials/gold.material.atl", &text)
         .and_then(|material| material.resolve(&MaterialType::standard()))
         .err()

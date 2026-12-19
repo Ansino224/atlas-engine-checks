@@ -7,9 +7,7 @@ use std::sync::{Arc, OnceLock};
 use atlas_core::{err, Result};
 use atlas_math::fnv1a64;
 use atlas_rhi::BindingKind as Bound;
-use atlas_shader::{
-    compile_material, Binding, BindingKind, MaterialType, PassContract, Stage,
-};
+use atlas_shader::{compile_material, Binding, BindingKind, MaterialType, PassContract, Stage};
 
 use crate::errors::INVALID_MATERIAL;
 use crate::pbr::{lit_bindings, PBR};

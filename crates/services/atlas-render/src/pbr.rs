@@ -168,7 +168,10 @@ impl Materials {
         drop(entry);
         // Only the table still holds the pipelines of a type without materials.
         if key != self.standard.key()
-            && self.kinds.get(&key).is_some_and(|k| Arc::strong_count(k) == 1)
+            && self
+                .kinds
+                .get(&key)
+                .is_some_and(|k| Arc::strong_count(k) == 1)
         {
             self.kinds.remove(&key);
         }
