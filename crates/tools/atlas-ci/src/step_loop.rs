@@ -138,6 +138,17 @@ pub fn run_steps(
             &format!("atlas-ci run: {} steps failed", failures.len()),
         );
     }
+    for record in &records {
+        for test in &record.failed_tests {
+            let class = record
+                .retried
+                .iter()
+                .find(|r| *test == r.test || test.ends_with(&format!("::{}", r.test)))
+                .map(|r| format!(" ({})", class_word(r.class)))
+                .unwrap_or_default();
+            say(err, &format!("failed test: {test}{class}"));
+        }
+    }
     let passed = failures.is_empty();
     if passed {
         say(out, "CI passed");

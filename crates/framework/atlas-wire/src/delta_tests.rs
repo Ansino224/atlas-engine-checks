@@ -1,11 +1,11 @@
 //! Tests of schema hashing and deltas between snapshots.
 
-use atlas_ecs::{Entity, SimLod, World};
-use atlas_reflect::{reflect, TypeRegistry};
+use atlas_ecs::{AllocatorState, Entity, SimLod, World};
+use atlas_reflect::{reflect, TypeRegistry, Value};
 use atlas_replay::hash_world;
 use proptest::prelude::*;
 
-use crate::{schema_hash, Delta, Snapshot};
+use crate::{encode_with, schema_hash, Delta, EntityChange, EntitySnapshot, Limits, Snapshot};
 
 #[derive(Debug, Default, PartialEq, Clone)]
 struct Pos {
@@ -293,4 +293,162 @@ fn the_schema_hash_of_an_enum_follows_its_variants() {
     }
     // The registry hash of structs is unchanged (pinned before enums were hashed).
     assert_eq!(schema_hash(&registry()), 0x7ccf_028b_3569_ccf5);
+}
+
+// TG-4: `Delta::encode` writes the bytes straight from the delta; they must equal the bytes of
+// the value tree (`to_value`, then the codec), errors included.
+
+fn any_value() -> impl Strategy<Value = Value> {
+    let leaf = prop_oneof![
+        Just(Value::Null),
+        any::<bool>().prop_map(Value::Bool),
+        any::<i64>().prop_map(Value::Int),
+        any::<u64>().prop_map(Value::UInt),
+        any::<f64>().prop_map(Value::Float),
+        Just(Value::Float(f64::NAN)),
+        "[a-z]{0,6}".prop_map(Value::Str),
+    ];
+    leaf.prop_recursive(4, 24, 4, |inner| {
+        prop_oneof![
+            proptest::collection::vec(inner.clone(), 0..4).prop_map(Value::List),
+            proptest::collection::vec(("[a-z]{0,4}", inner), 0..4).prop_map(Value::Struct),
+        ]
+    })
+}
+
+fn names() -> impl Strategy<Value = Vec<String>> {
+    proptest::collection::vec("[A-Z][a-z]{0,5}", 0..3)
+}
+
+fn components() -> impl Strategy<Value = Vec<(String, Value)>> {
+    proptest::collection::vec(("[A-Z][a-z]{0,5}", any_value()), 0..3)
+}
+
+fn any_entity() -> impl Strategy<Value = EntitySnapshot> {
+    (
+        any::<u32>(),
+        any::<u32>(),
+        0..SimLod::COUNT,
+        components(),
+        names(),
+    )
+        .prop_map(
+            |(index, generation, lod, components, disabled)| EntitySnapshot {
+                index,
+                generation,
+                lod: SimLod::ALL[lod],
+                components,
+                disabled,
+            },
+        )
+}
+
+fn any_change() -> impl Strategy<Value = EntityChange> {
+    (
+        any::<u32>(),
+        any::<u32>(),
+        proptest::option::of(0..SimLod::COUNT),
+        components(),
+        names(),
+        proptest::option::of(names()),
+    )
+        .prop_map(
+            |(index, generation, lod, set, removed, disabled)| EntityChange {
+                index,
+                generation,
+                lod: lod.map(|l| SimLod::ALL[l]),
+                set,
+                removed,
+                disabled,
+            },
+        )
+}
+
+fn any_delta() -> impl Strategy<Value = Delta> {
+    let allocator = (
+        proptest::collection::vec(any::<u32>(), 0..5),
+        proptest::collection::vec(any::<bool>(), 0..5),
+        proptest::collection::vec(any::<u32>(), 0..5),
+    )
+        .prop_map(|(generations, alive, free)| AllocatorState {
+            generations,
+            alive,
+            free,
+        });
+    (
+        (any::<u64>(), any::<u64>(), any::<u64>()),
+        proptest::option::of(allocator),
+        proptest::collection::vec((any::<u32>(), any::<u32>()), 0..4),
+        proptest::collection::vec(any_entity(), 0..3),
+        proptest::collection::vec(any_change(), 0..4),
+    )
+        .prop_map(
+            |((schema, base_tick, tick), allocator, removed, added, changed)| Delta {
+                schema,
+                base_tick,
+                tick,
+                allocator,
+                removed,
+                added,
+                changed,
+            },
+        )
+}
+
+/// The bytes or the error text, so two results compare whole.
+fn outcome(r: atlas_core::Result<Vec<u8>>) -> std::result::Result<Vec<u8>, String> {
+    r.map_err(|e| e.to_string())
+}
+
+proptest! {
+    #[test]
+    fn direct_delta_bytes_equal_the_value_tree_bytes(delta in any_delta()) {
+        let limits = Limits::default();
+        let tree = outcome(encode_with(&delta.to_value(), &limits));
+        prop_assert!(tree.is_ok(), "the default limits take any generated delta");
+        prop_assert_eq!(outcome(delta.encode_with(&limits)), tree.clone());
+        prop_assert_eq!(outcome(delta.encode()), tree);
+    }
+
+    #[test]
+    fn direct_delta_respects_the_limits(
+        delta in any_delta(),
+        max_depth in 0_usize..9,
+        max_bytes in 0_usize..400,
+    ) {
+        let limits = Limits { max_depth, max_bytes, ..Limits::default() };
+        prop_assert_eq!(
+            outcome(delta.encode_with(&limits)),
+            outcome(encode_with(&delta.to_value(), &limits))
+        );
+    }
+
+    #[test]
+    fn delta_round_trip_through_direct_bytes(delta in any_delta()) {
+        let bytes = delta.encode_with(&Limits::default()).unwrap();
+        let back = Delta::decode(&bytes).unwrap();
+        // `NaN` is not equal to itself, so the round trip compares canonical bytes.
+        prop_assert_eq!(back.encode().unwrap(), bytes);
+        prop_assert_eq!(back.added.len(), delta.added.len());
+        prop_assert_eq!(back.changed.len(), delta.changed.len());
+    }
+}
+
+#[test]
+fn a_delta_between_worlds_has_equal_direct_and_tree_bytes() {
+    let reg = registry();
+    let (mut w, ids) = world_with(40);
+    let base = Snapshot::capture(&w, &reg);
+    w.get_mut::<Pos>(ids[3]).unwrap().x = f64::NAN;
+    w.despawn(ids[7]);
+    w.spawn((Extra { flag: true },)).unwrap();
+    w.set_lod(ids[9], SimLod::Dormant);
+    w.advance_tick();
+    let now = Snapshot::capture(&w, &reg);
+    let delta = Delta::between(&base, &now).unwrap();
+    assert!(delta.allocator.is_some() && !delta.changed.is_empty());
+    assert_eq!(
+        delta.encode().unwrap(),
+        encode_with(&delta.to_value(), &Limits::default()).unwrap()
+    );
 }

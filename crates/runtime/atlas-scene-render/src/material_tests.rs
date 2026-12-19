@@ -101,11 +101,15 @@ fn materials_of_one_type_share_its_surface_and_the_standard_one_needs_no_file() 
         b"//! atlas material 1\n{ type: \"standard\", params: { roughness: 0.25 } }\n",
     );
     let (mut loader, mut library) = loader(dir.path());
-    let names = [PATH, "other.atl", "plain.atl"]
-        .map(|path| loader.material(&mut library, path).unwrap());
+    let names =
+        [PATH, "other.atl", "plain.atl"].map(|path| loader.material(&mut library, path).unwrap());
     let [one, two, plain] = names.map(|name| library.surface(&name).unwrap().clone());
     assert!(Arc::ptr_eq(&one.surface, &two.surface));
-    assert_eq!(two.params, [[1.0, 1.0, 1.0, 0.0]], "the default of the type");
+    assert_eq!(
+        two.params,
+        [[1.0, 1.0, 1.0, 0.0]],
+        "the default of the type"
+    );
     assert_eq!(two.textures, [None, None]);
     assert!(Arc::ptr_eq(
         &plain.surface,
@@ -132,7 +136,7 @@ fn a_material_replaces_the_look_of_a_model_and_the_mesh_goes_over_it() {
     assert_eq!((dressed.color.map(f32::to_bits), dressed.texture), {
         ([1.0_f32; 4].map(f32::to_bits), None)
     });
-    let red = Value::List(vec![Value::F64(1.0), Value::F64(0.0), Value::F64(0.0)]);
+    let red = Value::List(vec![Value::Float(1.0), Value::Float(0.0), Value::Float(0.0)]);
     let over = items(&[
         material,
         ("color", red),
@@ -197,7 +201,10 @@ fn what_a_material_names_and_is_not_there_is_atl_material_0002() {
         assert!(error.starts_with("ATL-MATERIAL-0002"), "{error}");
         assert!(error.contains(PATH) && error.contains(field), "{error}");
     }
-    assert!(library.texture_names().next().is_none(), "nothing half made");
+    assert!(
+        library.texture_names().next().is_none(),
+        "nothing half made"
+    );
 }
 
 #[test]

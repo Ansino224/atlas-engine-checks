@@ -11,7 +11,7 @@ use std::io::Write;
 use crate::console::say;
 use crate::exec::{built_program, Cmd};
 use crate::mutants_diff;
-use crate::plan::{Action, Ctx, Plan, Rule, Step};
+use crate::plan::{Action, Ctx, Plan, Rule, Scope, Step};
 use crate::preflight;
 use crate::registry;
 use crate::release_size;
@@ -35,6 +35,9 @@ const FEATURE_RUNS: [(&str, &str); 3] = [
     ("atlas-sim", "atlas-sim/profile"),
     ("atlas-platform", "atlas-platform/gamepad"),
 ];
+
+/// The packages of [`FEATURE_RUNS`], whose change runs them.
+const FEATURE_TIED: &[&str] = &["atlas-profile", "atlas-sim", "atlas-platform"]; // fixed: in its order
 
 /// The profile for release builds in T2: optimised like release, without fat LTO and with the
 /// default number of code-generation units, so the build takes a fraction of the time. T3 keeps
@@ -176,16 +179,92 @@ fn clippy_f32(plan: &Plan) -> Vec<Cmd> {
 fn test_build_f64(plan: &Plan) -> Vec<Cmd> {
     let mut cmd = registry::explain_build(&plan.scope);
     cmd.label = "test build (f64)".to_string();
-    vec![cmd]
+    vec![cmd.with_args(&workspace_features(plan))]
+}
+
+/// `--features` with those of [`Plan::features`] that belong to a package of the scope. A handoff
+/// tests a crate without the dependants that turn its features on.
+fn workspace_features(plan: &Plan) -> Vec<String> {
+    let Scope::Packages(names) = &plan.scope else {
+        return Vec::new();
+    };
+    let on: Vec<&str> = plan
+        .features
+        .iter()
+        .filter(|f| {
+            f.split_once('/')
+                .is_some_and(|(package, _)| names.iter().any(|n| n == package))
+        })
+        .map(String::as_str)
+        .collect();
+    if on.is_empty() {
+        return Vec::new();
+    }
+    strings(&["--features", &on.join(",")])
+}
+
+/// The step that tests the crates `--first` names. Like every test run of the table it passes
+/// `--no-fail-fast`, so one red run shows the faults of every program.
+pub const FIRST_STEP: &str = "tests (first)"; // fixed: the step name the docs cite
+
+/// The library tests of the crates `run --first` names, which `atlas-ci train` gives the crates
+/// two branches of its batch changed: they break together more than any other (2026-12-19, two
+/// reds in `atlas-runtime` after 28 minutes). It reuses the test build of the workspace, with its
+/// features; the watcher leaves the programs of the other packages alone.
+fn first_tests(plan: &Plan) -> Vec<Cmd> {
+    if plan.first.is_empty() {
+        return Vec::new();
+    }
+    vec![
+        Cmd::cargo(FIRST_STEP, &["test", "--locked", "--no-fail-fast"])
+            .with_args(&Scope::Full.package_args())
+            .with_args(&strings(&["--lib"]))
+            .with_env(crate::watch::ONLY_VAR, &plan.first.join(",")),
+    ]
 }
 
 fn tests_f64(plan: &Plan) -> Vec<Cmd> {
-    vec![Cmd::cargo("tests (f64)", &["test", "--locked"]).with_args(&plan.scope.package_args())]
+    vec![
+        Cmd::cargo("tests (f64)", &["test", "--locked", "--no-fail-fast"])
+            .with_args(&plan.scope.package_args())
+            .with_args(&workspace_features(plan)),
+    ]
+}
+
+/// The name of the step of the nested native builds.
+pub const NATIVE_STEP: &str = "native project build"; // fixed: the step name the docs cite
+
+/// The crates whose own change runs [`NATIVE_STEP`] at T1: the command line that builds a native
+/// project and the project crate that writes its template.
+const NATIVE_TIED: &[&str] = &["atlas-cli", "atlas-project"]; // fixed: where the two tests live and what they build
+
+/// The shortest time limit of the nested builds: they print nothing while cargo compiles, 1 256 s
+/// on a loaded machine.
+const NATIVE_FLOOR_MINUTES: &str = "60"; // fixed: about three times the slowest seen
+
+/// The two ignored tests of `atlas-cli` that run a whole cargo build of a native project (debug
+/// run, release export). They were 5 to 96 percent of `tests (f64)` in every T1 whose change
+/// reached the runtime (WF-15, 2026-12-19). The scope is the one of the tests step: `-p atlas-cli`
+/// alone would compile the workspace again with other features. `atlas-cli` checks that both names
+/// exist (`the_nested_builds_are_ignored_under_the_names_their_ci_step_asks_for`).
+fn native_build(plan: &Plan) -> Vec<Cmd> {
+    vec![Cmd::cargo(NATIVE_STEP, &["test", "--locked", "--no-fail-fast"])
+        .with_args(&plan.scope.package_args())
+        .with_args(&strings(&[
+            "--lib",
+            "--",
+            "--ignored",
+            "native_tests::native_project_builds_and_moves_an_entity",
+            "export_tests::export_of_a_native_project_says_compiler_needed_and_builds_its_binary",
+        ]))
+        .with_env(crate::watch::FLOOR_VAR, NATIVE_FLOOR_MINUTES)]
 }
 
 fn tests_f32(plan: &Plan) -> Vec<Cmd> {
     let mut cmds: Vec<Cmd> = f32_args(plan)
-        .map(|args| Cmd::cargo("tests (f32)", &["test", "--locked"]).with_args(&args))
+        .map(|args| {
+            Cmd::cargo("tests (f32)", &["test", "--locked", "--no-fail-fast"]).with_args(&args)
+        })
         .into_iter()
         .collect();
     cmds.extend(
@@ -196,9 +275,10 @@ fn tests_f32(plan: &Plan) -> Vec<Cmd> {
     cmds
 }
 
-/// Profiling and gamepad together: one clippy and one test invocation over the packages of the
-/// scope that have a feature run (at T1 only the affected ones). T3 also runs each feature alone.
-fn feature_runs(plan: &Plan) -> Vec<Cmd> {
+/// Profiling and gamepad together: the packages of the scope that have a feature run (at T1 only
+/// the affected ones) and their features, one clippy and one test invocation. T3 also runs each
+/// feature alone.
+fn feature_args(plan: &Plan) -> (Vec<String>, String) {
     let names: Vec<&str> = FEATURE_RUNS.iter().map(|(p, _)| *p).collect();
     let chosen = plan.scope.restrict(&names);
     let mut packages = Vec::new();
@@ -209,22 +289,33 @@ fn feature_runs(plan: &Plan) -> Vec<Cmd> {
             features.push(feature);
         }
     }
-    let joined = features.join(",");
+    (packages, features.join(","))
+}
+
+fn feature_clippy(plan: &Plan) -> Vec<Cmd> {
+    let (packages, features) = feature_args(plan);
     vec![
         Cmd::cargo("clippy with the features", &["clippy", "--locked"])
             .with_args(&packages)
             .with_args(&strings(&[
                 "--all-targets",
                 "--features",
-                &joined,
+                &features,
                 "--",
                 "-D",
                 "warnings",
             ])),
-        Cmd::cargo("tests with the features", &["test", "--locked"])
-            .with_args(&packages)
-            .with_args(&strings(&["--features", &joined])),
     ]
+}
+
+fn feature_runs(plan: &Plan) -> Vec<Cmd> {
+    let (packages, features) = feature_args(plan);
+    vec![Cmd::cargo(
+        "tests with the features",
+        &["test", "--locked", "--no-fail-fast"],
+    )
+    .with_args(&packages)
+    .with_args(&strings(&["--features", &features]))]
 }
 
 /// The same feature runs one at a time, as before they were merged (T3).
@@ -248,7 +339,15 @@ fn feature_runs_alone(_plan: &Plan) -> Vec<Cmd> {
         ));
         commands.push(Cmd::cargo(
             &format!("{package} tests with {feature}"),
-            &["test", "--locked", "-p", package, "--features", feature],
+            &[
+                "test",
+                "--locked",
+                "--no-fail-fast",
+                "-p",
+                package,
+                "--features",
+                feature,
+            ],
         ));
     }
     commands
@@ -259,7 +358,15 @@ fn feature_runs_alone(_plan: &Plan) -> Vec<Cmd> {
 fn render_software(_plan: &Plan) -> Vec<Cmd> {
     vec![Cmd::cargo(
         "render tests on the software adapter",
-        &["test", "--locked", "-p", "atlas-render", "-p", "atlas-rhi"],
+        &[
+            "test",
+            "--locked",
+            "--no-fail-fast",
+            "-p",
+            "atlas-render",
+            "-p",
+            "atlas-rhi",
+        ],
     )
     .with_env("ATLAS_TEST_GPU", "software")]
 }
@@ -271,6 +378,7 @@ fn tier_determinism(plan: &Plan) -> Vec<Cmd> {
         &[
             "test",
             "--locked",
+            "--no-fail-fast",
             "-p",
             "atlas-math",
             "--test",
@@ -456,23 +564,25 @@ fn window_clippy(_plan: &Plan) -> Vec<Cmd> {
 /// reload (`*_off_tests`) run here only; and nothing else turns on the example's `window`
 /// (ci-speed-3, audit G6).
 fn window_tests(_plan: &Plan) -> Vec<Cmd> {
-    vec![
-        Cmd::cargo("tests (window feature)", &["test", "--locked"]).with_args(&strings(&[
-            "-p",
-            "atlas-runtime",
-            "-p",
-            "example-scene-load",
-            "--features",
-            "atlas-runtime/window,example-scene-load/window",
-        ])),
-    ]
+    vec![Cmd::cargo(
+        "tests (window feature)",
+        &["test", "--locked", "--no-fail-fast"],
+    )
+    .with_args(&strings(&[
+        "-p",
+        "atlas-runtime",
+        "-p",
+        "example-scene-load",
+        "--features",
+        "atlas-runtime/window,example-scene-load/window",
+    ]))]
 }
 
 /// The generic runtime must keep building without its default features, so the ECS extraction
 /// (`ecs-extract`) never creeps back into it (audit A1, L-runtime-08).
 const RUNTIME_STEP: &[&str] = &["atlas-runtime"]; // fixed: the crate whose bare build is guarded
 
-fn runtime_bare(_plan: &Plan) -> Vec<Cmd> {
+fn runtime_clippy(_plan: &Plan) -> Vec<Cmd> {
     vec![
         Cmd::cargo(
             "clippy (runtime, no default features)",
@@ -524,11 +634,17 @@ fn runtime_bare(_plan: &Plan) -> Vec<Cmd> {
                 "warnings",
             ],
         ),
+    ]
+}
+
+fn runtime_tests(_plan: &Plan) -> Vec<Cmd> {
+    vec![
         Cmd::cargo(
             "tests (runtime, no default features)",
             &[
                 "test",
                 "--locked",
+                "--no-fail-fast",
                 "-p",
                 "atlas-runtime",
                 "--no-default-features",
@@ -623,6 +739,34 @@ fn doc(plan: &Plan) -> Vec<Cmd> {
     ]
 }
 
+/// The start of the name of every step that only lints.
+const LINT_STEP: &str = "clippy ("; // fixed: the naming of the clippy steps
+
+/// True for a step that only runs clippy.
+pub fn is_lint(step: &Step) -> bool {
+    step.name.starts_with(LINT_STEP)
+}
+
+/// True for a step of the train's dry check (`run --dry-check`, WF-16): the T0 checks and every
+/// clippy leg, about a minute warm. `clippy (f64)` checks all targets of the whole workspace, so a
+/// merge that does not compile fails there.
+pub fn in_dry_check(step: &Step) -> bool {
+    step.tier == Tier::T0 || is_lint(step)
+}
+
+/// The steps of a handoff beside the T0 checks and the clippy legs.
+const HANDOFF_STEPS: [&str; 3] = [
+    "test build (f64)",
+    "tests (f64)",
+    crate::script_tests::SCRIPT_TESTS_STEP,
+]; // fixed: WF-18, the tests of the change itself
+
+/// True for a step of a handoff (`run --handoff`): what the dry check runs, and the tests of the
+/// changed packages and scripts.
+pub fn in_handoff(step: &Step) -> bool {
+    in_dry_check(step) || HANDOFF_STEPS.contains(&step.name)
+}
+
 /// Every step, in the order they run.
 pub const STEPS: &[Step] = &[
     Step {
@@ -676,11 +820,36 @@ pub const STEPS: &[Step] = &[
     // 2026-11-29: `tests (f64)` runs those same tests whenever the step ran (it was tied to
     // `atlas-ci`, so `atlas-ci` was in the test scope too), and the separate `-p atlas-ci` build
     // cost up to 38 s of a T2 (build-speed).
+    //
+    // Every clippy leg runs before the first build of a test (WF-16, 2026-12-19): they cost about
+    // a minute warm, and a lint that only the last legs saw cost a whole T2.
     build("clippy (f64)", Tier::T1, Rule::Scoped, clippy_f64),
+    build("clippy (f32)", Tier::T1, Rule::Tied(F32_TIED), clippy_f32),
+    build(
+        "clippy (profiling, controllers)",
+        Tier::T1,
+        Rule::Tied(FEATURE_TIED),
+        feature_clippy,
+    ),
+    // T1 when the runtime is affected: these legs caught what agents' T1 runs missed (2026-11-29).
+    build(
+        "clippy (runtime without default features)",
+        Tier::T1,
+        Rule::Affected(RUNTIME_STEP),
+        runtime_clippy,
+    ),
+    build(
+        "clippy (window feature)",
+        Tier::T2,
+        Rule::Affected(WINDOW_CRATES),
+        window_clippy,
+    ),
     // The test build has its own step since 2026-12-01 (registry-step): inside `error registry` a
     // T2 that recompiled 27 crates booked 104 s of the tests' compile under that step. Clippy
     // goes first because it fails in seconds.
     build("test build (f64)", Tier::T1, Rule::Scoped, test_build_f64),
+    // Left out of every run without `--first`.
+    build(FIRST_STEP, Tier::T1, Rule::Scoped, first_tests),
     Step {
         name: "error registry",
         tier: Tier::T1,
@@ -693,7 +862,14 @@ pub const STEPS: &[Step] = &[
         rule: Rule::Tied(&["atlas-explain"]),
         action: Action::Custom(registry::check_settings_reference),
     },
-    build("clippy (f32)", Tier::T1, Rule::Tied(F32_TIED), clippy_f32),
+    // Before the tests: the Studio's Gate A test builds the same native project and then finds it
+    // built (one target folder, `target/native-template-test`).
+    build(
+        NATIVE_STEP,
+        Tier::T1,
+        Rule::Changed(NATIVE_TIED),
+        native_build,
+    ),
     build("tests (f64)", Tier::T1, Rule::Scoped, tests_f64),
     build(
         "tests (f32)",
@@ -704,7 +880,7 @@ pub const STEPS: &[Step] = &[
     build(
         "feature runs (profiling, controllers)",
         Tier::T1,
-        Rule::Tied(&["atlas-profile", "atlas-sim", "atlas-platform"]),
+        Rule::Tied(FEATURE_TIED),
         feature_runs,
     ),
     build(
@@ -719,12 +895,11 @@ pub const STEPS: &[Step] = &[
         Rule::Tied(&["atlas-math"]),
         tier_determinism,
     ),
-    // T1 when the runtime is affected: these legs caught what agents' T1 runs missed (2026-11-29).
     build(
         "runtime without default features",
         Tier::T1,
         Rule::Affected(RUNTIME_STEP),
-        runtime_bare,
+        runtime_tests,
     ),
     // Every scripts/test_*.py the T0 step does not run (audit F-013); a scripts change selects
     // the whole workspace, so `atlas-ci` is affected then too.
@@ -745,21 +920,13 @@ pub const STEPS: &[Step] = &[
         "shader check (atlas shader check)",
         Tier::T2,
         Rule::Tied(&["atlas-cli", "atlas-render", "atlas-shader", "atlas-ui-host"]),
-        |ctx, out| {
-            atlas_ci_checks::shaders::step(ctx.repo, &ctx.plan.target_dir, CI_PROFILE, out)
-        },
+        |ctx, out| atlas_ci_checks::shaders::step(ctx.repo, &ctx.plan.target_dir, CI_PROFILE, out),
     ),
     custom(
         "windowed examples (GPU validation clean)",
         Tier::T2,
         Rule::Always,
         windowed_step,
-    ),
-    build(
-        "clippy (window feature)",
-        Tier::T2,
-        Rule::Affected(WINDOW_CRATES),
-        window_clippy,
     ),
     build(
         "tests (window feature)",
