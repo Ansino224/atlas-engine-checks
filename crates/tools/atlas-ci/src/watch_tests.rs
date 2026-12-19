@@ -9,8 +9,8 @@ use crate::exec::{Cmd, Runner};
 use crate::retry::run_classified;
 use crate::test_support::Fixture;
 use crate::watch::{
-    FLOOR, KEPT, Times, Watch, cannot_start, cargo_args, crash_name, crash_note, find_debugger,
-    finished, hosted_proof, keep_newest, limit, over, unfinished,
+    cannot_start, cargo_args, crash_name, crash_note, find_debugger, finished, hosted_proof,
+    keep_newest, limit, over, unfinished, Times, Watch, FLOOR, KEPT,
 };
 
 /// Not a check: the program the tests below start. It ends with the code Windows gives a process
