@@ -1,0 +1,153 @@
+//! Joints and motors on Rapier's generic joint.
+
+use atlas_core::{err, Result};
+use atlas_math::{Real, Vec3};
+
+use super::convert::{vector, JointHandle};
+use super::rp;
+use crate::errors::{INVALID_VALUE, UNKNOWN_JOINT};
+use crate::{JointId, JointKind, Motor};
+use rp::dynamics::{
+    FixedJointBuilder, GenericJoint, JointAxesMask, JointAxis, PrismaticJointBuilder,
+    RevoluteJointBuilder, SphericalJointBuilder,
+};
+use rp::pipeline::PhysicsWorld;
+
+fn check_motor(motor: &Motor) -> Result<()> {
+    let finite = motor.target_position.is_finite() && motor.target_velocity.is_finite();
+    let gains = [motor.stiffness, motor.damping, motor.max_force];
+    if finite && gains.iter().all(|g| g.is_finite() && *g >= 0.0) {
+        Ok(())
+    } else {
+        Err(err!(INVALID_VALUE, what = "joint motor"))
+    }
+}
+
+fn unit_axis(axis: Vec3) -> Result<Vec3> {
+    if axis.is_finite() && axis.length_squared() > 0.0 {
+        Ok(axis.normalize())
+    } else {
+        Err(err!(INVALID_VALUE, what = "joint axis"))
+    }
+}
+
+fn check_limits(limits: Option<[Real; 2]>) -> Result<()> {
+    match limits {
+        Some([low, high]) if !(low.is_finite() && high.is_finite() && low <= high) => {
+            Err(err!(INVALID_VALUE, what = "joint limits"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Puts a motor on the free axis of a joint.
+fn put_motor(joint: &mut GenericJoint, axis: JointAxis, motor: &Motor) {
+    joint.set_motor(
+        axis,
+        motor.target_position,
+        motor.target_velocity,
+        motor.stiffness,
+        motor.damping,
+    );
+    joint.set_motor_max_force(axis, motor.max_force);
+}
+
+/// Rapier's joint for an Atlas joint kind, with anchors in the frames of the two bodies.
+pub(super) fn generic(kind: &JointKind, anchor_a: Vec3, anchor_b: Vec3) -> Result<GenericJoint> {
+    if !anchor_a.is_finite() || !anchor_b.is_finite() {
+        return Err(err!(INVALID_VALUE, what = "joint anchor"));
+    }
+    let (a, b) = (vector(anchor_a), vector(anchor_b));
+    Ok(match kind {
+        JointKind::Fixed => FixedJointBuilder::new()
+            .local_anchor1(a)
+            .local_anchor2(b)
+            .build()
+            .into(),
+        JointKind::Spherical => SphericalJointBuilder::new()
+            .local_anchor1(a)
+            .local_anchor2(b)
+            .build()
+            .into(),
+        JointKind::Revolute {
+            axis,
+            limits,
+            motor,
+        } => {
+            check_limits(*limits)?;
+            let mut builder = RevoluteJointBuilder::new(vector(unit_axis(*axis)?))
+                .local_anchor1(a)
+                .local_anchor2(b);
+            if let Some(range) = limits {
+                builder = builder.limits(*range);
+            }
+            let mut joint: GenericJoint = builder.build().into();
+            if let Some(motor) = motor {
+                check_motor(motor)?;
+                put_motor(&mut joint, JointAxis::AngX, motor);
+            }
+            joint
+        }
+        JointKind::Prismatic {
+            axis,
+            limits,
+            motor,
+        } => {
+            check_limits(*limits)?;
+            let mut builder = PrismaticJointBuilder::new(vector(unit_axis(*axis)?))
+                .local_anchor1(a)
+                .local_anchor2(b);
+            if let Some(range) = limits {
+                builder = builder.limits(*range);
+            }
+            let mut joint: GenericJoint = builder.build().into();
+            if let Some(motor) = motor {
+                check_motor(motor)?;
+                put_motor(&mut joint, JointAxis::LinX, motor);
+            }
+            joint
+        }
+    })
+}
+
+/// The one free axis a motor can drive: the angle of a revolute joint or the distance of a
+/// prismatic one.
+fn motor_axis(joint: &GenericJoint) -> Result<JointAxis> {
+    let locked = joint.locked_axes;
+    if locked == JointAxesMask::LOCKED_REVOLUTE_AXES {
+        Ok(JointAxis::AngX)
+    } else if locked == JointAxesMask::LOCKED_PRISMATIC_AXES {
+        Ok(JointAxis::LinX)
+    } else {
+        Err(err!(
+            INVALID_VALUE,
+            what = "a motor on a joint without one free axis"
+        ))
+    }
+}
+
+/// Replaces the motor of a joint and wakes its bodies.
+pub(super) fn set_motor(world: &mut PhysicsWorld, id: JointId, motor: &Motor) -> Result<()> {
+    check_motor(motor)?;
+    let unknown = || err!(UNKNOWN_JOINT, id = id.raw());
+    match super::convert::joint_handle(id) {
+        JointHandle::Impulse(handle) => {
+            let joint = world
+                .impulse_joints
+                .get_mut(handle, true)
+                .ok_or_else(unknown)?;
+            let axis = motor_axis(&joint.data)?;
+            put_motor(&mut joint.data, axis, motor);
+        }
+        JointHandle::Multibody(handle) => {
+            let (multibody, link_id) =
+                world.multibody_joints.get_mut(handle).ok_or_else(unknown)?;
+            let link = multibody.link_mut(link_id).ok_or_else(unknown)?;
+            let axis = motor_axis(&link.joint.data)?;
+            put_motor(&mut link.joint.data, axis, motor);
+            let body = link.rigid_body_handle();
+            world.wake_up(body, true);
+        }
+    }
+    Ok(())
+}
