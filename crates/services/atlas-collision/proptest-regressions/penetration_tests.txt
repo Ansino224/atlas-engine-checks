@@ -1,0 +1,11 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 0573f93c46481829b43142b79272aa45f686b7a83e6532d524fe1f46d6b1199b # shrinks to px = 0.0, py = -2.8056858541008527, ox = 0.0, oy = 0.0, dx = 0.0, dy = -0.11142876670838779, half = 0.2, ball = false, max_t = 24.37542035627717
+cc faec553fd8d0e9ca119e8b9dc099de17587b93957284ef997988b09844d00b75 # shrinks to px = 0.0, py = 0.0, ox = 8.47387859348578, oy = 0.0, dx = -0.6336955161446645, dy = 0.0, half = 0.2, ball = false, max_t = 0.5
+cc 4b3b42cde79fdf1cf369ac03a5455ca2bd06d08b45871ae93dd13b1cd79b33c2 # shrinks to px = 4.474119339588254, py = 1.4951130044532102, ox = 0.0, oy = -1.0434399455186338, dx = -0.9625933800320652, dy = -0.7006755155082328, half = 1.0736273964456222, ball = true, max_t = 0.5
+cc 71f0fa3fce3bf7662bcfd53785276c7515f8472a5b39c89e1a612dc6f6d61181 # shrinks to px = 4.156799221589732, py = 0.0, ox = -9.78932199143445, oy = -8.765498292763224, dx = 0.1616673945586605, dy = 0.12084448461195672, half = 2.119784413973346, ball = true, max_t = 0.5
+cc 49548c85c7b541860b806a7063d58efeb7a7a4308cbdd6e6eacf616f87cece4d # shrinks to px = -4.695617067676601, py = 1.2515261910753652, ox = -4.477895696668049, oy = 0.0, dx = 0.0, dy = 0.0, half = 1.4628583833039637, ball = true, max_t = 0.5
