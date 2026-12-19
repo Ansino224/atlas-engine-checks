@@ -7,11 +7,13 @@ use atlas_core::{AtlasError, Result};
 
 use atlas_ecs::{Entity, World};
 
-use crate::{Describe, Persistence, Reflect, TypeInfo};
+use crate::{Describe, Persistence, Reflect, TypeInfo, WordDigest};
 
 /// Functions to treat a type as a `World` component without knowing it at compile time.
 pub(crate) struct ComponentAccess {
     pub row: for<'a> fn(&'a dyn std::any::Any, usize) -> Option<&'a dyn Reflect>,
+    /// Appends the [`WordDigest`] of every row of the column, started from the seed.
+    pub digests: fn(&dyn std::any::Any, u64, &mut Vec<u64>),
     pub get: fn(&World, Entity) -> Option<&dyn Reflect>,
     pub get_mut: fn(&mut World, Entity) -> Option<&mut dyn Reflect>,
     pub insert_default: fn(&mut World, Entity) -> bool,
@@ -97,6 +99,15 @@ impl TypeRegistry {
                         .downcast_ref::<Vec<T>>()?
                         .get(row)
                         .map(|c| c as &dyn Reflect)
+                },
+                digests: |column, seed, out| {
+                    if let Some(rows) = column.downcast_ref::<Vec<T>>() {
+                        out.extend(rows.iter().map(|row| {
+                            let mut digest = WordDigest::new(seed);
+                            row.visit(&mut digest);
+                            digest.finish()
+                        }));
+                    }
                 },
                 get: |world, entity| world.get::<T>(entity).map(|c| c as &dyn Reflect),
                 get_mut: |world, entity| world.get_mut::<T>(entity).map(|c| c as &mut dyn Reflect),

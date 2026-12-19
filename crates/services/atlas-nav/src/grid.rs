@@ -6,6 +6,7 @@
 //! [`NavGrid::cell_of`]. Everything after that (the search, the regions) is integer.
 
 use atlas_core::{err, Result};
+use atlas_jobs::JobSystem;
 use atlas_math::{Fnv1a64, Real, Vec3};
 
 use crate::bake::BakeSettings;
@@ -30,6 +31,9 @@ pub(crate) const STEPS: [(i8, i8); 8] = [
     (1, -1),
     (-1, -1),
 ]; // fixed: the eight neighbours of a cell
+
+/// The side of the tiles (in cells) whose regions and hashes are kept apart.
+pub(crate) const TILE: u32 = 32; // fixed: the cluster side of the navigation design (NAV-7)
 
 /// The step back from where `step` leads.
 fn back(step: usize) -> usize {
@@ -90,6 +94,35 @@ pub(crate) struct Patch {
 }
 
 impl Patch {
+    /// All the cells of `grid`.
+    pub(crate) fn whole(grid: &NavGrid) -> Self {
+        Self {
+            from: Cell::new(0, 0),
+            width: grid.width,
+            height: grid.height,
+        }
+    }
+
+    /// The cells of one tile of `grid`; the tiles are counted row after row.
+    pub(crate) fn tile(grid: &NavGrid, tile: u32) -> Self {
+        let across = grid.width.div_ceil(TILE);
+        let from = Cell::new(tile % across * TILE, tile / across * TILE);
+        Self {
+            from,
+            width: TILE.min(grid.width - from.x),
+            height: TILE.min(grid.height - from.z),
+        }
+    }
+
+    /// The tiles it touches in a grid of `width` columns, in rising order.
+    pub(crate) fn tiles(self, width: u32) -> Vec<u32> {
+        let across = width.div_ceil(TILE);
+        let columns = self.from.x / TILE..(self.from.x + self.width).div_ceil(TILE);
+        let rows = self.from.z / TILE..(self.from.z + self.height).div_ceil(TILE);
+        rows.flat_map(|z| columns.clone().map(move |x| z * across + x))
+            .collect()
+    }
+
     /// The index in the patch of a grid cell inside it.
     pub(crate) fn index(self, cell: Cell) -> usize {
         ((cell.z - self.from.z) * self.width + cell.x - self.from.x) as usize
@@ -103,7 +136,19 @@ impl Patch {
         })
     }
 
-    fn cells(self) -> impl Iterator<Item = Cell> {
+    /// Its blocks of `size` cells a side, row after row; those at the far sides are cut short.
+    pub(crate) fn blocks(self, size: u32) -> impl Iterator<Item = Self> {
+        let starts = move |length: u32| (0..length).step_by(size as usize);
+        starts(self.height).flat_map(move |z| {
+            starts(self.width).map(move |x| Self {
+                from: Cell::new(self.from.x + x, self.from.z + z),
+                width: size.min(self.width - x),
+                height: size.min(self.height - z),
+            })
+        })
+    }
+
+    pub(crate) fn cells(self) -> impl Iterator<Item = Cell> {
         let columns = self.from.x..self.from.x + self.width;
         let rows = self.from.z..self.from.z + self.height;
         rows.flat_map(move |z| columns.clone().map(move |x| Cell::new(x, z)))
@@ -127,8 +172,16 @@ impl Patch {
     }
 }
 
+/// `f` of each item, in parallel when there are `jobs`.
+pub(crate) fn each<T: Send>(jobs: Option<&JobSystem>, items: &mut [T], f: impl Fn(&mut T) + Sync) {
+    match jobs {
+        Some(jobs) => jobs.parallel_for_each_mut(items, f),
+        None => items.iter_mut().for_each(f),
+    }
+}
+
 /// A grid of square cells with an integer cost each. Only [`rebake`](crate::rebake) changes one
-/// once it is built, and it rebuilds the regions, so they always match.
+/// once it is built, and it brings the regions and the hashes up to date, so they always match.
 #[derive(Clone, Debug)]
 pub struct NavGrid {
     origin: Vec3,
@@ -144,6 +197,8 @@ pub struct NavGrid {
     heights: Vec<Real>,
     bake: Option<BakeSettings>,
     regions: Regions,
+    /// Two hashes a tile: of its costs and open steps, and of its ground heights.
+    hashes: Vec<[u64; 2]>,
     fingerprint: u64,
 }
 
@@ -194,14 +249,16 @@ impl NavGrid {
             heights: Vec::new(),
             bake: None,
             regions: Regions::empty(),
+            hashes: Vec::new(),
             fingerprint: 0,
         };
-        grid.refresh();
+        grid.refresh(None, Patch::whole(&grid));
         Ok(grid)
     }
 
     /// The grid a bake of the whole rectangle gives.
     pub(crate) fn baked(
+        jobs: &JobSystem,
         settings: BakeSettings,
         whole: Patch,
         ground: &[Option<Real>],
@@ -218,14 +275,21 @@ impl NavGrid {
             heights: ground.iter().map(|g| g.unwrap_or(origin.y)).collect(),
             bake: Some(settings),
             regions: Regions::empty(),
+            hashes: Vec::new(),
             fingerprint: 0,
         };
-        grid.refresh();
+        grid.refresh(Some(jobs), whole);
         grid
     }
 
     /// Puts a patch baked again in place. A step out of the patch stays as it was.
-    pub(crate) fn replace(&mut self, patch: Patch, ground: &[Option<Real>], links: &[u8]) {
+    pub(crate) fn replace(
+        &mut self,
+        jobs: &JobSystem,
+        patch: Patch,
+        ground: &[Option<Real>],
+        links: &[u8],
+    ) {
         for cell in patch.cells() {
             let from = patch.index(cell);
             let at = (cell.z * self.width + cell.x) as usize;
@@ -236,18 +300,48 @@ impl NavGrid {
                 .fold(0, |mask, step| mask | (1 << step));
             self.links[at] = (self.links[at] & !inside) | links[from];
         }
-        self.refresh();
+        self.refresh(Some(jobs), patch);
     }
 
-    /// Makes the regions and the fingerprint those of the cells.
-    fn refresh(&mut self) {
-        self.regions = Regions::build(self);
+    /// Makes the regions and the hashes those of the cells, where only those of `changed` are
+    /// not what they were.
+    fn refresh(&mut self, jobs: Option<&JobSystem>, changed: Patch) {
+        let touched = changed.tiles(self.width);
+        let mut regions = std::mem::replace(&mut self.regions, Regions::empty());
+        regions.fill(jobs, self, &touched);
+        self.regions = regions;
+        let mut made: Vec<(u32, [u64; 2])> = touched.iter().map(|&t| (t, [0; 2])).collect();
+        each(jobs, &mut made, |(tile, hash)| {
+            *hash = self.hash_tile(Patch::tile(self, *tile));
+        });
+        let tiles = self.width.div_ceil(TILE) as usize * self.height.div_ceil(TILE) as usize;
+        self.hashes.resize(tiles, [0; 2]);
+        for (tile, hash) in made {
+            self.hashes[tile as usize] = hash;
+        }
         let mut hasher = Fnv1a64::new();
         hasher.write(&self.width.to_le_bytes());
         hasher.write(&self.height.to_le_bytes());
-        hasher.write(&self.costs);
-        hasher.write(&self.links);
+        for [cells, _] in &self.hashes {
+            hasher.write(&cells.to_le_bytes());
+        }
         self.fingerprint = hasher.finish();
+    }
+
+    /// The hash of the costs and the open steps of a tile, and that of its ground heights.
+    fn hash_tile(&self, tile: Patch) -> [u64; 2] {
+        let (mut cells, mut heights) = (Fnv1a64::new(), Fnv1a64::new());
+        for z in tile.from.z..tile.from.z + tile.height {
+            let from = (z * self.width + tile.from.x) as usize;
+            let row = from..from + tile.width as usize;
+            cells.write(&self.costs[row.clone()]);
+            // A grid not baked has neither steps nor heights.
+            cells.write(self.links.get(row.clone()).unwrap_or_default());
+            for height in self.heights.get(row).unwrap_or_default() {
+                heights.write(&height.to_le_bytes());
+            }
+        }
+        [cells.finish(), heights.finish()]
     }
 
     /// The number of columns.
@@ -299,8 +393,11 @@ impl NavGrid {
         let mut hasher = Fnv1a64::new();
         hasher.write(&self.fingerprint.to_le_bytes());
         let place = [self.origin.x, self.origin.y, self.origin.z, self.cell_size];
-        for value in place.iter().chain(&self.heights) {
+        for value in place {
             hasher.write(&value.to_le_bytes());
+        }
+        for [_, heights] in &self.hashes {
+            hasher.write(&heights.to_le_bytes());
         }
         hasher.finish()
     }
@@ -432,3 +529,7 @@ impl NavGrid {
 fn cost_of(ground: Option<Real>) -> u8 {
     u8::from(ground.is_some())
 }
+
+#[cfg(test)]
+#[path = "grid_tests.rs"]
+mod tests;

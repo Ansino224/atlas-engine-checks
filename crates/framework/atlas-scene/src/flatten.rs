@@ -284,7 +284,7 @@ fn flat_id(chain: &[StableId]) -> Result<StableId> {
 
 /// Points `{ ref: id }` structs at the flattened identifiers of `scope`. Walks without
 /// recursion.
-fn remap_refs(value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
+fn remap_value(value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
     let mut stack = vec![value];
     while let Some(current) = stack.pop() {
         match current {
@@ -320,8 +320,8 @@ fn remap_name(value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
 /// Points what the value of the field `field` of an entity names at the identifiers of `scope`:
 /// every `{ ref: id }` in it, and the fields of an engine component that hold the identifier of
 /// an entity ([`field_meaning`], such as `Joint.other`).
-pub(crate) fn remap_field(field: &str, value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
-    remap_refs(value, scope);
+pub(crate) fn remap_refs(field: &str, value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
+    remap_value(value, scope);
     if let Value::Struct(parts) = value {
         for (name, part) in parts {
             if field_meaning(field, name) == Some(FieldMeaning::Entity) {
@@ -433,7 +433,7 @@ fn own_rows<'a>(
     if !prefix.is_empty() {
         for row in &mut rows {
             for (field, value) in &mut row.fields {
-                remap_field(field, value, &scope);
+                remap_refs(field, value, &scope);
             }
         }
     }
@@ -668,11 +668,11 @@ fn apply_overrides(
         };
         let mut value = value.clone();
         match ov.path.as_slice() {
-            [field] => remap_field(field, &mut value, scope),
+            [field] => remap_refs(field, &mut value, scope),
             [field, name] if field_meaning(field, name) == Some(FieldMeaning::Entity) => {
                 remap_name(&mut value, scope);
             }
-            _ => remap_refs(&mut value, scope),
+            _ => remap_value(&mut value, scope),
         }
         let edit = Edit {
             path: ov.path.clone(),

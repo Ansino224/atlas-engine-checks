@@ -5,9 +5,12 @@
 
 use std::path::PathBuf;
 
+use atlas_core::Result;
 use atlas_jobs::JobSystem;
 use atlas_math::{Aabb, Quat, Vec3};
-use atlas_nav::{bake, rebake, BakeSettings, Cell, NavGrid};
+use atlas_nav::{
+    bake, rebake, rebake_reach, BakeSettings, Cell, NavCapsule, NavGrid, NavHit, NavSource,
+};
 use atlas_physics::{
     BodyDesc, BodyKind, CharacterController, CharacterMove, CharacterSettings, CharacterState,
     QueryFilter, Shape,
@@ -301,4 +304,188 @@ fn a_cell_under_the_open_sky_stands_on_the_roof() {
     below.bounds.max.y = 2.5;
     let grid = baked(&[floor(), roof], &below);
     assert!(grid.ground_at(Cell::new(8, 8)).unwrap().y.abs() < 1e-6);
+}
+
+/// The static world without its answer about blocks: every cell and step is tested on its own.
+struct CellByCell<'a>(&'a NavColliders);
+
+impl NavSource for CellByCell<'_> {
+    fn ray_down(&self, from: Vec3, far: f64, layers: u32) -> Result<Option<NavHit>> {
+        self.0.ray_down(from, far, layers)
+    }
+
+    fn capsule_overlaps(&self, capsule: NavCapsule, at: Vec3, layers: u32) -> Result<bool> {
+        self.0.capsule_overlaps(capsule, at, layers)
+    }
+
+    fn capsule_down(
+        &self,
+        capsule: NavCapsule,
+        from: Vec3,
+        far: f64,
+        layers: u32,
+    ) -> Result<Option<NavHit>> {
+        self.0.capsule_down(capsule, from, far, layers)
+    }
+}
+
+#[test]
+fn block_bake_on_rapier_equals_the_cell_by_cell_bake() {
+    let threads = [1, 3].map(|n| JobSystem::new(n).unwrap());
+    for seed in 0..120_u64 {
+        let mut dice = Dice(seed);
+        let mut level = random_level(seed);
+        // The first pieces only, so there is open floor; some at one height with the floor.
+        level.truncate(1 + seed as usize % 6);
+        if seed.is_multiple_of(4) {
+            let (x, z) = (dice.between(-3.0, 3.0), dice.between(-3.0, 3.0));
+            level.push(solid([x, -0.25, z], [1.3, 0.25, 0.8]));
+            // A roof the agent may or may not fit under.
+            level.push(solid([z, dice.between(1.5, 2.5), x], [1.0, 0.1, 1.0]));
+        }
+        if seed % 5 == 1 {
+            // A turned floor is level, and not a box along the axes.
+            level[0].rotation = Quat::from_rotation_y(dice.between(0.1, 1.5));
+        }
+        let mut settings = settings();
+        settings.cell_size = [0.5, 0.3, 0.7][seed as usize % 3];
+        settings.bounds.max.y = [6.0, 1.4][seed as usize / 2 % 2];
+        let world = NavColliders::new(&level).unwrap();
+        let slow = bake(&threads[0], &CellByCell(&world), &settings).unwrap();
+        for jobs in &threads {
+            let fast = bake(jobs, &world, &settings).unwrap();
+            assert_eq!(fast.costs(), slow.costs(), "seed {seed}");
+            assert_eq!(fast.grid_hash(), slow.grid_hash(), "seed {seed}");
+        }
+    }
+}
+
+/// The answer of a world of `bodies` about the middle `half` metres round the origin.
+fn level(bodies: &[BodyDesc], half: f64, layers: u32) -> Option<f64> {
+    let area = Aabb::new(Vec3::new(-half, -1.0, -half), Vec3::new(half, 1.5, half));
+    let agent = NavCapsule {
+        half_height: 0.6,
+        radius: 0.32,
+    };
+    let world = NavColliders::new(bodies).unwrap();
+    world.level_ground(area, agent, layers).unwrap()
+}
+
+#[test]
+fn a_low_ceiling_over_a_level_floor_is_not_open() {
+    assert_eq!(level(&[floor()], 2.0, 1), Some(0.0));
+    // Over the top of the rays too: the agent's head is at 1.84 m.
+    for (low, open) in [(1.2, false), (1.6, false), (1.83, false), (1.9, true)] {
+        let roof = solid([0.0, low + 0.1, 0.0], [0.2, 0.1, 0.2]);
+        let answer = level(&[floor(), roof], 2.0, 1);
+        assert_eq!(answer.is_some(), open, "a roof at {low}");
+    }
+    // Beside the area, nearer than the agent's reach and further.
+    for (gap, open) in [(0.3, false), (0.4, true)] {
+        let post = solid([2.0 + gap + 0.1, 1.0, 0.0], [0.1, 1.0, 0.1]);
+        let answer = level(&[floor(), post], 2.0, 1);
+        assert_eq!(answer.is_some(), open, "a post at {gap}");
+    }
+}
+
+#[test]
+fn two_floors_at_one_height_are_not_one_block() {
+    let half = |x: f64| solid([x, -0.5, 0.0], [5.0, 0.5, 5.0]);
+    assert_eq!(level(&[half(-5.0), half(5.0)], 2.0, 1), None);
+    // Nor over each other, nor two colliders of one body.
+    assert_eq!(level(&[floor(), half(0.0)], 2.0, 1), None);
+    let mut both = floor();
+    both.colliders.extend(half(0.0).colliders);
+    assert_eq!(level(&[both.clone()], 2.0, 1), None);
+    // One that ends under the floor does not count.
+    both.colliders[1].position = Vec3::Y * -0.5;
+    assert_eq!(level(&[both], 2.0, 1), Some(0.0));
+}
+
+#[test]
+fn only_an_unturned_box_wider_than_the_area_is_level_ground() {
+    let wide = |half: f64| [solid([0.0, -0.5, 0.0], [half, 0.5, half])];
+    assert_eq!(level(&wide(2.4), 2.0, 1), Some(0.0));
+    assert_eq!(level(&wide(2.3), 2.0, 1), None, "the agent reaches over it");
+    let mut turned = floor();
+    turned.rotation = Quat::from_rotation_y(0.1);
+    assert_eq!(level(&[turned], 2.0, 1), None);
+    let mut inner = floor();
+    inner.colliders[0].rotation = Quat::from_rotation_x(0.1);
+    assert_eq!(level(&[inner], 2.0, 1), None);
+    let ball = BodyDesc::new(
+        BodyKind::Static,
+        Shape::Sphere { radius: 50.0 },
+        Vec3::Y * -50.0,
+    );
+    assert_eq!(level(&[ball], 0.1, 1), None);
+    // A floor over the top of the bounds, or under them, is none.
+    let at = |y: f64| [solid([0.0, y, 0.0], [5.0, 0.5, 5.0])];
+    assert_eq!(level(&at(1.2), 2.0, 1), None);
+    assert_eq!(level(&at(-1.6), 2.0, 1), None);
+    assert_eq!(level(&[], 2.0, 1), None);
+}
+
+#[test]
+fn a_body_on_another_layer_does_not_spoil_a_block() {
+    let mut post = solid([0.0, 1.0, 0.0], [0.1, 1.0, 0.1]);
+    post.colliders[0].layers = 0b100;
+    let mut both = floor();
+    both.colliders.extend(post.colliders.clone());
+    both.colliders[1].position = Vec3::Y * 1.5;
+    for bodies in [vec![floor(), post.clone()], vec![both]] {
+        assert_eq!(level(&bodies, 2.0, 1), Some(0.0));
+        assert_eq!(level(&bodies, 2.0, 0b101), None);
+        assert_eq!(level(&bodies, 2.0, 0b10), None, "no floor there");
+    }
+    post.colliders[0].layers = 1;
+    post.colliders[0].sensor = true;
+    assert_eq!(level(&[floor(), post.clone()], 2.0, 1), Some(0.0));
+    let mut both = floor();
+    both.colliders.extend(post.colliders);
+    assert_eq!(level(&[both], 2.0, 1), Some(0.0), "a sensor of the floor");
+}
+
+#[test]
+fn a_tile_reads_only_the_bodies_that_touch_it() {
+    // A post in every two metres of a floor.
+    let mut bodies = vec![floor()];
+    for i in 0..400 {
+        let (x, z) = (f64::from(i % 20) - 10.0, f64::from(i / 20) - 10.0);
+        bodies.push(solid([x * 2.0, 1.0, z * 2.0], [0.1, 1.0, 0.1]));
+    }
+    let mut wide = settings();
+    wide.bounds = Aabb::new(Vec3::new(-16.0, -1.0, -16.0), Vec3::new(16.0, 6.0, 16.0));
+    let mut grid = baked(&bodies, &wide);
+    bodies[1 + 10 * 20 + 10].position.x += 0.4;
+    let area = Aabb::new(Vec3::new(-0.1, 0.0, -0.1), Vec3::new(0.5, 2.0, 0.1));
+    let reach = rebake_reach(&grid, area).unwrap().unwrap();
+    let world = NavColliders::touching(&bodies, reach).unwrap();
+    // Those at x 0 (moved to 0.4), and the floor; the posts round them are 2 m away.
+    assert_eq!(world.bodies(), 2);
+    assert_eq!(NavColliders::new(&bodies).unwrap().bodies(), 401);
+    let jobs = JobSystem::new(2).unwrap();
+    rebake(&jobs, &mut grid, &world, area).unwrap();
+    assert_eq!(grid.grid_hash(), baked(&bodies, &wide).grid_hash());
+}
+
+#[test]
+fn rebake_over_the_bodies_of_the_tile_equals_a_full_bake() {
+    let jobs = JobSystem::new(2).unwrap();
+    for seed in 0..60_u64 {
+        let mut dice = Dice(seed);
+        let before = random_level(seed);
+        let mut after = before.clone();
+        after[1].position.x = dice.between(-4.0, 4.0);
+        after[1].position.z = dice.between(-4.0, 4.0);
+        let mut grid = baked(&before, &settings());
+        let half = Vec3::new(1.5, 1.0, 1.5);
+        let old = Aabb::from_center_half(before[1].position, half);
+        let area = old.union(&Aabb::from_center_half(after[1].position, half));
+        let reach = rebake_reach(&grid, area).unwrap().unwrap();
+        let world = NavColliders::touching(&after, reach).unwrap();
+        rebake(&jobs, &mut grid, &world, area).unwrap();
+        let full = baked(&after, &settings());
+        assert_eq!(grid.grid_hash(), full.grid_hash(), "seed {seed}");
+    }
 }

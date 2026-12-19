@@ -4,12 +4,14 @@
 //!   ([`packed`], [`ExportProducts`]; EXP-C1), not as the creator's file.
 //! - A sound is packed as the file with its import settings applied, wherever it is named (AU-P5b).
 //! - What the animators of the scenes play is packed as the skeleton of each model and the clips
-//!   reached, one entry each ([`ExportProducts::add_animations`]; EXP-C2): the clip an animator
+//!   reached, one entry each ([`ExportProducts::add_made`]; EXP-C2): the clip an animator
 //!   names, or those the states of its graph name. The animators come from the same walk that
 //!   decides what is packed ([`Animators`] over [`ProjectRules`]), so they follow the resolved
 //!   documents: a parent's model is found through the scene that extends it. The prefabs the
 //!   scenes instance are walked as scenes are, so their models and animators are packed the same
 //!   way (SPN-1).
+//! - The entry scene is packed cooked beside its text ([`atlas_runtime::project::cook_entry_scene`],
+//!   TG-13), so the game loads it without reading the text.
 //! - A model only code names (`pack.include` of the settings, or a script's literal) is packed as
 //!   its product with its skeleton and every clip, so code may set an animator to any of them
 //!   (L-assets-18).
@@ -22,8 +24,8 @@ use std::collections::BTreeMap;
 use atlas_anim::errors::NO_SKELETON;
 use atlas_assets::{
     clip_path, decode_sound_product, encode_sound_product, product_path, sound_asset_of,
-    BuildProducts, CookRules, EntryKind, Named, Packed, Product, Products, Project, ProjectPath,
-    Reached, SOUND_ASSET_TYPE,
+    BuildProducts, CookRules, EntryKind, Named, PackManifest, PackWriter, Packed, Product,
+    Products, Project, ProjectPath, Reached, SOUND_ASSET_TYPE,
 };
 use atlas_core::{err, AtlasError, Result};
 use atlas_format::{to_text, Document};
@@ -33,6 +35,8 @@ use atlas_import::{
 };
 use atlas_project::ProjectRules;
 use atlas_reflect::Value;
+use atlas_runtime::project::cook_entry_scene;
+use atlas_runtime::PackSource;
 use atlas_scene_render::animation::{decode_clip, decode_skeleton, encode_clip, encode_skeleton};
 use atlas_scene_render::product::cook_product;
 
@@ -60,6 +64,8 @@ const PACKED_FIELDS: [(&str, Packed); 3] = [
 ]; // fixed: the fields of atlas_project::SCENE_FILE_FIELDS that name a source the engine imports
 /// The extensions of the models the engine imports.
 const MODELS: [&str; 2] = ["gltf", "glb"]; // fixed: the model sources of atlas-import
+/// The place that asks for the cooked entry scene.
+const ENTRY_SCENE: &str = "project.atl entry_scene"; // fixed: the field of the project manifest
 /// The label prefix of a clip inside a model; an animator names the clip without it.
 const CLIP_LABEL: &str = "clip/"; // fixed: the clip label of atlas-import's glTF import
 
@@ -96,16 +102,16 @@ struct Plays {
     every: bool,
 }
 
-/// The products of an export: those of the build, the imported ones made when asked for, and the
-/// animations.
+/// The products of an export: those of the build, the imported ones made when asked for, the
+/// animations and the cooked entry scene.
 pub(crate) struct ExportProducts<'a> {
     project: &'a Project,
     set: &'a ImporterSet,
     built: BuildProducts<'a>,
     /// The cooked sounds.
     sounds: &'a dyn SoundCache,
-    /// The animation products, by entry.
-    animations: BTreeMap<ProjectPath, Vec<u8>>,
+    /// The animation products and the cooked scene, by entry.
+    made: BTreeMap<ProjectPath, Vec<u8>>,
 }
 
 impl<'a> ExportProducts<'a> {
@@ -121,20 +127,25 @@ impl<'a> ExportProducts<'a> {
             set,
             built,
             sounds,
-            animations: BTreeMap::new(),
+            made: BTreeMap::new(),
         }
     }
 
-    /// Makes the products of what `animators` play and adds them to `reached`, with the place that
-    /// asks for each; a model that does not import is a problem of the reach. Gives what cannot
-    /// play, by path. With problems the cook refuses the reach, and nothing is made.
-    pub(crate) fn add_animations(
+    /// Makes the cooked entry scene of the pack of `manifest` and the products of what `animators`
+    /// play and adds them to `reached`, with the place that asks for each; a scene that does not
+    /// load and a model that does not import are problems of the reach. Gives what cannot play, by
+    /// path. With problems the cook refuses the reach, and nothing is made.
+    pub(crate) fn add_made(
         &mut self,
         animators: Animators,
+        manifest: &PackManifest,
         reached: &mut Reached,
     ) -> Vec<NotShown> {
         let mut missing = Missing::default();
         if reached.problems.is_empty() {
+            if let Err(error) = self.add_scene(manifest, reached) {
+                reached.problems.push(error);
+            }
             for (skeleton, plays) in animators.found.into_inner() {
                 if let Err(error) = self.add_model(&skeleton, &plays, reached, &mut missing) {
                     reached.problems.push(error);
@@ -142,6 +153,30 @@ impl<'a> ExportProducts<'a> {
             }
         }
         missing.files()
+    }
+
+    /// Adds the cooked form of the entry scene, made from a pack of the documents it is loaded with.
+    fn add_scene(&mut self, manifest: &PackManifest, reached: &mut Reached) -> Result<()> {
+        let mut documents = PackWriter::new(manifest.clone()).store_only();
+        for (path, kind) in &reached.files {
+            if matches!(kind, EntryKind::Document | EntryKind::Scene) {
+                if let Some(bytes) = self.built.product(path)? {
+                    documents.add(path.as_str(), *kind, bytes)?;
+                }
+            }
+        }
+        let documents = PackSource::open("(export)", documents.finish()?)?;
+        let bytes = cook_entry_scene(&documents)?;
+        let scene = ProjectPath::new(&manifest.entry_scene)?;
+        let kind = EntryKind::CookedScene;
+        let entry = product_path(scene.as_str(), kind).unwrap_or_default();
+        self.add(
+            &scene,
+            kind,
+            (entry, bytes),
+            ENTRY_SCENE.to_owned(),
+            reached,
+        )
     }
 
     /// Adds the skeleton and the clips that `plays` reach of the model at `skeleton`.
@@ -191,7 +226,7 @@ impl<'a> ExportProducts<'a> {
         Ok(())
     }
 
-    /// Adds the animation product `entry` of `source`, which `reason` asks for.
+    /// Adds the product `entry` of `source`, which `reason` asks for.
     fn add(
         &mut self,
         source: &ProjectPath,
@@ -207,7 +242,7 @@ impl<'a> ExportProducts<'a> {
             reason,
         };
         reached.products.insert(entry.clone(), product);
-        self.animations.insert(entry, bytes);
+        self.made.insert(entry, bytes);
         Ok(())
     }
 
@@ -284,7 +319,7 @@ impl Products for ExportProducts<'_> {
     }
 
     fn imported(&self, entry: &ProjectPath, wanted: &Product) -> Result<Option<Vec<u8>>> {
-        match self.animations.get(entry) {
+        match self.made.get(entry) {
             Some(bytes) => Ok(Some(bytes.clone())),
             None if wanted.kind == EntryKind::CookedSound => {
                 let sound = cooked_sound(self.project, &wanted.source, Some(self.sounds))?;

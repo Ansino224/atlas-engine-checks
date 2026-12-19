@@ -13,8 +13,8 @@ use atlas_ecs::{Entity, World};
 use atlas_jobs::JobSystem;
 use atlas_math::{Aabb, Real, Vec3};
 use atlas_nav::errors::NO_WALK;
-use atlas_nav::{bake, rebake, BakeSettings, NavGrid};
-use atlas_physics::{BodyDesc, BodyKind, Shape};
+use atlas_nav::{bake, rebake, rebake_reach, BakeSettings, NavGrid};
+use atlas_physics::{BodyDesc, BodyKind, ColliderDesc, Shape};
 use atlas_scene::{LocalTransform, NavArea};
 
 use crate::nav::{agent_settings, NavColliders};
@@ -70,7 +70,8 @@ struct Ground {
     /// [`Physics::static_changes`] when they were read.
     version: u64,
     bodies: BTreeMap<Entity, BodyDesc>,
-    world: NavColliders,
+    /// All of them, made when an area is baked whole; a re-bake reads only those it reaches.
+    world: Option<NavColliders>,
 }
 
 /// The grids of a run.
@@ -118,17 +119,19 @@ impl Grids {
             .chain(came)
             .map(|(_, body)| bounds_of(body))
             .reduce(|a, b| a.union(&b));
-        let world = NavColliders::of_bodies(bodies.values())?;
         if let Some(area) = changed {
             for baked in &mut self.baked {
-                rebake(jobs, &mut baked.grid, &world, area)?;
-                baked.epoch = baked.grid.grid_hash();
+                if let Some(reach) = rebake_reach(&baked.grid, area)? {
+                    let near = NavColliders::touching(bodies.values(), reach)?;
+                    rebake(jobs, &mut baked.grid, &near, area)?;
+                    baked.epoch = baked.grid.grid_hash();
+                }
             }
         }
         self.ground = Some(Ground {
             version,
             bodies,
-            world,
+            world: None,
         });
         Ok(())
     }
@@ -153,7 +156,8 @@ impl Grids {
         }
         let area = areas.iter().find(|area| area.bounds.contains_point(at));
         let character = active::<CharacterController>(world, entity);
-        let (Some(area), Some(character), Some(ground)) = (area, character, &self.ground) else {
+        let (Some(area), Some(character), Some(ground)) = (area, character, &mut self.ground)
+        else {
             let reason = "it is not inside a NavArea";
             return Err(err!(NO_WALK, entity = slot(entity), reason = reason));
         };
@@ -166,7 +170,11 @@ impl Grids {
         if let Some(index) = self.baked.iter().position(known) {
             return Ok(index);
         }
-        let grid = bake(jobs, &ground.world, &settings)?;
+        let whole = match ground.world.take() {
+            Some(whole) => whole,
+            None => NavColliders::of_bodies(ground.bodies.values())?,
+        };
+        let grid = bake(jobs, ground.world.insert(whole), &settings)?;
         self.baked.push(Baked::new(grid));
         Ok(self.baked.len() - 1)
     }
@@ -194,33 +202,42 @@ pub(crate) fn static_bodies(physics: &Physics) -> Result<BTreeMap<Entity, BodyDe
     Ok(bodies)
 }
 
-/// A box of the world that holds every collider of `body`.
-fn bounds_of(body: &BodyDesc) -> Aabb {
-    let mut bounds: Option<Aabb> = None;
-    for collider in &body.colliders {
-        let parts = match &collider.shape {
-            Shape::Box { half_extents } => vec![(Vec3::ZERO, *half_extents)],
-            Shape::Sphere { radius } => vec![(Vec3::ZERO, Vec3::splat(*radius))],
-            Shape::Capsule {
-                half_height,
-                radius,
-            } => {
-                let half = Vec3::new(*radius, half_height + radius, *radius);
-                vec![(Vec3::ZERO, half)]
-            }
-            Shape::Boxes(parts) => parts.iter().map(|p| (p.center, p.half_extents)).collect(),
+/// The colliders of `body`, each box of a compound apart, with a box of the world that holds it.
+pub(crate) fn parts_of(body: &BodyDesc) -> impl Iterator<Item = (&ColliderDesc, Aabb)> {
+    body.colliders.iter().flat_map(move |collider| {
+        let count = match &collider.shape {
+            Shape::Boxes(parts) => parts.len(),
+            _ => 1,
         };
         let turn = body.rotation * collider.rotation;
-        for (center, half) in parts {
+        (0..count).map(move |k| {
+            let (center, half) = match &collider.shape {
+                Shape::Box { half_extents } => (Vec3::ZERO, *half_extents),
+                Shape::Sphere { radius } => (Vec3::ZERO, Vec3::splat(*radius)),
+                Shape::Capsule {
+                    half_height,
+                    radius,
+                } => (
+                    Vec3::ZERO,
+                    Vec3::new(*radius, half_height + radius, *radius),
+                ),
+                Shape::Boxes(parts) => (parts[k].center, parts[k].half_extents),
+            };
             let reach = (turn * Vec3::X).abs() * half.x
                 + (turn * Vec3::Y).abs() * half.y
                 + (turn * Vec3::Z).abs() * half.z;
             let at = body.position + body.rotation * collider.position + turn * center;
-            let part = Aabb::from_center_half(at, reach);
-            bounds = Some(bounds.map_or(part, |b| b.union(&part)));
-        }
-    }
-    bounds.unwrap_or(Aabb::new(body.position, body.position))
+            (collider, Aabb::from_center_half(at, reach))
+        })
+    })
+}
+
+/// A box of the world that holds every collider of `body`.
+pub(crate) fn bounds_of(body: &BodyDesc) -> Aabb {
+    parts_of(body)
+        .map(|(_, bounds)| bounds)
+        .reduce(|a, b| a.union(&b))
+        .unwrap_or(Aabb::new(body.position, body.position))
 }
 
 #[cfg(test)]
