@@ -135,12 +135,12 @@ fn hidden_row_shows_the_hidden_eye() {
     // ICN-1: a hidden entity's eye is the eye with a slash, not a dimmer open eye.
     let mut r = rig("icn1-hidden-eye");
     let shown = |r: &Rig, id: &str| r.tree().text(eye(r, id)).unwrap_or_default().to_owned();
-    assert_eq!(shown(&r, "ent_sphere"), "visible");
+    assert_eq!(shown(&r, "ent_sphere"), "", "nothing at rest");
     r.click_node(eye(&r, "ent_sphere"), &[]);
     assert_eq!(shown(&r, "ent_sphere"), "hidden");
-    assert_eq!(shown(&r, "ent_crate"), "visible", "only that row");
+    assert_eq!(shown(&r, "ent_crate"), "", "only that row");
     r.click_node(eye(&r, "ent_sphere"), &[]);
-    assert_eq!(shown(&r, "ent_sphere"), "visible");
+    assert_eq!(shown(&r, "ent_sphere"), "visible", "under the pointer");
 }
 
 #[test]

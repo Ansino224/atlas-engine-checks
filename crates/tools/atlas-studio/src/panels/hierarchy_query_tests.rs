@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_core::Severity;
+use atlas_project::EntityRow;
 
 use super::super::index::{IndexCache, TreeIndex};
 use super::super::row_list::tests::entity_rows;
@@ -239,9 +240,14 @@ fn marks_are_the_letters_of_the_words() {
 #[test]
 fn the_feature_lab_filters_by_kind_component_and_problem() {
     // The proof of HO-5: the rows are the matches and the rows above them, and no more.
-    let entities = entity_rows(LAB);
+    // Every body of the lab is drawn, so a few lose their look here.
+    let mut entities = entity_rows(LAB);
+    let drawn = |e: &&mut EntityRow| e.fields.iter().any(|(n, _)| n == "RigidBody");
+    for e in entities.iter_mut().filter(drawn).take(12) {
+        e.fields.retain(|(n, _)| n != "Look");
+    }
     let query = Query::parse("t:physics -c:Look is:problem");
-    let is_physics = |e: &atlas_project::EntityRow| {
+    let is_physics = |e: &EntityRow| {
         let has = |start: &str| e.fields.iter().any(|(n, _)| n.starts_with(start));
         (has("RigidBody") || has("Collider")) && !has("Look")
     };

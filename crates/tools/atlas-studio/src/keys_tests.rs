@@ -185,9 +185,8 @@ fn tool_keys_do_not_fire_in_a_text_field_or_a_running_game() {
         }
     };
     let h = r.panel(hierarchy::ID).unwrap();
-    let filter = r
-        .under(h, &[hierarchy::filter::BAR, hierarchy::FILTER])
-        .unwrap();
+    let field = [hierarchy::filter::BAR, hierarchy::FILTER];
+    let filter = r.under(h, &field).unwrap();
     r.click_node(filter, &[]);
     quiet(&mut r, "the filter");
     assert_eq!(

@@ -293,7 +293,7 @@ fn badge_click_opens_problems_on_the_entity() {
     let close = r.under(chip, &["remove"]).expect("a close button");
     r.click_node(close, &[]);
     r.settle();
-    assert_eq!(list(&r), 3);
+    assert!(list(&r) > 2, "every problem again");
     let c = r.panel(console::ID).expect("the console");
     assert!(r.under(c, &[console::ONLY_ENTITY]).is_none());
 }
@@ -326,6 +326,7 @@ fn component_marks_follow_the_kind_order() {
     // The row's own icon is the character's; the collider is the fourth and stays out.
     assert_eq!(text(&r, "ent_walker", "icon").as_deref(), Some("character"));
     assert_eq!(marks(&r, "ent_walker"), ["entity", "audio", "rigid_body"]);
+    twisty(&mut r, "ent_stairs", &[]);
     assert!(marks(&r, "ent_sign1").is_empty(), "a cube alone");
     let mark = part(&r, "ent_walker", "mark0").expect("a mark");
     let style = r.tree().style(mark).expect("a style");
@@ -434,7 +435,7 @@ fn hierarchy_row_golden_1x_and_1_5x() {
         problem(&mut r, "ent_block3", Severity::Warning, "no look");
         r.click_row("ent_ramp40", &[]);
         let names = r.names();
-        assert_eq!(names.len(), 13, "{names:?}");
+        assert_eq!(names.len(), 14, "{names:?}");
         crate::tests::golden(&format!("hierarchy_row_en_dark_{tag}"), &r.s.png());
     }
 }

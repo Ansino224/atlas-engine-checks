@@ -70,6 +70,8 @@ fn both_languages_have_every_key() {
                 ("day", "1"),
                 ("month", "x"),
                 ("year", "1"),
+                ("message", "x"),
+                ("term", "x"),
             ];
             let text = strings.get(lang, key, &args);
             assert_ne!(text, *key, "{key} is missing in {lang:?}");
