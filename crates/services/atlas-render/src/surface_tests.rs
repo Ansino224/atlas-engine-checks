@@ -412,3 +412,30 @@ fn a_surface_may_have_no_parameter_and_every_role() {
         assert!(seen.iter().all(|c| *c > 60), "{seen:?}");
     }
 }
+
+#[test]
+fn a_normal_slot_without_a_picture_reads_the_flat_normal() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(&gpu, TextureFormat::Rgba8Unorm).unwrap();
+    let mesh = r.add_mesh(&gpu, &square(1.0, AlphaMode::Opaque)).unwrap();
+    let mut shown = |glow: &str| {
+        let slot = TextureSlot {
+            id: "t_bumps".into(),
+            name: "bumps".into(),
+            role: TextureRole::Normal,
+        };
+        let ty = MaterialType::new("a.atl", "project::a", Vec::new(), vec![slot]).unwrap();
+        let text = format!("fn surface(input: SurfaceInput) -> SurfaceOutput {{\n    var out = surface_defaults(input);\n    out.base_color = {glow};\n    return out;\n}}\n");
+        let modules = [("project::a".into(), "shaders/a.wgsl".into(), text)];
+        let material = SurfaceMaterial {
+            surface: Surface::compile(ty, &modules).unwrap(),
+            params: Vec::new(),
+            textures: vec![None],
+        };
+        let id = r.add_surface_material(&gpu, &material).unwrap();
+        picture(&gpu, &mut r, &[item(mesh, Vec3::ZERO, id)])
+    };
+    let read = shown("sample_bumps(input.uv).rgb");
+    assert!(read == shown("vec3<f32>(0.5, 0.5, 1.0)"));
+    assert!(read != shown("vec3<f32>(1.0)"));
+}
