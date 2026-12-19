@@ -270,7 +270,7 @@ impl Hierarchy {
 
     /// Selects every entity, or the rows the filter shows; the primary one stays.
     fn select_all(&self, shared: &mut Shared) {
-        let ids: Vec<String> = if self.filter.trim().is_empty() {
+        let ids: Vec<String> = if !self.filtering() {
             let scene = shared.project.as_ref().and_then(|p| p.scene());
             scene.map_or_else(Vec::new, |s| {
                 s.entities().iter().map(|e| e.id.clone()).collect()

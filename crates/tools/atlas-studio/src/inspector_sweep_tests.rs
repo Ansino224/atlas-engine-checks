@@ -355,7 +355,8 @@ fn the_colour_of_a_look_tints_its_icon_only_where_it_is_seen() {
 fn a_placeholder_stands_in_the_middle_of_its_field() {
     let r = course("placeholder", Lang::En);
     let h = r.panel(crate::panels::hierarchy::ID).unwrap();
-    let field = part(&r, h, crate::panels::hierarchy::FILTER).unwrap();
+    let field = part(&r, h, crate::panels::hierarchy::filter::BAR).unwrap();
+    let field = part(&r, field, crate::panels::hierarchy::FILTER).unwrap();
     let text = part(&r, field, "text").unwrap();
     let placed = r.studio().placed_for_tests(text).expect("the placeholder");
     let (f, t) = (rect(&r, field), rect(&r, text));

@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::hierarchy_drop::{marker, Drop};
 use super::index::{Node, TreeIndex};
+use super::query::Query;
 use super::{Hierarchy, BADGE, COUNT, EYE, GUIDE, LOCK, MARK, NAME, RENAME, ROW_H, TWISTY};
 
 use atlas_core::Severity;
@@ -21,7 +22,7 @@ use atlas_ui::widgets::{text_field, with_tooltip, Access, FieldKind, Metrics, Ro
 use atlas_ui::{Decl, LocalKey, NodeKind, NodeProps, StyleOverrides};
 use atlas_ui_style::{ColorRole, Component, Rgba, StudioIcon, Theme};
 
-use crate::look::{icon, icon_in, ICON_LIST};
+use crate::look::{icon, icon_in, no_fill, ICON_LIST};
 use crate::commands::PROBLEMS_SHOW;
 use crate::panel::{cut, label_width, Diagnostic, PanelView, Shared};
 use crate::project::{obj, text};
@@ -36,6 +37,9 @@ const END: f32 = 8.0; // fixed: the canvas's padding after the last mark of a ro
 const GAP: f32 = 4.0; // fixed: the canvas's gap between the parts of a row
 /// What the measured width of a name leaves out of rounding.
 const SLACK: f32 = 2.0; // fixed: a pixel at each side
+/// The text of the letters a filter found: the size of a name at the heaviest weight the
+/// component table has (500; the 600 of the visual language has no component yet).
+const HEAVY: Component = Component::GroupHeader; // fixed: L-studio-117
 /// The most component marks of a row.
 const MARKS: usize = 3; // fixed: hierarchy-organisation 4.2
 /// The alpha of the selected row's accent fill (the approved canvas, visual language 5.6).
@@ -363,6 +367,8 @@ struct Rows<'a> {
     /// The ancestors of the selected entity, as nodes of the index.
     branch: BTreeSet<usize>,
     kinds: Kinds,
+    /// What the list is filtered by.
+    query: Query,
 }
 
 fn spacer(name: &str, height: f32) -> Widget {
@@ -400,6 +406,7 @@ impl Hierarchy {
             width,
             branch,
             kinds: Kinds::new(),
+            query: self.query(),
         };
         let before = window.keep().iter().copied().filter(|i| *i < range.start);
         let after = window.keep().iter().copied().filter(|i| *i >= range.end);
@@ -468,6 +475,19 @@ impl Hierarchy {
         }
     }
 
+    /// The guides of a row at `depth`, those of the branch of the selection stronger.
+    fn guides(&self, rows: &Rows<'_>, depth: usize, node: Option<&Node>) -> Vec<Widget> {
+        let nodes = self.rows.index().nodes();
+        let mut up = node.and_then(|n| n.parent);
+        let mut out = Vec::new();
+        for level in (0..depth).rev() {
+            let strong = up.is_some_and(|at| rows.branch.contains(&at));
+            out.push(guide(level, strong, rows.theme));
+            up = up.and_then(|at| nodes[at].parent);
+        }
+        out
+    }
+
     /// The widget of the row at `i`, with the marker of a drop on it.
     fn row_widget(
         &self,
@@ -480,43 +500,8 @@ impl Hierarchy {
         let (shared, theme) = (view.shared, *theme);
         let at = self.rows.node(i);
         let node = at.and_then(|at| self.rows.index().nodes().get(at));
-        let selected = shared.selection.contains(&row.id);
-        let mut decl = Decl::named(&row.id, NodeKind::Panel).component(Component::TreeRow);
-        // One selection and hover in three places (studio-ux-v2 5.1): a secondary selected row
-        // has a lighter fill than the primary one, and the entity hovered in the viewport fills
-        // its row as the pointer would.
-        let primary = shared.selection.primary() == Some(row.id.as_str());
         let hovered = shared.view.hovered() == Some(row.id.as_str());
-        // The fills are opaque (the accent over the panel), so the edge that takes the fill
-        // does not draw a second, stronger line over a see-through one.
-        let accent = |a: u8| {
-            Rgba {
-                a,
-                ..theme.color(ColorRole::Accent)
-            }
-            .over(theme.color(ColorRole::BgPanel))
-        };
-        let fill = match (selected, primary, hovered) {
-            (true, true, _) => Some(accent(PRIMARY_FILL)),
-            (true, false, _) => Some(accent(SECONDARY_FILL)),
-            (false, _, true) => Some(theme.color(ColorRole::BgHover)),
-            _ => None,
-        };
-        if let Some(bg) = fill {
-            // The edge takes the fill: the selected row is filled, not an outlined box (CG-3).
-            decl = decl.overrides(StyleOverrides {
-                bg: Some(bg),
-                border: Some(bg),
-                ..StyleOverrides::NONE
-            });
-        }
-        let mut w = Widget::new(decl)
-            .with_layout(row_style(row.depth))
-            .with_props(NodeProps::new().reacts())
-            .with_access(Access {
-                selected: Some(selected),
-                ..Access::new(Role::Label, &row.name)
-            });
+        let mut w = row_base(row, shared, theme);
         let chevron = if row.expanded {
             StudioIcon::ChevronDown
         } else {
@@ -539,12 +524,7 @@ impl Hierarchy {
             None => icon("icon", row.icon, ICON_LIST, theme),
         };
         // The guides first, under what the row draws.
-        let mut up = node.and_then(|n| n.parent);
-        for level in (0..row.depth).rev() {
-            let strong = up.is_some_and(|at| rows.branch.contains(&at));
-            w = w.child(guide(level, strong, theme));
-            up = up.and_then(|at| self.rows.index().nodes()[at].parent);
-        }
+        w = w.children(self.guides(rows, row.depth, node));
         w = w.child(twisty).child(type_icon);
         let folded = row.has_children && !row.expanded;
         let count = node.filter(|_| folded).map(|n| n.descendants.to_string());
@@ -572,9 +552,15 @@ impl Hierarchy {
             let f = text_field(RENAME, m, &row.name, "", FieldKind::Text, false, false);
             w = w.child(f);
         } else {
-            // A name not drawn in the view (hidden, or under a hidden parent) is dimmed.
-            let tone = (!shown).then(|| theme.color(ColorRole::TextDisabled));
-            w = w.child(name_label(row, room, tone, view));
+            // A name not drawn in the view (hidden, or under a hidden parent) is dimmed, and that
+            // of a row a filter shows only for a match below it is quieter.
+            let tone = match (shown, self.rows.only_above(i)) {
+                (false, _) => Some(ColorRole::TextDisabled),
+                (true, true) => Some(ColorRole::TextTertiary),
+                (true, false) => None,
+            };
+            let tone = tone.map(|role| theme.color(role));
+            w = w.child(name_label(row, room, tone, &rows.query, view));
         }
         for (n, shape) in marks.into_iter().enumerate() {
             let tone = theme.color(ColorRole::TextTertiary);
@@ -584,23 +570,8 @@ impl Hierarchy {
         let mut gap = LayoutStyle::row();
         gap.grow = 1.0;
         w = w.child(Widget::new(Decl::named("gap", NodeKind::Container)).with_layout(gap));
-        if let Some(count) = count {
-            let mut style = LayoutStyle::for_kind(NodeKind::Label);
-            style.shrink = 0.0;
-            let label = Decl::named(COUNT, NodeKind::Label)
-                .component(Component::Text)
-                .text(count)
-                .overrides(StyleOverrides {
-                    fg: Some(theme.color(ColorRole::TextTertiary)),
-                    ..StyleOverrides::NONE
-                });
-            w = w.child(
-                Widget::new(label)
-                    .with_layout(style)
-                    .with_props(NodeProps::new().hit(HitMode::Pass)),
-            );
-        }
         w = w
+            .children(count.map(|c| count_label(COUNT, c, theme)))
             .children(badge.map(|b| b.widget(theme)))
             .child(eye(&row.id, hovered, shared, theme))
             .child(lock(&row.id, hovered, shared, theme));
@@ -611,15 +582,82 @@ impl Hierarchy {
     }
 }
 
+/// A row with nothing in it yet: its fill, its indent and what a reader says of it.
+fn row_base(row: &Row, shared: &Shared, theme: &Theme) -> Widget {
+    let selected = shared.selection.contains(&row.id);
+    let mut decl = Decl::named(&row.id, NodeKind::Panel).component(Component::TreeRow);
+    // One selection and hover in three places (studio-ux-v2 5.1): a secondary selected row
+    // has a lighter fill than the primary one, and the entity hovered in the viewport fills
+    // its row as the pointer would.
+    let primary = shared.selection.primary() == Some(row.id.as_str());
+    let hovered = shared.view.hovered() == Some(row.id.as_str());
+    // The fills are opaque (the accent over the panel), so the edge that takes the fill
+    // does not draw a second, stronger line over a see-through one.
+    let accent = |a: u8| {
+        Rgba {
+            a,
+            ..theme.color(ColorRole::Accent)
+        }
+        .over(theme.color(ColorRole::BgPanel))
+    };
+    let fill = match (selected, primary, hovered) {
+        (true, true, _) => Some(accent(PRIMARY_FILL)),
+        (true, false, _) => Some(accent(SECONDARY_FILL)),
+        (false, _, true) => Some(theme.color(ColorRole::BgHover)),
+        _ => None,
+    };
+    if let Some(bg) = fill {
+        // The edge takes the fill: the selected row is filled, not an outlined box (CG-3).
+        decl = decl.overrides(StyleOverrides {
+            bg: Some(bg),
+            border: Some(bg),
+            ..StyleOverrides::NONE
+        });
+    }
+    Widget::new(decl)
+        .with_layout(row_style(row.depth))
+        .with_props(NodeProps::new().reacts())
+        .with_access(Access {
+            selected: Some(selected),
+            ..Access::new(Role::Label, &row.name)
+        })
+}
+
+/// A quiet number at the right of a row or a field.
+pub(super) fn count_label(name: &str, count: String, theme: &Theme) -> Widget {
+    let mut style = LayoutStyle::for_kind(NodeKind::Label);
+    style.shrink = 0.0;
+    let label = Decl::named(name, NodeKind::Label)
+        .component(Component::Text)
+        .text(count)
+        .overrides(StyleOverrides {
+            fg: Some(theme.color(ColorRole::TextTertiary)),
+            ..StyleOverrides::NONE
+        });
+    Widget::new(label)
+        .with_layout(style)
+        .with_props(NodeProps::new().hit(HitMode::Pass))
+}
+
 /// The name of a row in `room` pixels, cut with an ellipsis when it is longer, in `tone` when it
-/// is not the text's own. Its tooltip is the entity's id. A press on it captures the pointer: a
-/// drag from it reparents.
-fn name_label(row: &Row, room: Option<f32>, tone: Option<Rgba>, view: &PanelView<'_>) -> Widget {
+/// is not the text's own, the letters `query` found heavier. Its tooltip is the entity's id. A
+/// press on it captures the pointer: a drag from it reparents.
+fn name_label(
+    row: &Row,
+    room: Option<f32>,
+    tone: Option<Rgba>,
+    query: &Query,
+    view: &PanelView<'_>,
+) -> Widget {
     let wide = |w: f32| label_width(Component::Text, &row.name, view.text, view.tree) > w;
     let name = match room.filter(|w| wide(*w)) {
         Some(room) => cut(&row.name, room, view.text, view.tree),
         None => row.name.clone(),
     };
+    let marks = query.marks(&name);
+    if !marks.is_empty() {
+        return with_tooltip(marked(&name, &marks, tone, view), &row.id);
+    }
     let mut decl = Decl::named(NAME, NodeKind::Label)
         .component(Component::Text)
         .text(name);
@@ -631,6 +669,61 @@ fn name_label(row: &Row, room: Option<f32>, tone: Option<Rgba>, view: &PanelView
     }
     let w = Widget::new(decl).with_props(NodeProps::new().capture_on_press());
     with_tooltip(w, &row.id)
+}
+
+/// A name whose `marks` are heavier than the rest: one label for each run of letters.
+fn marked(
+    name: &str,
+    marks: &[std::ops::Range<usize>],
+    tone: Option<Rgba>,
+    view: &PanelView<'_>,
+) -> Widget {
+    let theme = view.tree.style_context().theme();
+    let fg = tone.unwrap_or_else(|| theme.color(ColorRole::Text));
+    let mut style = LayoutStyle::row();
+    style.shrink = 0.0;
+    if let Container::Stack(s) = &mut style.container {
+        s.align = Align::Center;
+    }
+    let mut w = Widget::new(
+        Decl::named(NAME, NodeKind::Panel)
+            .component(Component::Text)
+            .overrides(no_fill(theme)),
+    )
+    .with_layout(style)
+    .with_props(NodeProps::new().hit(HitMode::Solid).capture_on_press());
+    let mut runs = Vec::new();
+    let mut from = 0;
+    for mark in marks {
+        runs.push((from..mark.start, Component::Text));
+        runs.push((mark.clone(), HEAVY));
+        from = mark.end;
+    }
+    runs.push((from..name.len(), Component::Text));
+    runs.retain(|(range, _)| !range.is_empty());
+    for (i, (range, component)) in runs.into_iter().enumerate() {
+        let run = &name[range];
+        let wide = |t: &str| label_width(component, t, view.text, view.tree);
+        let mut style = LayoutStyle::for_kind(NodeKind::Label);
+        style.shrink = 0.0;
+        // The measure of a text leaves out the spaces at its ends: they are measured inside.
+        if run.starts_with(' ') || run.ends_with(' ') {
+            style.width = Len::Px(wide(&format!(".{run}.")) - wide(".."));
+        }
+        let label = Decl::named(&format!("run{i}"), NodeKind::Label)
+            .component(component)
+            .text(run)
+            .overrides(StyleOverrides {
+                fg: Some(fg),
+                ..no_fill(theme)
+            });
+        w = w.child(
+            Widget::new(label)
+                .with_layout(style)
+                .with_props(NodeProps::new().hit(HitMode::Pass)),
+        );
+    }
+    w
 }
 
 /// Whether an icon of colour `tint` is seen on `panel`: their weighted light differs enough.

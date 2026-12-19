@@ -68,12 +68,12 @@ fn lower(text: &str) -> Option<String> {
 
 impl Node {
     /// Its shown name in lowercase.
-    fn name(&self) -> &str {
+    pub(super) fn name(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.row.name)
     }
 
     /// Whether the filter text `query` (already lowercase) is in its name or id.
-    fn holds(&self, query: &str) -> bool {
+    pub(super) fn holds(&self, query: &str) -> bool {
         let id = match &self.id {
             None => None,
             Some(Lower::Same) => Some(self.row.id.as_str()),
@@ -471,6 +471,19 @@ pub struct Shown {
     /// The folded entities when the list was made (none while filtering: every row unfolded).
     collapsed: BTreeSet<String>,
     at: Vec<usize>,
+    /// What a filter found, when the rows are a filter's.
+    found: Option<Found>,
+}
+
+/// What a filter found: the rows shown are the matches and what is above them.
+#[derive(Clone, Debug, Default)]
+struct Found {
+    /// Per node, whether it matches.
+    matches: Vec<bool>,
+    /// Per node, whether a match is below it.
+    above: Vec<bool>,
+    /// How many match.
+    count: usize,
 }
 
 impl Shown {
@@ -492,7 +505,24 @@ impl Shown {
         let (row, open) = self.at.get(i).map(|at| self.entry(*at))?;
         let mut row = row.clone();
         row.expanded = open;
+        // While filtering a row opens on the matches below it, not on every child.
+        if let (Some(found), Some(at)) = (&self.found, self.at.get(i)) {
+            row.has_children = found.above[*at];
+        }
         Some(row)
+    }
+
+    /// Whether the row at `i` is there only for a match below it.
+    #[must_use]
+    pub fn only_above(&self, i: usize) -> bool {
+        let of = self.found.as_ref().zip(self.at.get(i));
+        of.is_some_and(|(found, at)| !found.matches[*at])
+    }
+
+    /// How many entities the filter found; none with no filter.
+    #[must_use]
+    pub fn found(&self) -> Option<usize> {
+        self.found.as_ref().map(|f| f.count)
     }
 
     /// The unfolded row of node `at` and whether it shows its children.
@@ -618,6 +648,46 @@ impl IndexCache {
             index: Arc::clone(&self.index),
             collapsed,
             at,
+            found: None,
+        }
+    }
+
+    /// The nodes whose name or id holds `word`; a longer word than the last narrows what that
+    /// one found.
+    pub fn word(&mut self, word: &str) -> Vec<usize> {
+        let filter = self.index.filter(word, self.filter.as_ref());
+        let matches = filter.matches.clone();
+        self.filter = Some(filter);
+        matches
+    }
+
+    /// The rows of the nodes `matches`: they and every row above them, in order, the rows under
+    /// one of `folded` left out.
+    pub fn found(&mut self, folded: &BTreeSet<String>, matches: &[usize]) -> Shown {
+        if self.order.is_none() {
+            self.order = self.index.order(self.sort);
+        }
+        let nodes = &self.index.nodes;
+        let mut found = Found {
+            matches: vec![false; nodes.len()],
+            above: vec![false; nodes.len()],
+            count: matches.len(),
+        };
+        for m in matches {
+            found.matches[*m] = true;
+            let mut up = nodes[*m].parent;
+            while let Some(at) = up.filter(|at| !found.above[*at]) {
+                found.above[at] = true;
+                up = nodes[at].parent;
+            }
+        }
+        let mut at = self.index.visible_in(self.order.as_ref(), folded);
+        at.retain(|i| found.matches[*i] || found.above[*i]);
+        Shown {
+            index: Arc::clone(&self.index),
+            collapsed: folded.clone(),
+            at,
+            found: Some(found),
         }
     }
 

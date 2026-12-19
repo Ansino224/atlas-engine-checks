@@ -81,7 +81,7 @@ fn filter_keeps_matches_and_parents() {
     r.key(atlas_platform::Key::Left, &[]);
     assert!(!r.names().iter().any(|n| n == "Arm"), "{:?}", r.names());
     let h = r.panel(hierarchy::ID).expect("hierarchy");
-    let field = r.under(h, &[hierarchy::FILTER]).expect("a filter field");
+    let field = r.under(h, &[hierarchy::filter::BAR, hierarchy::FILTER]).expect("a filter field");
     r.click_node(field, &[]);
     r.type_text("arm");
     assert_eq!(r.names(), ["Crate", "Arm"]);
