@@ -98,7 +98,7 @@ fn materials_of_one_type_share_its_surface_and_the_standard_one_needs_no_file() 
     );
     dir.write(
         "plain.atl",
-        b"//! atlas material 1\n{ type: \"standard\", params: { roughness: 0.25 } }\n",
+        b"//! atlas material 1\n{ type: \"standard\", params: { p_roughness: 0.25 } }\n",
     );
     let (mut loader, mut library) = loader(dir.path());
     let names =
@@ -131,12 +131,16 @@ fn a_material_replaces_the_look_of_a_model_and_the_mesh_goes_over_it() {
     };
     let own = items(&[]);
     assert!(own.texture.is_some() && own.material.unwrap().starts_with("model/"));
-    let dressed = items(&[material.clone()]);
+    let dressed = items(std::slice::from_ref(&material));
     assert!(dressed.material.unwrap().starts_with("material/"));
     assert_eq!((dressed.color.map(f32::to_bits), dressed.texture), {
         ([1.0_f32; 4].map(f32::to_bits), None)
     });
-    let red = Value::List(vec![Value::Float(1.0), Value::Float(0.0), Value::Float(0.0)]);
+    let red = Value::List(vec![
+        Value::Float(1.0),
+        Value::Float(0.0),
+        Value::Float(0.0),
+    ]);
     let over = items(&[
         material,
         ("color", red),
