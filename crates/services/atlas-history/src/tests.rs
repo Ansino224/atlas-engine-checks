@@ -1,8 +1,17 @@
 //! Tests for the store and the versions.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Barrier;
+use std::time::{Duration, SystemTime};
 
+use atlas_core::err;
+
+use crate::errors::NOT_IN_VERSION;
+use crate::repo::one_at_a_time;
+use crate::store::in_parallel;
 use crate::testutil::Scratch;
 use crate::{ChangeKind, Hash, Repo, Store, Tree};
 
@@ -312,4 +321,197 @@ fn a_hostile_tree_cannot_write_outside_the_project() {
 fn unknown_versions_are_reported() {
     let (_dir, repo) = project();
     assert!(code(repo.restore(&Hash::of(b"nope"), 1)).contains("ATL-HIST-0001"));
+}
+
+/// A small generator with a seed, so a failing tree can be built again.
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % n as u64).unwrap()
+    }
+}
+
+/// Files by path: what a version must hold.
+type Files = BTreeMap<String, String>;
+
+fn write_aged(root: &Path, rel: &str, text: &str, age: u64) {
+    write(root, rel, text);
+    let options = fs::OpenOptions::new().write(true).open(root.join(rel));
+    let time = SystemTime::now() - Duration::from_secs(age);
+    options.unwrap().set_modified(time).unwrap();
+}
+
+/// Some random edits of a project: files written (some too new for the table), deleted and
+/// renamed, with folders of many depths, empty folders and equal contents.
+fn edit(rng: &mut Rng, root: &Path, files: &mut Files, age: u64) {
+    for _ in 0..40 {
+        let old = files.keys().nth(rng.below(files.len().max(1))).cloned();
+        match (rng.below(6), old) {
+            (0, Some(path)) => {
+                fs::remove_file(root.join(&path)).unwrap();
+                files.remove(&path);
+            }
+            (1, Some(path)) => {
+                let to = format!("moved{}/{}.txt", rng.below(3), rng.below(40));
+                fs::create_dir_all(root.join(&to).parent().unwrap()).unwrap();
+                fs::rename(root.join(&path), root.join(&to)).unwrap();
+                let text = files.remove(&path).unwrap();
+                files.insert(to, text);
+            }
+            (2, _) => {
+                let empty = format!("d{}/empty{}", rng.below(4), rng.below(4));
+                fs::create_dir_all(root.join(empty)).unwrap();
+            }
+            _ => {
+                let depth = rng.below(5);
+                let mut path: String = (0..depth)
+                    .map(|_| ["a/", "b/", "c/"][rng.below(3)])
+                    .collect();
+                path.push_str(["one.txt", "two.txt", "three.txt"][rng.below(3)]);
+                let text = format!("text {}", rng.below(50)).repeat(rng.below(4));
+                let age = if rng.below(5) == 0 { 0 } else { age };
+                write_aged(root, &path, &text, age);
+                files.insert(path, text);
+            }
+        }
+    }
+}
+
+/// The versions a seed makes with that many threads; each is checked against the files written.
+fn versions_of(seed: u64, threads: usize) -> Vec<Hash> {
+    let dir = Scratch::new();
+    let repo = Repo::open(dir.path()).unwrap().with_threads(threads);
+    let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+    let mut files = Files::new();
+    let mut ids = Vec::new();
+    for step in 0..4_u64 {
+        edit(&mut rng, dir.path(), &mut files, 1_000 - 10 * step);
+        let id = repo.snapshot("step", "", step).unwrap();
+        let tree = repo.tree_of(&id).unwrap();
+        assert!(
+            tree.paths().eq(files.keys().map(String::as_str)),
+            "seed {seed}, {threads} threads: other files"
+        );
+        for (path, hash) in tree.iter() {
+            let bytes = repo.store().get(hash).unwrap();
+            assert_eq!(bytes, files[path].as_bytes(), "seed {seed}: {path}");
+        }
+        ids.push(id);
+    }
+    ids.push(repo.restore(&ids[1], 9).unwrap());
+    assert_eq!(repo.scan_hashes().unwrap(), repo.tree_of(&ids[1]).unwrap());
+    ids
+}
+
+#[test]
+fn parallel_walk_gives_the_same_tree_as_the_serial_walk() {
+    for seed in 1..=16 {
+        let serial = versions_of(seed, 1);
+        for threads in [2, 8] {
+            assert_eq!(versions_of(seed, threads), serial, "seed {seed}");
+        }
+    }
+}
+
+#[test]
+fn work_in_parallel_keeps_the_order_and_gives_the_first_error() {
+    let items: Vec<u32> = (0..200).collect();
+    for threads in [0, 1, 3, 8, 500] {
+        let doubled = in_parallel(&items, threads, |x| Ok(x * 2)).unwrap();
+        assert!(doubled.iter().copied().eq((0..200).map(|x| x * 2)));
+        let failed = in_parallel(&items, threads, |&x| {
+            if x % 70 == 69 {
+                return Err(err!(NOT_IN_VERSION, path = x));
+            }
+            Ok(x)
+        });
+        let error = code(failed);
+        assert!(error.contains("'69'"), "{threads} threads: {error}");
+        let none = in_parallel(&[], threads, |x: &u32| Ok(*x)).unwrap();
+        assert!(none.is_empty());
+    }
+}
+
+#[test]
+fn work_in_parallel_uses_the_threads_it_was_given_and_no_more() {
+    let id = || Ok(std::thread::current().id());
+    let ids = in_parallel(&[1, 2, 3], 1, |_| id()).unwrap();
+    assert_eq!(ids, [id().unwrap(); 3], "one thread is the caller's");
+    // Three items that wait for each other: only three threads can finish them.
+    let all = Barrier::new(3);
+    let ids = in_parallel(&[1, 2, 3], 3, |_| {
+        all.wait();
+        id()
+    })
+    .unwrap();
+    assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+}
+
+#[test]
+fn an_error_stops_the_work_that_is_left() {
+    let done = AtomicUsize::new(0);
+    let result = in_parallel(&[0; 100], 1, |_| {
+        done.fetch_add(1, Ordering::Relaxed);
+        Err::<(), _>(err!(NOT_IN_VERSION, path = "x"))
+    });
+    assert!(result.is_err());
+    assert_eq!(done.into_inner(), 1);
+}
+
+/// Several large files at once could fill the memory.
+#[test]
+fn a_file_is_read_alone_when_it_is_large_or_its_size_is_unknown() {
+    let limit = 67_108_864;
+    assert!(!one_at_a_time(Some((limit, 0))));
+    assert!(one_at_a_time(Some((limit + 1, 0))));
+    assert!(one_at_a_time(None));
+}
+
+#[test]
+fn putting_replaces_an_object_cut_short() {
+    let dir = Scratch::new();
+    let store = Store::open(dir.path().join("store")).unwrap();
+    let hash = store.put(b"hello").unwrap();
+    let hex = hash.to_string();
+    let path = store.root().join("objects").join(&hex[..2]).join(&hex[2..]);
+    fs::write(&path, b"hel").unwrap();
+    assert_eq!(store.put(b"hello").unwrap(), hash);
+    assert_eq!(store.get(&hash).unwrap(), b"hello");
+    // An object that cannot be written is an error, not a hash without its content.
+    fs::remove_file(&path).unwrap();
+    fs::create_dir_all(path.join("inside")).unwrap();
+    assert!(code(store.put(b"hello")).contains("ATL-HIST-0006"));
+}
+
+#[test]
+fn the_store_lists_the_sizes_of_its_objects_and_nothing_else() {
+    let dir = Scratch::new();
+    let store = Store::open(dir.path().join("store")).unwrap();
+    let mut expected = BTreeMap::new();
+    for i in 0..300_usize {
+        let hash = store.put("x".repeat(i).as_bytes()).unwrap();
+        expected.insert(hash, i as u64);
+    }
+    let one = *expected.keys().next().unwrap();
+    let folder = store.root().join("objects").join(&one.to_string()[..2]);
+    fs::write(folder.join(".half.tmp-1-1"), "x").unwrap();
+    fs::create_dir(folder.join("0".repeat(62))).unwrap();
+    let gone = Hash::of(b"never stored");
+    let wanted: Vec<Hash> = expected.keys().copied().chain([gone]).collect();
+    assert_eq!(store.sizes(&wanted, 4), expected);
+    let same_folder: BTreeMap<Hash, u64> = expected
+        .iter()
+        .filter(|(hash, _)| hash.as_bytes()[0] == one.as_bytes()[0])
+        .map(|(hash, size)| (*hash, *size))
+        .collect();
+    assert_eq!(
+        store.sizes(&[one], 4),
+        same_folder,
+        "only the folders asked"
+    );
+    assert!(store.sizes(&[], 4).is_empty());
 }

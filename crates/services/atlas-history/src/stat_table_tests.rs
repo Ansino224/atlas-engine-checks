@@ -397,3 +397,89 @@ fn a_locked_file_stops_only_a_save_that_must_read_it() {
     let third = repo.snapshot("three", "", 4).unwrap();
     assert_eq!(saved(&repo, &third, "a.txt"), Some(Hash::of(b"ALPHA")));
 }
+
+/// Another program at work between the listing of the folders and the reading of the files.
+mod during_the_walk {
+    use super::*;
+
+    fn one_file() -> (Scratch, Repo, PathBuf) {
+        let dir = Scratch::new();
+        put(dir.path(), "a.txt", "alpha", 100);
+        let repo = Repo::open(dir.path()).unwrap();
+        let path = dir.path().join("a.txt");
+        (dir, repo, path)
+    }
+
+    #[test]
+    fn a_file_changed_is_saved_as_read_and_never_trusted() {
+        let (dir, repo, path) = one_file();
+        let time = fs::metadata(&path).unwrap().modified().unwrap();
+        let listed = repo.walk().unwrap();
+        put(dir.path(), "a.txt", "BRAVO", 50);
+        let now = SystemTime::now();
+        let tree = repo.store_files(&listed, now, |_, _| true).unwrap();
+        assert_eq!(tree.get("a.txt"), Some(&Hash::of(b"BRAVO")));
+        assert!(!table_path(&repo).exists(), "no row for a moving file");
+        // The other program puts the first file back, time and all (a backup renamed back).
+        fs::write(&path, "alpha").unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_modified(time).unwrap();
+        drop(file);
+        let version = repo.snapshot("one", "", 1).unwrap();
+        assert_eq!(saved(&repo, &version, "a.txt"), Some(Hash::of(b"alpha")));
+    }
+
+    /// The bytes of a deleted or renamed file are gone from where the listing saw them: the save
+    /// fails whole instead of leaving the file out, and the next one has it.
+    #[test]
+    fn a_file_deleted_or_renamed_fails_the_save_whole() {
+        let (dir, repo, path) = one_file();
+        let first = repo.snapshot("one", "", 1).unwrap();
+        put(dir.path(), "b.txt", "beta", 50);
+        let listed = repo.walk().unwrap();
+        fs::rename(dir.path().join("b.txt"), dir.path().join("c.txt")).unwrap();
+        fs::remove_file(&path).unwrap();
+        let failed = repo.store_files(&listed, SystemTime::now(), |_, _| true);
+        let error = failed.unwrap_err().to_string();
+        assert!(error.contains("ATL-HIST-0006"), "{error}");
+        assert_eq!(repo.head().unwrap(), Some(first));
+        let second = repo.snapshot("two", "", 2).unwrap();
+        let tree = repo.tree_of(&second).unwrap();
+        assert_eq!(tree.paths().collect::<Vec<_>>(), ["c.txt"]);
+        assert_eq!(tree.get("c.txt"), Some(&Hash::of(b"beta")));
+    }
+
+    /// A long save must not call a file settled because the save itself took long: it may have
+    /// been written again, in the same tick of a coarse clock, right after it was read.
+    #[test]
+    fn a_file_is_settled_by_the_clock_at_the_start_of_the_save() {
+        let (_dir, repo, path) = one_file();
+        let time = fs::metadata(&path).unwrap().modified().unwrap();
+        let listed = repo.walk().unwrap();
+        let save = |started| repo.store_files(&listed, started, |_, _| true).unwrap();
+        save(time + Duration::from_millis(1_999));
+        assert!(!table_path(&repo).exists());
+        save(time + Duration::from_secs(2));
+        assert!(table_path(&repo).exists());
+    }
+}
+
+#[test]
+fn a_stat_table_entry_implies_a_stored_object() {
+    let dir = Scratch::new();
+    let repo = Repo::open(dir.path()).unwrap();
+    for step in 0..3 {
+        for i in 0..40 {
+            let text = format!("{i}").repeat(i + step);
+            put(dir.path(), &format!("d{}/{i}.txt", i % 5), &text, 100);
+        }
+        repo.snapshot("s", "", 1).unwrap();
+        let text = fs::read_to_string(table_path(&repo)).unwrap();
+        assert_eq!(text.lines().count(), 41);
+        for line in text.lines().skip(1) {
+            let parts: Vec<&str> = line.split('\t').collect();
+            let object = repo.store().get(&Hash::from_hex(parts[3]).unwrap());
+            assert_eq!(object.unwrap().len(), parts[1].parse::<usize>().unwrap());
+        }
+    }
+}

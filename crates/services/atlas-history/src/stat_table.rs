@@ -3,11 +3,16 @@
 //! size and time are unchanged is not read or hashed again.
 //!
 //! Safety of the shortcut: a row is stored only for a regular file (never a link) that was
-//! modified at least [`SETTLE_NS`] before the scan, so an edit that lands in the same clock tick
-//! as the scan and keeps the size is read again on the next run (the "racy" rule of Git's
-//! index). The table is valid for the object size limit it was written with; any damaged line
-//! discards the whole table, which only costs one full scan. The table belongs to one
-//! repository (it lives in its state folder) and holds no global state.
+//! modified at least [`SETTLE_NS`] before the scan started, so an edit that lands in the same
+//! clock tick as the scan and keeps the size is read again on the next run (the "racy" rule of
+//! Git's index), and whose size and time after it was read are those of the listing. The table
+//! is valid for the object size limit it was written with; any damaged line discards the whole
+//! table, which only costs one full scan. The table belongs to one repository (it lives in its
+//! state folder) and holds no global state.
+//!
+//! So the rule of a save is Git's: the same size and the same time mean the same bytes. A
+//! program that writes other bytes of the same length and puts the old time back is not seen
+//! until the time changes. A restore never uses the shortcut for a file it writes over.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -39,12 +44,9 @@ pub(crate) struct StatTable {
 }
 
 impl StatTable {
-    /// An empty table for a store whose objects may be `limit` bytes.
-    pub(crate) fn new(limit: u64) -> Self {
-        Self {
-            rows: BTreeMap::new(),
-            limit,
-        }
+    /// A table of `rows` for a store whose objects may be `limit` bytes.
+    pub(crate) fn new(rows: BTreeMap<String, Row>, limit: u64) -> Self {
+        Self { rows, limit }
     }
 
     /// Reads the table at `path`; a missing, damaged or foreign table (another limit) is empty.
@@ -52,7 +54,7 @@ impl StatTable {
         std::fs::read_to_string(path)
             .ok()
             .and_then(|text| Self::parse(&text, limit))
-            .unwrap_or_else(|| Self::new(limit))
+            .unwrap_or_else(|| Self::new(BTreeMap::new(), limit))
     }
 
     /// The table written by [`StatTable::to_text`], or `None` if any line is damaged or the
@@ -72,14 +74,14 @@ impl StatTable {
             if part.next().is_some() {
                 return None;
             }
-            rows.insert(
-                name,
-                Row {
-                    len,
-                    mtime_ns,
-                    hash,
-                },
-            );
+            let row = Row {
+                len,
+                mtime_ns,
+                hash,
+            };
+            if rows.insert(name, row).is_some() {
+                return None;
+            }
         }
         Some(Self { rows, limit })
     }
@@ -104,17 +106,15 @@ impl StatTable {
             .filter(|row| row.len == len && row.mtime_ns == mtime_ns && len <= self.limit)
             .map(|row| row.hash)
     }
-
-    /// Replaces the rows with those of the files seen by this scan.
-    pub(crate) fn replace(&mut self, rows: BTreeMap<String, Row>) {
-        self.rows = rows;
-    }
 }
 
-/// Size and modification time (nanoseconds since the epoch) of a regular file that is not a
-/// link, or `None` when the fast path must not be used for it. `meta` comes from
-/// `symlink_metadata`, so a link is never a regular file here.
-pub(crate) fn stat(meta: &Metadata) -> Option<(u64, u128)> {
+/// Size in bytes and modification time in nanoseconds since the epoch.
+pub(crate) type Stat = (u64, u128);
+
+/// The [`Stat`] of a regular file that is not a link, or `None` when the fast path must not be
+/// used for it. `meta` comes from a listing, from `symlink_metadata` or from an open file, so a
+/// link is never a regular file here.
+pub(crate) fn stat(meta: &Metadata) -> Option<Stat> {
     if !meta.is_file() {
         return None;
     }
@@ -122,9 +122,10 @@ pub(crate) fn stat(meta: &Metadata) -> Option<(u64, u128)> {
     Some((meta.len(), mtime.as_nanos()))
 }
 
-/// Whether a file modified at `mtime_ns` is old enough to be trusted by size and time.
-pub(crate) fn settled(mtime_ns: u128) -> bool {
-    SystemTime::now()
+/// Whether a file modified at `mtime_ns` was old enough when the scan `started` to be trusted by
+/// size and time.
+pub(crate) fn settled(mtime_ns: u128, started: SystemTime) -> bool {
+    started
         .duration_since(UNIX_EPOCH)
-        .is_ok_and(|now| now.as_nanos() >= mtime_ns + SETTLE_NS)
+        .is_ok_and(|started| started.as_nanos() >= mtime_ns + SETTLE_NS)
 }
