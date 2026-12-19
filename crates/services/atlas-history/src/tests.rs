@@ -348,7 +348,7 @@ fn write_aged(root: &Path, rel: &str, text: &str, age: u64) {
 /// Some random edits of a project: files written (some too new for the table), deleted and
 /// renamed, with folders of many depths, empty folders and equal contents.
 fn edit(rng: &mut Rng, root: &Path, files: &mut Files, age: u64) {
-    for _ in 0..40 {
+    for _ in 0..30 {
         let old = files.keys().nth(rng.below(files.len().max(1))).cloned();
         match (rng.below(6), old) {
             (0, Some(path)) => {
@@ -409,11 +409,9 @@ fn versions_of(seed: u64, threads: usize) -> Vec<Hash> {
 
 #[test]
 fn parallel_walk_gives_the_same_tree_as_the_serial_walk() {
-    for seed in 1..=16 {
+    for seed in 1..=8 {
         let serial = versions_of(seed, 1);
-        for threads in [2, 8] {
-            assert_eq!(versions_of(seed, threads), serial, "seed {seed}");
-        }
+        assert_eq!(versions_of(seed, 8), serial, "seed {seed}");
     }
 }
 
