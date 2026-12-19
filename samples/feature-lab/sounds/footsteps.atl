@@ -1,0 +1,18 @@
+//! atlas sound_asset 1
+// The feet on the course: a step and, less often, the heavier impact, never at quite the same
+// volume and pitch. `scripts/player.as` plays it for each stride and, lower and louder, for a
+// landing.
+{
+  clips: [
+    { sound: "sounds/step.wav", weight: 3.0 },
+    { sound: "sounds/impact.wav", weight: 1.0, gain: 0.5, pitch: 1.5 },
+  ],
+  mode: "random",
+  avoid_repeat: false,
+  volume: [0.7, 0.9],
+  pitch: [0.9, 1.1],
+  cooldown_ms: 100.0,
+  max_instances: 3,
+  steal: "oldest",
+  bus: "effects",
+}
