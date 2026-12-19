@@ -546,6 +546,11 @@ fn write_world_entities(
     Ok(())
 }
 
+/// Entities in each range when `threads` threads write `count` entities.
+pub(crate) fn range_size(count: usize, threads: usize) -> usize {
+    count.div_ceil(threads * RANGES_PER_THREAD).max(MIN_RANGE)
+}
+
 fn encode_world_in(
     jobs: Option<&JobSystem>,
     world: &World,
@@ -567,17 +572,15 @@ fn encode_world_in(
         write_head(world.tick(), schema, &allocator, ids.len(), out, limits)
     };
     let mut out = Vec::new();
-    let range = ids
-        .len()
-        .div_ceil(jobs.map_or(1, |j| j.threads() * RANGES_PER_THREAD))
-        .max(MIN_RANGE);
-    let Some(jobs) = jobs.filter(|_| ids.len() > range) else {
+    let range = range_size(ids.len(), jobs.map_or(1, JobSystem::threads));
+    let ranges: Vec<&[Entity]> = ids.chunks(range).collect();
+    // One range, or no threads: written in place.
+    let (Some(jobs), [_, _, ..]) = (jobs, ranges.as_slice()) else {
         head(&mut out)?;
         write_world_entities(world, registry, &ids, limits, &mut out)?;
         check_size(out.len(), limits)?;
         return Ok(out);
     };
-    let ranges: Vec<&[Entity]> = ids.chunks(range).collect();
     let mut parts: Vec<Result<Vec<u8>>> = ranges.iter().map(|_| Ok(Vec::new())).collect();
     // The head (the allocator state is a million slots in a large world) is written while the
     // ranges are.

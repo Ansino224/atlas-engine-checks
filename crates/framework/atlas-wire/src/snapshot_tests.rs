@@ -639,3 +639,12 @@ fn a_buffer_is_reserved_with_an_eighth_to_spare() {
     assert_eq!(room(0, 80), 0);
     assert_eq!(room(usize::MAX, 2), usize::MAX);
 }
+
+#[test]
+fn a_world_is_split_in_four_ranges_per_thread_of_256_entities_or_more() {
+    use crate::snapshot::range_size;
+    assert_eq!(range_size(1_000_000, 6), 41_667);
+    assert_eq!(range_size(1_000_000, 1), 250_000);
+    assert_eq!(range_size(1_000, 8), 256);
+    assert_eq!(range_size(0, 1), 256);
+}
