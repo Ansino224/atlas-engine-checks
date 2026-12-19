@@ -494,7 +494,12 @@ impl UiTree {
         e.kids_sig = sig;
         e.scroller = above.scroller;
         w.open(i);
-        let below = self.below(w, i, above, (still && mode == Mode::Nothing).then_some(old_off));
+        let below = self.below(
+            w,
+            i,
+            above,
+            (still && mode == Mode::Nothing).then_some(old_off),
+        );
         let change = Change {
             mode,
             moved,
@@ -579,13 +584,7 @@ impl UiTree {
 
     /// What the children of node `i` inherit. `steady`: the node itself is painted as in the
     /// last frame, its children then at this offset, so it may be the one that scrolled.
-    fn below(
-        &self,
-        w: &mut Walk<'_>,
-        i: usize,
-        above: Above,
-        steady: Option<[f32; 2]>,
-    ) -> Above {
+    fn below(&self, w: &mut Walk<'_>, i: usize, above: Above, steady: Option<[f32; 2]>) -> Above {
         let mut below = above;
         let e = &mut w.state.entries[i];
         if e.clips {
