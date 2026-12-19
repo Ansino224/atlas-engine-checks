@@ -1,15 +1,34 @@
 //! Cases of the `ecs` bench that `tests/model.rs` also checks.
 
+use std::ops::{AddAssign, Mul};
+
 use atlas_core::Result;
 use atlas_ecs::{World, CHUNK_CAPACITY};
 use atlas_jobs::JobSystem;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Pos(pub [f64; 3]);
+pub struct Pos<T = f64>(pub [T; 3]);
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Vel(pub [f64; 3]);
+pub struct Vel<T = f64>(pub [T; 3]);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mass(pub f64);
+
+/// A number the update is measured with: `f64` or `f32`.
+pub trait Number:
+    Copy + AddAssign + Mul<Output = Self> + From<f32> + Send + Sync + 'static
+{
+}
+impl Number for f64 {}
+impl Number for f32 {}
+
+/// The update of one chunk: position from velocity.
+pub fn step<T: Number>(pos: &mut [Pos<T>], vel: &[Vel<T>], dt: T) {
+    for (p, v) in pos.iter_mut().zip(vel) {
+        for k in 0..3 {
+            p.0[k] += v.0[k] * dt;
+        }
+    }
+}
 
 /// The three components of entity number `i` (target T-72).
 pub fn body(i: usize) -> (Pos, Vel, Mass) {
@@ -79,4 +98,43 @@ impl CopyCase {
 /// Copies every part on the threads of `jobs`.
 pub fn copy(jobs: &JobSystem, parts: &mut [(&mut [f64], &[f64])]) {
     jobs.parallel_for_each_mut(parts, |(to, from)| to.copy_from_slice(from));
+}
+
+/// `count` moving entities, spawned a million at a time so the list of new identifiers stays small.
+pub fn movers<T: Number>(count: usize) -> Result<World> {
+    let mut world = World::new();
+    let vel = [T::from(1.0), T::from(2.0), T::from(3.0)];
+    let mut left = count;
+    while left > 0 {
+        let round = left.min(1 << 20);
+        world.spawn_batch((0..round).map(|_| (Pos([T::from(0.0); 3]), Vel(vel))))?;
+        left -= round;
+    }
+    Ok(world)
+}
+
+/// Bytes [`movers`] may need: the columns, and per entity 8 bytes of identifier and 37 of index
+/// (generation, alive flag, location) in tables that may be twice as large as they must, and half a
+/// kilobyte of bookkeeping per chunk.
+pub fn movers_bytes<T>(count: usize) -> u64 {
+    let rows = count * (size_of::<Pos<T>>() + size_of::<Vel<T>>() + 8 + 2 * 37);
+    (rows + count.div_ceil(CHUNK_CAPACITY) * 512) as u64
+}
+
+/// Memory the large case leaves to the rest of the machine.
+pub const SPARE_BYTES: u64 = 1 << 30;
+
+/// Why a case that needs `needed` bytes is not run with `free` bytes of memory (`None`: unknown).
+pub fn refusal(free: Option<u64>, needed: u64) -> Option<String> {
+    let gb = |bytes: u64| bytes as f64 / 1e9;
+    match free {
+        Some(free) if free >= needed.saturating_add(SPARE_BYTES) => None,
+        Some(free) => Some(format!(
+            "not run: it needs {:.1} GB and {:.1} GB to spare, and {:.1} GB are free",
+            gb(needed),
+            gb(SPARE_BYTES),
+            gb(free)
+        )),
+        None => Some("not run: the free memory is unknown".to_string()),
+    }
 }
