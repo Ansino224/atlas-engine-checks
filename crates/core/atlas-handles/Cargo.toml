@@ -1,0 +1,27 @@
+[package]
+name = "atlas-handles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "throughput"
+harness = false
+
+[package.metadata.atlas]
+tier = 0
+family = "core"
+status = "experimental"
+
+[lints]
+workspace = true
