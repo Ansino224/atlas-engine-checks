@@ -436,6 +436,7 @@ fn a_normal_slot_without_a_picture_reads_the_flat_normal() {
         picture(&gpu, &mut r, &[item(mesh, Vec3::ZERO, id)])
     };
     let read = shown("sample_bumps(input.uv).rgb");
-    assert!(read == shown("vec3<f32>(0.5, 0.5, 1.0)"));
-    assert!(read != shown("vec3<f32>(1.0)"));
+    let is = |glow: &str| read == shown(glow);
+    assert!(is("vec3<f32>(0.5, 0.5, 1.0)"), "the flat normal");
+    assert!(!is("vec3<f32>(1.0)"), "not white");
 }
