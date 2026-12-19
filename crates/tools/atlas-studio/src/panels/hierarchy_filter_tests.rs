@@ -114,8 +114,12 @@ fn finished_key_term_becomes_a_chip() {
     );
     let warn = part(&r, &[CHIPS, "chip4", "mark"]).expect("the warning icon");
     assert_eq!(r.tree().text(warn), Some("warning"));
-    // Its close button takes the term away.
+    // Its close button, whose icon is in line with the words, takes the term away.
     let close = part(&r, &[CHIPS, "chip2", "remove"]).expect("a close button");
+    let chip = r.centre(part(&r, &[CHIPS, "chip2"]).expect("a chip"));
+    let icon = r.centre(part(&r, &[CHIPS, "chip2", "remove", "icon"]).expect("an icon"));
+    assert!((chip.1 - icon.1).abs() < 0.6, "{chip:?} {icon:?}");
+    assert!((r.centre(close).0 - icon.0).abs() < 0.6);
     r.click_node(close, &[]);
     r.settle();
     assert_eq!(chips(&r), ["Light", "not Look", "in World", "foo:bar"]);
@@ -253,6 +257,19 @@ fn ancestors_of_matches_are_tertiary_and_selectable() {
             (r.tree().text(n).unwrap_or("").to_owned(), style.font_weight)
         })
         .collect();
+    // The runs read as one name: the letters of one end where those of the next begin.
+    let ends: Vec<[f32; 2]> = r
+        .tree()
+        .children(name)
+        .map(|n| {
+            let rect = r.tree().layout_abs_rect(n).expect("laid out");
+            let pad = f32::from(r.tree().style(n).expect("a style").pad_x);
+            [rect.x + pad, rect.x + rect.w - pad]
+        })
+        .collect();
+    for two in ends.windows(2) {
+        assert!((two[0][1] - two[1][0]).abs() < 1.5, "{ends:?}");
+    }
     let texts: Vec<&str> = parts.iter().map(|(t, _)| t.as_str()).collect();
     assert_eq!(texts, ["C", "rate", " ", "1"]);
     let weights: Vec<u16> = parts.iter().map(|(_, w)| *w).collect();

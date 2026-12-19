@@ -594,11 +594,20 @@ pub fn filter_chip(
             ..StyleOverrides::NONE
         });
     }
+    // The close button is the whole height of the chip; its margin takes back the padding a button
+    // has, so its icon stands as far from the words and from the edge as the chip says.
     let mut close = LayoutStyle::row();
-    for side in [&mut close.width, &mut close.height] {
-        *side = Len::Px(ICON_LIST);
-    }
+    close.width = Len::Px(CHIP_H);
+    close.height = Len::Px(CHIP_H);
     close.shrink = 0.0;
+    close.margin = Edges::xy(Len::Px((ICON_LIST - CHIP_H) / 2.0), Len::Px(-1.0));
+    if let Container::Stack(s) = &mut close.container {
+        s.align = Align::Center;
+        s.justify = Justify::Center;
+    }
+    let mut button = icon_button("remove", StudioIcon::Close, tip, Some(remove), theme);
+    // No plate of its own over the fill of the chip.
+    button.decl = button.decl.overrides(no_fill(theme));
     Widget::new(Decl::named(name, NodeKind::Panel).component(Component::FilterChip))
         .with_layout(style)
         .with_access(Access {
@@ -612,7 +621,7 @@ pub fn filter_chip(
                 .with_props(NodeProps::new().hit(HitMode::Pass)),
         )
         .child(
-            icon_button("remove", StudioIcon::Close, tip, Some(remove), theme)
+            button
                 .with_layout(close)
                 .with_props(NodeProps::new().keeps_focus()),
         )

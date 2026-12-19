@@ -20,7 +20,7 @@ use atlas_ui::input::HitMode;
 use atlas_ui::layout::{Align, Container, Edges, LayoutStyle, Len, Position};
 use atlas_ui::widgets::{text_field, with_tooltip, Access, FieldKind, Metrics, Role, Widget};
 use atlas_ui::{Decl, LocalKey, NodeKind, NodeProps, StyleOverrides};
-use atlas_ui_style::{ColorRole, Component, Rgba, StudioIcon, Theme};
+use atlas_ui_style::{ColorRole, Component, Rgba, State, StudioIcon, Theme};
 
 use crate::commands::PROBLEMS_SHOW;
 use crate::look::{icon, icon_in, no_fill, ICON_LIST};
@@ -731,9 +731,14 @@ fn marked(
         let wide = |t: &str| label_width(component, t, view.text, view.tree);
         let mut style = LayoutStyle::for_kind(NodeKind::Label);
         style.shrink = 0.0;
+        // A label has its component's padding: the margin takes it back, so the letters touch.
+        let context = view.tree.style_context();
+        let values = atlas_ui_style::resolve(component, State::Rest, theme, context.density());
+        let pad = [values.pad_x, values.pad_y].map(f32::from);
+        style.margin = Edges::xy(Len::Px(-pad[0]), Len::Px(-pad[1]));
         // The measure of a text leaves out the spaces at its ends: they are measured inside.
         if run.starts_with(' ') || run.ends_with(' ') {
-            style.width = Len::Px(wide(&format!(".{run}.")) - wide(".."));
+            style.width = Len::Px(wide(&format!(".{run}.")) - wide("..") + 2.0 * pad[0]);
         }
         let label = Decl::named(&format!("run{i}"), NodeKind::Label)
             .component(component)
