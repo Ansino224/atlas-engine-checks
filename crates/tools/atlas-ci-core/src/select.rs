@@ -28,6 +28,8 @@ const FULL_FILES: [&str; 6] = [
 const ROOT_CARGO_FILES: [&str; 2] = ["Cargo.toml", "Cargo.lock"]; // fixed: the files `narrow` compares
 /// The start of the reason of a package that a root manifest or lock change placed.
 const ROOT_REASON: &str = "Cargo.toml and Cargo.lock: "; // fixed: written and read only here
+/// The start of the reason of a package that only depends on a changed one.
+const DEPENDS_REASON: &str = "depends on "; // fixed: written and read only here
 /// Folders whose change can alter the CI itself or every build.
 const FULL_PREFIXES: [&str; 3] = [".cargo/", ".github/", "scripts/"]; // fixed: build configuration and the CI scripts
 /// Files under `scripts/` that only T0 checks read: the allowed content losses (the content-loss
@@ -229,6 +231,23 @@ impl Selection {
         }
     }
 
+    /// The packages the change itself touches (their files, an input they read, their resolved
+    /// dependencies), without those selected only because they depend on one; `None` for a full
+    /// run.
+    pub fn changed(&self) -> Option<Vec<String>> {
+        self.only_changed().names()
+    }
+
+    /// This selection with only the packages of [`Selection::changed`].
+    #[must_use]
+    pub fn only_changed(&self) -> Self {
+        let mut own = self.clone();
+        if let Selection::Packages(set) = &mut own {
+            set.retain(|_, why| !why.starts_with(DEPENDS_REASON));
+        }
+        own
+    }
+
     /// The selected package names, or `None` for a full run.
     pub fn names(&self) -> Option<Vec<String>> {
         match self {
@@ -374,7 +393,7 @@ fn close(roots: BTreeMap<String, String>, ws: &Workspace) -> BTreeMap<String, St
         let dependents: Vec<String> = ws.dependents_of(&current).map(|p| p.name.clone()).collect();
         for name in dependents {
             if !set.contains_key(&name) {
-                set.insert(name.clone(), format!("depends on {current}"));
+                set.insert(name.clone(), format!("{DEPENDS_REASON}{current}"));
                 queue.push_back(name);
             }
         }

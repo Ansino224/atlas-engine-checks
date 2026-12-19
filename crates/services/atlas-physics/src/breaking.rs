@@ -7,14 +7,16 @@ use atlas_math::Real;
 
 use crate::{BrokenJoint, JointId, PhysicsBackend};
 
-/// Removes the joints that carried more than their force (N) in `limits` during the last step,
-/// which took `dt` seconds, and gives them in the order of their ids. A joint without a force
-/// in `limits` never breaks.
+/// The joints that carried more than their force (N) in `limits` during the last step, which
+/// took `dt` seconds, in the order of their ids. A joint without a force in `limits` never
+/// breaks. They stay in the world: the caller removes them
+/// ([`PhysicsBackend::remove_joint`]) before the next step, after any save of the last one, so
+/// that no saved state holds a removal half done.
 ///
 /// # Errors
-/// Those of [`PhysicsBackend::remove_joint`].
-pub fn break_joints(
-    backend: &mut dyn PhysicsBackend,
+/// Those of [`PhysicsBackend::joint_bodies`].
+pub fn broken_joints(
+    backend: &dyn PhysicsBackend,
     limits: &BTreeMap<JointId, Real>,
     dt: Real,
 ) -> Result<Vec<BrokenJoint>> {
@@ -35,8 +37,5 @@ pub fn break_joints(
         }
     }
     broken.sort_by_key(|one| one.joint);
-    for one in &broken {
-        backend.remove_joint(one.joint)?;
-    }
     Ok(broken)
 }

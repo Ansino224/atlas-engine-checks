@@ -211,3 +211,32 @@ fn failed_tests_are_named_with_the_package_of_their_binary() {
     assert_eq!(of("other-0011").as_deref(), None);
     assert_eq!(of("").as_deref(), None);
 }
+
+/// With two programs red, the rerun too must go on past the first, or a fault of the second would
+/// read as a flake; and every crash is told, not only the first.
+#[test]
+fn the_faults_of_every_program_are_classified_and_told() {
+    let cmd = Cmd::cargo("tests (f64)", &["test", "--locked", "--no-fail-fast"]);
+    let red = |test: &str| format!("failures:\n    {test}\n\nfailed binary: p-{test}\n");
+    let crash = "crashed: p.exe 0xC0000005 access violation";
+    let killed = "killed: q.exe timed out after 700 s";
+    let first = format!("{}{}{crash}\n{killed}\n", red("a"), red("b"));
+    let mut ran = Vec::new();
+    let (result, retried) = run_classified(&cmd, &mut |c| {
+        ran.push(c.args.clone());
+        let text = if ran.len() == 1 {
+            first.clone()
+        } else {
+            red("b")
+        };
+        (Err("failed: tests (f64)".to_string()), text)
+    });
+    assert!(ran[1].contains(&"--no-fail-fast".to_string()), "{ran:?}");
+    let classes: Vec<_> = retried.iter().map(|r| (r.test.as_str(), r.class)).collect();
+    assert_eq!(classes, [("a", Class::Unstable), ("b", Class::Real)]);
+    let message = result.unwrap_err();
+    assert!(
+        message.contains(crash) && message.contains(killed),
+        "{message}"
+    );
+}

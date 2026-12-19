@@ -3,7 +3,7 @@
 //! body, made again when the component or either body changed, and leaves with any of them. An
 //! entity whose joint cannot be made is named once (`ATL-PHYS-0020`) and tried again every step.
 //! Its motor is the component's too, and a joint that carried more than `break_force` in a step
-//! is taken out after it and told in [`Physics::joints_broken`] (PH-13).
+//! is told in [`Physics::joints_broken`] (PH-13).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,6 +30,8 @@ struct Held {
     other: Entity,
     /// The other body, then the entity's own.
     bodies: (BodyId, BodyId),
+    /// It broke in the last step; the next sync takes it out.
+    broke: bool,
 }
 
 /// An entity with a [`Joint`] that has none in the backend.
@@ -208,12 +210,14 @@ impl Physics {
         &self.joints.broken
     }
 
-    /// Takes out the joints that carried more than their `break_force` in the step just made,
-    /// turns `broken` on in their components and keeps them for
-    /// [`joints_broken`](Self::joints_broken).
+    /// Finds the joints that carried more than their `break_force` in the step just made, turns
+    /// `broken` on in their components and keeps them for
+    /// [`joints_broken`](Self::joints_broken). The next sync takes them out, before the next
+    /// step: Rapier's bytes do not hold the links of its islands that a removal leaves to cut,
+    /// so a save between two steps must find every joint where the step left it.
     ///
     /// # Errors
-    /// A joint the backend cannot remove.
+    /// A joint the backend does not know.
     pub(crate) fn break_joints(&mut self, world: &mut World) -> Result<()> {
         self.joints.broken.clear();
         let held = self.joints.kept.held.iter();
@@ -221,23 +225,26 @@ impl Physics {
         let (owners, limits): (BTreeMap<_, _>, BTreeMap<_, _>) = breakable
             .map(|(entity, held)| {
                 let joint = held.joint;
-                ((joint, *entity), (joint, held.made.break_force))
+                (
+                    (joint, (*entity, held.other)),
+                    (joint, held.made.break_force),
+                )
             })
             .unzip();
         let dt = self.backend().settings().dt;
-        for one in atlas_physics::break_joints(self.backend_mut(), &limits, dt)? {
-            let Some((entity, held)) = owners
-                .get(&one.joint)
-                .and_then(|entity| Some((*entity, self.joints.kept.held.remove(entity)?)))
-            else {
+        for one in atlas_physics::broken_joints(self.backend(), &limits, dt)? {
+            let Some((entity, other)) = owners.get(&one.joint).copied() else {
                 continue;
             };
             if let Some(joint) = world.get_mut::<Joint>(entity) {
                 joint.broken = true;
             }
+            if let Some(held) = self.joints.kept.held.get_mut(&entity) {
+                held.broke = true;
+            }
             self.joints.broken.push(JointBroken {
                 entity,
-                other: held.other,
+                other,
                 force: one.force,
             });
         }
@@ -245,16 +252,16 @@ impl Physics {
         Ok(())
     }
 
-    /// Puts the joints of a save of this run back, whose bodies are in place again; what broke
-    /// since then is whole in `world` too.
+    /// Puts the joints of a save of this run back, whose bodies are in place again; `world` says
+    /// `broken` of each as it did then.
     pub(crate) fn joints_back(&mut self, saved: &Kept, world: &mut World) {
         self.joints.kept.clone_from(saved);
         self.joints.broken.clear();
-        for entity in self.joints.kept.held.keys() {
+        for (entity, held) in &self.joints.kept.held {
             let joint = world.get::<Joint>(*entity);
-            if joint.is_some_and(|joint| joint.broken) {
+            if joint.is_some_and(|joint| joint.broken != held.broke) {
                 if let Some(joint) = world.get_mut::<Joint>(*entity) {
-                    joint.broken = false;
+                    joint.broken = held.broke;
                 }
             }
         }
@@ -422,6 +429,7 @@ impl Physics {
             made: joint.clone(),
             other,
             bodies: (body_a, body_b),
+            broke: false,
         })
     }
 
@@ -472,11 +480,17 @@ impl Physics {
             let (Some(other), Ok(bodies)) = (other, self.backend().joint_bodies(joint)) else {
                 continue;
             };
+            // One that broke in the last step of that run is taken out by the next sync here too.
+            let broke = made.broken;
             let held = Held {
                 joint,
-                made,
+                made: Joint {
+                    broken: false,
+                    ..made
+                },
                 other,
                 bodies,
+                broke,
             };
             if self.there(entity, &held) && claimed.insert(joint) {
                 self.joints.kept.held.insert(entity, held);

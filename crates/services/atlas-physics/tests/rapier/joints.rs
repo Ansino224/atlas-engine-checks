@@ -8,8 +8,8 @@ use atlas_math::{Quat, Real, Vec3};
 use atlas_physics::errors::{UNKNOWN_BODY, UNKNOWN_JOINT};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{
-    break_joints, BodyDesc, BodyId, BodyKind, JointDesc, JointId, JointKind, Motor, PhysicsBackend,
-    PhysicsSettings, Shape,
+    broken_joints, BodyDesc, BodyId, BodyKind, JointDesc, JointId, JointKind, Motor,
+    PhysicsBackend, PhysicsSettings, Shape,
 };
 
 use crate::common::{angle_between, real, run, weightless, world};
@@ -43,21 +43,26 @@ fn a_distance_joint_holds_its_length_and_lets_nearer() {
 
 #[test]
 fn a_spring_joint_hangs_where_its_pull_is_the_weight() {
-    let mut world = world();
-    let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
-    let weight = ball(&mut world, BodyKind::Dynamic, Vec3::new(0.0, -1.0, 0.0));
-    let kind = JointKind::Spring {
-        length: 1.0,
-        stiffness: 50.0,
-        damping: 5.0,
-    };
-    world
-        .add_joint(&JointDesc::new(hook, weight, kind))
-        .unwrap();
-    run(&mut world, 1200);
-    // Per kilogram: 9.81 / 50 below its length.
-    let sag = -world.body(weight).unwrap().position.y - 1.0;
-    assert!((sag - real(0.1962)).abs() < 0.01, "{sag}");
+    for mass in [1.0, 5.0] {
+        let mut world = world();
+        let hook = ball(&mut world, BodyKind::Static, Vec3::ZERO);
+        let place = Vec3::new(0.0, -1.0, 0.0);
+        let mut desc = BodyDesc::new(BodyKind::Dynamic, Shape::Sphere { radius: 0.1 }, place);
+        desc.mass = atlas_physics::Mass::Total(mass);
+        let weight = world.add_body(&desc).unwrap();
+        let kind = JointKind::Spring {
+            length: 1.0,
+            stiffness: 50.0,
+            damping: 5.0,
+        };
+        world
+            .add_joint(&JointDesc::new(hook, weight, kind))
+            .unwrap();
+        run(&mut world, 1200);
+        // Per kilogram: 9.81 / 50 below its length, whatever it weighs.
+        let sag = -world.body(weight).unwrap().position.y - 1.0;
+        assert!((sag - real(0.1962)).abs() < 0.01, "{mass} kg: {sag}");
+    }
 }
 
 #[test]
@@ -433,20 +438,20 @@ fn only_a_joint_above_its_force_breaks() {
     let (unnamed, _) = hang(2.0);
     let limits = BTreeMap::from([(weak, 9.0), (strong, 11.0)]);
     assert_eq!(
-        break_joints(&mut world, &limits, dt).unwrap(),
+        broken_joints(&world, &limits, dt).unwrap(),
         Vec::new(),
         "before a step nothing is carried"
     );
     run(&mut world, 5);
-    let broken = break_joints(&mut world, &limits, dt).unwrap();
+    let broken = broken_joints(&world, &limits, dt).unwrap();
     assert_eq!(broken.len(), 1, "{broken:?}");
     assert_eq!(
         (broken[0].joint, broken[0].body_a, broken[0].body_b),
         (weak, hook, load)
     );
     assert!((broken[0].force - 9.81).abs() < 0.2, "{broken:?}");
-    assert!(world.joint_bodies(weak).is_err());
+    world.remove_joint(weak).unwrap();
     assert!(world.joint_bodies(strong).is_ok() && world.joint_bodies(unnamed).is_ok());
     run(&mut world, 5);
-    assert_eq!(break_joints(&mut world, &limits, dt).unwrap(), Vec::new());
+    assert_eq!(broken_joints(&world, &limits, dt).unwrap(), Vec::new());
 }
