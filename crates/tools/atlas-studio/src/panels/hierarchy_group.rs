@@ -208,7 +208,7 @@ impl Hierarchy {
     /// Shows or folds `id` and every row under it, as the row itself now is not.
     pub(super) fn toggle_branch(&mut self, shared: &Shared, id: &str) {
         let Some(scene) = scene(shared) else { return };
-        let mut folded = self.collapsed.clone();
+        let mut folded = self.folds_shown().clone();
         let open = folded.contains(id);
         let holders = parents(scene);
         for e in scene.subtree(id) {
@@ -222,7 +222,7 @@ impl Hierarchy {
     }
 
     fn fold(&mut self, collapsed: BTreeSet<String>) {
-        self.collapsed = collapsed;
+        *self.folds_shown() = collapsed;
         self.rebuild = true;
     }
 }

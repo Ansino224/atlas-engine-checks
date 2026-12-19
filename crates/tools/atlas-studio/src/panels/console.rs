@@ -19,7 +19,8 @@
 //! header's layout of the frame before. The Problems tab there lists the problems of the project
 //! check (`atlas check`, [`atlas_cli::check_folder`]) over the files on disk, run when the tab is
 //! chosen, then the session's errors and warnings (the status bar's count); the tab again goes
-//! back to the log.
+//! back to the log. The problem badge of a hierarchy row opens it with that entity's problems
+//! alone and a chip that names the entity (HO-4).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -29,17 +30,17 @@ use atlas_command::CommandSpec;
 use atlas_core::Severity;
 use atlas_reflect::Value;
 use atlas_ui::input::{Button, EventKind, Key, Modifiers, PointerKind};
-use atlas_ui::layout::{LayoutStyle, Len};
+use atlas_ui::layout::{Edges, LayoutStyle, Len};
 use atlas_ui::widgets::{Metrics, Widget};
 use atlas_ui::{Action, Decl, LocalKey, NodeKind, NodeProps, UiNode};
-use atlas_ui_style::StudioIcon;
+use atlas_ui_style::{StudioIcon, Theme};
 use atlas_ui_text::FieldEvent;
 
 use super::console_bar::{place, Act, Place, COMMANDS};
 use super::console_filters::{row_menu, ConsoleFilters, FILTER_COMMANDS, ROW_MENU};
 use super::console_rows::{open, problem_row, source_of, Source, Wrapped};
 use crate::chrome::Ruler;
-use crate::look::empty_state;
+use crate::look::{empty_state, filter_chip, CHIP_PAD};
 use crate::panel::{Diagnostic, Panel, PanelCx, PanelDecl, PanelEvent, PanelView, Shared, CONTENT};
 
 /// The slot id.
@@ -76,10 +77,16 @@ pub const PROBLEMS: &str = "problems";
 /// The command that shows or hides the problems; with [`shown_problems`] it shows them.
 pub const SHOW_PROBLEMS: &str = "console.show.problems";
 
-/// The arguments of [`SHOW_PROBLEMS`] that show the problems whatever the view was.
+/// The row over the problems that names the only entity they are of.
+pub const ONLY_ENTITY: &str = "only_entity";
+
+/// The arguments of [`SHOW_PROBLEMS`] that show the problems whatever the view was: every one,
+/// or only those of `entity`.
 #[must_use]
-pub fn shown_problems() -> Value {
-    crate::project::obj(&[("show", Value::Bool(true))])
+pub fn shown_problems(entity: Option<&str>) -> Value {
+    let mut args = vec![("show", Value::Bool(true))];
+    args.extend(entity.map(|id| ("entity", crate::project::text(id))));
+    crate::project::obj(&args)
 }
 
 /// What the panel shows.
@@ -159,6 +166,8 @@ pub struct Console {
     pub(super) view: View,
     /// The problems of the last project check.
     problems: Vec<Problem>,
+    /// The entity whose problems alone are shown, none for every problem.
+    entity: Option<String>,
     /// The text of each line shown, and of its fix, with their line breaks.
     pub(super) wraps: BTreeMap<u64, (Wrapped, Wrapped)>,
     /// Where the bar lies, as the panel was last shown.
@@ -258,7 +267,10 @@ impl Console {
         let f = &self.filters;
         let shows = |d: &Diagnostic| match self.view {
             View::Log => self.shows(Level::of(d.level)) && !f.hides(d) && f.finds(d),
-            View::Problems => d.is_issue() && d.origin != crate::shell::CHECK_ORIGIN,
+            View::Problems => match &self.entity {
+                Some(id) => d.is_issue() && d.entity.as_ref() == Some(id),
+                None => d.is_issue() && d.origin != crate::shell::CHECK_ORIGIN,
+            },
         };
         let newest = shared.diagnostics.iter().rev();
         newest.filter(|d| shows(d)).map(|d| d.id).collect()
@@ -316,13 +328,15 @@ impl Console {
         }
     }
 
-    /// Shows the problems or the log.
-    fn show(&mut self, cx: &mut PanelCx<'_>, view: View) {
+    /// Shows the problems, every one or those of `entity`, or the log. The check's problems
+    /// name no entity.
+    fn show(&mut self, cx: &mut PanelCx<'_>, view: View, entity: Option<String>) {
         self.view = view;
         self.problems = match view {
-            View::Problems => check(cx.shared),
-            View::Log => Vec::new(),
+            View::Problems if entity.is_none() => check(cx.shared),
+            _ => Vec::new(),
         };
+        self.entity = entity;
         self.hovered = None;
     }
 
@@ -334,7 +348,7 @@ impl Console {
                     View::Log => View::Problems,
                     View::Problems => View::Log,
                 };
-                self.show(cx, next);
+                self.show(cx, next, None);
             }
             Act::Search => {
                 self.searching = true;
@@ -430,9 +444,9 @@ impl Panel for Console {
     }
 
     fn on_command(&mut self, cx: &mut PanelCx<'_>, id: &str, args: &Value) -> bool {
-        // The status bar's count shows the problems, whatever the view was.
-        if id == SHOW_PROBLEMS && args == &shown_problems() {
-            self.show(cx, View::Problems);
+        // The status bar's count and a row's badge show the problems, whatever the view was.
+        if id == SHOW_PROBLEMS && args.field("show").is_some() {
+            self.show(cx, View::Problems, crate::panel::arg_text(args, "entity"));
             return true;
         }
         if self.filters.command(id, args) {
@@ -487,6 +501,11 @@ impl Panel for Console {
         let mut content = LayoutStyle::column();
         content.grow = 1.0;
         let mut fields = Vec::new();
+        let only = self
+            .entity
+            .as_deref()
+            .filter(|_| self.view == View::Problems);
+        let only = only.map(|id| only_entity(shared, id, theme));
         let search = self.search_row(shared, Self::fits(shared, at), &mut fields, &m);
         // With no lines the log is blank (the interface rule); no problem is an answer.
         let body = match self.view {
@@ -523,6 +542,7 @@ impl Panel for Console {
             .with_layout(content)
             .with_props(NodeProps::new().overflow())
             .children(search)
+            .children(only)
             .child(body)
             .child(bar)
             .child(menu);
@@ -617,4 +637,21 @@ impl Panel for Console {
             _ => {}
         }
     }
+}
+
+/// The row over the problems of one entity: its name in a chip, whose close button shows every
+/// problem again.
+fn only_entity(shared: &Shared, id: &str, theme: &Theme) -> Widget {
+    let scene = shared.project.as_ref().and_then(|p| p.scene());
+    let name = scene
+        .and_then(|s| s.entity(id)?.name.as_deref())
+        .unwrap_or(id);
+    let mut style = LayoutStyle::row();
+    style.shrink = 0.0;
+    style.padding = Edges::xy(Len::Px(CHIP_PAD[0]), Len::Px(CHIP_PAD[1]));
+    let tip = shared.text("console.unhide", &[]);
+    let all = (SHOW_PROBLEMS, shown_problems(None));
+    Widget::new(Decl::named(ONLY_ENTITY, NodeKind::Container))
+        .with_layout(style)
+        .child(filter_chip("chip", name, false, &tip, all, theme))
 }
