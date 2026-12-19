@@ -1,0 +1,102 @@
+//! The engine's shader modules and the programs composed from them (`atlas-shader`).
+//!
+//! The lit common module (`shader.wgsl`, `atlas::lit_common`) is also the plain lit program; the
+//! PBR, post and sky programs start with `import atlas::lit_common;` instead of being appended to
+//! it by hand. Every program here is validated offline by `every_engine_shader_validates_without_a_gpu`.
+
+use atlas_core::Result;
+use atlas_shader::{Library, Options};
+
+/// One engine module: its import name, the file it lives in, its text.
+type Module = (&'static str, &'static str, &'static str);
+
+/// Every engine module, in no particular order (the composer orders them by import).
+pub(crate) const MODULES: [Module; 9] = [
+    (
+        "atlas::lit_common",
+        "atlas-render/src/shader.wgsl",
+        include_str!("shader.wgsl"),
+    ),
+    (
+        "atlas::pbr",
+        "atlas-render/src/pbr.wgsl",
+        include_str!("pbr.wgsl"),
+    ),
+    (
+        "atlas::post",
+        "atlas-render/src/post.wgsl",
+        include_str!("post.wgsl"),
+    ),
+    (
+        "atlas::sky",
+        "atlas-render/src/sky.wgsl",
+        include_str!("sky.wgsl"),
+    ),
+    (
+        "atlas::grid",
+        "atlas-render/src/grid.wgsl",
+        include_str!("grid.wgsl"),
+    ),
+    (
+        "atlas::debug",
+        "atlas-render/src/debug.wgsl",
+        include_str!("debug.wgsl"),
+    ),
+    (
+        "atlas::outline",
+        "atlas-render/src/outline.wgsl",
+        include_str!("outline.wgsl"),
+    ),
+    (
+        "atlas::skin",
+        "atlas-render/src/skin.wgsl",
+        include_str!("skin.wgsl"),
+    ),
+    (
+        "atlas::view_lay",
+        "atlas-render/src/views.rs",
+        crate::views::LAY_SHADER,
+    ),
+];
+
+/// A shader program the renderer builds pipelines from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Program {
+    /// The PBR material and the sun's shadow pass.
+    Pbr,
+    /// The post chain.
+    Post,
+    /// The gradient sky.
+    Sky,
+}
+
+impl Program {
+    /// The root module of the program.
+    pub(crate) const fn module(self) -> &'static str {
+        match self {
+            Self::Pbr => "atlas::pbr",
+            Self::Post => "atlas::post",
+            Self::Sky => "atlas::sky",
+        }
+    }
+}
+
+/// The library of every engine module.
+pub(crate) fn library() -> Library {
+    let mut library = Library::new();
+    for (name, file, text) in MODULES {
+        library.add(name, file, text);
+    }
+    library
+}
+
+/// The composed WGSL of `program`.
+///
+/// # Errors
+/// `ATL-SHADER-0001` if the engine's modules do not compose (a test keeps them composing).
+pub(crate) fn source(program: Program) -> Result<String> {
+    Ok(library()
+        .compose(program.module(), &Options::new())?
+        .text()
+        .to_owned())
+}
