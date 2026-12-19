@@ -249,6 +249,13 @@ fn full(frame: &PaintFrame, like: &Surface) -> Surface {
     s
 }
 
+/// The screen shows what a full repaint of the frame shows, byte for byte.
+fn assert_whole(frame: &PaintFrame, screen: &Surface, what: &str) {
+    let same = screen.data == full(frame, screen).data;
+    let (shift, repaint) = (&frame.shift, &frame.repaint);
+    assert!(same, "{what}: shift {shift:?}, repaint {repaint:?}");
+}
+
 fn blank(s: &Scene) -> Surface {
     let px = |v: f32| (v * s.scale).round() as u32;
     Surface::new(px(s.size[0]), px(s.size[1]), s.scale)
@@ -276,11 +283,9 @@ fn edit(rng: &mut Rng, s: &mut Scene, next: &mut u64) {
             s.rows.swap(i, j);
         }
         5 => s.rows[i].opacity = if s.rows[i].opacity == 100 { 40 } else { 100 },
-        6 => s.over.push((
-            any_box(rng, s.size),
-            any_color(rng, true),
-            any_frame(rng),
-        )),
+        6 => s
+            .over
+            .push((any_box(rng, s.size), any_color(rng, true), any_frame(rng))),
         7 => {
             s.over.pop();
         }
@@ -333,13 +338,7 @@ fn scroll_blit_equals_full_repaint() {
                 screen = size;
             }
             draw(&frame, &mut screen);
-            let want = full(&frame, &screen);
-            assert!(
-                screen.data == want.data,
-                "seed {seed} step {step}: shift {:?}, repaint {:?}",
-                frame.shift,
-                frame.repaint
-            );
+            assert_whole(&frame, &screen, &format!("seed {seed} step {step}"));
             if let Some(shift) = frame.shift {
                 shifted += 1;
                 sideways += usize::from(shift.by[0] != 0);
@@ -404,7 +403,10 @@ fn scroll_damages_only_the_new_strip_and_the_bar() {
     let shift = frame.shift.expect("the drawn rows move");
     assert_eq!(shift.by, [0, -30]);
     // The list's thin edge stays, and so does what it paints.
-    assert!(shift.to.y >= 10 && shift.to.y + shift.to.h <= 80, "{shift:?}");
+    assert!(
+        shift.to.y >= 10 && shift.to.y + shift.to.h <= 80,
+        "{shift:?}"
+    );
     assert!(shift.to.h >= 60 && shift.to.w >= 90, "{shift:?}");
     let painted = pixels(&frame.repaint);
     // The strip is 3000 pixels and the bar at its two places 200; the rest is the edge.
@@ -417,7 +419,7 @@ fn scroll_damages_only_the_new_strip_and_the_bar() {
     let whole = frame.damage.iter().any(|d| d.w >= 100 && d.h >= 100);
     assert!(whole, "{:?}", frame.damage);
     draw(&frame, &mut screen);
-    assert!(screen.data == full(&frame, &screen).data);
+    assert_whole(&frame, &screen, "");
 }
 
 #[test]
@@ -431,7 +433,7 @@ fn an_element_over_the_list_turns_the_blit_off() {
     let frame = scroll(&mut tree, &mut state, 30.0);
     assert!(frame.shift.is_some());
     draw(&frame, &mut screen);
-    assert!(screen.data == full(&frame, &screen).data);
+    assert_whole(&frame, &screen, "");
 }
 
 #[test]
@@ -485,7 +487,7 @@ fn a_moved_list_and_two_scrolled_lists_are_still_drawn_right() {
     settle(&mut tree);
     let frame = pass(&mut tree, &mut state);
     draw(&frame, &mut screen);
-    assert!(screen.data == full(&frame, &screen).data, "two lists");
+    assert_whole(&frame, &screen, "two lists");
     // A list that scrolls and moves at once is painted again whole.
     tree.scroll_by(a, [0.0, 20.0]).expect("live");
     place(&mut tree, a, r(10, 5, 80, 80));
@@ -493,7 +495,7 @@ fn a_moved_list_and_two_scrolled_lists_are_still_drawn_right() {
     let frame = pass(&mut tree, &mut state);
     assert_eq!(frame.shift, None);
     draw(&frame, &mut screen);
-    assert!(screen.data == full(&frame, &screen).data, "a moved list");
+    assert_whole(&frame, &screen, "a moved list");
 }
 
 #[test]
@@ -522,7 +524,7 @@ fn a_group_back_to_full_opacity_repaints_a_child_outside_it() {
     settle(&mut tree);
     let frame = pass(&mut tree, &mut state);
     draw(&frame, &mut screen);
-    assert!(screen.data == full(&frame, &screen).data);
+    assert_whole(&frame, &screen, "");
 }
 
 #[test]

@@ -392,7 +392,11 @@ fn a_part_reconciles_like_the_whole_tree_and_leaves_the_rest_alone() {
         (stats.created, stats.removed, stats.moved, stats.updated),
         (1, 1, 0, 0)
     );
-    assert_eq!(at(&tree, &["root", "list", "b"]), b, "a kept row keeps its node");
+    assert_eq!(
+        at(&tree, &["root", "list", "b"]),
+        b,
+        "a kept row keeps its node"
+    );
     assert_eq!(tree.dirty(side), Some(Dirty::NONE));
     check_invariants(&tree);
     // The whole declaration with the same rows finds nothing to do.

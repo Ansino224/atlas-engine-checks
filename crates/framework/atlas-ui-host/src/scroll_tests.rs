@@ -47,7 +47,8 @@ struct Rows {
 impl Rows {
     fn list(text: &str) -> Decl {
         Decl::named("list", NodeKind::List).children(
-            (0..40).map(|i| Decl::named(&format!("r{i}"), NodeKind::Label).text(format!("{text}{i}"))),
+            (0..40)
+                .map(|i| Decl::named(&format!("r{i}"), NodeKind::Label).text(format!("{text}{i}"))),
         )
     }
 }
@@ -102,7 +103,11 @@ fn a_scrolled_frame_paints_little_and_equals_a_full_repaint() {
         &[PlatformEvent::MouseMove { x: 50.0, y: 50.0 }],
     );
     for dy in [-1.0, -0.5, -1.0, 1.0, -0.25] {
-        let report = frame(&mut host, &mut app, &[PlatformEvent::Scroll { dx: 0.0, dy }]);
+        let report = frame(
+            &mut host,
+            &mut app,
+            &[PlatformEvent::Scroll { dx: 0.0, dy }],
+        );
         assert!(
             report.paint.pixels_written * 2 < first.paint.pixels_written,
             "{} of {}",
@@ -129,7 +134,10 @@ fn a_scrolled_frame_paints_little_and_equals_a_full_repaint() {
         );
         assert!(report.resized);
     }
-    assert!(host.surface().data == drawn, "the scrolled pixels are right");
+    assert!(
+        host.surface().data == drawn,
+        "the scrolled pixels are right"
+    );
 }
 
 #[test]
