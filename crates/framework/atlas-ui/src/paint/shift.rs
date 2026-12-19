@@ -370,3 +370,120 @@ fn around(outer: PhysRect, inner: PhysRect) -> impl Iterator<Item = PhysRect> {
     .into_iter()
     .filter(|r| !is_empty(*r))
 }
+
+#[cfg(test)]
+mod tests {
+    use atlas_ui_style::Rgba;
+
+    use super::*;
+
+    const VIEW: PhysRect = r(0, 0, 100, 100); // fixed: the view of every case
+    const UP: [i32; 2] = [0, -10]; // fixed: a scroll down, the content goes up
+    const INK: Rgba = Rgba::rgb(10, 20, 30); // fixed: any colour
+
+    const fn r(x: i32, y: i32, w: i32, h: i32) -> PhysRect {
+        PhysRect { x, y, w, h }
+    }
+
+    fn solid(rect: PhysRect, radius: u16) -> DrawCmd {
+        DrawCmd::Rect {
+            rect,
+            radii: [radius; 4],
+            fill: Fill::Solid(INK),
+        }
+    }
+
+    fn node(cmds: &[DrawCmd]) -> NodeCmds<'_> {
+        NodeCmds {
+            cmds,
+            points: &[],
+            pre: cmds.len(),
+        }
+    }
+
+    fn scrolled(by: [i32; 2], cmds: Range<usize>) -> Option<Scrolled> {
+        Scrolled::new(1, by, VIEW, 0).map(|s| Scrolled { cmds, ..s })
+    }
+
+    /// The shift of a frame of `behind`, one row of content and `over`, all the view damaged.
+    fn plan(
+        by: [i32; 2],
+        behind: &[DrawCmd],
+        over: &[DrawCmd],
+    ) -> Option<(Shift, Vec<PhysRect>)> {
+        let mut list = DrawList::new();
+        list.cmds.extend_from_slice(behind);
+        list.push(solid(r(0, 40, 100, 20), 0));
+        list.cmds.extend_from_slice(over);
+        let at = behind.len();
+        scrolled(by, at..at + 1)?.plan(&list, &Marks::default(), r(0, 0, 200, 200), &[VIEW])
+    }
+
+    fn target(plan: Option<(Shift, Vec<PhysRect>)>) -> Option<PhysRect> {
+        plan.map(|(shift, _)| shift.to)
+    }
+
+    #[test]
+    fn a_polyline_follows_only_when_every_point_moved() {
+        let line = DrawCmd::Polyline {
+            first: 0,
+            len: 2,
+            width: 1,
+            color: INK,
+            centred: false,
+        };
+        let old = [[0, 20], [10, 25]];
+        let same = |new: &[[i32; 2]]| same_moved((&line, &old), (&line, new), UP);
+        assert!(same(&[[0, 10], [10, 15]]));
+        assert!(!same(&[[0, 10], [10, 16]]));
+        assert!(!same(&old));
+        assert!(!same(&[[0, 10]]));
+    }
+
+    #[test]
+    fn a_command_culled_in_one_frame_counts_only_on_pixels_that_move() {
+        let s = scrolled(UP, 0..1).expect("the view keeps pixels");
+        let follows = |old: &[DrawCmd], new: &[DrawCmd]| s.follows(node(old), node(new));
+        let row = solid(r(0, 50, 10, 8), 0);
+        let row_up = solid(r(0, 40, 10, 8), 0);
+        assert!(follows(&[row], &[row_up]));
+        assert!(!follows(&[row], &[row]));
+        // Only in the strip that came in, and only in the one that went out.
+        assert!(follows(&[row], &[row_up, solid(r(0, 92, 10, 8), 0)]));
+        assert!(follows(&[solid(r(0, 0, 10, 8), 0), row], &[row_up]));
+        // One pixel row of it moves.
+        assert!(!follows(&[row], &[row_up, solid(r(0, 89, 10, 8), 0)]));
+        assert!(!follows(&[solid(r(0, 3, 10, 8), 0), row], &[row_up]));
+    }
+
+    #[test]
+    fn rounded_corners_behind_the_list_narrow_it_while_most_of_it_is_left() {
+        let (shift, paint) = plan(UP, &[solid(VIEW, 10)], &[]).expect("a shift");
+        assert_eq!(shift.to, r(0, 10, 100, 70));
+        assert_eq!(shift.by, UP);
+        assert_eq!(paint, [r(0, 0, 100, 10), r(0, 80, 100, 20)]);
+        assert_eq!(plan(UP, &[solid(VIEW, 20)], &[]), None);
+        // Sideways the columns between the corners move.
+        let side = plan([-10, 0], &[solid(VIEW, 10)], &[]);
+        assert_eq!(target(side), Some(r(10, 0, 70, 100)));
+    }
+
+    #[test]
+    fn only_the_clips_open_around_the_content_narrow_it() {
+        let clip = |rect, radius| DrawCmd::PushClip {
+            rect,
+            radii: [radius; 4],
+        };
+        let far = solid(r(150, 150, 10, 10), 0);
+        let inside = plan(UP, &[clip(VIEW, 10)], &[DrawCmd::PopClip, far]);
+        assert_eq!(target(inside), Some(r(0, 10, 100, 70)));
+        let closed = plan(UP, &[clip(r(0, 0, 100, 20), 0), DrawCmd::PopClip], &[]);
+        assert_eq!(target(closed), Some(r(0, 0, 100, 90)));
+    }
+
+    #[test]
+    fn a_cleared_box_behind_the_list_moves_with_it() {
+        let clear = plan(UP, &[DrawCmd::Clear { rect: VIEW }], &[]);
+        assert_eq!(target(clear), Some(r(0, 0, 100, 90)));
+    }
+}
