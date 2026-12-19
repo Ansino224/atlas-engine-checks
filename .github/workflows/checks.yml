@@ -1,0 +1,55 @@
+# The hosted checks of the public snapshot (scripts/public_snapshot.py copies this file there).
+# The tooling crates atlas-ci* test the private repository itself, so their tests stay local, and so
+# does the test that reads every module document. The machine has no graphics card: GPU tests use
+# the software adapter or skip with a message. Measurements are never taken here.
+name: checks
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: format
+            run: cargo fmt --all -- --check
+          - name: clippy
+            run: cargo clippy --locked --workspace --all-targets -- -D warnings
+          - name: tests
+            run: >-
+              cargo test --locked --workspace --no-fail-fast
+              --exclude atlas-ci --exclude atlas-ci-core --exclude atlas-ci-checks
+              -- --skip every_workspace_crate_is_in_docs_crates_with_a_module_document
+          - name: f32
+            run: >-
+              cargo test --locked --no-fail-fast -p atlas-math -p atlas-spatial -p atlas-collision -p atlas-physics
+              --no-default-features --features atlas-math/precision-f32,atlas-physics/rapier-f32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: actions/cache@v4
+        if: matrix.name != 'format'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+      - run: ${{ matrix.run }}
+        env:
+          CARGO_INCREMENTAL: 0
