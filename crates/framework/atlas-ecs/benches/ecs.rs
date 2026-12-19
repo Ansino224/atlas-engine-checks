@@ -1,0 +1,198 @@
+//! ECS performance: creating and iterating a million entities (comparable to ADR 0007), and what the
+//! memory alone asks for the same update. Targets T-70, T-72 and T-203: how to read them is in
+//! section 5 of `docs/modules/atlas-ecs.md`. `move_many` only runs with the number of its entities in
+//! the environment variable `ATLAS_BENCH_MOVE`, because the 50 million of T-203 take gigabytes.
+#![expect(clippy::unwrap_used, reason = "a benchmark may unwrap its own setup")]
+
+mod cases;
+
+use atlas_core::Result;
+use atlas_ecs::{World, CHUNK_CAPACITY};
+use atlas_jobs::JobSystem;
+use cases::{step, CopyCase, Number, Pos, Vel, UPDATE_BYTES};
+use divan::counter::BytesCount;
+
+const N: usize = 1 << 20;
+const DT: f64 = 1.0 / 60.0;
+
+fn main() {
+    println!(
+        "Pos += Vel * dt moves {UPDATE_BYTES} bytes per entity, {:.1} MB for {N} entities",
+        (N * UPDATE_BYTES) as f64 / 1e6
+    );
+    divan::main();
+}
+
+fn populated() -> World {
+    let mut world = World::new();
+    let spawned =
+        world.spawn_batch((0..N).map(|i| (Pos([i as f64, 0.0, 0.0]), Vel([1.0, 2.0, 3.0]))));
+    drop(spawned);
+    world
+}
+
+#[divan::bench]
+fn spawn_1m() -> World {
+    populated()
+}
+
+/// Times one way of creating the million with three components (T-72).
+fn spawn_three(bencher: divan::Bencher<'_, '_>, spawn: fn(usize) -> Result<World>) {
+    let sum = (N * (N - 1) / 2) as u64;
+    assert_eq!(cases::total_mass(&mut spawn(N).unwrap()).unwrap(), sum);
+    bencher.bench_local(|| spawn(N).unwrap());
+}
+
+#[divan::bench]
+fn spawn_1m_three(bencher: divan::Bencher<'_, '_>) {
+    spawn_three(bencher, cases::spawn_batch);
+}
+
+#[divan::bench]
+fn spawn_1m_three_bulk(bencher: divan::Bencher<'_, '_>) {
+    spawn_three(bencher, cases::spawn_bulk);
+}
+
+/// A hundred thousand spawns of one entity each.
+#[divan::bench]
+fn spawn_one_by_one_100k(bencher: divan::Bencher<'_, '_>) {
+    bencher.bench_local(|| {
+        let mut world = World::new();
+        for i in 0..100_000 {
+            world.spawn(cases::body(i)).unwrap();
+        }
+        world
+    });
+}
+
+/// One look-up by identifier for each of the million, far apart in memory.
+#[divan::bench]
+fn get_mut_1m_scattered(bencher: divan::Bencher<'_, '_>) {
+    let mut world = cases::spawn_bulk(N).unwrap();
+    let entities: Vec<_> = world.iter_entities().collect();
+    bencher.bench_local(|| {
+        for i in 0..N {
+            // An odd stride visits every index of a power of two once.
+            let entity = entities[i * 40_503 % N];
+            world.get_mut::<Pos>(entity).unwrap().0[0] += 1.0;
+        }
+    });
+}
+
+#[divan::bench]
+fn iterate_chunks_one_thread(bencher: divan::Bencher<'_, '_>) {
+    let mut world = populated();
+    bencher.bench_local(|| {
+        let _ = world.for_each_chunk::<(&mut Pos, &Vel)>(|_, (p, v)| step(p, v, DT));
+    });
+}
+
+#[divan::bench(args = [4, 12])]
+fn iterate_chunks_parallel(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let Ok(jobs) = JobSystem::new(threads) else {
+        return;
+    };
+    let mut world = populated();
+    bencher.bench_local(|| {
+        let _ = world.par_for_each_chunk::<(&mut Pos, &Vel)>(&jobs, |_, (p, v)| step(p, v, DT));
+    });
+}
+
+#[divan::bench]
+fn for_each_per_entity(bencher: divan::Bencher<'_, '_>) {
+    let mut world = populated();
+    bencher.bench_local(|| {
+        let _ = world.for_each::<(&mut Pos, &Vel)>(|_, (p, v)| {
+            for k in 0..3 {
+                p.0[k] += v.0[k] * DT;
+            }
+        });
+    });
+}
+
+/// The update of `iterate_chunks_parallel` over two plain arrays cut in the same chunks: the least
+/// the ECS could take (T-70).
+#[divan::bench(args = [1, 4, 12])]
+fn update_plain_arrays(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let jobs = JobSystem::new(threads).unwrap();
+    let (mut pos, vel): (Vec<Pos>, Vec<Vel>) = (0..N)
+        .map(|i| {
+            let (pos, vel, _) = cases::body(i);
+            (pos, vel)
+        })
+        .unzip();
+    let mut parts: Vec<_> = pos
+        .chunks_mut(CHUNK_CAPACITY)
+        .zip(vel.chunks(CHUNK_CAPACITY))
+        .collect();
+    bencher
+        .counter(BytesCount::new(N * UPDATE_BYTES))
+        .bench_local(|| jobs.parallel_for_each_mut(&mut parts, |(p, v)| step(p, v, DT)));
+}
+
+/// `memcpy` of as many bytes as that update moves (T-70): time and bytes per second.
+#[divan::bench(args = [1, 4, 12])]
+fn copy_bandwidth(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let jobs = JobSystem::new(threads).unwrap();
+    let mut case = CopyCase::new(N);
+    let bytes = case.bytes();
+    let mut parts = case.parts();
+    bencher
+        .counter(BytesCount::new(bytes))
+        .bench_local(|| cases::copy(&jobs, &mut parts));
+}
+
+/// How many entities `move_many` moves; it is off without one.
+fn many() -> Option<usize> {
+    std::env::var("ATLAS_BENCH_MOVE").ok()?.parse().ok()
+}
+
+/// The update of `iterate_chunks_parallel` at the count of `ATLAS_BENCH_MOVE` (T-203: 50 million).
+#[divan::bench(types = [f64, f32], args = [12], sample_count = 60, sample_size = 1, ignore = many().is_none())]
+fn move_many<T: Number>(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let Some(count) = many() else {
+        return;
+    };
+    let name = std::any::type_name::<T>();
+    if let Some(why) = cases::refusal(free_memory(), cases::movers_bytes::<T>(count)) {
+        eprintln!("move_many of {count} entities in {name}: {why}");
+        return;
+    }
+    let jobs = JobSystem::new(threads).unwrap();
+    let mut world = cases::movers::<T>(count).unwrap();
+    println!(
+        "\nmove_many: {count} entities in {name}, {:.1} GB",
+        world.memory_report().total_bytes() as f64 / 1e9
+    );
+    let dt = T::from(1.0 / 64.0);
+    bencher
+        .counter(BytesCount::new(
+            count * (2 * size_of::<Pos<T>>() + size_of::<Vel<T>>()),
+        ))
+        .bench_local(|| {
+            world
+                .par_for_each_chunk::<(&mut Pos<T>, &Vel<T>)>(&jobs, |_, (p, v)| step(p, v, dt))
+                .unwrap();
+        });
+}
+
+/// The free physical memory in bytes, `None` when it cannot be read.
+fn free_memory() -> Option<u64> {
+    let kib = if cfg!(windows) {
+        let output = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory",
+            ])
+            .output()
+            .ok()?;
+        String::from_utf8(output.stdout).ok()?
+    } else {
+        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let line = text.lines().find(|l| l.starts_with("MemAvailable:"))?;
+        line.split_whitespace().nth(1)?.to_string()
+    };
+    Some(kib.trim().parse::<u64>().ok()? * 1024)
+}
