@@ -12,7 +12,9 @@
 //!
 //! So the rule of a save is Git's: the same size and the same time mean the same bytes. A
 //! program that writes other bytes of the same length and puts the old time back is not seen
-//! until the time changes. A restore never uses the shortcut for a file it writes over.
+//! until the time changes. On Windows the listing gives what the folder knows: an edit is seen
+//! once its writer closes the file, and one made through another hard link of the file is not
+//! (L-history-08). A restore never uses the shortcut for a file it writes over.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

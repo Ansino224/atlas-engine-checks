@@ -484,32 +484,35 @@ fn a_stat_table_entry_implies_a_stored_object() {
     }
 }
 
+/// Windows keeps size and time in the folder and writes them there when the writer closes the
+/// file, and only for the name it was opened by (L-history-08). A restore opens the file and sees
+/// the bytes.
 #[cfg(windows)]
 #[test]
-fn probe_stale_listings() {
+fn windows_shows_an_edit_when_the_writer_closes_and_not_through_another_hard_link() {
     use std::io::Write as _;
-    let dir = Scratch::new();
-    let outside = Scratch::new();
+    let (dir, outside) = (Scratch::new(), Scratch::new());
     put(dir.path(), "a.txt", "alpha", 100);
-    put(dir.path(), "w.txt", "alpha", 100);
-    let (a, other) = (dir.path().join("a.txt"), outside.path().join("b.txt"));
-    fs::hard_link(&a, &other).unwrap();
+    put(dir.path(), "b.txt", "beta", 100);
     let repo = Repo::open(dir.path()).unwrap();
-    repo.snapshot("one", "", 1).unwrap();
-    fs::write(&other, "through the other link").unwrap();
+    let first = repo.snapshot("one", "", 1).unwrap();
+
+    let mut options = fs::OpenOptions::new();
+    let mut writer = options.append(true).open(dir.path().join("b.txt")).unwrap();
+    writer.write_all(b" more").unwrap();
     let second = repo.snapshot("two", "", 2).unwrap();
-    let seen = saved(&repo, &second, "a.txt") == Some(Hash::of(b"through the other link"));
-    println!("PROBE hard link seen by the save: {seen}");
-    let mut open = fs::OpenOptions::new()
-        .append(true)
-        .open(dir.path().join("w.txt"))
-        .unwrap();
-    open.write_all(b" and more").unwrap();
+    assert_eq!(saved(&repo, &second, "b.txt"), Some(Hash::of(b"beta")));
+    drop(writer);
     let third = repo.snapshot("three", "", 3).unwrap();
-    let seen = saved(&repo, &third, "w.txt") == Some(Hash::of(b"alpha and more"));
-    println!("PROBE open writer seen by the save: {seen}");
-    drop(open);
+    assert_eq!(saved(&repo, &third, "b.txt"), Some(Hash::of(b"beta more")));
+
+    let other = outside.path().join("link.txt");
+    fs::hard_link(dir.path().join("a.txt"), &other).unwrap();
+    fs::write(&other, "through the link").unwrap();
     let fourth = repo.snapshot("four", "", 4).unwrap();
-    let seen = saved(&repo, &fourth, "w.txt") == Some(Hash::of(b"alpha and more"));
-    println!("PROBE closed writer seen by the save: {seen}");
+    assert_eq!(saved(&repo, &fourth, "a.txt"), Some(Hash::of(b"alpha")));
+    repo.restore(&first, 5).unwrap();
+    let before = repo.versions().unwrap()[1].0;
+    let hash = Hash::of(b"through the link");
+    assert_eq!(saved(&repo, &before, "a.txt"), Some(hash));
 }
