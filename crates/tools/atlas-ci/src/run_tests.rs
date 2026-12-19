@@ -291,7 +291,17 @@ fn the_real_table_has_unique_names_and_a_cheap_start() {
 
 #[test]
 fn the_real_table_is_ordered_by_tier_so_t0_runs_before_the_lock_is_taken() {
-    let tiers: Vec<Tier> = STEPS.iter().map(|s| s.tier).collect();
+    // A lint leg of a higher tier runs with the T1 lints, before the first test build (WF-16).
+    let tiers: Vec<Tier> = STEPS
+        .iter()
+        .map(|s| {
+            if crate::steps::is_lint(s) {
+                Tier::T1
+            } else {
+                s.tier
+            }
+        })
+        .collect();
     let mut sorted = tiers.clone();
     sorted.sort();
     assert_eq!(
@@ -453,7 +463,7 @@ fn a_retried_test_is_kept_in_the_record_of_its_failed_step() {
             units: Units::default(),
             result: Err("failed: tests (1 unstable on a rerun)".into()),
             retried: vec![unstable.clone()],
-            failed_tests: Vec::new(),
+            failed_tests: vec!["x::a::flaky".into(), "y::b".into()],
         },
         &mut out,
         &mut err,
@@ -462,6 +472,10 @@ fn a_retried_test_is_kept_in_the_record_of_its_failed_step() {
     assert_eq!(result.records[0].status, Status::Failed);
     assert_eq!(result.records[0].retried, [unstable]);
     assert!(text(&out).contains("retried: a::flaky unstable"));
+    // Every failed test of every program closes the run, after the timing table.
+    let err = text(&err);
+    let end = "failed test: x::a::flaky (unstable)\nfailed test: y::b\n";
+    assert!(err.ends_with(end), "{err}");
 }
 
 #[test]
@@ -511,6 +525,8 @@ fn the_doc_step_belongs_to_t3_documents_the_libraries_and_denies_warnings() {
         base: None,
         windows: false,
         hosted_ci: false,
+        features: Vec::new(),
+        first: Vec::new(),
     };
     let cmds = commands(&plan);
     assert_eq!(cmds.len(), 1);
@@ -574,4 +590,32 @@ fn the_tested_tree_comes_from_one_status_listing() {
     assert!(!index_holds_everything(" M unstaged.rs\n"));
     assert!(!index_holds_everything("MM both.rs\n"));
     assert!(!index_holds_everything("?? new.rs\n"));
+}
+
+/// The worker brief leaves the generated views unstaged on a branch, and the merge writes them
+/// again: a T1 or a handoff over them still answers for its commit.
+#[test]
+fn the_unstaged_views_of_a_branch_do_not_dirty_its_run() {
+    use crate::run::{without_views, BRANCH_VIEWS};
+    let views = " M docs/index/ids.tsv\n M docs/PROGRESS.md\n";
+    assert_eq!(without_views(views), "");
+    let edited = format!("{views} M docs/modules/x.md\nM  docs/plans/backlog.md\n");
+    assert_eq!(
+        without_views(&edited),
+        " M docs/modules/x.md\nM  docs/plans/backlog.md\n",
+        "a staged view is a change of the branch"
+    );
+    let script = "import sys; sys.path.insert(0, 'scripts'); import gitsetup; \
+                  print(*gitsetup.BRANCH_UNSTAGED)";
+    let listed = crate::quiet::command(crate::steps::PYTHON)
+        .args(["-I", "-c", script])
+        .current_dir(crate::test_support::real_repo().root())
+        .output()
+        .unwrap();
+    let listed = String::from_utf8_lossy(&listed.stdout).into_owned();
+    assert_eq!(
+        listed.split_whitespace().collect::<Vec<_>>(),
+        BRANCH_VIEWS,
+        "the list of scripts/gitsetup.py"
+    );
 }

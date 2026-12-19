@@ -18,6 +18,9 @@ pub const CREATE_NO_WINDOW: u32 = 0x0800_0000; // fixed: the Windows process cre
 /// `IDLE_PRIORITY_CLASS`: the process runs only when the machine is idle (`ATLAS_LOW=1`).
 pub const IDLE_PRIORITY_CLASS: u32 = 0x0000_0040; // fixed: the Windows process creation flag
 
+/// `BELOW_NORMAL_PRIORITY_CLASS`: the process gives way to every program of normal priority.
+pub const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000; // fixed: the Windows process creation flag
+
 /// The Windows creation flags of a CI process; `low` adds the idle priority class, and
 /// `on_terminal` (a console the child shares) leaves out `CREATE_NO_WINDOW`.
 pub fn creation_flags(low: bool, on_terminal: bool) -> u32 {

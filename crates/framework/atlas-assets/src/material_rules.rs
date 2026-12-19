@@ -15,6 +15,9 @@ use atlas_shader::{imports_of, project_module_file};
 use crate::cook::{CookRules, Named};
 use crate::{Project, ProjectPath, MATERIAL_TYPE, MATERIAL_TYPE_TYPE, STANDARD};
 
+/// The extension of a shader of a project.
+const SHADER: &str = "wgsl"; // fixed: the file project_module_file names
+
 /// The cook rules of materials (see the module documentation).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MaterialRules;
@@ -64,7 +67,7 @@ impl CookRules for MaterialRules {
     }
 
     fn source_files(&self, project: &Project, path: &ProjectPath) -> Result<Vec<Named>> {
-        if !path.as_str().ends_with(".wgsl") {
+        if path.as_str().rsplit_once('.').map(|(_, end)| end) != Some(SHADER) {
             return Ok(Vec::new());
         }
         let imports = imports_of(&project.read(path)?);

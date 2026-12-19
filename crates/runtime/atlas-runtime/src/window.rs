@@ -25,7 +25,7 @@ use atlas_platform::{
 };
 use atlas_render::{ContactShadow, MeshData, RenderSettings, Renderer};
 use atlas_rhi::{Gpu, PresentMode, Surface, Texture};
-use atlas_scene_render::{GpuObjects, Shading, TextureData};
+use atlas_scene_render::{GpuObjects, MaterialUpload, Shading, TextureData};
 
 use crate::frames::{look, prepare};
 use crate::pointer::{PointerGate, PointerShare};

@@ -9,7 +9,10 @@ use atlas_core::AtlasError;
 use atlas_shader::{MaterialType, ParamKind, TextureRole};
 
 use crate::testutil::Scratch;
-use crate::{material_of, material_type_of, reach_products, EntryKind, MaterialRules, Packed, Project};
+use crate::{
+    material_of, material_type_of, reach_products, EntryKind, MaterialRules, Packed, Project,
+    ProjectPath,
+};
 
 const TYPE: &str = "//! atlas material_type 1\n{ id: \"mt_paint0001\", template: \"project::paint\",\n  params: [\n    { id: \"p_tint\", name: \"tint\", kind: \"color\", default: [1, 0.5, 0] },\n    { id: \"p_gloss\", name: \"gloss\", kind: \"f32\", range: [0, 2], default: 1.5 },\n    { id: \"p_count\", name: \"count\", kind: \"i32\", default: -3 },\n    { id: \"p_bits\", name: \"bits\", kind: \"u32\" },\n    { id: \"p_on\", name: \"on\", kind: \"bool\" },\n    { id: \"p_size\", name: \"size\", kind: \"vec2\", range: [-1, 1], default: [1, -1] },\n  ],\n  textures: [ { id: \"t_base\", name: \"picture\", role: \"base_color\" },\n    { id: \"t_mask\", name: \"mask\", role: \"mask\" } ] }\n";
 
@@ -282,7 +285,10 @@ fn an_export_reaches_every_file_of_a_material() {
         "wet.atl",
         &material("textures: { t_base: \"a.png\", t_mask: \"\" }"),
     );
-    dir.write("plain.atl", "//! atlas material 1\n{ type: \"standard\" }\n");
+    dir.write(
+        "plain.atl",
+        "//! atlas material 1\n{ type: \"standard\" }\n",
+    );
     dir.write("a.png", "a picture");
     dir.write(
         "shaders/paint.wgsl",
@@ -305,7 +311,7 @@ fn an_export_reaches_every_file_of_a_material() {
     };
     let reached = reach();
     assert!(reached.problems.is_empty(), "{:?}", reached.problems);
-    let files: Vec<&str> = reached.files.keys().map(|p| p.as_str()).collect();
+    let files: Vec<&str> = reached.files.keys().map(ProjectPath::as_str).collect();
     assert_eq!(
         files,
         [
@@ -316,12 +322,14 @@ fn an_export_reaches_every_file_of_a_material() {
             "wet.atl",
         ]
     );
-    let products: Vec<&str> = reached.products.keys().map(|p| p.as_str()).collect();
+    let products: Vec<&str> = reached.products.keys().map(ProjectPath::as_str).collect();
     assert_eq!(products, ["a.png.picture"]);
-    let unused: Vec<&str> = reached.unused.iter().map(|p| p.as_str()).collect();
+    let unused: Vec<&str> = reached.unused.iter().map(ProjectPath::as_str).collect();
     assert_eq!(unused, ["shaders/unused.wgsl"]);
     std::fs::remove_file(dir.path().join("shaders/deep/noise.wgsl")).unwrap();
     let problems = reach().problems;
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(problems[0].to_string().contains("import project::deep::noise"));
+    assert!(problems[0]
+        .to_string()
+        .contains("import project::deep::noise"));
 }

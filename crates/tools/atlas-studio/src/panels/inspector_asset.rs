@@ -274,7 +274,8 @@ mod tests {
             .take(1, crate::panels::files::list::walk(&open))
             .is_none());
         let files = [
-            "m.glb", "p.png", "p.jpeg", "s.wav", "s.ogg", "a.atl", "b.atl", "c.atl", "d.atl", "e.atl",
+            "m.glb", "p.png", "p.jpeg", "s.wav", "s.ogg", "a.atl", "b.atl", "c.atl", "d.atl",
+            "e.atl",
         ];
         let taken: Vec<(&str, &str, Vec<&str>)> = SCENE_FILE_FIELDS
             .iter()
