@@ -1,0 +1,54 @@
+[package]
+name = "atlas-assets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[features]
+# The reader of the `sound_asset` document (AU-P5a), into the types of `atlas-audio`, and the
+# sound product of a pack (AU-P5b).
+audio = ["dep:atlas-audio"]
+# The reader and writer of the `physics_material` document (PX-2), into the `Material` of
+# `atlas-physics`.
+physics = ["dep:atlas-math", "dep:atlas-physics"]
+
+[dependencies]
+atlas-audio = { workspace = true, optional = true }
+atlas-core.workspace = true
+atlas-format.workspace = true
+atlas-history.workspace = true
+atlas-jobs.workspace = true
+atlas-math = { workspace = true, optional = true }
+atlas-physics = { workspace = true, optional = true }
+atlas-reflect.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[test]]
+name = "sound_asset_formats"
+required-features = ["audio"]
+
+[[test]]
+name = "physics_material_formats"
+required-features = ["physics"]
+
+[[bench]]
+name = "assets"
+harness = false
+
+[[bench]]
+name = "pack"
+harness = false
