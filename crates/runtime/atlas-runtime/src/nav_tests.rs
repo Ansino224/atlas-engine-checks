@@ -440,7 +440,10 @@ fn a_body_on_another_layer_does_not_spoil_a_block() {
     }
     post.colliders[0].layers = 1;
     post.colliders[0].sensor = true;
-    assert_eq!(level(&[floor(), post], 2.0, 1), Some(0.0), "a sensor");
+    assert_eq!(level(&[floor(), post.clone()], 2.0, 1), Some(0.0));
+    let mut both = floor();
+    both.colliders.extend(post.colliders);
+    assert_eq!(level(&[both], 2.0, 1), Some(0.0), "a sensor of the floor");
 }
 
 #[test]

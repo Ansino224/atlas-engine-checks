@@ -2,7 +2,7 @@
 //!
 //! The rules of the repository (`api_style`, `determinism_flags`, `docs`, `doctests`,
 //! `exact_versions`, `formats`, `genericity`, `language`, `quarantine`, `root_files`, `size`,
-//! `tunables`), the project-local
+//! `tunables`), the shader check of the run (`shaders`), the project-local
 //! tools (`tools`) and the gates and timings that start cargo (`bench`, `bench_logic`,
 //! `build_time`, `coverage`, `loop_times`). Each module is the body of one `atlas-ci` command; the
 //! command table, the run and mutation live in `atlas-ci`, the shared core in `atlas-ci-core`
@@ -24,6 +24,7 @@ pub mod language;
 pub mod loop_times;
 pub mod quarantine;
 pub mod root_files;
+pub mod shaders;
 pub mod size;
 pub mod tools;
 pub mod tunables;
@@ -58,6 +59,8 @@ mod loop_times_tests;
 mod quarantine_tests;
 #[cfg(test)]
 mod root_files_tests;
+#[cfg(test)]
+mod shaders_tests;
 #[cfg(test)]
 mod tools_tests;
 #[cfg(test)]

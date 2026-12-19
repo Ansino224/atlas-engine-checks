@@ -47,6 +47,7 @@ const CAPABILITIES: &[&str] = &[
     "mcp serve",
     "export",
     "clean",
+    "shader check",
     "feedback push",
     "stamp",
     "install",
@@ -177,6 +178,11 @@ pub enum Command {
     Clean {
         /// The project folder as given (relative to the current folder).
         folder: PathBuf,
+    },
+    /// Check the engine's shaders and a project's (`atlas shader check [project]`).
+    ShaderCheck {
+        /// The project folder as given; `None` for the project of the current folder, if any.
+        folder: Option<PathBuf>,
     },
     /// Send the unsent feedback notes of a project as GitHub issues (`atlas feedback push`).
     FeedbackPush {
@@ -532,6 +538,7 @@ fn parse_command(args: &[String]) -> Result<Command> {
             let rest: Vec<&str> = args.collect();
             return parse_clean(&rest);
         }
+        Some("shader") => return crate::shader_check::parse(&args.collect::<Vec<_>>()),
         Some("feedback") => {
             let rest: Vec<&str> = args.collect();
             return parse_feedback(&rest);
@@ -694,6 +701,7 @@ pub(crate) fn execute_with(args: &[String], cwd: &Path, scenarios: &[Scenario]) 
             options,
         ),
         Ok(Command::Clean { folder }) => crate::export::clean_command(&cwd.join(folder)),
+        Ok(Command::ShaderCheck { folder }) => crate::shader_check::run(cwd, folder.as_deref()),
         Ok(Command::FeedbackPush { folder }) => {
             crate::feedback::push(&cwd.join(folder), &mut crate::feedback::ProcessGh)
         }

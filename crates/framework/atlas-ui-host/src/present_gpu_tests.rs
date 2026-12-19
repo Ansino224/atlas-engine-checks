@@ -143,16 +143,9 @@ fn the_presenter_refuses_a_target_of_another_size_or_format() {
 
 #[test]
 fn the_presenter_shaders_validate_without_a_gpu() {
-    for srgb in [false, true] {
-        let source = format!("const SRGB: bool = {srgb};{}", crate::present_gpu::SHADER);
-        if let Err(e) = atlas_shader::validate_wgsl("atlas-ui-host/src/present_gpu.rs", &source) {
+    for (_, file, text) in crate::shader_modules() {
+        if let Err(e) = atlas_shader::validate_wgsl(file, &text) {
             panic!("{}", e.to_diagnostic().message);
         }
-    }
-    if let Err(e) = atlas_shader::validate_wgsl(
-        "atlas-ui-host/src/present_gpu.rs",
-        crate::present_gpu::LAYER_SHADER,
-    ) {
-        panic!("{}", e.to_diagnostic().message);
     }
 }
