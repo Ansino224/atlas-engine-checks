@@ -10,12 +10,14 @@ use atlas_core::{err, Result};
 use atlas_ecs::{AllocatorState, SimLod};
 use atlas_reflect::Value;
 
+use crate::codec::{begin_list, begin_struct, check_size, put_name, put_uint, room, write_value};
 use crate::errors::{DELTA_MISMATCH, SCHEMA_MISMATCH};
 use crate::snapshot::{
     allocator_from_value, allocator_to_value, components_from, entity_from_value, entity_to_value,
-    invalid, list, lod_from, names_from, names_to_value, small, uint, EntitySnapshot,
+    invalid, list, lod_from, names_from, names_to_value, small, uint, write_allocator,
+    write_entity, write_names, EntitySnapshot, ENTITY_DEPTH, PART_DEPTH, VALUE_DEPTH,
 };
-use crate::{decode, encode, Snapshot};
+use crate::{decode, encode, Limits, Snapshot};
 
 /// Changes to one entity that exists in both snapshots.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +107,37 @@ fn diff_entity(base: &EntitySnapshot, new: &EntitySnapshot) -> Option<EntityChan
             disabled,
         },
     )
+}
+
+/// Bytes reserved per changed entity before writing: a change of one small component
+/// takes about 80, so most deltas are written without the buffer growing.
+const ENTRY_GUESS: usize = 96; // fixed: first reservation only, the buffer still grows past it
+
+/// One change as `to_value` lists it.
+fn write_change(c: &EntityChange, out: &mut Vec<u8>, limits: &Limits) -> Result<()> {
+    let fields = 4 + usize::from(c.lod.is_some()) + usize::from(c.disabled.is_some());
+    begin_struct(fields, out, ENTITY_DEPTH, limits)?;
+    put_name("index", out);
+    put_uint(u64::from(c.index), out);
+    put_name("generation", out);
+    put_uint(u64::from(c.generation), out);
+    if let Some(lod) = c.lod {
+        put_name("lod", out);
+        put_uint(lod.index() as u64, out);
+    }
+    put_name("set", out);
+    begin_struct(c.set.len(), out, PART_DEPTH, limits)?;
+    for (name, value) in &c.set {
+        put_name(name, out);
+        write_value(value, out, VALUE_DEPTH, limits)?;
+    }
+    put_name("removed", out);
+    write_names(&c.removed, out, limits)?;
+    if let Some(disabled) = &c.disabled {
+        put_name("disabled", out);
+        write_names(disabled, out, limits)?;
+    }
+    Ok(())
 }
 
 impl Delta {
@@ -319,12 +352,54 @@ impl Delta {
         })
     }
 
-    /// Encodes the delta in the canonical format.
+    /// Encodes the delta in the canonical format, with the default [`Limits`].
     ///
     /// # Errors
-    /// `ATL-WIRE-0005` if a value is nested too deeply.
+    /// `ATL-WIRE-0005` if a value is nested too deeply or the message is too large.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        encode(&self.to_value())
+        self.encode_with(&Limits::default())
+    }
+
+    /// Encodes the delta respecting `limits`. The bytes are those of
+    /// `encode_with(&self.to_value(), limits)`, written straight from the delta (TG-4: no value
+    /// tree, no owned key per field).
+    ///
+    /// # Errors
+    /// `ATL-WIRE-0005` if the depth or the size is exceeded.
+    pub fn encode_with(&self, limits: &Limits) -> Result<Vec<u8>> {
+        let out = &mut Vec::with_capacity(room(self.changed.len(), ENTRY_GUESS));
+        // The depths are those `write_value` gives the tree of `to_value`: the delta at 0, its
+        // fields at 1, an entity or a change at 2, their parts at 3, a component value at 4.
+        let fields = if self.allocator.is_some() { 7 } else { 6 };
+        begin_struct(fields, out, 0, limits)?;
+        put_name("schema", out);
+        put_uint(self.schema, out);
+        put_name("base_tick", out);
+        put_uint(self.base_tick, out);
+        put_name("tick", out);
+        put_uint(self.tick, out);
+        if let Some(allocator) = &self.allocator {
+            put_name("allocator", out);
+            write_allocator(allocator, out, limits)?;
+        }
+        put_name("removed", out);
+        begin_list(self.removed.len() * 2, out, 1, limits)?;
+        for (index, generation) in &self.removed {
+            put_uint(u64::from(*index), out);
+            put_uint(u64::from(*generation), out);
+        }
+        put_name("added", out);
+        begin_list(self.added.len(), out, 1, limits)?;
+        for e in &self.added {
+            write_entity(e, out, limits)?;
+        }
+        put_name("changed", out);
+        begin_list(self.changed.len(), out, 1, limits)?;
+        for c in &self.changed {
+            write_change(c, out, limits)?;
+        }
+        check_size(out.len(), limits)?;
+        Ok(std::mem::take(out))
     }
 
     /// Decodes a delta.
