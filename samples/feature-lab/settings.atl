@@ -1,0 +1,12 @@
+//! atlas settings 1
+{
+  // The world ends 6 m under the ground and 40 m from the start (EP-6): a body that falls under
+  // it is removed and reported; scripts/pitcrate.as catches the pit crate before (3 m down) and
+  // scripts/respawn.as brings the player back.
+  physics: { backend: "rapier", gravity: [0.0, -9.81, 0.0], kill_height: -6.0,
+             bounds: [[-40.0, -20.0, -40.0], [40.0, 30.0, 40.0]] },
+  // The feet: only sounds.as plays them.
+  audio: { preload: ["sounds/footsteps.atl"] },
+  // A sample never sends agent notes as GitHub issues.
+  feedback: { upload: false },
+}
