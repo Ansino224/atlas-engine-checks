@@ -3,7 +3,8 @@
 //! The protocol (the GitHub bot implements the same, so it stays exactly this):
 //!
 //! - The permit count is the integer (1 to 4) in `<lock file>.permits`; a missing or unreadable
-//!   file means 1. `ATLAS_LOCK_PERMITS` overrides it. `atlas-ci lock --permits N` writes it.
+//!   file means 1. `ATLAS_LOCK_PERMITS` overrides it. `atlas-ci lock --owner away|here` writes it
+//!   ([`Presence`]), and `--permits N` by hand.
 //! - Permit 0 is the lock file itself (`atlas-build.lock`), permit k >= 1 is `<lock file>.p<k>`.
 //!   Each permit file holds the owner record of [`crate::lock::Owner`]; a stale permit is taken
 //!   over on its own, as the single lock was.
@@ -83,6 +84,47 @@ pub fn write_count(base: &Path, count: usize) -> Result<(), String> {
     let path = count_path(base);
     fs::write(&path, format!("{count}\n"))
         .map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+/// Where the owner of the machine is: the one switch that chooses the permit count. It is said
+/// (`atlas-ci lock --owner away`), never guessed, and holds until the other word is given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Presence {
+    /// Nobody uses the machine: two builds at once.
+    Away,
+    /// The owner is at the machine: one build.
+    Here,
+}
+
+impl Presence {
+    /// Reads the word of the switch.
+    ///
+    /// # Errors
+    /// A message for any other word.
+    pub fn parse(word: &str) -> Result<Self, String> {
+        match word {
+            "away" => Ok(Self::Away),
+            "here" => Ok(Self::Here),
+            _ => Err(format!("--owner takes away or here, not '{word}'")),
+        }
+    }
+
+    /// The permit count: two builds at once finish 1.7 times the work of one after another, and
+    /// a third adds nothing (passing T2 runs, measured 2026-12-19).
+    pub fn permits(self) -> usize {
+        match self {
+            Self::Away => 2, // fixed: the measured best
+            Self::Here => 1, // fixed: the owner's programs come first
+        }
+    }
+
+    /// Writes the permit count of the lock `base`.
+    ///
+    /// # Errors
+    /// A message when the file cannot be written.
+    pub fn write(self, base: &Path) -> Result<(), String> {
+        write_count(base, self.permits())
+    }
 }
 
 /// The state of every permit file of `base`, by index.

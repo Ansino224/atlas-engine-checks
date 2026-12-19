@@ -42,3 +42,41 @@ pub fn load(repo: &Repo) -> Result<Metadata, String> {
     let text = layers::metadata_text(repo)?;
     parse(&text, &repo.root().to_string_lossy())
 }
+
+/// The features of every workspace package in a build of the whole workspace, as
+/// `<package>/<feature>`, from `cargo tree --depth 0 --prefix none -f "{p}|{f}"`.
+#[must_use]
+pub fn parse_features(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let (package, features) = line.rsplit_once('|')?;
+            Some((package.split(' ').next()?, features))
+        })
+        .flat_map(|(name, features)| {
+            features
+                .split(',')
+                .filter(|f| !f.is_empty())
+                .map(move |f| format!("{name}/{f}"))
+        })
+        .collect()
+}
+
+/// [`parse_features`] of the repository.
+///
+/// # Errors
+/// `cargo tree` cannot run or fails.
+pub fn load_features(repo: &Repo) -> Result<Vec<String>, String> {
+    let output = crate::quiet::command("cargo")
+        .args(["tree", "--locked", "--workspace", "--depth", "0"])
+        .args(["--prefix", "none", "-f", "{p}|{f}"])
+        .current_dir(repo.root())
+        .output()
+        .map_err(|error| format!("cannot run cargo: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo tree failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    Ok(parse_features(&String::from_utf8_lossy(&output.stdout)))
+}

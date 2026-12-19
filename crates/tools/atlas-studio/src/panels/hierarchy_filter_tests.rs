@@ -262,6 +262,17 @@ fn ancestors_of_matches_are_tertiary_and_selectable() {
     );
     r.click_row("ent_world", &[]);
     assert_eq!(r.selected(), ["ent_world"]);
+    // A match whose children do not match has nothing to unfold.
+    let clear = part(&r, &[BAR, super::CLEAR]).expect("the clear button");
+    r.click_node(clear, &[]);
+    filter(&mut r, "stack");
+    assert_eq!(r.names(), ["World", "Stack"]);
+    let chevron = |r: &Rig, id: &str| {
+        let node = r.under(r.row(id), &[hierarchy::TWISTY]).expect("a slot");
+        r.tree().text(node).unwrap_or("").to_owned()
+    };
+    assert_eq!(chevron(&r, "ent_world"), "chevron_down");
+    assert_eq!(chevron(&r, "ent_stack1"), "");
 }
 
 #[test]
@@ -365,4 +376,13 @@ fn problems_filter_follows_the_problems() {
     r.settle();
     assert_eq!(r.names(), ["World", "Stack", "Crate 2"]);
     assert_eq!(count(&r).as_deref(), Some("1"));
+}
+
+#[test]
+fn hierarchy_filter_golden() {
+    let mut r = rig("ho5-golden");
+    filter(&mut r, "c:Rigid -t:light foo:bar cr");
+    r.click_row("ent_crate1", &[]);
+    assert_eq!(chips(&r), ["Rigid", "not Light", "foo:bar"]);
+    crate::tests::golden("hierarchy_filter_en_dark", &r.s.png());
 }

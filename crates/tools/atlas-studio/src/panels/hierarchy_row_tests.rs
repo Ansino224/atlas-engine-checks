@@ -3,7 +3,7 @@
 //! rest and the ellipsis of a long name.
 
 use atlas_core::Severity;
-use atlas_platform::{Key as PKey, PlatformEvent};
+use atlas_platform::{ButtonState, Key as PKey, MouseButton, PlatformEvent};
 use atlas_ui::UiNode;
 use atlas_ui_style::{ColorRole, Rgba};
 
@@ -82,7 +82,7 @@ fn sketch() -> String {
     add(
         "ent_sunlight",
         "Sun",
-        ", Light: { kind: \"directional\" }",
+        ", Light: { kind: \"point\" }",
         "ent_lighting",
     );
     add("ent_cameras", "Cameras", ", Folder: {}", "");
@@ -293,7 +293,7 @@ fn badge_click_opens_problems_on_the_entity() {
     let close = r.under(chip, &["remove"]).expect("a close button");
     r.click_node(close, &[]);
     r.settle();
-    assert!(list(&r) > 2, "every problem again");
+    assert_eq!(list(&r), 3, "every problem again");
     let c = r.panel(console::ID).expect("the console");
     assert!(r.under(c, &[console::ONLY_ENTITY]).is_none());
 }
@@ -429,11 +429,29 @@ fn hierarchy_row_golden_1x_and_1_5x() {
         s.app_mut().open(dir.path()).expect("opens");
         let mut r = Rig { s, dir };
         r.settle();
+        // Platform events are physical pixels.
+        let click = |r: &mut Rig, node: UiNode| {
+            let (x, y) = r.centre(node);
+            let button = |state| PlatformEvent::MouseButton {
+                button: MouseButton::Left,
+                state,
+            };
+            r.events(&[
+                PlatformEvent::MouseMove {
+                    x: f64::from(x) * scale,
+                    y: f64::from(y) * scale,
+                },
+                button(ButtonState::Pressed),
+                button(ButtonState::Released),
+            ]);
+        };
         for id in ["ent_stairs", "ent_lighting", "ent_interface"] {
-            twisty(&mut r, id, &[]);
+            let chevron = part(&r, id, hierarchy::TWISTY).expect("a chevron");
+            click(&mut r, chevron);
         }
         problem(&mut r, "ent_block3", Severity::Warning, "no look");
-        r.click_row("ent_ramp40", &[]);
+        let name = part(&r, "ent_ramp40", hierarchy::NAME).expect("a name");
+        click(&mut r, name);
         let names = r.names();
         assert_eq!(names.len(), 14, "{names:?}");
         crate::tests::golden(&format!("hierarchy_row_en_dark_{tag}"), &r.s.png());

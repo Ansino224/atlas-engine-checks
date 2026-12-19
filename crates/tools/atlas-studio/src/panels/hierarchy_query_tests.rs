@@ -234,6 +234,7 @@ fn marks_are_the_letters_of_the_words() {
     };
     assert_eq!(marks("RA", "Crate rack"), ["ra", "ra"]);
     assert_eq!(marks("crate rate", "Crate 1"), ["Crate"], "joined");
+    assert_eq!(marks("cr ate", "Crate 1"), ["Crate"], "they touch");
     assert_eq!(marks("-crate t:light", "Crate"), [""; 0]);
 }
 

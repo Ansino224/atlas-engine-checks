@@ -166,6 +166,29 @@ fn atlas_new_reads_the_template_option() {
     assert!(scratch.path().join("game/src/main.rs").exists());
 }
 
+/// The tests that run a whole cargo build of a native project are ignored, so no plain
+/// `cargo test` runs them, and the `native project build` step of `atlas-ci` (`NATIVE_STEP` in its
+/// `steps.rs`) starts them by these names: a renamed one would run nowhere.
+#[test]
+fn the_nested_builds_are_ignored_under_the_names_their_ci_step_asks_for() {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--list", "--ignored", "--format", "terse"])
+        .output()
+        .unwrap();
+    let listed = String::from_utf8_lossy(&output.stdout).into_owned();
+    for name in [
+        "native_tests::native_project_builds_and_moves_an_entity",
+        "export_tests::export_of_a_native_project_says_compiler_needed_and_builds_its_binary",
+    ] {
+        assert!(
+            listed
+                .lines()
+                .any(|l| l.trim_end() == format!("{name}: test")),
+            "{name} in {listed}"
+        );
+    }
+}
+
 /// Whether `cargo` runs on this machine.
 fn cargo_available() -> bool {
     std::process::Command::new("cargo")
@@ -175,6 +198,7 @@ fn cargo_available() -> bool {
 }
 
 #[test]
+#[ignore = "a whole nested cargo build; the CI step `native project build` runs it"]
 fn native_project_builds_and_moves_an_entity() {
     if !cargo_available() {
         eprintln!("SKIPPED native_project_builds_and_moves_an_entity: no cargo on this machine");

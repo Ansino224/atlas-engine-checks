@@ -119,6 +119,8 @@ fn commands(step: &str) -> Vec<Cmd> {
         base: None,
         windows: false,
         hosted_ci: false,
+        features: Vec::new(),
+        first: Vec::new(),
     };
     match named(step).action {
         Action::Build(f) => f(&plan),
@@ -350,6 +352,7 @@ fn the_window_steps_are_in_the_real_table_once_each() {
 }
 
 const RUNTIME_STEP: &str = "runtime without default features";
+const RUNTIME_LINTS: &str = "clippy (runtime without default features)";
 
 #[test]
 fn the_runtime_without_default_features_step_is_registered_at_t1_and_selected_by_its_crate() {
@@ -389,7 +392,10 @@ fn the_runtime_without_default_features_step_is_registered_at_t1_and_selected_by
     ));
     // The overlay and live reload leg is gone: whenever this step runs, the tests step builds the
     // runtime with the Studio's features (G6, ci-speed-3).
-    let cmds = commands(RUNTIME_STEP);
+    assert_eq!(named(RUNTIME_LINTS).tier, Tier::T1);
+    assert_eq!(named(RUNTIME_LINTS).rule, named(RUNTIME_STEP).rule);
+    let mut cmds = commands(RUNTIME_LINTS);
+    cmds.extend(commands(RUNTIME_STEP));
     assert_eq!(cmds.len(), 4);
     for (cmd, verb) in cmds.iter().zip(["clippy", "clippy", "clippy", "test"]) {
         assert_eq!(cmd.program, "cargo");
@@ -644,6 +650,8 @@ fn cross_checks_run_on_manifest_and_toolchain_changes() {
             base: None,
             windows: false,
             hosted_ci: false,
+            features: Vec::new(),
+            first: Vec::new(),
         };
         let Action::Build(f) = named(step).action else {
             panic!("{step} builds commands");
