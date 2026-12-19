@@ -1,0 +1,27 @@
+//! Old files keep loading (docs/design/foundations/format-upgrades.md): every fixture of the
+//! format under `tests/fixtures/formats/<format>/v<N>/` is read and a few values are checked.
+
+#![allow(
+    clippy::unwrap_used,
+    reason = "a test unwraps what its own fixtures must give"
+)]
+
+use atlas_replay::Recording;
+
+fn fixture(format: &str, version: u32, file: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/formats")
+        .join(format)
+        .join(format!("v{version}"))
+        .join(file);
+    std::fs::read_to_string(&path).unwrap()
+}
+
+#[test]
+fn old_recording_fixtures_load() {
+    let v4 = Recording::from_atl(&fixture("recording", 4, "arena.atl")).unwrap();
+    assert_eq!((v4.version, v4.hash_version, v4.seed), (4, 4, 2026));
+    let v5 = Recording::from_atl(&fixture("recording", 5, "arena.atl")).unwrap();
+    assert_eq!((v5.version, v5.hash_version, v5.rate_hz), (5, 5, 64));
+    assert!(!v5.inputs.is_empty() && !v5.checkpoints.is_empty());
+}

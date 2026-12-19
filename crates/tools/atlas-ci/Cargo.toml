@@ -1,0 +1,39 @@
+[package]
+name = "atlas-ci"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[[bin]]
+name = "atlas-ci"
+path = "src/main.rs"
+# No tests in the binary: cargo test builds and links no harness for it (atlas-ci doctests).
+test = false
+
+[dependencies]
+atlas-ci-checks.workspace = true
+atlas-ci-core.workspace = true
+# SHA-256 of the beta release's products (own).
+atlas-history.workspace = true
+# The beta release step (INS-6): the payload zip, release.atl, channel.atl and the setup layout.
+atlas-install.workspace = true
+atlas-mcp.workspace = true
+
+[dev-dependencies]
+atlas-ci-core = { workspace = true, features = ["test-support"] }
+atlas-core.workspace = true
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+//! atlas scenario 1
+// Zone teleport (L-runtime-42): the player walks back onto pad A, behind the start, and is sent
+// to 2 m before pad B; there it lets go.
+{
+  name: "teleport",
+  tags: ["feature-lab", "scripts"],
+  threads: [1, 4],
+  steps: [
+    { id: "back_to_pad", input: { action: "move", value: [0.0, -1.0] } },
+    { id: "walk_on_pad", wait: { ticks: 52 } },
+    { id: "let_go", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "arrive", wait: { ticks: 30 } },
+    { id: "at_pad_b_x", check: { entity: "ent_player1", field: "position.x", equals: 12.0, within: 0.001 } },
+    { id: "at_pad_b_z", check: { entity: "ent_player1", field: "position.z", equals: 8.0, within: 0.25 } },
+    { id: "on_the_ground", check: { entity: "ent_player1", field: "position.y", equals: 0.92, within: 0.01 } },
+    { id: "replay", golden: { file: "tests/replays/teleport.atl", ticks: 30, every: 30 } },
+  ],
+}

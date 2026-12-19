@@ -1,0 +1,64 @@
+//! atlas scenario 1
+// Zone menus: `pause` opens the pause menu and pauses the game (the player does not walk while
+// it is open), its Options open the volume beside it and Back
+// closes them; Load before any Save shows the note `nosave` and keeps the menu; Save closes the
+// menu, and Load after it loads the slot and closes the menu. Buttons are given as the commands
+// a press of them records (`ui:<event>`).
+{
+  name: "menus",
+  tags: ["ui", "saves"],
+  threads: [1, 4],
+  steps: [
+    { id: "no_menu", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: false } },
+    { id: "settle", wait: { ticks: 10 } },
+
+    { id: "pause", input: { action: "pause", value: 1.0 } },
+    { id: "pause_held", wait: { ticks: 1 } },
+    { id: "pause_up", input: { action: "pause", value: 0.0 } },
+    { id: "pausing", wait: { ticks: 1 } },
+    { id: "menu_shows", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: true } },
+    { id: "walk_paused", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "walking_paused", wait: { ticks: 20 } },
+    { id: "world_stands", check: { entity: "ent_player1", field: "position.z", equals: 0.0, within: 0.001 } },
+    { id: "stop_walking", input: { action: "move", value: [0.0, 0.0] } },
+
+    { id: "options", input: { action: "ui:options", value: 1.0 } },
+    { id: "options_held", wait: { ticks: 1 } },
+    { id: "options_up", input: { action: "ui:options", value: 0.0 } },
+    { id: "opening", wait: { ticks: 1 } },
+    { id: "options_show", check: { entity: "ent_optionsscreen", field: "UiScreen.visible", equals: true } },
+    { id: "back", input: { action: "ui:back", value: 1.0 } },
+    { id: "back_held", wait: { ticks: 1 } },
+    { id: "back_up", input: { action: "ui:back", value: 0.0 } },
+    { id: "closing", wait: { ticks: 1 } },
+    { id: "options_closed", check: { entity: "ent_optionsscreen", field: "UiScreen.visible", equals: false } },
+
+    { id: "load_first", input: { action: "ui:load", value: 1.0 } },
+    { id: "load_first_held", wait: { ticks: 1 } },
+    { id: "load_first_up", input: { action: "ui:load", value: 0.0 } },
+    { id: "loading_nothing", wait: { ticks: 10 } },
+    { id: "menu_stays", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: true } },
+    { id: "note_shows", check: { entity: "ent_nosavescreen", field: "UiScreen.visible", equals: true } },
+
+    { id: "save", input: { action: "ui:save", value: 1.0 } },
+    { id: "save_held", wait: { ticks: 1 } },
+    { id: "save_up", input: { action: "ui:save", value: 0.0 } },
+    { id: "saving", wait: { ticks: 1 } },
+    { id: "saved_closes", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: false } },
+    { id: "note_closes", check: { entity: "ent_nosavescreen", field: "UiScreen.visible", equals: false } },
+
+    { id: "pause_again", input: { action: "pause", value: 1.0 } },
+    { id: "pause_again_held", wait: { ticks: 1 } },
+    { id: "pause_again_up", input: { action: "pause", value: 0.0 } },
+    { id: "pausing_again", wait: { ticks: 1 } },
+    { id: "load", input: { action: "ui:load", value: 1.0 } },
+    { id: "load_held", wait: { ticks: 1 } },
+    { id: "load_up", input: { action: "ui:load", value: 0.0 } },
+    { id: "loading", wait: { ticks: 1 } },
+    { id: "loaded_closes", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: false } },
+    { id: "no_note", check: { entity: "ent_nosavescreen", field: "UiScreen.visible", equals: false } },
+    { id: "goes_on", wait: { ticks: 20 } },
+
+    { id: "replay", golden: { file: "tests/replays/menus.atl", ticks: 30, every: 30 } },
+  ],
+}
