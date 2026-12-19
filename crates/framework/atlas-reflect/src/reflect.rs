@@ -303,6 +303,7 @@ macro_rules! reflect {
                 ])
             }
 
+            #[inline(always)]
             fn visit(&self, sink: &mut dyn $crate::ValueSink) {
                 sink.begin_struct([$(stringify!($field)),+].len());
                 $(

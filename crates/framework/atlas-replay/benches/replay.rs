@@ -478,3 +478,49 @@ fn ab_wide_20k(bencher: divan::Bencher<'_, '_>, how: usize) {
     assert_eq!(how(&sim, &registry), hash_world(&sim.world, &registry));
     bencher.bench_local(|| how(&sim, &registry));
 }
+
+trait Hand { fn hand(&self, d: &mut atlas_reflect::WordDigest); }
+use atlas_reflect::ValueSink as _;
+impl Hand for Particle {
+    fn hand(&self, d: &mut atlas_reflect::WordDigest) { d.float(self.x); d.float(self.y); d.float(self.vx); d.float(self.vy); }
+}
+fn v3(v: &Vec3, d: &mut atlas_reflect::WordDigest) { d.float(v.x); d.float(v.y); d.float(v.z); }
+impl Hand for Wide {
+    fn hand(&self, d: &mut atlas_reflect::WordDigest) {
+        v3(&self.place, d);
+        d.float(self.turn.x); d.float(self.turn.y); d.float(self.turn.z); d.float(self.turn.w);
+        v3(&self.size, d); v3(&self.speed, d); v3(&self.spin, d);
+        d.float(self.mass); d.float(self.drag); d.uint(self.layer.into()); d.uint(self.mask.into());
+        d.bool(self.on); d.uint(self.kind.into());
+        match self.target { Some(t) => d.uint(t), None => d.null() }
+        d.int(self.group.into());
+    }
+}
+fn column<T: Hand>(rows: &[T], out: &mut Vec<u64>) {
+    out.clear();
+    out.extend(rows.iter().map(|r| { let mut d = atlas_reflect::WordDigest::new(7); r.hand(&mut d); d.finish() }));
+}
+fn digests_ab<T: Hand + atlas_reflect::Describe + Default + Clone>(bencher: divan::Bencher<'_, '_>, how: usize, rows: Vec<T>) {
+    let mut registry = TypeRegistry::new();
+    registry.register_component::<T>().unwrap();
+    let mut world = World::new();
+    world.spawn_batch(rows.iter().cloned().map(|r| (r,))).unwrap();
+    let mut out = Vec::new();
+    let mut check = Vec::new();
+    column(&rows[..CHUNK_CAPACITY], &mut check);
+    registry.for_each_chunk(&world, |_, c| { c[0].digests(7, &mut out); });
+    assert_eq!(out, check);
+    if how == 0 {
+        bencher.bench_local(|| column(divan::black_box(&rows[..]), &mut out));
+    } else {
+        bencher.bench_local(|| registry.for_each_chunk(&world, |_, c| c[0].digests(7, &mut out)));
+    }
+}
+#[divan::bench(sample_count = 300, sample_size = 1, args = [0, 1])]
+fn ab_digest_particle(bencher: divan::Bencher<'_, '_>, how: usize) {
+    digests_ab(bencher, how, vec![Particle { x: 1.5, y: 2.0, vx: 0.1, vy: -0.2 }; CHUNK_CAPACITY]);
+}
+#[divan::bench(sample_count = 300, sample_size = 1, args = [0, 1])]
+fn ab_digest_wide(bencher: divan::Bencher<'_, '_>, how: usize) {
+    digests_ab(bencher, how, (0..CHUNK_CAPACITY).map(|i| Wide { mass: i as f64, target: (i % 2 == 0).then_some(3), ..Wide::default() }).collect());
+}
