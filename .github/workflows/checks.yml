@@ -1,7 +1,7 @@
 # The hosted checks of the public snapshot (scripts/public_snapshot.py copies this file there).
 # The tooling crates atlas-ci* test the private repository itself, so their tests stay local, and so
 # does the test that reads every module document. The machine has no graphics card: GPU tests use
-# the software adapter or skip with a message. Measurements are never taken here.
+# the software adapter or skip with a message, and the two that draw 300 frames against a clock stay local. Measurements are never taken here.
 #
 # A push to main runs every check. scripts/hosted.py starts a run on a branch check/<name>: every check, or
 # the one command it gives; what that command changes in the tree comes back as the artifact `changes`.
@@ -46,6 +46,8 @@ jobs:
               cargo test --locked --workspace --no-fail-fast
               --exclude atlas-ci --exclude atlas-ci-core --exclude atlas-ci-checks
               -- --skip every_workspace_crate_is_in_docs_crates_with_a_module_document
+              --skip hidden_example_has_no_visible_main_window_while_running
+              --skip hidden_run_reports_the_same_gpu_validation_result
           - name: f32
             run: >-
               cargo test --locked --no-fail-fast -p atlas-math -p atlas-spatial -p atlas-collision -p atlas-physics

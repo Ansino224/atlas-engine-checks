@@ -17,6 +17,9 @@ const PROJECTS: &str = "samples"; // fixed: the folder of the sample projects
 /// The manifest of a project.
 const MANIFEST: &str = "project.atl"; // fixed: the file name of the project manifest
 
+/// Whether a command passed, and the lines it printed.
+pub type Ran = (bool, Vec<String>);
+
 /// The project folders that hold at least one `.wgsl` file, sorted.
 pub fn projects(repo: &Repo) -> Vec<String> {
     let found: BTreeSet<String> = repo
@@ -41,7 +44,7 @@ pub fn projects(repo: &Repo) -> Vec<String> {
 /// The message of `atlas` when it does not start.
 pub fn check(
     repo: &Repo,
-    atlas: &mut dyn FnMut(&[&str]) -> Result<(bool, Vec<String>), String>,
+    atlas: &mut dyn FnMut(&[&str]) -> Result<Ran, String>,
 ) -> Result<Report, String> {
     let projects = projects(repo);
     let mut report = Report::new();
