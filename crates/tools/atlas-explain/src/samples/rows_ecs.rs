@@ -43,4 +43,9 @@ pub(super) const ROWS: &[Sample] = &[
         "Using a component the system did not declare",
         ecs_0006
     ),
+    sample!(
+        "ATL-ECS-0007",
+        "More entities than a world has identifiers for",
+        ecs_0007
+    ),
 ];

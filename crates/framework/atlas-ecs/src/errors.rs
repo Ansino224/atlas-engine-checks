@@ -10,6 +10,7 @@ define_errors! {
     QUERY_ALIASING = "ECS", 2, Usage, Error, "A query cannot request the component type `{component}` more than once", "Request each component once, as `&T` or `&mut T`.";
     SPLIT_CONFLICT = "ECS", 5, Usage, Error, "Two systems cannot run at the same time: both use the component `{component}` and at least one writes it", "Order the two systems (one `before` the other), or give them different components.";
     UNDECLARED_ACCESS = "ECS", 6, Usage, Error, "The system tried to {kind} the component `{component}`, which it did not declare", "Declare it with `reads` or `writes` on the system, or stop using it there.";
+    WORLD_FULL = "ECS", 7, Usage, Error, "The world cannot hold more: {what}", "Despawn entities that are no longer needed, or share the content out between several worlds.";
 }
 
 #[cfg(test)]

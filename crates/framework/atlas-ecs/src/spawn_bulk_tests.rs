@@ -140,3 +140,34 @@ fn a_spawn_that_ends_on_a_chunk_boundary_opens_no_chunk() {
         }
     }
 }
+
+#[test]
+fn a_spawn_past_the_last_identifier_is_refused_and_changes_nothing() {
+    #[derive(Clone, Copy)]
+    struct Empty;
+    let mut world = World::new();
+    world.spawn((Tag(7),)).unwrap();
+    // Values without size: the list of four thousand million takes no memory.
+    let every: Box<[(Empty,)]> = Box::new([(Empty,); u32::MAX as usize]);
+    let refused = world.spawn_bulk(every.into_vec()).unwrap_err();
+    assert_eq!(refused.code().to_string(), "ATL-ECS-0007", "{refused}");
+    assert_eq!((world.len(), world.archetype_count()), (1, 1));
+    assert_eq!(world.next_entity(0).index(), 1);
+}
+
+#[test]
+fn nth_entity_follows_the_storage_order() {
+    let mut world = World::new();
+    let first = world.spawn_bulk(bundles(9_000)).unwrap();
+    world.spawn_bulk(vec![(Tag(1),); 10]).unwrap();
+    // The first chunk is emptied and rows of the second are swapped.
+    for entity in &first[..CHUNK_CAPACITY + 100] {
+        assert!(world.despawn(*entity));
+    }
+    let order: Vec<_> = world.iter_entities().collect();
+    assert_eq!(order.len(), 9_010 - CHUNK_CAPACITY - 100);
+    for (nth, entity) in order.iter().enumerate() {
+        assert_eq!(world.nth_entity(nth), Some(*entity), "{nth}");
+    }
+    assert_eq!(world.nth_entity(order.len()), None);
+}

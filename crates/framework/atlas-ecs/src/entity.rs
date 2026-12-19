@@ -138,6 +138,11 @@ impl EntityAllocator {
         }
     }
 
+    /// How many more entities can live before the 32-bit identifiers run out.
+    pub(crate) fn room(&self) -> usize {
+        self.free.len() + (u32::MAX as usize).saturating_sub(self.generations.len())
+    }
+
     /// Makes room for `count` more entities, so allocating them does not grow the arrays again.
     pub(crate) fn reserve(&mut self, count: usize) {
         let fresh = count.saturating_sub(self.free.len());
