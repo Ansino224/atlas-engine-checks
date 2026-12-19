@@ -454,6 +454,17 @@ fn a_restore_mends_what_broke_since() {
     hashes(&mut run, 60);
     assert_eq!(joints(&run), 1);
     assert!((place(&run, "ent_load0").y - 4.0).abs() < 0.01);
+    // Saved in the tick it broke, it is broken after the restore.
+    push(&mut run, "ent_load0", Vec3::new(0.0, -40.0, 0.0));
+    hashes(&mut run, 1);
+    let saved = run.save_physics().unwrap().unwrap();
+    hashes(&mut run, 20);
+    joint_mut(&mut run, "ent_load0").broken = false;
+    run.restore_physics(&saved).unwrap();
+    assert!(joint_mut(&mut run, "ent_load0").broken);
+    hashes(&mut run, 20);
+    assert_eq!(joints(&run), 0);
+    assert!(place(&run, "ent_load0").y < 3.5);
 }
 
 #[test]

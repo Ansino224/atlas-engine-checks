@@ -8,8 +8,8 @@ use atlas_math::{Quat, Real, Vec3};
 use atlas_physics::errors::{UNKNOWN_BODY, UNKNOWN_JOINT};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{
-    break_joints, BodyDesc, BodyId, BodyKind, JointDesc, JointId, JointKind, Motor, PhysicsBackend,
-    PhysicsSettings, Shape,
+    broken_joints, BodyDesc, BodyId, BodyKind, JointDesc, JointId, JointKind, Motor,
+    PhysicsBackend, PhysicsSettings, Shape,
 };
 
 use crate::common::{angle_between, real, run, weightless, world};
@@ -438,20 +438,20 @@ fn only_a_joint_above_its_force_breaks() {
     let (unnamed, _) = hang(2.0);
     let limits = BTreeMap::from([(weak, 9.0), (strong, 11.0)]);
     assert_eq!(
-        break_joints(&mut world, &limits, dt).unwrap(),
+        broken_joints(&world, &limits, dt).unwrap(),
         Vec::new(),
         "before a step nothing is carried"
     );
     run(&mut world, 5);
-    let broken = break_joints(&mut world, &limits, dt).unwrap();
+    let broken = broken_joints(&world, &limits, dt).unwrap();
     assert_eq!(broken.len(), 1, "{broken:?}");
     assert_eq!(
         (broken[0].joint, broken[0].body_a, broken[0].body_b),
         (weak, hook, load)
     );
     assert!((broken[0].force - 9.81).abs() < 0.2, "{broken:?}");
-    assert!(world.joint_bodies(weak).is_err());
+    world.remove_joint(weak).unwrap();
     assert!(world.joint_bodies(strong).is_ok() && world.joint_bodies(unnamed).is_ok());
     run(&mut world, 5);
-    assert_eq!(break_joints(&mut world, &limits, dt).unwrap(), Vec::new());
+    assert_eq!(broken_joints(&world, &limits, dt).unwrap(), Vec::new());
 }
