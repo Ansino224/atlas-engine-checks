@@ -142,8 +142,18 @@ crate = "crates/framework/atlas-assets"
 version_file = "src/pack.rs"
 version_const = "PACK_VERSION"
 header = false
-files = ["v1/game.atlaspack", "v2/game.atlaspack", "v3/game.atlaspack", "v4/game.atlaspack", "v5/game.atlaspack"]
+files = ["v1/game.atlaspack", "v2/game.atlaspack", "v3/game.atlaspack", "v4/game.atlaspack", "v5/game.atlaspack", "v6/game.atlaspack"]
 test = "old_pack_fixtures_load"
+
+# The cooked entry scene of a pack (TG-13); one of another version is made again from its text.
+[[format]]
+name = "cooked_scene"
+crate = "crates/framework/atlas-scene"
+version_file = "src/cooked.rs"
+version_const = "COOKED_SCENE_VERSION"
+header = false
+files = ["v1/house.cooked"]
+test = "old_cooked_scene_fixtures_load"
 
 [[format]]
 name = "fonts"

@@ -1,4 +1,4 @@
-//! The `atlaspack` format version 5 (build-system design, section 6.2): the cooked content of a
+//! The `atlaspack` format version 6 (build-system design, section 6.2): the cooked content of a
 //! project in one file that the exported runtime reads, written the same way for the same input.
 //!
 //! ```text
@@ -31,6 +31,8 @@
 //! sound ([`EntryKind::CookedSound`]); the sounds of an older pack are the source files, which are
 //! played as they are. Version 5 (EXP-I) added codec 1 and the size of the data to each row
 //! (a row of an older pack has no size: its data is stored, and its stored size is its size).
+//! Version 6 (TG-13) added the cooked entry scene ([`EntryKind::CookedScene`]), which a run loads
+//! instead of the scene's text; an older pack has none and its text is loaded.
 //!
 //! The entry `manifest.atl` is the [`PackManifest`]. The readers treat the bytes as untrusted:
 //! every offset and length is checked against the bytes there are before it is used, the number
@@ -57,7 +59,7 @@ use crate::errors::{
 use crate::{PackManifest, ProjectPath};
 
 /// The pack version this build writes and the newest it reads.
-pub const PACK_VERSION: u32 = 5; // fixed: raised with a fixture and a migration (format-upgrades.md)
+pub const PACK_VERSION: u32 = 6; // fixed: raised with a fixture and a migration (format-upgrades.md)
 /// The path of the manifest entry.
 pub const MANIFEST_PATH: &str = "manifest.atl"; // fixed: the name the runtime looks for
 /// The first bytes of every pack.
@@ -106,10 +108,12 @@ pub enum EntryKind {
     Clip,
     /// A sound with its import settings applied (version 4).
     CookedSound,
+    /// The entry scene flattened and laid out to load without its text (version 6).
+    CookedScene,
 }
 
 /// The kinds in the order of their stored byte.
-const KINDS: [EntryKind; 13] = [
+const KINDS: [EntryKind; 14] = [
     EntryKind::Scene,
     EntryKind::Document,
     EntryKind::Script,
@@ -123,6 +127,7 @@ const KINDS: [EntryKind; 13] = [
     EntryKind::Skeleton,
     EntryKind::Clip,
     EntryKind::CookedSound,
+    EntryKind::CookedScene,
 ]; // fixed: the stored byte of each kind; new kinds are added at the end
 
 impl EntryKind {
@@ -143,6 +148,7 @@ impl EntryKind {
             Self::Skeleton => 10,
             Self::Clip => 11,
             Self::CookedSound => 12,
+            Self::CookedScene => 13,
         }
     }
 
@@ -152,6 +158,7 @@ impl EntryKind {
             Self::Model | Self::Picture => 2,
             Self::Skeleton | Self::Clip => 3,
             Self::CookedSound => 4,
+            Self::CookedScene => 6,
             _ => 1,
         }
     }
@@ -174,6 +181,7 @@ pub fn product_path(source: &str, kind: EntryKind) -> Option<String> {
         EntryKind::Picture => "picture",
         EntryKind::Skeleton => "skeleton",
         EntryKind::CookedSound => "sound",
+        EntryKind::CookedScene => "cooked",
         _ => return None,
     };
     Some(format!("{source}.{ending}"))

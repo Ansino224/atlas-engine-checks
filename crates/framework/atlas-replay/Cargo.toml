@@ -17,12 +17,13 @@ atlas-ecs.workspace = true
 atlas-math.workspace = true
 atlas-format.workspace = true
 atlas-input.workspace = true
+atlas-jobs.workspace = true
 atlas-reflect.workspace = true
 
 [dev-dependencies]
 divan.workspace = true
+atlas-scenarios.workspace = true
 atlas-sim.workspace = true
-atlas-jobs.workspace = true
 proptest.workspace = true
 
 [package.metadata.atlas]

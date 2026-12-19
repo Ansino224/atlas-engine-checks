@@ -178,6 +178,10 @@ The 3D view is the one coloured area, and its state colours are not UI colours. 
 | `viewport.hover` | `#ffd84a` | the gizmo handle or object under the pointer |
 | `viewport.axis_x`, `axis_y`, `axis_z` | three hues set and audited by the viewport visual pass | gizmo axes, view cube, the axis ticks of vector fields (O3) |
 | `viewport.grid_minor`, `grid_major` | neutral steps set by the viewport ground pass | ground grid lines |
+| `viewport.camera_body`, `camera_lens` | neutral light and dark steps, 3:1 against each other and the clear colour | the camera model (2026-12-19) |
+| `viewport.camera_frame` | neutral light step; orange when selected; a quarter of its opacity beyond the view rectangle | the frame of a camera |
+
+**The camera in the view** (2026-12-19; behaviour in [camera-system](../rendering/camera-system.md#6-studio) section 6). Model: 0.4 m long, between 24 and 72 logical pixels on the screen; hidden behind something, a quarter of its opacity; the live mark is a filled disc a third of the body's height. Frame: lines of 1 px, the view rectangle 2 px; handles 8 px. Inset: 20, 25 (default) or 40 percent of the view's width, 12 px from the edges and 8 px between insets, radius 8, a header of 24 px; none when it would be under 160 px wide. Looking through: bars in `bg_base`, an outline of 2 px in `viewport.selection`, the name and its buttons on the plate of the view buttons.
 
 Why orange and not the accent: engine users read an orange outline as "selected in the scene" (Unity and Godot do the same), and an accent-blue outline would be lost against a sky. This is the one exception to "one accent" (section 3): a viewport token is a state colour of the view, not a second UI accent, so the checklist item reads "a second accent colour **in the UI chrome** is a bug". The audit checks each viewport token against the viewport's clear colour and the ground at 3:1.
 

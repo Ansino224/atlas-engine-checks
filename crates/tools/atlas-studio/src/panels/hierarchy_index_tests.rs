@@ -638,3 +638,20 @@ fn accented_and_empty_names_keep_their_ranges() {
         );
     }
 }
+
+#[test]
+fn the_first_of_two_entities_with_one_id_holds_the_children() {
+    let entities = [
+        entity("ent_two", Some("First"), None),
+        entity("ent_two", Some("Second"), None),
+        entity("ent_under", None, Some("ent_two")),
+    ];
+    let index = TreeIndex::build(&entities, &BTreeMap::new());
+    let rows: Vec<(&str, usize, usize)> = (index.nodes().iter())
+        .map(|n| (index.name(n), n.depth(), n.descendants()))
+        .collect();
+    assert_eq!(
+        rows,
+        [("First", 0, 1), ("ent_under", 1, 0), ("Second", 0, 0)]
+    );
+}

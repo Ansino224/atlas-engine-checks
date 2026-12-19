@@ -546,14 +546,14 @@ impl Hierarchy {
         w = w.children(self.guides(rows, row.depth, node));
         w = w.child(twisty).child(type_icon);
         let folded = row.has_children && !row.expanded;
-        let count = node.filter(|_| folded).map(|n| n.descendants.to_string());
+        let count = node.filter(|_| folded).map(|n| n.descendants().to_string());
         let badge = self.badge(shared, i, folded);
         let marks = node
             .filter(|_| shared.hierarchy_look().marks)
             .and_then(|n| {
                 let scene = shared.project.as_ref()?.scene()?;
                 Some(marks_of(
-                    scene.entities().get(n.entity)?,
+                    scene.entities().get(n.entity())?,
                     row.icon,
                     &rows.kinds,
                 ))

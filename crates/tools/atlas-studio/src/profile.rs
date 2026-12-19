@@ -417,8 +417,8 @@ fn fastest<T>(mut work: impl FnMut() -> T) -> Duration {
 }
 
 /// The work of the Hierarchy before its list over the scene's entities (T-166), each the fastest of
-/// [`HIERARCHY_RUNS`]: the tree index built from nothing, then as an edit builds it (in the buffers
-/// of the one before, the rows on screen still there); the rows after a fold of the first root read
+/// [`HIERARCHY_RUNS`]: the tree index built from nothing, then as an edit builds it, in the buffers
+/// of one before; the rows after a fold of the first root read
 /// from it; a filter keystroke (`4` then `42`, the second narrowing the first); and the terms with
 /// a key: a kind and a component over every entity, a letter typed beside them, and a refresh of
 /// the panel while it asks for a state.
@@ -432,19 +432,15 @@ fn hierarchy_section(entities: &[atlas_project::EntityRow]) -> String {
     let build = fastest(|| TreeIndex::build(entities, &none));
     let mut cache = IndexCache::default();
     let text = atlas_history::Hash::of(b"profile");
-    let mut screen = None;
+    // The first two edits ask for the buffers that the later ones fill in turn.
     for revision in 0..2 {
         let _ = cache.index(entities, revision, text, &none);
-        screen = Some(cache.rows(&BTreeSet::new(), ""));
     }
     let mut revision = 2;
     let edit = fastest(|| {
-        revision += 1;
         let _ = cache.index(entities, revision, text, &none);
-        // The rows that read the index before are gone before the next edit.
-        screen = None;
+        revision += 1;
     });
-    drop(screen);
     let fold = fastest(|| cache.rows(&folded, ""));
     let unfold = fastest(|| cache.rows(&BTreeSet::new(), ""));
     let key = (0..HIERARCHY_RUNS)

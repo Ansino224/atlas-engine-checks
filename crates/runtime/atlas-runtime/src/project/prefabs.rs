@@ -53,6 +53,18 @@ fn bad(file: &str, path: &str, reason: &str) -> AtlasError {
     ))
 }
 
+/// The documents under `prefabs/` of `source`, in path order.
+///
+/// # Errors
+/// `ATL-PROJECT-0005` when the folder cannot be read.
+pub(super) fn prefab_files(source: &dyn ContentSource) -> Result<Vec<String>> {
+    let mut found = source
+        .files_under(PREFABS_DIR)
+        .map_err(|e| io_error(source, PREFABS_DIR, &e))?;
+    found.retain(|path| path.ends_with(EXTENSION));
+    Ok(found)
+}
+
 impl Library {
     /// Reads every prefab under `prefabs/` of `source`, in path order.
     ///
@@ -62,11 +74,8 @@ impl Library {
     /// (`ATL-SCENE-0002`), which also refuses two files of one stem (naming both), a document of
     /// another type and an entity with an `Environment`.
     pub(super) fn read(source: &dyn ContentSource, limits: &atlas_format::Limits) -> Result<Self> {
-        let found = source
-            .files_under(PREFABS_DIR)
-            .map_err(|e| io_error(source, PREFABS_DIR, &e))?;
         let mut library = Self::default();
-        for path in found {
+        for path in prefab_files(source)? {
             let file_name = path.rsplit('/').next().unwrap_or_default();
             let Some(name) = file_name.strip_suffix(EXTENSION).filter(|n| !n.is_empty()) else {
                 continue;

@@ -413,7 +413,7 @@ impl Watch {
             .args(args)
             .stdout(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("cannot start {}: {e}", binary.display()))?;
+            .map_err(|e| cannot_start(binary, &e))?;
         let scratch = self.crashes.join(format!(".{}", child.id()));
         let attached = self
             .debugger
@@ -552,4 +552,19 @@ pub fn run(args: &[String]) -> i32 {
         );
         2 // fixed: exit code 2 means the command could not run
     })
+}
+
+/// `ERROR_VIRUS_INFECTED` and `ERROR_VIRUS_DELETED` of Windows: an antivirus kept the file from us.
+const ANTIVIRUS: [i32; 2] = [225, 226]; // fixed: Windows system error codes
+
+/// Why `binary` did not start; a block by an antivirus is named, so that nobody reads it as a
+/// failed test.
+pub(crate) fn cannot_start(binary: &Path, error: &std::io::Error) -> String {
+    let blocked = cfg!(windows) && error.raw_os_error().is_some_and(|c| ANTIVIRUS.contains(&c));
+    let cause = if blocked {
+        "BLOCKED BY THE ANTIVIRUS, no test ran: "
+    } else {
+        ""
+    };
+    format!("cannot start {}: {cause}{error}", binary.display())
 }

@@ -58,5 +58,6 @@ fn a_scene_named_with_spaces_and_accents_opens_saves_and_exports() {
 
     let report = export_project_with(&rig.project(), &rig.preset("dist"), &rig.engine()).unwrap();
     let packed: Vec<&str> = report.entries.iter().map(|(p, _, _)| p.as_str()).collect();
-    assert_eq!(packed, vec![SETTINGS, SCENE, "project.atl"]);
+    let cooked = format!("{SCENE}.cooked");
+    assert_eq!(packed, vec![SETTINGS, SCENE, &cooked, "project.atl"]);
 }
