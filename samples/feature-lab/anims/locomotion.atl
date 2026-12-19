@@ -1,0 +1,26 @@
+//! atlas anim_graph 1
+// The player's locomotion on models/mannequin.glb: idle, walk (a 1D blend by the controller's
+// speed, 4 m/s at full walk) and jump (entered on the trigger, left once grounded after the clip).
+{
+  parameters: [
+    { name: "speed", kind: "float", default: 0.0 },
+    { name: "grounded", kind: "bool", default: true },
+    { name: "jump", kind: "trigger" },
+  ],
+  states: [
+    { name: "idle", clip: "Idle" },
+    { name: "walk", blend: { by: "speed", points: [
+      { at: 0.0, clip: "Idle" },
+      { at: 4.0, clip: "Walk" },
+    ] } },
+    { name: "jump", clip: "Jump", loop: false },
+  ],
+  transitions: [
+    { from: "idle", to: "walk", when: [ { param: "speed", op: ">", value: 0.1 } ], fade: 0.2 },
+    { from: "walk", to: "idle", when: [ { param: "speed", op: "<=", value: 0.1 } ], fade: 0.2 },
+    { from: "idle", to: "jump", when: [ { param: "jump" } ], fade: 0.1 },
+    { from: "walk", to: "jump", when: [ { param: "jump" } ], fade: 0.1 },
+    { from: "jump", to: "walk", when: [ { param: "grounded", is: true }, { param: "speed", op: ">", value: 0.1 } ], exit_time: 1.0, fade: 0.15 },
+    { from: "jump", to: "idle", when: [ { param: "grounded", is: true } ], exit_time: 1.0, fade: 0.2 },
+  ],
+}
