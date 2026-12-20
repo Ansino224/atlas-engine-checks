@@ -210,7 +210,7 @@ struct Range<'a, const D: usize> {
     levels: usize,
 }
 
-impl<'a, const D: usize> Range<'a, D> {
+impl<const D: usize> Range<'_, D> {
     /// Splits the range in two, both with something in them. When halving needs every level that
     /// is left the split is in the middle, which bounds the depth whatever the boxes are.
     fn split(self, parallel: bool) -> [Self; 2] {

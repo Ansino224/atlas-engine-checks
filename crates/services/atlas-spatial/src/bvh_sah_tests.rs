@@ -423,3 +423,31 @@ fn a_chain_of_growing_boxes_does_not_make_the_tree_deep() {
     let bvh = Bvh::build(&numbered(boxes));
     assert!(bvh.depth() <= 48, "depth {}", bvh.depth());
 }
+
+#[test]
+fn distances_below_the_range_of_the_records_keep_the_answer_of_the_scan() {
+    if Real::MAX_EXP == f32::MAX_EXP {
+        return; // Every coordinate is an `f32` already.
+    }
+    let other = sized([0.9, -1.0, -1.0], [0.1; 3]);
+    // The far side is 1e-46 past the origin, which is zero in `f32`.
+    let thin = BoxN::new([-1.0, real(1e-17), -1.0], [real(1e-46), 1.0, 1.0]);
+    // Both distances are so small that they round to the same one, and the box counts as hit.
+    let corner = BoxN::new([real(1.000_01e-20), -1.0, -1.0], [1.0, real(1e-20), 1.0]);
+    let mirror = sized([-1.0, 0.9, -1.0], [0.1; 3]);
+    for (items, dir, max_t) in [
+        (numbered(vec![thin, other]), [real(1e-30), 1.0, 0.0], 1.0),
+        (
+            numbered(vec![corner, mirror]),
+            [real(1e300), real(1e300), 0.0],
+            1.0,
+        ),
+    ] {
+        let want = scan(&items, ([0.0; 3], dir), max_t);
+        assert_eq!(want.map(|h| h.id), Some(0));
+        let bvh = Bvh::build(&items);
+        let jobs = JobSystem::new(1).unwrap();
+        let got = bvh.raycast_batch(&jobs, &[([0.0; 3], dir); 3], max_t);
+        assert_eq!(got, [want; 3]);
+    }
+}

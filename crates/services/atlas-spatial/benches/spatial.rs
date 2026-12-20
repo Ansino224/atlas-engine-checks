@@ -422,7 +422,9 @@ fn grid_radius_batch_presort_prototype(bencher: divan::Bencher<'_, '_>, cell: us
             ((x * 256 + y) * 256 + z) << 32 | i as u64
         });
         jobs.parallel_sort_by_key(&mut keys, |k| *k);
-        jobs.parallel_map_into(&keys, &mut sorted, 4096, |_, k| centers[(*k & 0xFFFF_FFFF) as usize]);
+        jobs.parallel_map_into(&keys, &mut sorted, 4096, |_, k| {
+            centers[(*k & 0xFFFF_FFFF) as usize]
+        });
         let batch = g.query_radius_batch(&jobs, &sorted, 4.0);
         let mut at = vec![0_u32; N];
         for (rank, k) in keys.iter().enumerate() {

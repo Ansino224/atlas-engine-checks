@@ -190,7 +190,10 @@ fn parallel_map_returns_every_result_in_order() {
                     continue;
                 }
                 let got = jobs.parallel_map(&src, grain, |i, x| (i, x * 3));
-                assert_eq!(got, want, "{threads} threads, {perturbation:?}, grain {grain}");
+                assert_eq!(
+                    got, want,
+                    "{threads} threads, {perturbation:?}, grain {grain}"
+                );
             }
             assert!(jobs.parallel_map(&[] as &[u32], 8, |_, x| *x).is_empty());
         }
