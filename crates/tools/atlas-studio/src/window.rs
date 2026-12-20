@@ -772,8 +772,8 @@ fn window_config(options: &WindowOptions, title: String) -> WindowConfig {
 }
 
 #[cfg(test)]
-#[path = "window_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "window_loss_tests.rs"]
 mod loss_tests;
+#[cfg(test)]
+#[path = "window_tests.rs"]
+mod tests;

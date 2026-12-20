@@ -193,9 +193,9 @@ impl GpuPresenter {
     /// # Errors
     /// No adapter, a device below the baseline, or a surface, shader or pipeline it refuses.
     pub(crate) fn start(&mut self, opener: Opener) -> Result<()> {
-        let opened = opener();
+        let made = opener();
         self.opener = Some(opener);
-        self.open(opened, None)
+        self.open(made, None)
     }
 
     /// Makes the renderer for the device and the surface `opened` and uploads `uploads` (a

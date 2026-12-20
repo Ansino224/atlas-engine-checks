@@ -4,7 +4,8 @@
 
 use crate::gpu::{request_device, LIFETIME};
 use crate::{
-    BlendMode, CullMode, Gpu, PipelineDesc, PrimitiveTopology, Surface, SurfaceFault, TestWindow, TextureFormat, SURFACE_LOSSES_IN_A_ROW,
+    BlendMode, CullMode, Gpu, PipelineDesc, PrimitiveTopology, Surface, SurfaceFault, TestWindow,
+    TextureFormat, SURFACE_LOSSES_IN_A_ROW,
 };
 
 const SIZE: (u32, u32) = (8, 4);

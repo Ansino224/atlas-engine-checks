@@ -266,13 +266,13 @@ impl Gpu {
                 .map(|l| l.layout.clone())
                 .or_else(|| self.uniform_layout(desc));
             let groups: Vec<Option<&wgpu::BindGroupLayout>> = layout.iter().map(Some).collect();
-            let pipeline_layout = self
-                .device
-                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                    label: Some(desc.label),
-                    bind_group_layouts: &groups,
-                    immediate_size: 0,
-                });
+            let pipeline_layout =
+                self.device
+                    .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(desc.label),
+                        bind_group_layouts: &groups,
+                        immediate_size: 0,
+                    });
             let attributes = vertex_attributes(desc.vertex_buffers);
             let buffers = vertex_buffer_layouts(desc.vertex_buffers, &attributes);
             let targets: Vec<Option<wgpu::ColorTargetState>> = wanted

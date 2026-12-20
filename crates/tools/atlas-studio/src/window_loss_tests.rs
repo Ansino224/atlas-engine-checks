@@ -119,7 +119,7 @@ fn a_lost_device_keeps_the_viewport_and_the_unsaved_work() {
     let before = work.viewport();
     work.gpu().inject_loss().unwrap();
     work.frames(5);
-    assert!(work.viewport() == before);
+    assert!(work.viewport() == before, "the same picture");
     work.kept();
     assert_eq!(work.codes(), ["ATL-RHI-0010"], "one line says it");
 }

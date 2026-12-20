@@ -201,9 +201,9 @@ mod view_textures;
 mod watchdog;
 #[cfg(feature = "window")]
 mod window;
+mod window_loop;
 #[cfg(all(test, feature = "window", feature = "project"))]
 mod window_loss_tests;
-mod window_loop;
 #[cfg(any(feature = "window", feature = "capture"))]
 mod window_recovery;
 #[cfg(all(

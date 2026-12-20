@@ -486,10 +486,9 @@ impl Gpu {
             .map(|filter| self.device.push_error_scope(filter));
         let done = work();
         // The last one pushed goes first.
-        let error = scopes
-            .into_iter()
-            .rev()
-            .fold(None, |error, scope| pollster::block_on(scope.pop()).or(error));
+        let error = scopes.into_iter().rev().fold(None, |error, scope| {
+            pollster::block_on(scope.pop()).or(error)
+        });
         (done, error)
     }
 

@@ -138,7 +138,10 @@ fn three_lost_surfaces_in_a_row_make_the_device_again() {
     }
     assert_eq!(game.frames(6), Flow::Continue);
     assert_eq!(game.made_again(), 1);
-    assert!(game.picture() == before, "the same picture on the new device");
+    assert!(
+        game.picture() == before,
+        "the same picture on the new device"
+    );
     assert_eq!(game.window.most_alive(), 1, "one surface at a time");
     assert!(game.looped.presenter().take_gpu_errors().is_empty());
 }
@@ -203,7 +206,7 @@ fn a_loss_while_minimised_waits_for_the_window() {
     game.resize(SIZE.0, SIZE.1);
     assert_eq!(game.frames(5), Flow::Continue);
     assert_eq!(game.made_again(), 1);
-    assert!(game.picture() == before);
+    assert!(game.picture() == before, "the same picture");
 }
 
 #[test]
@@ -214,7 +217,7 @@ fn a_lost_device_of_the_window_is_made_again_with_the_same_picture() {
     presenter.gpu().unwrap().inject_loss().unwrap();
     assert_eq!(game.frames(3), Flow::Continue);
     assert_eq!((game.made_again(), game.presented()), (1, shown + 2));
-    assert!(game.picture() == before);
+    assert!(game.picture() == before, "the same picture");
     assert_eq!(game.window.most_alive(), 1);
 }
 

@@ -35,10 +35,10 @@ mod stress_tests;
 mod surface;
 #[cfg(test)]
 mod surface_tests;
-#[cfg(test)]
-mod tests;
 #[cfg(any(test, feature = "test-device"))]
 mod test_window;
+#[cfg(test)]
+mod tests;
 mod texture;
 mod timing;
 #[cfg(test)]

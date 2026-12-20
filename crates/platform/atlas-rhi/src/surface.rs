@@ -327,7 +327,6 @@ impl Surface {
     pub fn inject_lost(&mut self) {
         self.inject = true;
     }
-
 }
 
 impl Gpu {
