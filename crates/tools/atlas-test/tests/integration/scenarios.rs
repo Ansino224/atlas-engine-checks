@@ -132,6 +132,7 @@ fn the_defaults_keep_every_sample_hash() {
         "feature-lab",
         "feature-lab/camera_stack",
         "feature-lab/joints",
+        "feature-lab/one_way",
         "feature-lab/path_follow",
         "feature-lab/root_motion",
     ] {

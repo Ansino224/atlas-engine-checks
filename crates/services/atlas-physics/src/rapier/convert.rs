@@ -7,6 +7,7 @@ use atlas_math::{Quat, Vec3};
 
 use super::layers::{collides_with, Tag};
 use super::rp;
+use super::surfaces::Surface;
 use crate::{BodyId, ColliderDesc, CombineRule, JointId, Shape};
 use rp::data::Index;
 use rp::dynamics::{
@@ -98,6 +99,7 @@ pub(super) fn collider(
         layers: desc.layers,
         sensor: desc.sensor,
         asks,
+        surface: Surface::of(desc).is_some(),
     };
     let mut builder = ColliderBuilder::new(shape(&desc.shape))
         .position(pose(desc.position, desc.rotation))

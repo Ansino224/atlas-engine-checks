@@ -72,3 +72,19 @@ fn play_is_timed_from_its_ask_to_its_first_picture() {
     assert_eq!(w.step(false, 5, at(2), at(3)), None);
     assert_eq!(w, PlayWatch::Idle);
 }
+
+/// T-167: no frame's work over 50 ms, counted by `--stats`.
+#[test]
+fn stats_count_the_frames_over_50_ms() {
+    let stats = super::Stats {
+        work: series(&[3, 49, 50, 51, 120]),
+        ..super::Stats::default()
+    };
+    let line = stats.spread(ms(16));
+    assert!(
+        line.contains("max 120.000 ms (5), over 50 ms 2; "),
+        "{line}"
+    );
+    let none = super::Stats::default().spread(ms(16));
+    assert!(none.starts_with("work none, over 50 ms 0; "), "{none}");
+}

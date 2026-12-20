@@ -487,9 +487,6 @@ fn a_round_border_and_a_run_stay_inside_a_rounded_clip() {
         assert_eq!(s.pixel(3, 1), [0; 4], "outside the arc of the clip");
     }
     let s = paint(&list(&[clip, border, DrawCmd::PopClip]), 40, 40);
-    assert_eq!(
-        s.pixel(20, 0),
-        [255, 0, 0, 255],
-        "where the arc touches the edge"
-    );
+    // Half a pixel from where the arc touches the edge it covers 254 of 255.
+    assert_eq!(s.pixel(20, 0), [254, 0, 0, 254]);
 }

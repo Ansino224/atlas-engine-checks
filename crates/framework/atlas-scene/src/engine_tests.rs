@@ -87,7 +87,7 @@ fn every_default_gives_every_field_and_fits_its_meaning() {
             advanced += usize::from(crate::is_advanced(name, field));
         }
     }
-    assert_eq!(advanced, 32, "every advanced field is a field");
+    assert_eq!(advanced, 34, "every advanced field is a field");
     // The body's mass and gravity scale are simple (design section 5.3), its damping, sleep
     // and locks complete.
     for (field, complete) in [

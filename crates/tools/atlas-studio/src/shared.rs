@@ -199,6 +199,8 @@ pub struct Shared {
     pub view: ViewState,
     /// The run of the project (play and stop).
     pub play: Play,
+    /// The check of the project's files.
+    pub check: crate::check::ProjectCheck,
     /// The edit journal and autosave of the open project (none while recovered work waits).
     pub history: Option<History>,
     /// Work found at open that waits for Recover or Discard.
@@ -272,6 +274,7 @@ impl Shared {
             changed: true,
             view: ViewState::default(),
             play: Play::default(),
+            check: crate::check::ProjectCheck::default(),
             history: None,
             recovery: None,
             versions: Vec::new(),

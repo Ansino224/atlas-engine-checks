@@ -15,6 +15,9 @@ pub use contacts::{ContactEvent, ContactImpulse, ContactPhase, ContactSample};
 mod joints;
 pub use joints::{BrokenJoint, JointDesc, JointImpulse, JointKind, Motor};
 
+mod surface;
+pub use surface::{OneWay, OneWayQuery};
+
 /// A rigid body of one physics world. The raw value belongs to the backend that made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId(u64);
@@ -282,6 +285,12 @@ pub struct ColliderDesc {
     pub layers: u32,
     /// The layers it interacts with (all by default).
     pub mask: u32,
+    /// Holds from one side only (`None`, the default: from every side).
+    pub one_way: Option<OneWay>,
+    /// How its surface moves under what touches it (m/s, in the collider frame; zero by
+    /// default), like a conveyor: the part along the contact pulls by friction, the collider
+    /// itself stays where it is.
+    pub surface_velocity: Vec3,
 }
 
 impl ColliderDesc {
@@ -295,6 +304,8 @@ impl ColliderDesc {
             sensor: false,
             layers: 1,
             mask: u32::MAX,
+            one_way: None,
+            surface_velocity: Vec3::ZERO,
         }
     }
 
@@ -305,7 +316,8 @@ impl ColliderDesc {
         if !self.rotation.is_finite() || !self.rotation.is_normalized() {
             return Err(err!(INVALID_VALUE, what = "collider rotation"));
         }
-        Ok(())
+        finite("surface velocity", self.surface_velocity)?;
+        self.one_way.map_or(Ok(()), |one_way| one_way.validate())
     }
 }
 
@@ -487,7 +499,7 @@ pub struct Capabilities {
 }
 
 /// Which colliders a query sees (the names of `atlas-collision`'s filter).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QueryFilter {
     /// A body the query never reports (usually the one asking).
     pub exclude: Option<BodyId>,
@@ -495,6 +507,8 @@ pub struct QueryFilter {
     pub mask: u32,
     /// If `false` (the default), sensors do not count.
     pub sensors: bool,
+    /// How one-way colliders count (as solid by default).
+    pub one_way: OneWayQuery,
 }
 
 impl Default for QueryFilter {
@@ -503,6 +517,7 @@ impl Default for QueryFilter {
             exclude: None,
             mask: u32::MAX,
             sensors: false,
+            one_way: OneWayQuery::Solid,
         }
     }
 }
@@ -518,6 +533,9 @@ pub struct RayHit {
     pub point: Vec3,
     /// Surface normal at the hit point.
     pub normal: Vec3,
+    /// How the surface hit moves over its body (m/s, on the world's axes;
+    /// [`ColliderDesc::surface_velocity`]).
+    pub surface_velocity: Vec3,
 }
 
 /// The first hit of a swept shape.
@@ -531,6 +549,9 @@ pub struct ShapeHit {
     pub point: Vec3,
     /// Normal on the body hit, pointing out of it.
     pub normal: Vec3,
+    /// How the surface hit moves over its body (m/s, on the world's axes;
+    /// [`ColliderDesc::surface_velocity`]).
+    pub surface_velocity: Vec3,
 }
 
 /// Capacity a world is sized for; going past it is reported, never silently dropped.

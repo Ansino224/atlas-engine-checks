@@ -141,22 +141,22 @@ impl RRect {
         if in_x || in_y {
             return 255;
         }
-        let (qx, qy, r) = self.past_corner(i64::from(x) * Q + Q / 2, i64::from(y) * Q + Q / 2);
+        let (qx, qy, radius) = self.past_corner(i64::from(x) * Q + Q / 2, i64::from(y) * Q + Q / 2);
         if qx <= 0 || qy <= 0 {
-            return coverage_of(qx.max(qy) - r);
+            return coverage_of(qx.max(qy) - radius);
         }
         // A pixel of the rectangle past the centre of a corner means that corner has a radius, so
         // `full` is positive. Half a pixel past the arc nothing is covered, half a pixel inside it everything: only
         // the pixels between pay for the square root.
         let d2 = qx * qx + qy * qy;
-        let (out, full) = (r + Q / 2, r - Q / 2 + 1);
+        let (out, full) = (radius + Q / 2, radius - Q / 2 + 1);
         if d2 >= out * out {
             return 0;
         }
         if d2 < full * full {
             return 255;
         }
-        coverage_of(isqrt(d2) - r)
+        coverage_of(isqrt(d2) - radius)
     }
 
     /// The columns and the rows that cross no corner: in them every pixel of the rectangle is
@@ -267,33 +267,38 @@ pub(crate) fn line_coverage(points: &[[i32; 2]], width: u16, centred: bool, x: i
 mod tests {
     use super::*;
 
+    /// The distance as the definition of a rounded rectangle gives it, with no shortcut.
+    fn distance(shape: &RRect, at: [i64; 2]) -> i64 {
+        let (qx, qy, radius) = shape.past_corner(at[0], at[1]);
+        let (ox, oy) = (qx.max(0), qy.max(0));
+        isqrt(ox * ox + oy * oy) + qx.max(qy).min(0) - radius
+    }
+
     #[test]
     fn coverage_is_that_of_the_distance_on_every_pixel() {
-        for (w, h) in [(1, 1), (7, 3), (24, 24), (41, 30), (6, 60)] {
-            for radii in [
-                [0; 4],
-                [1; 4],
-                [3; 4],
-                [12; 4],
-                [0, 5, 9, 14],
-                [20, 1, 2, 3],
-            ] {
-                let rect = PhysRect { x: -3, y: 2, w, h };
+        let sizes = [(1, 1), (7, 3), (24, 24), (41, 30), (6, 60)];
+        let all_radii = [
+            [0; 4],
+            [1; 4],
+            [3; 4],
+            [12; 4],
+            [0, 5, 9, 14],
+            [20, 1, 2, 3],
+        ];
+        for (w, h) in sizes {
+            let rect = PhysRect { x: -3, y: 2, w, h };
+            for radii in all_radii {
                 let shape = RRect::new(rect, radii);
-                for y in 2..2 + h {
-                    for x in -3..w - 3 {
-                        let (px, py) = (i64::from(x) * Q + Q / 2, i64::from(y) * Q + Q / 2);
-                        let (qx, qy, r) = shape.past_corner(px, py);
-                        let (ox, oy) = (qx.max(0), qy.max(0));
-                        let d = isqrt(ox * ox + oy * oy) + qx.max(qy).min(0) - r;
-                        assert_eq!(shape.dist(px, py), d, "{rect:?} {radii:?} {x} {y}");
-                        // The middle rows and columns are full whatever the distance says.
-                        let m = i32::from(radii.into_iter().max().unwrap_or(0));
-                        let m = m.min(w.min(h) / 2);
-                        let middle = (x + 3 >= m && x + 3 < w - m) || (y - 2 >= m && y - 2 < h - m);
-                        let want = if middle { 255 } else { coverage_of(d) };
-                        assert_eq!(shape.coverage(x, y), want, "{rect:?} {radii:?} {x} {y}");
-                    }
+                let straight = shape.straight();
+                for (x, y) in (2..2 + h).flat_map(|y| (-3..w - 3).map(move |x| (x, y))) {
+                    let at = [x, y].map(|v| i64::from(v) * Q + Q / 2);
+                    let want = distance(&shape, at);
+                    assert_eq!(shape.dist(at[0], at[1]), want, "{rect:?} {radii:?} {x} {y}");
+                    // The rows and columns that cross no corner are full, whatever the distance.
+                    let full = (straight.x..straight.x + straight.w).contains(&x)
+                        || (straight.y..straight.y + straight.h).contains(&y);
+                    let want = if full { 255 } else { coverage_of(want) };
+                    assert_eq!(shape.coverage(x, y), want, "{rect:?} {radii:?} {x} {y}");
                 }
             }
         }
