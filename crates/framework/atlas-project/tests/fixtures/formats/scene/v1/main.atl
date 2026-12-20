@@ -1,0 +1,8 @@
+//! atlas scene 1
+{
+  entities: [
+    { id: "ent_player1", transform: { position: [0.0, 0.0, 0.0] } },
+    { id: "ent_menuscreen", UiScreen: { document: "ui/menu.atl", visible: true } },
+    { id: "ent_hudscreen", UiScreen: { document: "ui/hud.atl", visible: true } },
+  ],
+}

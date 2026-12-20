@@ -1,0 +1,37 @@
+//! atlas scenario 1
+// Zone surfaces: the character jumps up through both shelves, drops to the lower one and then to
+// the ground, while the belts carry their crates.
+{
+  name: "surfaces",
+  tags: ["feature-lab", "physics"],
+  threads: [1, 4],
+  steps: [
+    { id: "settled", wait: { ticks: 30 } },
+    { id: "jump", input: { action: "jump", value: 1.0 } },
+    { id: "jump_held", wait: { ticks: 1 } },
+    { id: "jump_up", input: { action: "jump", value: 0.0 } },
+    { id: "lands_on_the_shelf", wait: { ticks: 99 } },
+    { id: "on_the_shelf", check: { entity: "ent_walker1", field: "position.y", equals: 3.02, within: 0.01 } },
+    { id: "the_stack_rides", check: { entity: "ent_crate1", field: "position.x", equals: 0.4, within: 0.3 } },
+    { id: "on_the_belt", check: { entity: "ent_crate2", field: "position.y", equals: 1.25, within: 0.02 } },
+    { id: "jump_2", input: { action: "jump", value: 1.0 } },
+    { id: "jump_2_held", wait: { ticks: 1 } },
+    { id: "jump_2_up", input: { action: "jump", value: 0.0 } },
+    { id: "lands_on_the_high_shelf", wait: { ticks: 99 } },
+    { id: "on_the_high_shelf", check: { entity: "ent_walker1", field: "position.y", equals: 5.02, within: 0.01 } },
+    { id: "drop", input: { action: "drop", value: 1.0 } },
+    { id: "drop_held", wait: { ticks: 1 } },
+    { id: "drop_up", input: { action: "drop", value: 0.0 } },
+    { id: "lands_below", wait: { ticks: 69 } },
+    { id: "on_the_shelf_again", check: { entity: "ent_walker1", field: "position.y", equals: 3.02, within: 0.01 } },
+    { id: "drop_2", input: { action: "drop", value: 1.0 } },
+    { id: "falls_to_the_ground", wait: { ticks: 70 } },
+    { id: "on_the_ground", check: { entity: "ent_walker1", field: "position.y", equals: 0.92, within: 0.01 } },
+    { id: "drop_2_up", input: { action: "drop", value: 0.0 } },
+    { id: "the_belts_end", wait: { ticks: 60 } },
+    { id: "off_the_belt", check: { entity: "ent_crate1", field: "position.y", equals: 0.25, within: 0.02 } },
+    { id: "up_the_belt", check: { entity: "ent_crate3", field: "position.y", equals: 1.75, within: 0.03 } },
+    { id: "on_the_ledge", check: { entity: "ent_crate3", field: "position.x", equals: 7.8, within: 0.4 } },
+    { id: "replay", golden: { file: "tests/replays/surfaces.atl", ticks: 30, every: 30 } },
+  ],
+}
