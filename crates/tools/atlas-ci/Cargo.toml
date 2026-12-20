@@ -22,6 +22,8 @@ atlas-ci-checks.workspace = true
 atlas-ci-core.workspace = true
 # SHA-256 of the beta release's products (own).
 atlas-history.workspace = true
+# The size of a runner in a zip (T-49a).
+atlas-image.workspace = true
 # The beta release step (INS-6): the payload zip, release.atl, channel.atl and the setup layout.
 atlas-install.workspace = true
 atlas-mcp.workspace = true

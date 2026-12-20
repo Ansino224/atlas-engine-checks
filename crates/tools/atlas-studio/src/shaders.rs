@@ -18,6 +18,7 @@ use atlas_assets::kept_old;
 use atlas_core::{AtlasError, Result};
 use atlas_rhi::Gpu;
 use atlas_scene_render::MaterialJob;
+use atlas_ui_host::{Input, Model, Watched};
 
 use crate::panel::{Diagnostic, Shared};
 use crate::start::thumbnail::Picture;
@@ -172,7 +173,7 @@ pub(crate) struct Step {
 #[derive(Default)]
 pub struct Shaders {
     /// The window's device; without one nothing is drawn and what is made is only checked.
-    gpu: Option<Gpu>,
+    gpu: Watched<Option<Gpu>>,
     /// The opening of the project the work is of.
     of: Option<u64>,
     /// The materials to make again, each with the file that changed.
@@ -184,7 +185,7 @@ pub struct Shaders {
     building: BTreeMap<String, String>,
     /// The files that changed since it started.
     during: BTreeSet<String>,
-    asset: Option<Asset>,
+    asset: Watched<Option<Asset>>,
     shot: Option<Work<Shot>>,
     /// What draws the previews, while no thread has it.
     bench: Option<Box<Bench>>,
@@ -195,6 +196,13 @@ pub struct Shaders {
     steps: Vec<Step>,
     #[cfg(test)]
     gate: Option<Arc<std::sync::Mutex<()>>>,
+}
+
+impl Model for Shaders {
+    fn inputs(&self, each: &mut dyn FnMut(&dyn Input)) {
+        each(&self.gpu);
+        each(&self.asset);
+    }
 }
 
 impl std::fmt::Debug for Shaders {
@@ -234,11 +242,11 @@ impl Shaders {
     /// Draws with `gpu` from now on; without one nothing here holds an object of the device
     /// before, which can then close.
     pub(crate) fn set_gpu(&mut self, gpu: Option<&Gpu>) {
-        self.gpu = gpu.map(Gpu::for_worker);
+        *self.gpu = gpu.map(Gpu::for_worker);
         self.leave();
         // What was on its way is made again for the new device.
         self.waiting.append(&mut self.building);
-        if let Some(asset) = &mut self.asset {
+        if let Some(asset) = &mut *self.asset {
             asset.again = true;
             asset.state = State::Building;
         }
@@ -296,7 +304,7 @@ impl Shaders {
 
     /// What the previews hold on the GPU.
     #[cfg(test)]
-    pub(crate) fn bench_counts(&self) -> Option<[usize; 4]> {
+    pub(crate) fn bench_counts(&self) -> Option<[usize; 5]> {
         self.bench.as_ref().map(|b| b.counts())
     }
 }
@@ -320,8 +328,7 @@ fn kind_of(shared: &Shared, path: &str) -> Option<Kind> {
 pub fn inspect(shared: &mut Shared, path: Option<&str>) {
     let found = path.and_then(|path| Some((path, kind_of(shared, path)?)));
     let picks = shared.selection.picks();
-    shared.changed = true;
-    let slot = &mut shared.shaders.asset;
+    let slot = &mut *shared.shaders.asset;
     let Some((path, kind)) = found else {
         *slot = None;
         return;
@@ -370,17 +377,15 @@ pub(crate) fn changed(shared: &mut Shared, root: &Path, path: &str) {
         s.during.insert(path.to_owned());
     }
     let mut shown = false;
-    if let Some(asset) = &mut s.asset {
+    if let Some(asset) = &mut *s.asset {
         let gone = asset.path == path && !root.join(path).exists();
         shown = !gone && (asset.path == path || asset.reads.contains(path));
         if gone {
-            s.asset = None;
-            shared.changed = true;
+            *s.asset = None;
         } else if shown || of_type {
             asset.again = true;
             asset.tells |= shown && used.is_empty();
             asset.state = State::Building;
-            shared.changed = true;
         }
     }
     if used.is_empty() && shader && !shown {
@@ -403,10 +408,10 @@ pub(crate) fn frame(shared: &mut Shared) {
         s.building.clear();
         s.waiting.clear();
         s.checks.clear();
-        s.asset = None;
+        *s.asset = None;
     }
-    if s.asset.take_if(|a| a.picks != picks).is_some() {
-        shared.changed = true;
+    if s.asset.as_ref().is_some_and(|a| a.picks != picks) {
+        *s.asset = None;
     }
     take_build(shared);
     start_build(shared);
@@ -548,7 +553,6 @@ fn take_build(shared: &mut Shared) {
             shared.report(line);
         }
     }
-    shared.changed = true;
 }
 
 /// Starts the preview of the inspected asset when it waits for one. The scene's build goes
@@ -557,7 +561,10 @@ fn start_shot(shared: &mut Shared) {
     if shared.shaders.build.is_some() || shared.shaders.shot.is_some() {
         return;
     }
-    let Some(asset) = shared.shaders.asset.as_mut().filter(|a| a.again) else {
+    if !shared.shaders.asset.as_ref().is_some_and(|a| a.again) {
+        return;
+    }
+    let Some(asset) = shared.shaders.asset.as_mut() else {
         return;
     };
     asset.again = false;
@@ -611,7 +618,6 @@ fn take_shot(shared: &mut Shared) {
         return;
     };
     asset.reads = shot.reads;
-    shared.changed = true;
     let tells = std::mem::take(&mut asset.tells);
     match shot.made {
         Ok((picture, facts)) => {

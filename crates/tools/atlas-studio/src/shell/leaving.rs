@@ -339,9 +339,9 @@ impl Studio {
         let shared = &mut self.shared;
         shared.selection.clear();
         shared.versions.clear();
-        shared.armed_restore = None;
-        shared.recovery = None;
-        shared.disk_changed = None;
+        *shared.armed_restore = None;
+        *shared.recovery = None;
+        shared.disk_changed.assign(None);
         let (Some(root), Some(s)) = (root, self.start.screen.as_mut()) else {
             return;
         };
@@ -366,7 +366,7 @@ impl Studio {
             return;
         }
         self.shared.selection.clear();
-        self.shared.disk_changed = None;
+        self.shared.disk_changed.assign(None);
         self.shared.view.reset_scene();
         self.shared.changed = true;
         self.remember_scene(path);

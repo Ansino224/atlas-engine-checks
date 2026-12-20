@@ -79,22 +79,22 @@ impl PanelHost {
             .map(str::to_owned)
             .collect();
         dock.set_absent(absent.clone());
-        self.dock = dock;
-        self.dormant = absent;
-        self.drag = None;
+        *self.dock = dock;
+        *self.dormant = absent;
+        *self.drag = None;
         Ok(())
     }
 
     /// Back to the project's layout when it has one, else the built-in one.
     pub fn reset_layout(&mut self) {
-        if let Some(text) = self.project_layout.clone() {
+        if let Some(text) = Option::clone(&self.project_layout) {
             if self.load_layout(&text).is_ok() {
                 return;
             }
         }
-        self.dock = Self::builtin_layout(&self.ids());
+        *self.dock = Self::builtin_layout(&self.ids());
         self.dormant.clear();
-        self.drag = None;
+        *self.drag = None;
     }
 
     /// Shows a preset.
@@ -105,7 +105,7 @@ impl PanelHost {
         if let Some(text) = preset.text() {
             return self.load_layout(text);
         }
-        self.dock = Self::builtin_layout(&self.ids());
+        *self.dock = Self::builtin_layout(&self.ids());
         self.dormant.clear();
         Ok(())
     }
@@ -299,7 +299,12 @@ impl PanelHost {
         let sizes: Vec<f32> = weights.iter().map(|w| w / per).collect();
         let splits = self.dock.splits(tree, root, &self.layout);
         let path = splits.iter().find(|s| tree.key(s.node) == Some(split));
-        path.is_some_and(|s| self.dock.resize(&s.path, &sizes).is_ok())
+        let Some(split) = path else { return false };
+        // No declaration reads a size: the styles of the dock follow it (the next configure).
+        let resize = |dock: &mut DockTree| dock.resize(&split.path, &sizes).is_ok();
+        let taken = self.dock.change_if(resize, |_| false);
+        self.due.sizes |= taken;
+        taken
     }
 
     /// Puts the two panes of the divider at `key` back to their own sizes: a panel with a size of

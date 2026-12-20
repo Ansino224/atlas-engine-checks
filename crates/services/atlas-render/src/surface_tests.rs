@@ -502,5 +502,13 @@ fn pipelines_made_ahead_on_another_thread_are_the_ones_drawn_with() {
     ahead(&second, 4);
     let _ = shown(&mut r, &second);
     assert_eq!(r.surfaces_made(), 3);
+    // A renderer with samples draws the scene in another format than its target's.
+    let mut smooth = Renderer::with_samples(&gpu, format, 4).unwrap();
+    let before = smooth.surfaces_made();
+    let third = edit(3);
+    ahead(&third, 4);
+    let red = painted(&third, [1.0, 0.0, 0.0, 1.0], 0.5);
+    smooth.add_surface_material(&gpu, &red).unwrap();
+    assert_eq!(smooth.surfaces_made(), before);
     assert!(gpu.take_errors().is_empty());
 }

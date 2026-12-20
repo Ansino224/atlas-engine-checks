@@ -7,6 +7,7 @@ use std::time::Duration;
 use atlas_platform::{ButtonState, Key as PKey, MouseButton, PlatformEvent};
 use atlas_project::ComponentTypes;
 use atlas_ui::{LocalKey, NodeKind, UiNode, UiTree};
+use atlas_ui_host::FrameReport;
 
 use crate::chrome::{BODY, DOCK};
 use crate::panel::CONTENT;
@@ -282,6 +283,22 @@ impl Rig {
         let p = self.studio().shared().project.as_ref().unwrap();
         p.scene().unwrap().text().to_owned()
     }
+}
+
+/// The parts a frame declared on their own: the panel and its part, or `shell` and `status`; the
+/// frame did not declare the whole interface.
+pub fn declared_parts(r: &Rig, report: &FrameReport) -> Vec<(&'static str, &'static str)> {
+    assert!(
+        report.declared == 0 || !report.parts.is_empty(),
+        "the whole interface was declared: {} nodes",
+        report.declared
+    );
+    let name = |key| r.studio().panels().part_of(key);
+    report
+        .parts
+        .iter()
+        .map(|(key, _)| name(*key).unwrap_or(("shell", "status")))
+        .collect()
 }
 
 pub fn key(k: PKey, pressed: bool) -> PlatformEvent {

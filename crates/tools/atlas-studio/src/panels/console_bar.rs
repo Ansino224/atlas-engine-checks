@@ -18,7 +18,7 @@ use crate::look::{
     icon, icon_button, spacer, BAR_BUTTON_GAP, BAR_PAD, GROUP_BUTTON_H, HEADER, HEADER_H,
     ICON_BUTTON, ICON_LIST, MORE,
 };
-use crate::panel::{path_from, FieldDecl, PanelView, Shared, CONTENT};
+use crate::panel::{FieldDecl, PanelView, Shared, CONTENT};
 
 /// The gap between the parts of the bar, and between the bar and the header's menu button.
 const BAR_GAP: f32 = 6.0; // fixed: the canvas console header, 6 px between chips
@@ -34,9 +34,9 @@ pub(super) type Place = [f32; 4];
 pub(super) fn place(view: &PanelView<'_>) -> Option<Place> {
     let tree = view.tree;
     let content = view.node?;
-    let header = path_from(tree, tree.parent(content)?, &[HEADER.to_owned()])?;
-    let fill = path_from(tree, header, &["fill".to_owned()])?;
-    let more = path_from(tree, header, &[MORE.to_owned()])?;
+    let header = tree.at(tree.parent(content)?, &[HEADER])?;
+    let fill = tree.at(header, &["fill"])?;
+    let more = tree.at(header, &[MORE])?;
     let [c, h, f, m] = [content, header, fill, more].map(|n| tree.layout_abs_rect(n));
     let (c, h, f, m) = (c?, h?, f?, m?);
     Some([f.x - c.x, h.y - c.y, (m.x - f.x - BAR_GAP).max(0.0), h.h])

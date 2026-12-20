@@ -30,7 +30,7 @@ fn status_end(shared: &Shared, ruler: &Ruler<'_>, mut bar: Widget) -> Widget {
     let theme = Theme::dark();
     bar = bar.child(crate::look::spacer("fill", &theme));
     let digit = readout::widest_digit(ruler);
-    if let Some(p) = &shared.project {
+    if let Some(p) = &*shared.project {
         let snap = shared.view.snap();
         if snap.on {
             use crate::viewport::snap::StepKind;
@@ -48,7 +48,7 @@ fn status_end(shared: &Shared, ruler: &Ruler<'_>, mut bar: Widget) -> Widget {
             bar = bar.child(readout::steady(ruler, "entities", &text(&n), &widest));
         }
     }
-    if let Some(rate) = shared.frame {
+    if let Some(rate) = *shared.frame {
         let text = |fps: &str, ms: &str| {
             let fps = shared.text("status.fps", &[("n", fps)]);
             format!(
@@ -120,7 +120,7 @@ pub fn status(
             &shared.text("status.saved", &[("time", time)]),
         ));
     }
-    if let Some((_, line)) = &shared.notice {
+    if let Some((_, line)) = &*shared.notice {
         bar = bar.child(label("notice", line));
     }
     if shared.recovery.is_some() {

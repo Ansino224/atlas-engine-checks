@@ -256,7 +256,7 @@ impl Console {
         let mut wraps = std::mem::take(&mut self.wraps);
         let mut kept = BTreeMap::new();
         let shown: BTreeSet<u64> = self.shown.iter().copied().collect();
-        for d in &shared.diagnostics {
+        for d in shared.diagnostics.iter() {
             if !shown.contains(&d.id) {
                 continue;
             }

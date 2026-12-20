@@ -129,7 +129,8 @@ impl Studio {
     /// front beside the viewport and, with *Maximise on play*, closes the other panels until it
     /// ends (the layout is kept to give back).
     pub(super) fn after_play_request(&mut self) {
-        if !self.shared.play.take_launched() || self.shared.play.shown() != Some(PlayMode::Game) {
+        let launched = self.shared.play_op(crate::play::Play::take_launched);
+        if !launched || self.shared.play.shown() != Some(PlayMode::Game) {
             return;
         }
         let before = self.panels.layout_text();
@@ -179,9 +180,7 @@ impl Studio {
         if self.shared.play.restart_due() {
             self.play_with(crate::play::Play::resume_restart);
         }
-        if self.shared.play.pump_view(dt) {
-            self.redeclare.dirty = true;
-        }
+        self.shared.play_op(|play| play.pump_view(dt));
         self.after_play_request();
         let play = &self.shared.play;
         if play.copying() != self.play.copying {
@@ -235,15 +234,15 @@ impl Studio {
                 u32::try_from(r.w).unwrap_or(0),
                 u32::try_from(r.h).unwrap_or(0),
             );
-            self.shared.play.game_mut().set_size(size);
+            self.shared.play_op(|p| p.game_mut().set_size(size));
         } else {
-            self.shared.play.game_mut().hide();
+            self.shared.play_op(|p| p.game_mut().hide());
         }
     }
 
     /// The window is minimised, or shown again.
     pub fn set_minimised(&mut self, on: bool) {
-        self.shared.play.game_mut().set_minimised(on);
+        self.shared.play_op(|p| p.game_mut().set_minimised(on));
     }
 
     /// The rectangle of the Game panel's picture in physical pixels of `tree`, when a project is
@@ -307,7 +306,8 @@ impl Studio {
         self.play.capture = false;
         self.play.held.clear();
         self.redeclare.dirty = true;
-        self.shared.play.game_mut().input(ViewInput::Focus(false));
+        self.shared
+            .play_op(|p| p.game_mut().input(ViewInput::Focus(false)));
     }
 
     /// Gives the input back to the Studio when the game has it.
@@ -417,7 +417,7 @@ impl Studio {
                     other => ViewInput::from_event(other),
                 };
                 if let Some(input) = input {
-                    self.shared.play.game_mut().input(input);
+                    self.shared.play_op(|p| p.game_mut().input(input));
                 }
             }
             // The window losing the focus gives the input back too.

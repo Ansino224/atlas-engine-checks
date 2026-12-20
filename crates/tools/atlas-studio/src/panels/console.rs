@@ -452,7 +452,7 @@ impl Panel for Console {
         list_style.basis = Len::Px(0.0);
         list_style.min_height = Len::Px(0.0);
         let theme = view.tree.style_context().theme();
-        if let Some((n, id)) = shared.console_focus {
+        if let Some((n, id)) = *shared.console_focus {
             if n != self.focused {
                 self.focused = n;
                 self.selected = BTreeSet::from([id]);

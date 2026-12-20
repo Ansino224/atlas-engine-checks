@@ -40,8 +40,19 @@ proptest! {
             let rest = joined.strip_prefix(&root).unwrap();
             prop_assert!(rest.components().all(|c| matches!(c, Component::Normal(_))));
             prop_assert_eq!(rest.components().count(), path.depth());
-            prop_assert!(!text.contains(".."));
+            prop_assert!(!text.split('/').any(|part| part.ends_with('.')));
         }
+    }
+}
+
+/// Two dots inside a name are a name; a part that ends in a dot is refused.
+#[test]
+fn dots_inside_a_name_are_plain() {
+    for text in ["..0", "a..b/c", ".a"] {
+        assert!(RelPath::new(text).is_ok(), "{text}");
+    }
+    for text in ["..", "a/..", "a../b", "..."] {
+        assert!(RelPath::new(text).is_err(), "{text}");
     }
 }
 

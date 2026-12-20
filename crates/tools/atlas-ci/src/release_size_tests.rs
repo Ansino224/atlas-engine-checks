@@ -1,39 +1,58 @@
 use crate::plan::Action;
 use crate::release_size::{
-    measure, minimal_folder, parse_args, runner_command, runner_path, shipped_build_command,
-    shipped_check_command, shipped_path, shipped_row, size_row, RELEASE_SIZE_STEP,
+    check_target, measure, minimal_folder, parse_args, runner_command, runner_path,
+    shipped_build_command, shipped_check_command, shipped_path, shipped_row, size_row, Size,
+    RELEASE_SIZE_STEP,
 };
 use crate::steps::STEPS;
 use crate::test_support::Fixture;
 use crate::tier::Tier;
 
+fn size(bytes: u64, compressed: u64) -> Size {
+    Size { bytes, compressed }
+}
+
 #[test]
 fn release_size_row_is_reported() {
-    let over = size_row(12_345_678);
+    let over = size_row(size(12_345_678, 5_678_000));
     assert!(over.contains("12.35 MB"), "{over}");
     assert!(over.contains("12345678 bytes"), "{over}");
+    assert!(over.contains("5.68 MB (5678000 bytes) in a zip"), "{over}");
     assert!(
         over.contains("features window"),
         "names the features: {over}"
     );
-    assert!(over.ends_with("T-49 (under 5 MB): missed"), "{over}");
-    let under = size_row(4_999_999);
-    assert!(under.ends_with("T-49 (under 5 MB): met"), "{under}");
-    let at = size_row(5_000_000);
+    assert!(
+        over.ends_with("T-49a (under 5 MB in a zip): missed"),
+        "{over}"
+    );
+    let under = size_row(size(9_602_048, 4_999_999));
+    assert!(
+        under.ends_with("T-49a (under 5 MB in a zip): met"),
+        "{under}"
+    );
+    let at = size_row(size(9_602_048, 5_000_000));
     assert!(at.ends_with("missed"), "5 MB is not under 5 MB: {at}");
 }
 
 #[test]
-fn the_row_reads_the_size_of_the_built_runner() {
+fn a_minimal_runner_over_the_target_is_a_failure() {
+    assert_eq!(check_target(size(9_602_048, 4_999_999)), Ok(()));
+    let error = check_target(size(9_602_048, 5_000_000)).unwrap_err();
+    assert!(
+        error.contains("T-49a") && error.contains("5000000 bytes"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_size_of_the_built_runner_is_also_measured_compressed() {
     let fixture = Fixture::new();
-    fixture.write("release/examples/runner.exe", &[0; 1234]);
-    let row = measure(
-        &fixture.root().join("release/examples/runner.exe"),
-        size_row,
-    )
-    .unwrap();
-    assert_eq!(row, size_row(1234));
-    let missing = measure(&fixture.root().join("nothing.exe"), size_row).unwrap_err();
+    fixture.write("release/runner.exe", &[0; 1234]);
+    let size = measure(&fixture.root().join("release/runner.exe")).unwrap();
+    assert_eq!(size.bytes, 1234);
+    assert!(size.compressed < 100, "{size}");
+    let missing = measure(&fixture.root().join("nothing.exe")).unwrap_err();
     assert!(missing.contains("nothing.exe"), "names the path: {missing}");
 }
 
@@ -113,6 +132,6 @@ fn the_shipped_runner_is_built_measured_and_checked() {
     assert!(path.to_string_lossy().contains("atlas-runner"));
     let check = shipped_check_command().args.join(" ");
     assert!(check.ends_with("-- --ignored release::"), "{check}");
-    let row = shipped_row(14_880_000);
+    let row = shipped_row(size(14_880_000, 8_200_000));
     assert!(row.contains("14.88 MB (14880000 bytes)"), "{row}");
 }

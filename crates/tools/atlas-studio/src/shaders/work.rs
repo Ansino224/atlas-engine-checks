@@ -261,15 +261,16 @@ impl Bench {
         })
     }
 
-    /// The meshes, materials, shaders and textures it holds.
+    /// The meshes, materials, shaders and textures it holds, and the pipelines it made itself.
     #[cfg(test)]
-    pub(super) fn counts(&self) -> [usize; 4] {
+    pub(super) fn counts(&self) -> [usize; 5] {
         let r = &self.renderer;
         [
             r.mesh_count(),
             r.material_count(),
             r.surface_count(),
             r.texture_count(),
+            r.surfaces_made(),
         ]
     }
 }

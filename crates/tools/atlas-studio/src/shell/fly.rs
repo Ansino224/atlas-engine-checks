@@ -16,7 +16,7 @@ impl Studio {
     /// `None` for all.
     pub(super) fn fly_events(&mut self, events: &[PlatformEvent]) -> Option<Vec<PlatformEvent>> {
         if self.game_has_input() {
-            self.shared.view.nav_mut().lose_keys();
+            self.shared.view.nav_op(Navigator::lose_keys);
             return None;
         }
         let mut kept = Vec::with_capacity(events.len());
@@ -26,17 +26,17 @@ impl Studio {
             let take = match event {
                 PlatformEvent::Key { key, state, .. } => {
                     let down = *state == ButtonState::Pressed;
-                    view.nav_mut().key(*key, down);
+                    view.nav_op(|n| n.key(*key, down));
                     let escape = *key == Key::Escape;
                     if looking && down && escape {
-                        view.nav_mut().stop();
+                        view.nav_op(Navigator::stop);
                     }
                     looking && (escape || Navigator::is_fly_key(*key))
                 }
                 PlatformEvent::Text(_) => looking,
                 PlatformEvent::MouseDelta { dx, dy } if view.nav().pointer_held() => {
                     view.look_by(*dx, *dy);
-                    self.redeclare.dirty = true;
+                    self.redeclare.busy = true;
                     false
                 }
                 // Also when another node of the interface gets the release.
@@ -44,11 +44,11 @@ impl Studio {
                     button: MouseButton::Right,
                     state: ButtonState::Released,
                 } => {
-                    view.nav_mut().stop();
+                    view.nav_op(Navigator::stop);
                     false
                 }
                 PlatformEvent::FocusLost => {
-                    view.nav_mut().lose_keys();
+                    view.nav_op(Navigator::lose_keys);
                     false
                 }
                 _ => false,
@@ -66,11 +66,11 @@ impl Studio {
         if self.shared.view.nav().looking() {
             let menu = self.widgets.open_popups().next().is_some() || self.leaving.asks();
             if menu || self.viewport_rect(tree).is_none() {
-                self.shared.view.nav_mut().stop();
+                self.shared.view.nav_op(Navigator::stop);
             }
         }
-        // The axis marks over the picture turn with it.
-        self.redeclare.dirty |= self.shared.view.advance(dt);
+        // The axis marks over the picture turn with it: the view is declared again.
+        self.redeclare.busy |= self.shared.view.advance(dt);
     }
 
     /// Whether the pointer should be hidden and held in place: the view is looked around, or the
@@ -83,6 +83,6 @@ impl Studio {
 
     /// The window holds the pointer (`held`) or could not.
     pub fn set_pointer_held(&mut self, held: bool) {
-        self.shared.view.nav_mut().set_pointer_held(held);
+        self.shared.view.nav_op(|n| n.set_pointer_held(held));
     }
 }
