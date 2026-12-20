@@ -8,7 +8,7 @@
 
 use crate::layout::PhysRect;
 use crate::paint::geom::{bottom, right};
-use crate::paint::raster::{over, scale4, RRect};
+use crate::paint::raster::{over, over_byte, scale4, RRect};
 
 /// Where pixels go: a buffer, its row stride in bytes and the position of its first pixel.
 pub(super) struct Target<'a> {
@@ -32,7 +32,16 @@ fn blend(span: &mut [u8], src: [u8; 4]) {
             px.copy_from_slice(&src);
         }
     } else {
-        for px in span.chunks_exact_mut(4) {
+        // Eight pixels at a time as one array: the compiler turns that into vector code, and
+        // writes a loop over four bytes or over a slice of sixteen one byte after another
+        // (5.2 to 0.33 ns a pixel, TG-7).
+        let inv = 255 - u16::from(src[3]);
+        let lanes: [u8; 32] = std::array::from_fn(|i| src[i % 4]);
+        let (groups, rest) = span.as_chunks_mut::<32>();
+        for g in groups {
+            *g = std::array::from_fn(|i| over_byte(g[i], lanes[i], inv));
+        }
+        for px in rest.chunks_exact_mut(4) {
             over(px, src);
         }
     }
@@ -133,4 +142,101 @@ pub(super) fn border_strips(rect: PhysRect, widths: [u16; 4]) -> [PhysRect; 4] {
             h: ih,
         },
     ]
+}
+
+/// Blends `src` through a coverage bitmap whose rows are `width` apart and whose first byte is
+/// the pixel at the corner of `area`. Returns the pixel writes.
+pub(super) fn blit_rows(
+    t: &mut Target<'_>,
+    area: PhysRect,
+    alpha: &[u8],
+    width: usize,
+    src: [u8; 4],
+) -> u64 {
+    let mut count = 0;
+    for (y, covered) in (area.y..area.y + area.h).zip(alpha.chunks(width.max(1))) {
+        let at = t.row(y, area.x, area.x + area.w);
+        for (px, a) in t.buf[at].chunks_exact_mut(4).zip(covered) {
+            // Most of a run is empty.
+            if *a != 0 {
+                let s = scale4(src, u32::from(*a));
+                if s[3] != 0 {
+                    over(px, s);
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
+/// A border with rounded corners as four strips of full coverage and the four corners left to
+/// the per-pixel path. `inner` is the hole; `outer_straight` and `inner_straight` are where the
+/// two edges of the ring cross no corner. Corners that meet (a bar as round as it is high) leave
+/// strips on two sides only, or none, and the corners then hold the rest.
+pub(super) fn round_border_parts(
+    rect: PhysRect,
+    inner: PhysRect,
+    outer_straight: PhysRect,
+    inner_straight: PhysRect,
+) -> ([PhysRect; 4], [PhysRect; 4]) {
+    let part = |[x0, x1]: [i32; 2], [y0, y1]: [i32; 2]| PhysRect {
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
+    };
+    let ends = |r: PhysRect| ([r.x, r.x + r.w], [r.y, r.y + r.h]);
+    // What both have, or nothing at the near edge.
+    let both = |a: [i32; 2], b: [i32; 2], edge: i32| {
+        let (from, to) = (a[0].max(b[0]), a[1].min(b[1]));
+        if from < to {
+            [from, to]
+        } else {
+            [edge; 2]
+        }
+    };
+    let ((ox, oy), (ix, iy)) = (ends(rect), ends(inner));
+    let (a, b) = (ends(outer_straight), ends(inner_straight));
+    let (cx, cy) = (both(a.0, b.0, ox[0]), both(a.1, b.1, oy[0]));
+    let (left, right) = ([ox[0], cx[0]], [cx[1], ox[1]]);
+    let (top, bottom) = ([oy[0], cy[0]], [cy[1], oy[1]]);
+    (
+        [
+            part(cx, [oy[0], iy[0]]),
+            part(cx, [iy[1], oy[1]]),
+            part([ox[0], ix[0]], cy),
+            part([ix[1], ox[1]], cy),
+        ],
+        [
+            part(left, top),
+            part(right, top),
+            part(left, bottom),
+            part(right, bottom),
+        ],
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::raster::div255;
+
+    #[test]
+    fn a_translucent_row_is_the_pixel_rule_for_every_byte_and_alpha() {
+        // Every destination byte, then three pixels that fill no group of eight.
+        let row: Vec<u8> = (0..=255).chain(0..12).collect();
+        for a in 0..=255u8 {
+            for src in [[0, a / 2, a, a], [255, 1, 254, a]] {
+                let mut fast = row.clone();
+                blend(&mut fast, src);
+                let rule = |(i, d): (usize, &u8)| {
+                    let kept = div255(u32::from(*d) * (255 - u32::from(a)));
+                    (u32::from(src[i % 4]) + kept).min(255) as u8
+                };
+                let slow: Vec<u8> = row.iter().enumerate().map(rule).collect();
+                assert_eq!(fast, slow, "{src:?}");
+            }
+        }
+    }
 }

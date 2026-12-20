@@ -10,18 +10,21 @@ use std::time::Instant;
 use atlas_ui_style::Rgba;
 
 use crate::layout::PhysRect;
+use crate::paint::bands::{images_of, BandFrame, BandRunner, GlyphTable, BAND_PIXELS};
 use crate::paint::batch::{plan_batches, BatchPlan, ClipEntry, PlanItem};
 use crate::paint::geom::{bottom, grow, intersect, is_empty, right};
-use crate::paint::list::{DrawCmd, DrawList, Fill, Filter, Fit, ImageHandle};
+use crate::paint::list::{DrawCmd, DrawList, Fill, Filter, Fit, GlyphRunId, ImageHandle};
 use crate::paint::profile::{PaintProfile, Phase};
 use crate::paint::raster::{
     div255, gradient_at, line_coverage, over, premul, scale4, shadow_alpha, RRect,
 };
-use crate::paint::span::{border_strips, fill_rounded, fill_rows, Target};
-use crate::paint::surface::{GlyphSource, ImageSource, ImageView, PaintStats, Surface, UiPainter};
+use crate::paint::sample::{bilinear, fit_dest, nearest, tint_px};
+use crate::paint::span::{
+    blit_rows, border_strips, fill_rounded, fill_rows, round_border_parts, Target,
+};
+use crate::paint::surface::{GlyphSource, ImageSource, PaintStats, Surface, UiPainter};
 
 /// The deterministic software painter.
-#[derive(Default)]
 pub struct SoftPainter {
     batching: bool,
     reference: bool,
@@ -29,6 +32,26 @@ pub struct SoftPainter {
     profile: PaintProfile,
     glyphs: Option<Box<dyn GlyphSource>>,
     images: Option<Box<dyn ImageSource>>,
+    runner: Option<Box<dyn BandRunner>>,
+    band_pixels: i64,
+    /// Filled again every paint; kept for its memory.
+    glyph_table: GlyphTable,
+}
+
+impl Default for SoftPainter {
+    fn default() -> Self {
+        Self {
+            batching: false,
+            reference: false,
+            profiling: false,
+            profile: PaintProfile::default(),
+            glyphs: None,
+            images: None,
+            runner: None,
+            band_pixels: BAND_PIXELS,
+            glyph_table: GlyphTable::default(),
+        }
+    }
 }
 
 impl SoftPainter {
@@ -52,6 +75,20 @@ impl SoftPainter {
         self
     }
 
+    /// Sets what paints the row bands of a large damage (see [`super::bands`]); without one the
+    /// calling thread paints everything.
+    #[must_use]
+    pub fn with_bands(mut self, runner: Box<dyn BandRunner>) -> Self {
+        self.runner = Some(runner);
+        self
+    }
+
+    /// The pixels worth a band, so a small test surface can be split.
+    #[cfg(test)]
+    pub(crate) fn set_band_pixels(&mut self, pixels: i64) {
+        self.band_pixels = pixels;
+    }
+
     /// Executes through the batch plan instead of the list order (same pixels, see the tests).
     pub fn set_batching(&mut self, on: bool) {
         self.batching = on;
@@ -70,7 +107,8 @@ impl SoftPainter {
         self.profiling = on;
     }
 
-    /// The breakdown of the last paint; all zero unless profiling is on.
+    /// The breakdown of the last paint; all zero unless profiling is on. The rows of a paint split
+    /// into bands add up the time of every thread.
     #[must_use]
     pub fn profile(&self) -> &PaintProfile {
         &self.profile
@@ -79,62 +117,102 @@ impl SoftPainter {
 
 impl UiPainter for SoftPainter {
     fn paint(&mut self, list: &DrawList, surface: &mut Surface, damage: &[PhysRect]) -> PaintStats {
+        let started = self.profiling.then(Instant::now);
+        let bounds = surface.bounds();
+        let damage: Vec<PhysRect> = damage
+            .iter()
+            .filter_map(|d| intersect(*d, bounds))
+            .collect();
+        let plan = self.batching.then(|| plan_batches(list));
         let mut stats = PaintStats {
             commands: list.cmds.len(),
-            ..PaintStats::default()
+            batches: plan.as_ref().map_or(0, BatchPlan::batch_count),
+            damage_rects: damage.len(),
+            pixels_written: 0,
         };
-        let plan = self.batching.then(|| plan_batches(list));
-        stats.batches = plan.as_ref().map_or(0, BatchPlan::batch_count);
-        let bounds = surface.bounds();
-        let started = self.profiling.then(Instant::now);
+        self.glyph_table
+            .resolve(list, &damage, surface.scale, self.glyphs.as_deref_mut());
         let mut profile = PaintProfile::default();
-        for d in damage {
-            let Some(d) = intersect(*d, bounds) else {
-                continue;
-            };
-            let clearing = self.profiling.then(Instant::now);
-            clear(surface, d);
-            if let Some(t) = clearing {
-                profile.add(Phase::Clear, t.elapsed(), 0);
-            }
-            stats.damage_rects += 1;
-            let mut run = Run {
-                scale: surface.scale,
-                surf: surface,
-                layers: Vec::new(),
-                stack: Vec::new(),
-                clip: d,
-                rounded: Vec::new(),
-                scissor: d,
-                glyphs: self
-                    .glyphs
-                    .as_deref_mut()
-                    .map(|g| g as &mut dyn GlyphSource),
-                images: self.images.as_deref(),
-                written: 0,
-                reference: self.reference,
-                prof: self.profiling.then_some(&mut profile),
-            };
-            match &plan {
-                Some(p) => run.exec_plan(list, p),
-                None => run.exec_list(list),
-            }
-            run.finish();
-            stats.pixels_written += run.written;
-        }
         if let Some(t) = started {
-            profile.close(t.elapsed());
+            profile.add(Phase::GlyphSource, t.elapsed(), 0);
+            profile.calls[Phase::GlyphSource as usize] = self.glyph_table.len() as u64;
+        }
+        let frame = BandFrame {
+            list,
+            plan,
+            images: images_of(list, &damage, self.images.as_deref()),
+            glyphs: &self.glyph_table,
+            damage,
+            reference: self.reference,
+            profiling: self.profiling,
+        };
+        let threads = self.runner.as_ref().map_or(1, |r| r.threads());
+        let mut bands = frame.split(surface, threads, self.band_pixels);
+        if let (Some(runner), true) = (&self.runner, bands.len() > 1) {
+            runner.run(&mut bands);
+        }
+        for band in &mut bands {
+            if !band.is_painted() {
+                band.paint();
+            }
+            stats.pixels_written += band.written;
+            profile.merge(&band.profile);
+        }
+        if self.profiling {
             self.profile = profile;
         }
         stats
     }
 }
 
-fn clear(surface: &mut Surface, area: PhysRect) {
+/// Some rows of a surface.
+pub(super) struct Rows<'a> {
+    pub data: &'a mut [u8],
+    pub stride: usize,
+    /// The surface row `data` starts at.
+    pub top: i32,
+}
+
+/// Clears `area`, which is inside `rows`, and replays the list in it; returns the pixel writes.
+pub(super) fn replay(
+    frame: &BandFrame<'_>,
+    rows: &mut Rows<'_>,
+    area: PhysRect,
+    mut prof: Option<&mut PaintProfile>,
+) -> u64 {
+    let clearing = prof.is_some().then(Instant::now);
+    clear(rows, area);
+    if let (Some(t), Some(p)) = (clearing, prof.as_deref_mut()) {
+        p.add(Phase::Clear, t.elapsed(), 0);
+    }
+    let mut run = Run {
+        frame,
+        rows: Rows {
+            data: &mut *rows.data,
+            stride: rows.stride,
+            top: rows.top,
+        },
+        layers: Vec::new(),
+        stack: Vec::new(),
+        clip: area,
+        rounded: Vec::new(),
+        scissor: area,
+        written: 0,
+        prof,
+    };
+    match &frame.plan {
+        Some(p) => run.exec_plan(frame.list, p),
+        None => run.exec_list(frame.list),
+    }
+    run.finish();
+    run.written
+}
+
+fn clear(rows: &mut Rows<'_>, area: PhysRect) {
     let (x0, x1) = (area.x as usize * 4, (area.x + area.w) as usize * 4);
     for y in area.y..area.y + area.h {
-        let row = y as usize * surface.stride;
-        surface.data[row + x0..row + x1].fill(0);
+        let row = (y - rows.top) as usize * rows.stride;
+        rows.data[row + x0..row + x1].fill(0);
     }
 }
 
@@ -145,17 +223,14 @@ struct Layer {
 }
 
 struct Run<'a> {
-    surf: &'a mut Surface,
+    frame: &'a BandFrame<'a>,
+    rows: Rows<'a>,
     layers: Vec<Layer>,
     stack: Vec<ClipEntry>,
     clip: PhysRect,
     rounded: Vec<RRect>,
     scissor: PhysRect,
-    glyphs: Option<&'a mut (dyn GlyphSource + 'a)>,
-    images: Option<&'a (dyn ImageSource + 'a)>,
-    scale: f32,
     written: u64,
-    reference: bool,
     prof: Option<&'a mut PaintProfile>,
 }
 
@@ -334,7 +409,7 @@ impl Run<'_> {
                 l.rect.x,
                 l.rect.y,
             ),
-            None => (&mut self.surf.data, self.surf.stride, 0, 0),
+            None => (&mut *self.rows.data, self.rows.stride, 0, self.rows.top),
         }
     }
 
@@ -397,7 +472,7 @@ impl Run<'_> {
             if let Some(p) = self.prof.as_deref_mut() {
                 p.calls[Phase::Replay as usize] += 1;
             }
-            if self.reference {
+            if self.frame.reference {
                 let prof = self.prof.take();
                 self.draw_cmd(cmd, bounds, points);
                 self.prof = prof;
@@ -543,7 +618,7 @@ impl Run<'_> {
     /// Whether the row fast paths apply: not the reference painter, and no rounded clip
     /// (which would scale the coverage of every pixel).
     fn fast(&self) -> bool {
-        !self.reference && self.rounded.is_empty()
+        !self.frame.reference && self.rounded.is_empty()
     }
 
     /// A solid fill of a rectangle through the row paths (same pixels as `fill_region`).
@@ -603,50 +678,66 @@ impl Run<'_> {
         });
         let hole = inner.and_then(|i| i.solid_core());
         let src = premul(color);
-        self.fill_region(rect, hole, |x, y| {
+        let ring = |x: i32, y: i32| {
             let oc = outer.coverage(x, y);
             if oc == 0 {
                 return [0; 4];
             }
             let ic = inner.map_or(0, |i| i.coverage(x, y));
             scale4(src, div255(oc * (255 - ic)))
-        });
+        };
+        // Between the corners the ring is four strips of full coverage.
+        if let Some(inner) = inner.filter(|_| self.fast()) {
+            let (strips, corners) =
+                round_border_parts(rect, inner_rect, outer.straight(), inner.straight());
+            for strip in strips {
+                self.fill_fast(strip, &RRect::new(strip, [0; 4]), [0; 4], src);
+            }
+            for corner in corners {
+                self.fill_region(corner, None, ring);
+            }
+            return;
+        }
+        self.fill_region(rect, hole, ring);
     }
 
-    fn draw_glyphs(
-        &mut self,
-        origin: [i32; 2],
-        color: Rgba,
-        run: crate::paint::list::GlyphRunId,
-        clip: PhysRect,
-    ) {
-        let Some(source) = self.glyphs.take() else {
+    fn draw_glyphs(&mut self, origin: [i32; 2], color: Rgba, run: GlyphRunId, clip: PhysRect) {
+        // The table was filled before the bands: nothing is asked of the source here.
+        let Some(bm) = self.frame.glyphs.get(run) else {
             return;
         };
-        let asking = self.prof.is_some().then(Instant::now);
-        let bitmap = source.bitmap(run, self.scale);
-        if let (Some(t), Some(p)) = (asking, self.prof.as_deref_mut()) {
-            p.shift(Phase::GlyphBlit, Phase::GlyphSource, t.elapsed());
-        }
-        if let Some(bm) = bitmap {
-            let rect = PhysRect {
-                x: origin[0].saturating_add(bm.left),
-                y: origin[1].saturating_add(bm.top),
-                w: i32::try_from(bm.width).unwrap_or(0),
-                h: i32::try_from(bm.height).unwrap_or(0),
+        let rect = PhysRect {
+            x: origin[0].saturating_add(bm.left),
+            y: origin[1].saturating_add(bm.top),
+            w: i32::try_from(bm.width).unwrap_or(0),
+            h: i32::try_from(bm.height).unwrap_or(0),
+        };
+        let Some(area) = intersect(rect, clip) else {
+            return;
+        };
+        let src = premul(color);
+        let width = bm.width as usize;
+        if self.fast() {
+            let Some(area) = self.area().and_then(|a| intersect(area, a)) else {
+                return;
             };
-            if let Some(area) = intersect(rect, clip) {
-                let src = premul(color);
-                let width = bm.width as usize;
-                self.fill_region(area, None, |x, y| {
-                    let i = (y - rect.y) as usize * width + (x - rect.x) as usize;
-                    bm.alpha
-                        .get(i)
-                        .map_or([0; 4], |a| scale4(src, u32::from(*a)))
-                });
-            }
+            let (buf, stride, ox, oy) = self.target();
+            let mut t = Target {
+                buf,
+                stride,
+                origin: [ox, oy],
+            };
+            let first = (area.y - rect.y) as usize * width + (area.x - rect.x) as usize;
+            let alpha = bm.alpha.get(first..).unwrap_or_default();
+            self.written += blit_rows(&mut t, area, alpha, width, src);
+            return;
         }
-        self.glyphs = Some(source);
+        self.fill_region(area, None, |x, y| {
+            let i = (y - rect.y) as usize * width + (x - rect.x) as usize;
+            bm.alpha
+                .get(i)
+                .map_or([0; 4], |a| scale4(src, u32::from(*a)))
+        });
     }
 
     fn draw_image(
@@ -658,7 +749,7 @@ impl Run<'_> {
         fit: Fit,
         filter: Filter,
     ) {
-        let Some(view) = self.images.and_then(|s| s.image(handle)) else {
+        let Some(view) = self.frame.image(handle) else {
             return;
         };
         if view.width == 0
@@ -689,90 +780,4 @@ impl Run<'_> {
             tint_px(texel, tint)
         });
     }
-}
-
-/// The rectangle an image of `iw` by `ih` texels occupies under a fit (it may exceed `rect`).
-fn fit_dest(rect: PhysRect, fit: Fit, iw: i64, ih: i64) -> PhysRect {
-    let (rw, rh) = (i64::from(rect.w), i64::from(rect.h));
-    let by_width = |()| (rw, ((rw * ih + iw / 2) / iw).max(1));
-    let by_height = |()| (((rh * iw + ih / 2) / ih).max(1), rh);
-    let (w, h) = match fit {
-        Fit::Stretch => return rect,
-        Fit::Natural => (iw, ih),
-        Fit::Contain => {
-            if rw * ih <= rh * iw {
-                by_width(())
-            } else {
-                by_height(())
-            }
-        }
-        Fit::Cover => {
-            if rw * ih >= rh * iw {
-                by_width(())
-            } else {
-                by_height(())
-            }
-        }
-    };
-    let (w, h) = (
-        i32::try_from(w).unwrap_or(i32::MAX),
-        i32::try_from(h).unwrap_or(i32::MAX),
-    );
-    PhysRect {
-        x: rect.x + (rect.w - w).div_euclid(2),
-        y: rect.y + (rect.h - h).div_euclid(2),
-        w,
-        h,
-    }
-}
-
-fn texel(view: &ImageView<'_>, x: i64, y: i64) -> [u8; 4] {
-    let x = x.clamp(0, i64::from(view.width) - 1) as usize;
-    let y = y.clamp(0, i64::from(view.height) - 1) as usize;
-    let i = (y * view.width as usize + x) * 4;
-    [
-        view.rgba[i],
-        view.rgba[i + 1],
-        view.rgba[i + 2],
-        view.rgba[i + 3],
-    ]
-}
-
-fn nearest(view: &ImageView<'_>, uq: i64, vq: i64) -> [u8; 4] {
-    texel(
-        view,
-        (uq * i64::from(view.width)) >> 16,
-        (vq * i64::from(view.height)) >> 16,
-    )
-}
-
-fn bilinear(view: &ImageView<'_>, uq: i64, vq: i64) -> [u8; 4] {
-    let fx = uq * i64::from(view.width) - 32768;
-    let fy = vq * i64::from(view.height) - 32768;
-    let (x0, y0) = (fx >> 16, fy >> 16);
-    let (wx, wy) = ((fx & 0xFFFF) >> 8, (fy & 0xFFFF) >> 8);
-    let taps = [
-        (texel(view, x0, y0), (256 - wx) * (256 - wy)),
-        (texel(view, x0 + 1, y0), wx * (256 - wy)),
-        (texel(view, x0, y0 + 1), (256 - wx) * wy),
-        (texel(view, x0 + 1, y0 + 1), wx * wy),
-    ];
-    let mut out = [0u8; 4];
-    for (c, o) in out.iter_mut().enumerate() {
-        let sum: i64 = taps.iter().map(|(t, w)| i64::from(t[c]) * w).sum();
-        *o = ((sum + 32768) >> 16) as u8;
-    }
-    out
-}
-
-/// A premultiplied texel times a straight-alpha tint.
-fn tint_px(t: [u8; 4], tint: Rgba) -> [u8; 4] {
-    let a = u32::from(tint.a);
-    let ch = |c: u8, k: u8| div255(div255(u32::from(c) * u32::from(k)) * a) as u8;
-    [
-        ch(t[0], tint.r),
-        ch(t[1], tint.g),
-        ch(t[2], tint.b),
-        div255(u32::from(t[3]) * a) as u8,
-    ]
 }
