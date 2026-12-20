@@ -1,13 +1,15 @@
 //! The marks over the 3D picture of the viewport: the readout of a drag at the pointer, the name
 //! label above the hovered and the selected entities (studio-ux-v2 5.1) and the box of a box
-//! selection. Each is a plain child of the see-through view node, so it is in the view's layer:
-//! blended over the picture, clipped to it, and under every popup, menu and tooltip of the
-//! interface. None may be a `Popup` or `Tooltip` node: those are the top layer.
+//! selection. Each is in the view's layer: blended over the picture, clipped to it, and under
+//! every popup, menu and tooltip of the interface. The readout is a plain child of the see-through
+//! view node; the labels and the box are stamps of its canvas (UIA-7). None may be a `Popup` or
+//! `Tooltip` node: those are the top layer.
 
 use atlas_ui::input::HitMode;
-use atlas_ui::layout::{Edges, LayoutStyle, Len, Position};
+use atlas_ui::layout::{Edges, LayoutStyle, Len, Position, Rect};
+use atlas_ui::paint::Stamp;
 use atlas_ui::widgets::Widget;
-use atlas_ui::{Decl, NodeKind, NodeProps};
+use atlas_ui::{Decl, NodeKind, NodeProps, StyleContext};
 
 use atlas_math::Vec3;
 
@@ -15,7 +17,7 @@ use super::bridge::frames;
 use super::gizmo::{pick_handle, project, Hud};
 use super::panel::HUD;
 use super::pick::bounds_of;
-use crate::panel::Shared;
+use crate::panel::{label_size, PanelView, Shared};
 
 /// The kind of a mark: an in-place node of the view's layer, never an overlay kind.
 pub(super) const MARK: NodeKind = NodeKind::Container; // fixed: the overlay kinds are the popups' layer
@@ -90,14 +92,10 @@ pub(super) fn hud_label(
 
 /// Logical pixels between a name label and the top of its entity.
 const LABEL_GAP: f32 = 6.0; // fixed: clear of the outline
-/// The width of a character of a name label before its first layout, logical pixels.
-const LABEL_CHAR: f32 = 7.0; // fixed: an estimate of the interface font; the layout replaces it
-/// The horizontal padding of a name label, logical pixels.
-const LABEL_PAD: f32 = 6.0; // fixed: the tooltip plate's
-/// The height of a name label before its first layout, logical pixels.
-const LABEL_H: f32 = 20.0; // fixed: one line of the plate
+/// The padding of the plate of a name label, logical pixels.
+const LABEL_PAD: [f32; 2] = [6.0, 2.0]; // fixed: the tooltip plate's
 
-/// The name of the label node of `entity` under the view node.
+/// The name of the label of `entity` among the marks of the view.
 #[must_use]
 pub fn label_name(entity: &str) -> String {
     format!("label_{entity}")
@@ -191,14 +189,12 @@ fn over_handle(shared: &Shared, rect: Box4, (w, h): (f64, f64)) -> bool {
 /// The name labels of the primary selected entity and the hovered one, each centred above its
 /// entity (studio-ux-v2 5.1: on hover and selection only) or as near as it gets to there without
 /// covering a handle of the gizmo, an icon, the other label or one of `taken` (the view's bar and
-/// its axis gizmo); none without such a place. `size` is the view's in logical pixels; `laid`
-/// gives a label's size in the last frame (an estimate before its first layout).
-pub(super) fn name_labels(
-    shared: &Shared,
-    size: (f64, f64),
-    laid: &dyn Fn(&str) -> Option<(f32, f32)>,
-    taken: &[Box4],
-) -> Vec<Widget> {
+/// its axis gizmo, in the view's own pixels); none without such a place. `at` is the rectangle of
+/// the view on the surface.
+pub(super) fn name_labels(on: &PanelView<'_>, at: Rect, taken: &[Box4]) -> Vec<Stamp> {
+    let (shared, styles) = (on.shared, on.tree.style_context());
+    let origin = [at.x, at.y];
+    let size = (f64::from(at.w), f64::from(at.h));
     let view = &shared.view;
     let mut ids: Vec<&str> = view.primary().into_iter().collect();
     if let Some(h) = view.hovered().filter(|h| !ids.contains(h)) {
@@ -217,12 +213,9 @@ pub(super) fn name_labels(
             continue;
         };
         let name = entity.name.clone().unwrap_or_else(|| id.to_owned());
-        let key = label_name(id);
-        let guess = (
-            LABEL_CHAR * name.chars().count() as f32 + 2.0 * LABEL_PAD,
-            LABEL_H,
-        );
-        let (lw, lh) = laid(&key).unwrap_or(guess);
+        let component = NodeKind::Label.default_component();
+        let text = label_size(component, &name, on.text, on.tree);
+        let (lw, lh) = (text.w + 2.0 * LABEL_PAD[0], text.h + 2.0 * LABEL_PAD[1]);
         let base = (at[0] as f32 - lw / 2.0, at[1] as f32 - LABEL_GAP - lh);
         let free =
             |r: Box4| !placed.iter().any(|p| overlap(*p, r)) && !over_handle(shared, r, size);
@@ -230,33 +223,28 @@ pub(super) fn name_labels(
             continue;
         };
         placed.push(rect);
-        let mut style = LayoutStyle::row();
-        style.position = Position::Absolute(Edges {
-            start: Len::Px(rect.0),
-            end: Len::Auto,
-            top: Len::Px(rect.1),
-            bottom: Len::Auto,
-        });
-        style.padding = Edges::xy(Len::Px(LABEL_PAD), Len::Px(2.0));
+        let plate = Rect {
+            x: origin[0] + rect.0,
+            y: origin[1] + rect.1,
+            w: lw,
+            h: lh,
+        };
+        let inner = Rect {
+            x: plate.x + LABEL_PAD[0],
+            y: plate.y + LABEL_PAD[1],
+            w: text.w,
+            h: text.h,
+        };
         let shade = atlas_ui::StyleOverrides {
             opacity_pct: behind.then_some(BEHIND_PCT),
             ..atlas_ui::StyleOverrides::NONE
         };
         let label = Decl::named("name", NodeKind::Label).text(&name);
-        let text = Widget::new(label.overrides(shade))
-            .with_layout(LayoutStyle::for_kind(NodeKind::Label))
-            .with_props(NodeProps::new().hit(HitMode::Pass));
-        // A mark of the view's layer, like the readout.
-        out.push(
-            Widget::new(
-                Decl::named(&key, MARK)
-                    .component(atlas_ui_style::Component::Tooltip)
-                    .overrides(shade),
-            )
-            .with_layout(style)
-            .with_props(NodeProps::new().hit(HitMode::Pass))
-            .child(text),
-        );
+        let decl = Decl::named(&label_name(id), MARK)
+            .component(atlas_ui_style::Component::Tooltip)
+            .overrides(shade);
+        let label = Stamp::new(&label.overrides(shade), inner, styles);
+        out.push(Stamp::new(&decl, plate, styles).with(label));
     }
     out
 }
@@ -266,20 +254,16 @@ const BOX_EDGE: atlas_ui_style::Rgba = atlas_ui_style::Rgba::rgb(0xff, 0x9a, 0x3
 /// The alpha of the box's fill, so the scene shows through it.
 const BOX_FILL_ALPHA: u8 = 0x2e; // fixed: about a sixth, a tint
 
-/// The box of a box selection between the view points `a` and `b` (either order), a mark named
+/// The box of a box selection between the window points `a` and `b` (either order), a mark named
 /// [`super::panel::MARQUEE`]: the selection colour as a square edge and a faint fill of it over
 /// the picture, with no shadow (the flat, square `Panel` component).
-pub(super) fn marquee(a: [f32; 2], b: [f32; 2]) -> Widget {
-    let mut style = LayoutStyle::row();
-    style.position = Position::Absolute(Edges {
-        start: Len::Px(a[0].min(b[0])),
-        end: Len::Auto,
-        top: Len::Px(a[1].min(b[1])),
-        bottom: Len::Auto,
-    });
-    style.width = Len::Px((a[0] - b[0]).abs());
-    style.height = Len::Px((a[1] - b[1]).abs());
-    style.padding = Edges::all(Len::Px(0.0));
+pub(super) fn marquee(a: [f32; 2], b: [f32; 2], styles: &StyleContext) -> Stamp {
+    let rect = Rect {
+        x: a[0].min(b[0]),
+        y: a[1].min(b[1]),
+        w: (a[0] - b[0]).abs(),
+        h: (a[1] - b[1]).abs(),
+    };
     let fill = atlas_ui_style::Rgba {
         a: BOX_FILL_ALPHA,
         ..BOX_EDGE
@@ -291,7 +275,5 @@ pub(super) fn marquee(a: [f32; 2], b: [f32; 2]) -> Widget {
             border: Some(BOX_EDGE),
             ..atlas_ui::StyleOverrides::NONE
         });
-    Widget::new(decl)
-        .with_layout(style)
-        .with_props(NodeProps::new().hit(HitMode::Pass))
+    Stamp::new(&decl, rect, styles)
 }

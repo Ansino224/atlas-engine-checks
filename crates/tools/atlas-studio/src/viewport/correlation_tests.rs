@@ -62,20 +62,6 @@ fn theme(r: &Rig) -> atlas_ui_style::Theme {
     *r.tree().style_context().theme()
 }
 
-/// The texts of `node` and everything under it, depth first.
-fn texts(tree: &atlas_ui::UiTree, node: atlas_ui::UiNode) -> Vec<String> {
-    let mut out: Vec<String> = tree
-        .text(node)
-        .filter(|t| !t.is_empty())
-        .map(str::to_owned)
-        .into_iter()
-        .collect();
-    for child in tree.children(node) {
-        out.extend(texts(tree, child));
-    }
-    out
-}
-
 /// The names of the labels over the view (marks of the view's layer), sorted.
 fn labels(r: &Rig) -> Vec<String> {
     let content = r.panel(ID).expect("viewport");
@@ -89,16 +75,13 @@ fn labels(r: &Rig) -> Vec<String> {
         "ent_empty",
     ]
     .iter()
-    .filter(|id| {
-        r.under(view, &[&label_name(id)])
-            .is_some_and(|n| tree.is_visible(n) == Some(true))
-    })
+    .filter(|id| r.mark(&label_name(id)).is_some())
     .map(|id| (*id).to_owned())
     .collect();
     out.sort();
     assert!(
         out_of_view_layer(tree, view).is_empty(),
-        "a label over the picture is a mark of the view's layer, not an overlay node"
+        "nothing over the picture is an overlay node"
     );
     out
 }
@@ -240,12 +223,13 @@ fn name_label_on_hover_and_selection_only() {
     let ball = screen(&r, Vec3::new(2.0, 1.0, 0.0));
     point(&mut r, ball);
     assert_eq!(labels(&r), ["ent_sphere"]);
-    let content = r.panel(ID).unwrap();
-    let view = view_node(r.tree(), content).unwrap();
-    let label = r.under(view, &[&label_name("ent_sphere")]).unwrap();
-    assert_eq!(texts(r.tree(), label), ["Ball"]);
+    let label = r.studio().mark(&label_name("ent_sphere")).unwrap();
+    assert_eq!(
+        (label.inside.len(), label.inside[0].text.as_str()),
+        (1, "Ball")
+    );
     // The label stands above the entity, inside the view.
-    let placed = r.tree().layout_abs_rect(label).unwrap();
+    let placed = label.rect;
     assert!(
         f64::from(placed.y + placed.h) <= ball.1,
         "{placed:?} {ball:?}"

@@ -61,6 +61,12 @@ impl Renderer {
             .prepare(gpu, &|id| meshes.get(id).map(|m| &m.vertices))
     }
 
+    /// Whether the compute pipeline that skins was made.
+    #[cfg(test)]
+    pub(crate) fn has_skin_pipeline(&self) -> bool {
+        self.skins.has_pipeline()
+    }
+
     /// The vertex buffer of skinned mesh `mesh`, read back.
     #[cfg(test)]
     pub(crate) fn skinned_vertices(&self, gpu: &Gpu, mesh: usize) -> Result<Vec<f32>> {

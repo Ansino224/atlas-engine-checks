@@ -12,13 +12,14 @@ use atlas_render::Grid;
 use atlas_ui::input::HitMode;
 use atlas_ui::layout::{Align, Container, Edges, Justify, LayoutStyle, Len, Position};
 use atlas_ui::widgets::{
-    button, menu, with_tooltip, Access, ButtonStyle, MenuEntry, MenuItemSpec, Metrics, Role, Widget,
+    menu, with_tooltip, Access, MenuEntry, MenuItemSpec, Metrics, Role, Widget,
 };
 use atlas_ui::{
     Decl, LocalKey, NodeKind, NodeProps, StyleContext, StyleOverrides, UiTree, WidgetKey,
 };
 use atlas_ui_style::{resolve, ColorRole, Component, Rgba, State, StudioIcon, Theme};
 
+use super::axes::AXES_SIZE;
 use super::camera::{Projection, ShadingMode, ViewportCamera};
 use super::gizmo::Axis;
 use super::labels::MARK;
@@ -253,14 +254,8 @@ pub const AXES: &str = "axes";
 /// `ms`, `draws`, `instances` and `triangles`.
 pub const STATS: &str = "stats";
 
-/// The side of the axis gizmo's round plate, logical pixels (the canvas's).
-pub const AXES_SIZE: f32 = 76.0; // fixed: the canvas
-/// The side of an axis ball, logical pixels.
-pub const BALL_SIZE: f32 = 16.0; // fixed: the canvas's radius 8
-/// From the plate's centre to a ball's centre for an axis across the view, logical pixels.
-const BALL_REACH: f64 = 26.0; // fixed: the canvas, inside the plate
 /// The gap between the picture's edge and the overlays, logical pixels.
-const EDGE: f32 = 10.0; // fixed: the canvas
+pub(super) const EDGE: f32 = 10.0; // fixed: the canvas
 /// The height of a view button, logical pixels.
 const BUTTON_H: f32 = 30.0; // fixed: the canvas's `.ov`
 /// The gap between view buttons, logical pixels.
@@ -269,36 +264,6 @@ const BUTTON_GAP: f32 = 6.0; // fixed: the canvas
 const BUTTON_ICON: f32 = 16.0; // fixed: the canvas's small icons
 /// The opacity of the plates over the picture (the canvas's `rgba(18, 20, 25, .78)`).
 const PLATE_ALPHA: u8 = 0xc7; // fixed: 78 percent, the picture shows through
-/// The axis colours of studio-visual-language 5.5 (`viewport.axis_x`, `axis_y`, `axis_z`).
-const AXIS_COLOR: [atlas_ui_style::Rgba; 3] = [
-    atlas_ui_style::Rgba::rgb(0xe5, 0x53, 0x4b),
-    atlas_ui_style::Rgba::rgb(0x5c, 0xc4, 0x6b),
-    atlas_ui_style::Rgba::rgb(0x4f, 0x8f, 0xe0),
-]; // fixed: the axis tokens (L-studio-47 moves them into the theme)
-/// The letter on a ball (the canvas's `#0f1115`).
-const BALL_TEXT: atlas_ui_style::Rgba = atlas_ui_style::Rgba::rgb(0x0f, 0x11, 0x15); // fixed: the canvas
-
-/// The three axis balls of the gizmo for this camera, back to front (the one nearest the eye is
-/// drawn last, over the others): each axis with the top left of its ball in the plate, logical
-/// pixels. A ball sits where its axis points on screen, as far from the centre as the axis lies
-/// across the view.
-#[must_use]
-pub fn axis_balls(camera: &ViewportCamera) -> Vec<(Axis, [f32; 2])> {
-    let (right, up, forward) = camera.axes();
-    let middle = f64::from(AXES_SIZE - BALL_SIZE) / 2.0;
-    let mut balls: Vec<(Axis, [f32; 2], f64)> = Axis::ALL
-        .into_iter()
-        .map(|axis| {
-            let d = axis.dir();
-            let x = middle + d.dot(right) * BALL_REACH;
-            let y = middle - d.dot(up) * BALL_REACH;
-            (axis, [x as f32, y as f32], d.dot(forward))
-        })
-        .collect();
-    balls.sort_by(|a, b| b.2.total_cmp(&a.2));
-    balls.into_iter().map(|(axis, at, _)| (axis, at)).collect()
-}
-
 /// The commands of the view overlays (the bar and the axis gizmo).
 pub(super) fn specs() -> Vec<CommandSpec> {
     let command = |id: &str, help: &str| {
@@ -448,10 +413,9 @@ pub(super) fn view_fit(shared: &Shared, size: [f32; 2], style: &StyleContext) ->
     let icon = BUTTON_ICON + pad(Component::ButtonGhost);
     let label = pad(Component::SectionLabel) + crate::look::BAR_BUTTON_GAP;
     let title = |key: &str| words(&shared.text(key, &[])) + label;
-    let camera = shared.view.camera();
+    let look = shared.view.look();
     let icons = 3.0 * icon + 2.0 * BUTTON_GAP;
-    let labels =
-        title(projection_look(camera.projection).0) + title(shading_look(camera.shading).0);
+    let labels = title(projection_look(look.projection).0) + title(shading_look(look.shading).0);
     let [w, h] = size;
     let axes = AXES_SIZE + BUTTON_GAP;
     let fits = |bar: f32, axes: f32| w >= bar + axes + 2.0 * EDGE;
@@ -482,7 +446,7 @@ fn shading_look(shading: ShadingMode) -> (&'static str, StudioIcon) {
 
 /// The menu of what the picture has no room for: the bar's buttons and the axes to look down.
 pub(super) fn view_menu(shared: &Shared, m: &Metrics) -> Widget {
-    let camera = shared.view.camera();
+    let look = shared.view.look();
     let item = |name: &str, title: &str, command: &str, args: Value, checked: Option<bool>| {
         let mut spec = MenuItemSpec::new(&format!("{name}_item"), title);
         spec.command = Some((command.to_owned(), args));
@@ -494,14 +458,14 @@ pub(super) fn view_menu(shared: &Shared, m: &Metrics) -> Widget {
     let mut entries = vec![
         item(
             PROJECTION,
-            &titled(projection_look(camera.projection).0),
+            &titled(projection_look(look.projection).0),
             VIEW_PROJECTION,
             none(),
             None,
         ),
         item(
             SHADING,
-            &titled(shading_look(camera.shading).0),
+            &titled(shading_look(look.shading).0),
             VIEW_SHADING,
             none(),
             None,
@@ -511,7 +475,7 @@ pub(super) fn view_menu(shared: &Shared, m: &Metrics) -> Widget {
             &titled("cmd.viewport.view.grid"),
             VIEW_GRID,
             none(),
-            Some(camera.grid),
+            Some(look.grid),
         ),
         MenuEntry::Separator,
     ];
@@ -527,7 +491,7 @@ pub(super) fn view_menu(shared: &Shared, m: &Metrics) -> Widget {
 /// The bar at the top left of the picture: the projection, the shading (each switches on a
 /// click and names the shown mode) and the grid toggle, as many as `fit` says.
 pub(super) fn view_bar(shared: &Shared, fit: ViewFit, theme: &Theme) -> Widget {
-    let camera = shared.view.camera();
+    let look = shared.view.look();
     let mut style = LayoutStyle::row();
     style.position = Position::Absolute(Edges {
         start: Len::Px(EDGE),
@@ -562,8 +526,8 @@ pub(super) fn view_bar(shared: &Shared, fit: ViewFit, theme: &Theme) -> Widget {
         );
         return bar.child(with_tooltip(on_plate(more), "bar.more"));
     }
-    let (projection, eye) = projection_look(camera.projection);
-    let (shading, light) = shading_look(camera.shading);
+    let (projection, eye) = projection_look(look.projection);
+    let (shading, light) = shading_look(look.shading);
     let named = |key: &str| {
         if fit.words {
             shared.text(key, &[])
@@ -579,7 +543,7 @@ pub(super) fn view_bar(shared: &Shared, fit: ViewFit, theme: &Theme) -> Widget {
         Some((StudioIcon::Grid, BUTTON_ICON)),
         "",
         Access {
-            selected: Some(camera.grid),
+            selected: Some(look.grid),
             ..Access::new(Role::ToggleButton, grid_title)
         },
         Some((VIEW_GRID, none())),
@@ -611,74 +575,6 @@ pub(super) fn view_bar(shared: &Shared, fit: ViewFit, theme: &Theme) -> Widget {
         shading_title,
     ))
     .child(with_tooltip(on_plate(grid), grid_title))
-}
-
-/// The axis gizmo at the top right of the picture: a round plate with a ball per axis where the
-/// axis points ([`axis_balls`]); a click on a ball looks down that axis ([`VIEW_ALIGN`]).
-pub(super) fn axis_gizmo(camera: &ViewportCamera, theme: &Theme) -> Widget {
-    let mut style = LayoutStyle::column();
-    style.position = Position::Absolute(Edges {
-        start: Len::Auto,
-        end: Len::Px(EDGE),
-        top: Len::Px(EDGE),
-        bottom: Len::Auto,
-    });
-    style.width = Len::Px(AXES_SIZE);
-    style.height = Len::Px(AXES_SIZE);
-    style.padding = Edges::all(Len::Px(0.0));
-    let decl = Decl::named(AXES, MARK)
-        .component(Component::Badge)
-        .overrides(StyleOverrides {
-            bg: Some(plate(theme)),
-            ..StyleOverrides::NONE
-        });
-    let mut gizmo = Widget::new(decl)
-        .with_layout(style)
-        .with_props(NodeProps::new().hit(HitMode::Children));
-    for (axis, at) in axis_balls(camera) {
-        let letter = ["x", "y", "z"][axis.index()];
-        let mut ball_style = LayoutStyle::column();
-        ball_style.position = Position::Absolute(Edges {
-            start: Len::Px(at[0]),
-            end: Len::Auto,
-            top: Len::Px(at[1]),
-            bottom: Len::Auto,
-        });
-        ball_style.width = Len::Px(BALL_SIZE);
-        ball_style.height = Len::Px(BALL_SIZE);
-        ball_style.padding = Edges::all(Len::Px(0.0));
-        if let Container::Stack(s) = &mut ball_style.container {
-            s.align = Align::Center;
-            s.justify = Justify::Center;
-        }
-        let args = Value::Struct(vec![("axis".into(), Value::Str(letter.into()))]);
-        let mut ball = button(
-            &format!("axis_{letter}"),
-            &Metrics::default(),
-            ButtonStyle::Ghost,
-            "",
-            None,
-            Some((VIEW_ALIGN, args)),
-        )
-        .with_layout(ball_style)
-        .with_access(Access::new(Role::Button, "cmd.viewport.view.align"));
-        let colours = StyleOverrides {
-            fg: Some(BALL_TEXT),
-            bg: Some(AXIS_COLOR[axis.index()]),
-            border: Some(AXIS_COLOR[axis.index()]),
-            ..StyleOverrides::NONE
-        };
-        ball.decl = ball.decl.component(Component::Badge).overrides(colours);
-        let text = Widget::new(
-            Decl::named("letter", NodeKind::Label)
-                .text(letter.to_uppercase())
-                .overrides(colours),
-        )
-        .with_layout(LayoutStyle::for_kind(NodeKind::Label))
-        .with_props(NodeProps::new().hit(HitMode::Pass));
-        gizmo = gizmo.child(with_tooltip(ball.child(text), "cmd.viewport.view.align"));
-    }
-    gizmo
 }
 
 /// The padding of the stats plate, logical pixels (profiling-and-debug-tools section 4).

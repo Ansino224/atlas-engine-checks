@@ -11,6 +11,7 @@ use atlas_ui_style::color::Rgba;
 use atlas_ui_style::component::{resolve_flags, StateFlags, StyleValues};
 use atlas_ui_style::theme::{ColorRole, Theme};
 use atlas_ui_style::tokens::Density;
+use atlas_ui_style::Component;
 
 use crate::dirty::Dirty;
 use crate::key::LocalKey;
@@ -134,6 +135,23 @@ impl StyleContext {
             .map(|at| self.variants[at].1)
     }
 
+    /// The style of `component` in the state `flags` with what a variant and a node replace.
+    #[must_use]
+    pub fn resolve(
+        &self,
+        component: Component,
+        flags: StateFlags,
+        variant: Option<Variant>,
+        overrides: Option<StyleOverrides>,
+    ) -> StyleValues {
+        let mut values = resolve_flags(component, flags, &self.theme, self.density);
+        let variant = variant.and_then(|v| self.variant(v));
+        for over in [variant, overrides].into_iter().flatten() {
+            over.apply(&mut values);
+        }
+        values
+    }
+
     #[cfg(test)]
     pub(crate) fn capacity(&self) -> usize {
         self.variants.capacity()
@@ -191,13 +209,8 @@ impl UiTree {
         if held {
             flags = flags.with(StateFlags::DISABLED);
         }
-        let mut values = resolve_flags(self.component[i], flags, &self.ctx.theme, self.ctx.density);
-        if let Some(over) = self.variant[i].and_then(|v| self.ctx.variant(v)) {
-            over.apply(&mut values);
-        }
-        if let Some(over) = self.overrides[i] {
-            over.apply(&mut values);
-        }
+        let (component, over) = (self.component[i], self.overrides[i]);
+        let mut values = self.ctx.resolve(component, flags, self.variant[i], over);
         // An icon in a colour of its own is not as bright on a control that does nothing.
         if held && self.kind[i] == NodeKind::Image {
             values.fg = self.ctx.theme.color(ColorRole::TextDisabled);

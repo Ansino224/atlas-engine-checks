@@ -45,6 +45,19 @@ impl ShellRoots {
         self.waits
     }
 
+    /// Whether everything is declared and drawn in every frame: what the parts are compared with.
+    #[cfg(test)]
+    pub(super) fn every_frame(&self) -> bool {
+        self.always
+    }
+
+    /// Only a test declares and draws everything in every frame.
+    #[cfg(not(test))]
+    #[expect(clippy::unused_self, reason = "the form a test has reads its field")]
+    pub(super) fn every_frame(&self) -> bool {
+        false
+    }
+
     pub(super) fn take_parts(&mut self) -> Vec<(WidgetKey, Decl)> {
         std::mem::take(&mut self.parts)
     }
@@ -99,11 +112,7 @@ fn status_key() -> WidgetKey {
 impl Studio {
     /// Whether the shell's own root is stale: the whole is declared.
     pub(super) fn whole_stale(&self, tree: &UiTree) -> bool {
-        #[cfg(test)]
-        if self.roots.always {
-            return true;
-        }
-        self.roots.whole.stale(&self.whole(), tree)
+        self.roots.every_frame() || self.roots.whole.stale(&self.whole(), tree)
     }
 
     fn whole(&self) -> Whole<'_> {

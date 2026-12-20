@@ -124,7 +124,7 @@ fn a_divider_drag_declares_the_panels_it_resizes() {
 }
 
 #[test]
-fn an_orbit_declares_the_view_alone() {
+fn orbit_declares_no_root() {
     let mut r = gizmo::rig("roots-orbit");
     let (x, y) = gizmo::screen(&r, Vec3::new(0.0, 3.0, 0.0));
     let alt = key(PKey::Alt, true);
@@ -134,8 +134,8 @@ fn an_orbit_declares_the_view_alone() {
     r.settle();
     for i in 2..6_u8 {
         let report = r.s.frame(&[to(x + 6.0 * f32::from(i), y)], FRAME);
-        let parts = declared_parts(&r, &report);
-        assert_eq!(parts, [(crate::viewport::panel::ID, CONTENT)], "move {i}");
+        assert_eq!(report.declared, 0, "move {i}: {:?}", report.parts);
+        assert!(!report.damage.is_empty(), "move {i}: the axes turn");
     }
     r.events(&[button(MouseButton::Left, false), key(PKey::Alt, false)]);
 }
@@ -239,7 +239,9 @@ impl Twins {
         let report = self.parted.s.frame(events, dt);
         self.whole.s.frame(events, dt);
         self.frames += 1;
-        self.by_parts += usize::from(!report.parts.is_empty());
+        // Parts, or the marks of the view drawn with no declaration at all (UIA-7).
+        let drawn = report.declared == 0 && !report.damage.is_empty();
+        self.by_parts += usize::from(!report.parts.is_empty() || drawn);
         let (a, b) = (
             self.parted.s.host().surface(),
             self.whole.s.host().surface(),
@@ -538,7 +540,7 @@ fn parted_equals_whole(seed: u64) {
     assert!(fault.is_none(), "{fault:?}");
     assert!(
         twins.by_parts > twins.frames / 10,
-        "{} of {} frames declared parts",
+        "{} of {} frames changed by parts",
         twins.by_parts,
         twins.frames
     );

@@ -28,19 +28,20 @@ use atlas_math::Vec3;
 use atlas_reflect::Value;
 use atlas_ui::input::{Button, EventKind, HitMode, Key, Modifiers, PointerKind};
 use atlas_ui::layout::{LayoutStyle, Len, Rect};
+use atlas_ui::paint::Stamp;
 use atlas_ui::widgets::{menu, Metrics, Widget};
 use atlas_ui::{Action, Decl, NodeKind, NodeProps, UiNode, UiTree};
 use atlas_ui_host::WHEEL_LINE_PX;
 
+use super::axes::{axis_gizmo, turn_axes};
 use super::camera::ViewportCamera;
 use super::environment::{add_environment, ENVIRONMENT_ADD};
 use super::gizmo::{pick_handle, Handle, Tool};
 use super::gizmo_drag::{DragKey, GizmoDrag};
-use super::icons;
+use super::labels::hud_label;
 pub use super::labels::label_name;
-use super::labels::{hud_label, marquee, name_labels, Box4};
 use super::navigate::Navigator;
-use super::overlay::{self as bar, axis_gizmo, in_overlay, unhover, view_bar};
+use super::overlay::{self as bar, in_overlay, unhover, view_bar};
 use super::pivot;
 use super::snap::{Snap, SNAP_STEP, SNAP_TOGGLE};
 use super::state::ViewState;
@@ -51,6 +52,8 @@ use crate::panel::{
 };
 use crate::panels::hierarchy;
 
+#[path = "layer.rs"]
+mod layer;
 #[path = "picking.rs"]
 mod picking;
 
@@ -335,9 +338,6 @@ impl Viewport {
             }
             return;
         }
-        // The look may end without its release (`Escape`, the focus, a menu).
-        let looking = cx.shared.view.nav().looking();
-        self.press = self.press.filter(|q| q.grab != Grab::Look || looking);
         let Some(press) = self.press.as_mut() else {
             let hover = self.handle_at(cx.shared, p.position);
             cx.shared.view.set_hover(hover);
@@ -367,6 +367,11 @@ impl Viewport {
     }
 
     fn pointer(&mut self, cx: &mut PanelCx<'_>, p: &atlas_ui::input::PointerEvent) {
+        // The look may end without its release (`Escape`, the focus, a menu), which is then not a
+        // click; the window tells the navigator of a release before this event comes.
+        let nav = cx.shared.view.nav();
+        let held = nav.looking() || (p.kind == PointerKind::Up && nav.released());
+        self.press = self.press.filter(|q| q.grab != Grab::Look || held);
         match p.kind {
             PointerKind::Down => {
                 self.clicked = None;
@@ -509,8 +514,8 @@ impl Panel for Viewport {
             (FRAME, None),
             (bar::VIEW_PROJECTION, None),
             (bar::VIEW_SHADING, None),
-            (bar::VIEW_GRID, Some(shared.view.camera().grid)),
-            (bar::VIEW_SKY, Some(shared.view.camera().sky)),
+            (bar::VIEW_GRID, Some(shared.view.look().grid)),
+            (bar::VIEW_SKY, Some(shared.view.look().sky)),
             (bar::VIEW_STATS, Some(self.stats)),
             (SNAP_TOGGLE, Some(shared.view.snap().on)),
             (ENVIRONMENT_ADD, None),
@@ -626,9 +631,6 @@ impl Panel for Viewport {
     }
 
     fn declare(&mut self, view: &PanelView<'_>) -> PanelDecl {
-        // A look given up (`Escape`): its release is not a click.
-        let looking = view.shared.view.nav().looking();
-        self.press = self.press.filter(|q| q.grab != Grab::Look || looking);
         // Behind another tab the picture has no size: its bar and marks stay as they were.
         let laid = view
             .node
@@ -649,7 +651,7 @@ impl Panel for Viewport {
             // `Tab` moves to the next axis of a typed value, not to the next control.
             props = props.keeps_tab();
         }
-        // The window onto the 3D layer below the interface; its marks are its children.
+        // The window onto the 3D layer below the interface; its marks are in its canvas.
         let mut node = Widget::new(Decl::named(VIEW, NodeKind::Container).see_through())
             .with_layout(fill.clone())
             .with_props(props);
@@ -660,34 +662,11 @@ impl Panel for Viewport {
         let theme = view.tree.style_context().theme();
         let size = self.rect.map_or([f32::MAX; 2], |r| [r.w, r.h]);
         let fit = bar::view_fit(view.shared, size, view.tree.style_context());
-        if let Some(r) = self.rect {
-            let shown = view.node.and_then(|n| view.tree.at(n, &[VIEW]));
-            let laid = |name: &str| {
-                let label = view.tree.at(shown?, &[name])?;
-                view.tree.layout_rect(label).map(|r| (r.w, r.h))
-            };
-            let size = (f64::from(r.w), f64::from(r.h));
-            let taken: Vec<Box4> = [bar::BAR, bar::AXES, bar::STATS]
-                .into_iter()
-                .filter_map(|name| {
-                    let part = view.tree.at(shown?, &[name])?;
-                    let p = view.tree.layout_abs_rect(part)?;
-                    Some((p.x - r.x, p.y - r.y, p.w, p.h))
-                })
-                .collect();
-            let marks = icons::widgets(view.shared, size, theme).into_iter();
-            for mark in marks.chain(name_labels(view.shared, size, &laid, &taken)) {
-                node = node.child(mark);
-            }
-            if let Some(press) = self.press.filter(|p| p.boxes()) {
-                let inside = |q: [f32; 2]| [q[0] - r.x, q[1] - r.y];
-                node = node.child(marquee(inside(press.from), inside(self.last)));
-            }
-        }
-        // Over the marks of the scene, which pass under them.
+        // The bar is over the marks of the scene, which pass under it.
+        node = node.child(layer::canvas());
         node = node.child(view_bar(view.shared, fit, theme));
         if self.rect.is_some() && fit.axes {
-            node = node.child(axis_gizmo(view.shared.view.camera(), theme));
+            node = node.child(axis_gizmo(theme));
         }
         if self.rect.is_some() && self.stats {
             node = node.child(bar::stats_plate(view.shared, fit.axes, theme));
@@ -703,6 +682,26 @@ impl Panel for Viewport {
             fields: Vec::new(),
             scroll: None,
         }
+    }
+
+    fn layer(&self) -> &'static [&'static str] {
+        &layer::PATH
+    }
+
+    fn marks(&self, view: &PanelView<'_>) -> Vec<Stamp> {
+        self.stamps(view)
+    }
+
+    fn turn(&self, shared: &Shared, tree: &mut UiTree, node: UiNode) {
+        if let Some(view) = view_node(tree, node) {
+            turn_axes(tree, view, &shared.view.shown_camera());
+        }
+    }
+
+    /// The drag keeps `Tab`, and the stats show: the rest of what it declares is in cells and in
+    /// the layout.
+    fn face(&self) -> Option<u32> {
+        Some(u32::from(self.drag.is_some()) | (u32::from(self.stats) << 1))
     }
 
     fn on_event(&mut self, cx: &mut PanelCx<'_>, event: &PanelEvent<'_>) {

@@ -64,19 +64,12 @@ fn hover_declares_only_the_hovered_panel() {
     let first = over_row(&r, "ent_alpha");
     r.s.frame(&first, FRAME);
     rest(&mut r);
-    // From row to row, a frame each: the hierarchy, and the view, which names what is hovered.
+    // From row to row, a frame each: the view names what is hovered with a mark, no node.
     for id in ["ent_bravo", "ent_gamma", "ent_alpha"] {
         let next = over_row(&r, id);
         let report = r.s.frame(&next, FRAME);
         let parts = declared_parts(&r, &report);
-        assert!(parts.contains(&(hierarchy::ID, CONTENT)), "{id}: {parts:?}");
-        let view = (crate::viewport::panel::ID, CONTENT);
-        for part in &parts {
-            assert!(
-                *part == (hierarchy::ID, CONTENT) || *part == view,
-                "{part:?} was declared too: {parts:?}"
-            );
-        }
+        assert_eq!(parts, [(hierarchy::ID, CONTENT)], "{id}");
     }
     rest(&mut r);
     // Nothing of the hierarchy is under a pointer over the inspector.
