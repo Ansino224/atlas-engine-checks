@@ -1,8 +1,6 @@
 //! The crash watcher over real processes: this test program started again is the game that ends
 //! badly, and the fake dialogs are the person. No window is opened and no real user folder is used.
 
-#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
-
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -176,8 +174,8 @@ fn a_child_that_overflows_its_stack_gets_a_report_and_a_message() {
     let seen = Seen::with("stack", |folder, _| {
         let logs = folder.join("datos de ñ/keeper/logs"); // lang-ignore
         std::fs::create_dir_all(&logs).unwrap();
-        let lines: String = (0..400).map(|n| format!("line {n}\n")).collect();
-        std::fs::write(logs.join("run.log"), lines).unwrap();
+        let lines: Vec<String> = (0..400).map(|n| format!("line {n}")).collect();
+        std::fs::write(logs.join("run.log"), lines.join("\n")).unwrap();
     });
     assert!(crash_name(seen.code).is_some(), "{:#x}", seen.code);
     let report = seen.report("report.txt");

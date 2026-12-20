@@ -256,12 +256,8 @@ fn run_pack(
             project.load_in_background();
         }
     };
-    if let (Some(panics), Ok(base)) = (&panics, &env.user_base) {
-        // Until the project is read: its settings and its log are not known yet.
-        let keep = atlas_project::ProjectReports::default().keep;
-        let tail = Arc::new(LogTail::new(1));
-        let reports = Reports::at(&user_reports(base, &pack_name(&pack)), keep, tail);
-        panics.write_to(Arc::new(reports));
+    if let Some(panics) = &panics {
+        early_reports(panics, env, &pack);
     }
     let loaded =
         catch_unwind(AssertUnwindSafe(|| start(&pack, env, setup))).unwrap_or_else(|payload| {
@@ -300,16 +296,9 @@ fn run_pack(
         }
         Err(error) => (false, Err(error)),
     };
-    let log = tail.log_path();
-    let person = args.is_a_persons();
-    // What the threads of the game left, when one panicked.
+    // What the threads of the game left, when one panicked; and whether a person is to know.
     let broken = panics.filter(|panics| panics.any());
-    let hide = |hidden: Result<()>| {
-        if let Err(hidden) = hidden {
-            let line = format!("{ERROR_PREFIX}{hidden}");
-            tail.push(LogLine::run_line(now_s(), &line));
-        }
-    };
+    let person = args.is_a_persons();
     let error = match result {
         Ok(report) => {
             if let (true, Some(report)) = (args.result, report) {
@@ -318,16 +307,8 @@ fn run_pack(
                     report.ticks, report.hash
                 ));
             }
-            if let Some(broken) = broken.filter(|_| person) {
-                let places = (broken.folder(), log);
-                let places = (places.0.as_deref(), places.1.as_deref());
-                hide(shown_failure::show_crash(
-                    dialogs,
-                    &game,
-                    Crash::Part,
-                    None,
-                    places,
-                ));
+            if person && broken.is_some() {
+                show_end(dialogs, &game, &pack, None, broken.as_deref(), &tail);
             }
             return 0;
         }
@@ -343,16 +324,8 @@ fn run_pack(
     tail.push(logged);
     out(line);
     if person {
-        let shown = match broken.filter(|_| !shown_failure::is_graphics(&error)) {
-            Some(broken) => {
-                let folder = broken.folder();
-                let places = (folder.as_deref(), log.as_deref());
-                let code = error.code().to_string();
-                shown_failure::show_crash(dialogs, &game, Crash::Stopped, Some(&code), places)
-            }
-            None => shown_failure::show(dialogs, &game, &pack, (&error, started), log.as_deref()),
-        };
-        hide(shown);
+        let failed = Some((&error, started));
+        show_end(dialogs, &game, &pack, failed, broken.as_deref(), &tail);
         if args.watched {
             watcher::tell_shown();
         }
@@ -361,6 +334,44 @@ fn run_pack(
         1
     } else {
         2
+    }
+}
+
+/// Where the panics of a game go until its project is read: its settings and its log are not known
+/// yet, and its name is the pack's.
+fn early_reports(panics: &PanicReports, env: &RunnerEnv, pack: &Path) {
+    if let Ok(base) = &env.user_base {
+        let keep = atlas_project::ProjectReports::default().keep;
+        let folder = user_reports(base, &pack_name(pack));
+        let tail = Arc::new(LogTail::new(1));
+        panics.write_to(Arc::new(Reports::at(&folder, keep, tail)));
+    }
+}
+
+/// Tells the person how the game ended: the error that ended it, if one `failed` it (and whether it
+/// had started), and the panics of its threads, if it is `broken`. A message that cannot be shown
+/// is a line of the log.
+fn show_end(
+    dialogs: &mut Dialogs,
+    game: &str,
+    pack: &Path,
+    failed: Option<(&AtlasError, bool)>,
+    broken: Option<&PanicReports>,
+    tail: &LogTail,
+) {
+    let (report, log) = (broken.and_then(PanicReports::folder), tail.log_path());
+    let places = (report.as_deref(), log.as_deref());
+    let shown = match failed {
+        None => shown_failure::show_crash(dialogs, game, Crash::Part, None, places),
+        Some((error, _)) if broken.is_some() && !shown_failure::is_graphics(error) => {
+            let code = error.code().to_string();
+            shown_failure::show_crash(dialogs, game, Crash::Stopped, Some(&code), places)
+        }
+        Some(failed) => shown_failure::show(dialogs, game, pack, failed, log.as_deref()),
+    };
+    if let Err(hidden) = shown {
+        let line = format!("{ERROR_PREFIX}{hidden}");
+        tail.push(LogLine::run_line(now_s(), &line));
     }
 }
 
