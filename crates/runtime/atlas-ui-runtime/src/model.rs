@@ -1,0 +1,564 @@
+//! The simulation side of the game interface: the screens of a run, their bindings resolved at
+//! load and read once per tick ([`UiModel::sync`]), and which screens are shown. The frame side
+//! only ever sees a [`UiState`], a plain value, so a frame never reads a half-updated tick and
+//! the same ticks give the same states on every machine.
+//!
+//! A state is three shared parts (the screens, the binding index, the live values), so taking
+//! one is three reference counts; a tick that changed nothing keeps the same parts, and a frame
+//! tells an unchanged state by identity ([`UiState::shares`]) instead of comparing documents.
+//! Values sit in a `Vec` by binding index; a label's text is formatted into a kept buffer and
+//! stored only when it differs, so an unchanged tick allocates nothing.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::Arc;
+
+use atlas_core::{err, Resources, Result};
+use atlas_ecs::World;
+use atlas_reflect::{Reflect, Value};
+use atlas_scene::UiScreen;
+
+use crate::binding::{number, Resolved, UiSources};
+use crate::document::{Element, ElementKind, UiDocument};
+use crate::errors::SCREEN_CONFLICT;
+use crate::list::{self, ListBinding, ListIndex, ListLive, ListRows};
+
+/// What a bound element shows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BoundValue {
+    /// The text of a label.
+    Text(String),
+    /// The filled part of a bar, `0..=1`.
+    Fraction(f32),
+}
+
+/// One screen: its project path and its document.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Screen {
+    /// The project path of the document.
+    pub path: String,
+    /// The document.
+    pub document: UiDocument,
+}
+
+/// Where the bound elements of each screen are: the joined key path to the binding index.
+#[derive(Debug, Default, PartialEq)]
+struct BindIndex {
+    by_path: Vec<BTreeMap<String, usize>>,
+    /// The lists of each screen.
+    lists: ListIndex,
+}
+
+/// What changes from tick to tick.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Live {
+    /// The rows of each list, by list index.
+    pub(crate) lists: Vec<ListLive>,
+    visible: Vec<bool>,
+    /// By binding index; `None` until read, or when the binding cannot be read.
+    values: Vec<Option<BoundValue>>,
+    /// Per screen, the version at which one of its values last changed (a view rebuilds a
+    /// shown screen whose stamp moved; a screen shown again is rebuilt anyway).
+    stamps: Vec<u64>,
+}
+
+/// The interface as a frame draws it: the screens, which are shown and the bound values.
+/// Cloning it shares its parts.
+#[derive(Clone, Debug, Default)]
+pub struct UiState {
+    /// Grows each time a shown screen or a bound value changes (the view rebuilds only then).
+    pub version: u64,
+    screens: Arc<Vec<Screen>>,
+    index: Arc<BindIndex>,
+    live: Arc<Live>,
+}
+
+impl PartialEq for UiState {
+    /// The same version, screens and values (two runs of the same ticks give equal states).
+    fn eq(&self, other: &Self) -> bool {
+        self.version == other.version
+            && (Arc::ptr_eq(&self.screens, &other.screens) || self.screens == other.screens)
+            && (Arc::ptr_eq(&self.live, &other.live) || self.live == other.live)
+    }
+}
+
+impl UiState {
+    /// The screens in path order.
+    #[must_use]
+    pub fn screens(&self) -> &[Screen] {
+        &self.screens
+    }
+
+    /// Whether `other` is this very state: the same version of the same model, sharing its
+    /// storage. Constant time; a frame uses it to skip work.
+    #[must_use]
+    pub fn shares(&self, other: &UiState) -> bool {
+        // The version grows with every change of one model's values or visibility, so the
+        // same screens at the same version are the same storage.
+        self.version == other.version && Arc::ptr_eq(&self.screens, &other.screens)
+    }
+
+    /// Whether `other` comes from the same model (the same loaded screens).
+    pub(crate) fn same_screens(&self, other: &UiState) -> bool {
+        Arc::ptr_eq(&self.screens, &other.screens)
+    }
+
+    /// Whether the screen called `name` is shown.
+    #[must_use]
+    pub fn visible(&self, name: &str) -> bool {
+        self.index(name).is_some_and(|i| self.visible_at(i))
+    }
+
+    /// Whether the screen at `index` is shown.
+    #[must_use]
+    pub fn visible_at(&self, index: usize) -> bool {
+        self.live.visible.get(index).copied().unwrap_or(false)
+    }
+
+    /// The top shown modal screen: the last in path order (the one drawn over the others)
+    /// whose document is `modal`. Focus stays inside it; the action `ui_back` hides it.
+    #[must_use]
+    pub fn top_modal(&self) -> Option<&Screen> {
+        self.screens
+            .iter()
+            .enumerate()
+            .rev()
+            .find(|(i, s)| s.document.modal && self.visible_at(*i))
+            .map(|(_, s)| s)
+    }
+
+    /// The version at which a value of the screen at `index` last changed.
+    pub(crate) fn stamp(&self, index: usize) -> u64 {
+        self.live.stamps.get(index).copied().unwrap_or(0)
+    }
+
+    /// What the element at the key path `path` of the screen `name` shows now.
+    #[must_use]
+    pub fn value(&self, name: &str, path: &[&str]) -> Option<&BoundValue> {
+        self.value_at(self.index(name)?, &path.join("/"))
+    }
+
+    /// The value of the element at the joined key path `path` of the screen at `index`.
+    #[must_use]
+    pub fn value_at(&self, index: usize, path: &str) -> Option<&BoundValue> {
+        let i = *self.index.by_path.get(index)?.get(path)?;
+        self.live.values.get(i)?.as_ref()
+    }
+
+    /// The rows of the list at the key path `path` of the screen `name`.
+    #[must_use]
+    pub fn list(&self, name: &str, path: &[&str]) -> Option<ListRows<'_>> {
+        self.list_at(self.index(name)?, &path.join("/"))
+    }
+
+    /// The rows of the list at the joined key path `path` of the screen at `index`.
+    #[must_use]
+    pub fn list_at(&self, index: usize, path: &str) -> Option<ListRows<'_>> {
+        self.index.lists.rows(&self.live.lists, index, path)
+    }
+
+    fn index(&self, name: &str) -> Option<usize> {
+        self.screens.iter().position(|s| s.document.name == name)
+    }
+}
+
+/// One bound element.
+#[derive(Debug)]
+struct Bound {
+    screen: usize,
+    kind: ElementKind,
+    /// The label's format split at each `{}` (the value goes between the parts).
+    format: Option<Vec<String>>,
+    resolved: Resolved,
+}
+
+/// The screens of a run and their bindings.
+#[derive(Debug)]
+pub struct UiModel {
+    /// The entities whose `UiScreen` shows a screen (found at load), with the screen's index.
+    shown_by: Vec<(atlas_ecs::Entity, usize)>,
+    state: UiState,
+    bound: Vec<Bound>,
+    lists: Vec<ListBinding>,
+    syncs: u64,
+    text_writes: u64,
+    scratch: Scratch,
+}
+
+/// Kept buffers of a sync: the text of a value, the formatted label and a row key.
+#[derive(Debug, Default)]
+pub(crate) struct Scratch {
+    raw: String,
+    pub(crate) text: String,
+    pub(crate) key: String,
+}
+
+/// What a bound element shows after a read; the text of [`Shown::Text`] is in
+/// [`Scratch::text`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Shown {
+    /// The value cannot be read.
+    Nothing,
+    /// A label's text.
+    Text,
+    /// A bar's fill.
+    Fraction(f32),
+}
+
+/// What an element of `kind` with the split `format` shows for `read`.
+pub(crate) fn show(
+    kind: ElementKind,
+    format: Option<&[String]>,
+    read: Option<(&dyn Reflect, Option<f64>)>,
+    scratch: &mut Scratch,
+) -> Shown {
+    match (read, kind) {
+        (None, _) => Shown::Nothing,
+        (Some((value, max)), ElementKind::Bar) => Shown::Fraction(fraction(value, max)),
+        (Some((value, _)), _) => {
+            scratch.raw.clear();
+            write_text(&mut scratch.raw, value);
+            scratch.text.clear();
+            match format {
+                Some(parts) => {
+                    for (k, part) in parts.iter().enumerate() {
+                        if k > 0 {
+                            scratch.text.push_str(&scratch.raw);
+                        }
+                        scratch.text.push_str(part);
+                    }
+                }
+                None => scratch.text.push_str(&scratch.raw),
+            }
+            Shown::Text
+        }
+    }
+}
+
+/// Whether `stored` already shows `shown` (`text` for a label).
+pub(crate) fn unchanged(stored: Option<&BoundValue>, shown: Shown, text: &str) -> bool {
+    match (stored, shown) {
+        (None, Shown::Nothing) => true,
+        (Some(BoundValue::Text(t)), Shown::Text) => t == text,
+        (Some(BoundValue::Fraction(f)), Shown::Fraction(g)) => f.to_bits() == g.to_bits(),
+        _ => false,
+    }
+}
+
+/// Stores `shown` in `slot`, reusing a stored text's memory; whether a text was stored.
+pub(crate) fn store(slot: &mut Option<BoundValue>, shown: Shown, text: &str) -> bool {
+    let (value, wrote) = match shown {
+        Shown::Nothing => (None, false),
+        Shown::Fraction(f) => (Some(BoundValue::Fraction(f)), false),
+        Shown::Text => match slot.take() {
+            Some(BoundValue::Text(mut t)) => {
+                t.clear();
+                t.push_str(text);
+                (Some(BoundValue::Text(t)), true)
+            }
+            _ => (Some(BoundValue::Text(text.to_owned())), true),
+        },
+    };
+    *slot = value;
+    wrote
+}
+
+/// The bound elements outside lists (a list's own binding and its template are read by the
+/// list).
+fn collect(list: &[Element], prefix: &str, out: &mut Vec<(String, Element)>) {
+    for e in list {
+        let path = if prefix.is_empty() {
+            e.key.clone()
+        } else {
+            format!("{prefix}/{}", e.key)
+        };
+        if e.bind.is_some() && e.kind != ElementKind::List {
+            out.push((path.clone(), e.clone()));
+        }
+        collect(&e.children, &path, out);
+    }
+}
+
+/// Writes the text of a reflected value in a label to `out`: whole numbers without a fraction,
+/// others with two decimals, text as it is.
+pub(crate) fn write_text(out: &mut String, value: &dyn Reflect) {
+    if let Some(s) = value.as_any().downcast_ref::<String>() {
+        out.push_str(s);
+        return;
+    }
+    // Writing to a `String` cannot fail.
+    let _ = match value.to_value() {
+        Value::Str(s) => {
+            out.push_str(&s);
+            Ok(())
+        }
+        Value::Bool(b) => write!(out, "{b}"),
+        Value::Int(i) => write!(out, "{i}"),
+        Value::UInt(u) => write!(out, "{u}"),
+        Value::Float(f) if f.fract() == 0.0 && f.abs() < 1.0e15 => write!(out, "{f:.0}"),
+        Value::Float(f) => write!(out, "{f:.2}"),
+        Value::Null | Value::List(_) | Value::Struct(_) => Ok(()),
+    };
+}
+
+/// The filled part of a bar for `value` out of `max` (1 without one), `0..=1`.
+fn fraction(value: &dyn Reflect, max: Option<f64>) -> f32 {
+    let v = number(&value.to_value()).unwrap_or(0.0);
+    let max = max.unwrap_or(1.0);
+    let f = if max > 0.0 {
+        (v / max).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    f as f32
+}
+
+impl UiModel {
+    /// The screens `screens` (project path, document), sorted by path, with their bindings
+    /// resolved against `sources` and `world`. Every screen is shown until a `UiScreen`
+    /// component or [`UiModel::set_visible`] says otherwise; values are empty until the first
+    /// [`UiModel::sync`].
+    ///
+    /// # Errors
+    /// `ATL-UIR-0003` when two documents share a name or differ in reference size;
+    /// `ATL-UIR-0002` for a binding that does not resolve.
+    pub fn load(
+        mut screens: Vec<(String, UiDocument)>,
+        sources: &UiSources,
+        world: &World,
+    ) -> Result<Self> {
+        screens.sort_by(|a, b| a.0.cmp(&b.0));
+        for (i, (path, doc)) in screens.iter().enumerate() {
+            for (other, o) in &screens[..i] {
+                let reason = if o.name == doc.name {
+                    format!("both are called `{}`", doc.name)
+                } else if o.reference.map(f32::to_bits) != doc.reference.map(f32::to_bits) {
+                    "their reference sizes differ".to_owned()
+                } else {
+                    continue;
+                };
+                return Err(err!(
+                    SCREEN_CONFLICT,
+                    first = other,
+                    second = path,
+                    reason = reason
+                ));
+            }
+        }
+        let mut bound = Vec::new();
+        let mut lists = Vec::new();
+        let mut index = BindIndex::default();
+        for (screen, (path, doc)) in screens.iter().enumerate() {
+            let mut elements = Vec::new();
+            collect(&doc.elements, "", &mut elements);
+            let mut by_path = BTreeMap::new();
+            for (key_path, element) in elements {
+                let Some(spec) = &element.bind else { continue };
+                by_path.insert(key_path, bound.len());
+                bound.push(Bound {
+                    screen,
+                    kind: element.kind,
+                    format: element
+                        .format
+                        .as_deref()
+                        .map(|f| f.split("{}").map(str::to_owned).collect()),
+                    resolved: Resolved::new(spec, path, sources, world)?,
+                });
+            }
+            index.by_path.push(by_path);
+            list::load(
+                screen,
+                path,
+                &doc.elements,
+                "",
+                sources,
+                world,
+                &mut lists,
+                &mut index.lists,
+            )?;
+        }
+        let screens: Vec<Screen> = screens
+            .into_iter()
+            .map(|(path, document)| Screen { path, document })
+            .collect();
+        let shown_by = world
+            .iter_entities()
+            .filter_map(|entity| {
+                let screen = world.get::<UiScreen>(entity)?;
+                let i = screens.iter().position(|s| s.path == screen.document)?;
+                Some((entity, i))
+            })
+            .collect();
+        let live = Live {
+            lists: vec![ListLive::default(); lists.len()],
+            visible: vec![true; screens.len()],
+            values: vec![None; bound.len()],
+            stamps: vec![0; screens.len()],
+        };
+        Ok(Self {
+            shown_by,
+            state: UiState {
+                version: 0,
+                screens: Arc::new(screens),
+                index: Arc::new(index),
+                live: Arc::new(live),
+            },
+            bound,
+            lists,
+            syncs: 0,
+            text_writes: 0,
+            scratch: Scratch::default(),
+        })
+    }
+
+    /// Reads the shown screens (the `UiScreen` components of `world`) and every binding (a game
+    /// value through [`UiSources::values`]): once per tick, after the tick. Returns whether
+    /// anything changed (the version grew).
+    pub fn sync(&mut self, sources: &UiSources, world: &World, resources: &Resources) -> bool {
+        self.syncs += 1;
+        let next = self.state.version + 1;
+        let mut changed = false;
+        for (entity, i) in &self.shown_by {
+            let Some(screen) = world.get::<UiScreen>(*entity) else {
+                continue;
+            };
+            if self.state.live.visible.get(*i) != Some(&screen.visible) {
+                let live = Arc::make_mut(&mut self.state.live);
+                if let Some(v) = live.visible.get_mut(*i) {
+                    *v = screen.visible;
+                }
+                changed = true;
+            }
+        }
+        for (i, b) in self.bound.iter().enumerate() {
+            let value;
+            let read = if b.resolved.is_value() {
+                value = b.resolved.game_value(sources, resources);
+                value.as_ref().map(|(v, max)| (v.reflect(), *max))
+            } else {
+                b.resolved.read(sources, world, resources)
+            };
+            let shown = show(b.kind, b.format.as_deref(), read, &mut self.scratch);
+            let stored = self.state.live.values.get(i).and_then(Option::as_ref);
+            if unchanged(stored, shown, &self.scratch.text) {
+                continue;
+            }
+            let live = Arc::make_mut(&mut self.state.live);
+            if let Some(slot) = live.values.get_mut(i) {
+                self.text_writes += u64::from(store(slot, shown, &self.scratch.text));
+            }
+            if let Some(s) = live.stamps.get_mut(b.screen) {
+                *s = next;
+            }
+            changed = true;
+        }
+        for (l, list) in self.lists.iter().enumerate() {
+            let live = &mut self.state.live;
+            let scratch = &mut self.scratch;
+            let texts = &mut self.text_writes;
+            if list.sync(l, sources, world, resources, live, next, scratch, texts) {
+                if let Some(s) = Arc::make_mut(live).stamps.get_mut(list.screen) {
+                    *s = next;
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.state.version = next;
+        }
+        changed
+    }
+
+    /// Live reload: these screens with the document at `path` replaced by `document`, its
+    /// bindings resolved again; every screen keeps whether it is shown, and the version moves
+    /// on, so a frame rebuilds. On an error (a binding that does not resolve, a name taken by
+    /// another screen) nothing changes and the caller keeps this model. Values are empty until
+    /// the next [`UiModel::sync`].
+    ///
+    /// # Errors
+    /// As [`UiModel::load`]; `ATL-UIR-0003` also when no screen has the path `path`.
+    pub fn with_screen(
+        &self,
+        path: &str,
+        document: UiDocument,
+        sources: &UiSources,
+        world: &World,
+    ) -> Result<Self> {
+        if !self.state.screens.iter().any(|s| s.path == path) {
+            return Err(err!(
+                SCREEN_CONFLICT,
+                first = path,
+                second = path,
+                reason = "no screen of the run has this path"
+            ));
+        }
+        let mut document = Some(document);
+        let screens = self
+            .state
+            .screens
+            .iter()
+            .map(|s| {
+                let doc = match document.take_if(|_| s.path == path) {
+                    Some(new) => new,
+                    None => s.document.clone(),
+                };
+                (s.path.clone(), doc)
+            })
+            .collect();
+        let mut next = Self::load(screens, sources, world)?;
+        let live = Arc::make_mut(&mut next.state.live);
+        for (i, screen) in next.state.screens.iter().enumerate() {
+            let before = self
+                .state
+                .screens
+                .iter()
+                .position(|s| s.path == screen.path);
+            if let (Some(v), Some(b)) = (live.visible.get_mut(i), before) {
+                *v = self.state.visible_at(b);
+            }
+        }
+        next.state.version = self.state.version + 1;
+        next.syncs = self.syncs;
+        next.text_writes = self.text_writes;
+        Ok(next)
+    }
+
+    /// Shows or hides the screen called `name`; `false` when there is none.
+    pub fn set_visible(&mut self, name: &str, visible: bool) -> bool {
+        let Some(i) = self.state.index(name) else {
+            return false;
+        };
+        if self.state.visible_at(i) != visible {
+            if let Some(v) = Arc::make_mut(&mut self.state.live).visible.get_mut(i) {
+                *v = visible;
+            }
+            self.state.version += 1;
+        }
+        true
+    }
+
+    /// The project path of the screen called `name`.
+    #[must_use]
+    pub fn path_of(&self, name: &str) -> Option<&str> {
+        let i = self.state.index(name)?;
+        Some(&self.state.screens[i].path)
+    }
+
+    /// The state a frame draws (it shares its storage with the model: no copy).
+    #[must_use]
+    pub fn state(&self) -> UiState {
+        self.state.clone()
+    }
+
+    /// How many times the bindings were read.
+    #[must_use]
+    pub fn syncs(&self) -> u64 {
+        self.syncs
+    }
+
+    /// How many label texts were stored since load: a tick that changes no label stores none.
+    #[must_use]
+    pub fn text_writes(&self) -> u64 {
+        self.text_writes
+    }
+}
