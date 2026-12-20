@@ -210,6 +210,38 @@ fn a_moved_stamp_damages_where_it_was_and_is_alone() {
     assert_eq!(frame.damage, [r(0, 0, 80, 60)]);
 }
 
+/// The points of every line of a list.
+fn lines(list: &DrawList) -> Vec<Vec<[i32; 2]>> {
+    let of = |c: &DrawCmd| match *c {
+        DrawCmd::Polyline { first, len, .. } => {
+            let first = first as usize;
+            Some(list.points[first..first + len as usize].to_vec())
+        }
+        _ => None,
+    };
+    list.cmds.iter().filter_map(of).collect()
+}
+
+#[test]
+fn every_stamp_of_a_list_keeps_its_own_lines() {
+    let (tree, node) = canvas();
+    let [icon, _] = parts();
+    let stamp = |x: f32| Stamp::new(&icon, at(x, 0.0, 16.0, 16.0), tree.style_context());
+    let draw = |stamps: &[Stamp]| {
+        let mut list = DrawList::default();
+        for s in stamps {
+            s.draw(node, 1.0, &mut Drawn(Vec::new(), 1.0), &mut list);
+        }
+        lines(&list)
+    };
+    let (a, b) = (stamp(0.0), stamp(40.0));
+    let alone = [draw(&[a.clone()]), draw(&[b.clone()])];
+    assert!(!alone[0].is_empty() && alone[0] != alone[1]);
+    assert_eq!(draw(&[a.clone(), b.clone()]), alone.concat());
+    // And one inside another.
+    assert_eq!(draw(&[a.with(b)]), alone.concat());
+}
+
 #[test]
 fn an_icon_that_comes_before_another_leaves_the_second_alone() {
     let (mut tree, node) = canvas();

@@ -239,7 +239,9 @@ impl Twins {
         let report = self.parted.s.frame(events, dt);
         self.whole.s.frame(events, dt);
         self.frames += 1;
-        self.by_parts += usize::from(!report.parts.is_empty());
+        // Parts, or the marks of the view drawn with no declaration at all (UIA-7).
+        let drawn = report.declared == 0 && !report.damage.is_empty();
+        self.by_parts += usize::from(!report.parts.is_empty() || drawn);
         let (a, b) = (
             self.parted.s.host().surface(),
             self.whole.s.host().surface(),
@@ -538,7 +540,7 @@ fn parted_equals_whole(seed: u64) {
     assert!(fault.is_none(), "{fault:?}");
     assert!(
         twins.by_parts > twins.frames / 10,
-        "{} of {} frames declared parts",
+        "{} of {} frames changed by parts",
         twins.by_parts,
         twins.frames
     );
