@@ -35,7 +35,7 @@ fn a_query_that_swallows_whole_subtrees_returns_the_same_boxes_in_tree_order() {
     bvh.query_box(&everything, &mut all);
     assert_eq!(sorted(all.clone()), (0..900).collect::<Vec<u32>>());
     let mut visited = Vec::new();
-    visited.extend(bvh.subtree_items(0).iter().map(|(_, id)| *id));
+    visited.extend(bvh.nodes[0].boxes(&bvh.items).iter().map(|(_, id)| *id));
     assert_eq!(all, visited, "the shortcut keeps the tree order");
     for query in [
         BoxN::new([-1.0, -1.0], [44.0, 1000.0]),

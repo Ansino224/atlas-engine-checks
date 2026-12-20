@@ -30,7 +30,7 @@ fn put_fresh(root: &Path, rel: &str, text: &str) {
         .write(true)
         .open(&path)
         .unwrap()
-        .set_modified(SystemTime::now() + Duration::from_secs(3_600))
+        .set_modified(SystemTime::now() + Duration::from_hours(1))
         .unwrap();
 }
 

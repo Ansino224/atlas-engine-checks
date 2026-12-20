@@ -13,7 +13,7 @@ use atlas_jobs::JobSystem;
 use atlas_math::Real;
 
 use crate::errors::{GRID_TOO_LARGE, INVALID_CELL_SIZE};
-use crate::query::{distance_sq, nearest_k, run_batch, run_batch_ranges, QueryBatch};
+use crate::query::{distance_sq, nearest_k, reach, run_batch, run_batch_ranges, QueryBatch};
 use crate::BoxN;
 
 /// Maximum number of cells in a grid.
@@ -23,6 +23,15 @@ const MAX_CELLS: usize = 1 << 26;
 /// Queries of a batch whose cell lookups are done together before their elements are scanned.
 // fixed: measured best of 1, 8, 16, 32 and 128 (35.8, 33.1, 32.5, 34.0, 36.6 ms)
 const PHASE_GROUP: usize = 16;
+
+/// A run of stored positions a query has to look at; it is not empty.
+#[derive(Clone, Copy)]
+struct Run {
+    start: u32,
+    end: u32,
+    /// Whether the element at `start` is within the radius.
+    first_hit: bool,
+}
 
 /// Temporary lists of a build, kept by the grid so the next build reuses them. They are not
 /// part of the grid's value: two grids are equal whatever their scratch holds.
@@ -65,6 +74,14 @@ pub struct UniformGrid<const D: usize, T> {
 }
 
 impl<const D: usize, T: Copy> UniformGrid<D, T> {
+    /// The cell size that answers queries of `radius` fastest: three times the radius, measured
+    /// best with one element in every two cells of twice the radius (two and a half to three
+    /// and a half are alike).
+    #[must_use]
+    pub fn cell_size_for_radius(radius: Real) -> Real {
+        3.0 * radius
+    }
+
     /// Builds the grid of `domain` with cells of `cell_size` and distributes the elements.
     ///
     /// # Errors
@@ -263,10 +280,11 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
     fn coords(&self, p: [Real; D]) -> [usize; D] {
         let mut c = [0_usize; D];
         for i in 0..D {
-            // The cast truncates towards zero (the floor of a non-negative value) and
-            // saturates negative values and NaN to 0, so neither `floor` nor a branch is needed.
-            let raw = ((p[i] - self.origin[i]) * self.inv) as usize;
-            c[i] = raw.min(self.dims[i] - 1);
+            // The cast truncates towards zero (the floor of a non-negative value), saturates and
+            // takes NaN to 0, so neither `floor` nor a branch is needed. A grid has fewer than
+            // 2^31 cells, and the cast to 32 bits is the cheap one.
+            let raw = ((p[i] - self.origin[i]) * self.inv) as i32;
+            c[i] = (raw.max(0) as usize).min(self.dims[i] - 1);
         }
         c
     }
@@ -314,13 +332,8 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
             return;
         }
         let r2 = radius * radius;
-        let mut low = center;
-        let mut high = center;
-        for i in 0..D {
-            low[i] -= radius;
-            high[i] += radius;
-        }
-        self.rows(self.coords(low), self.coords(high), |range| {
+        let b = reach(center, radius);
+        self.rows(self.coords(b.min), self.coords(b.max), |range| {
             for i in range {
                 if distance_sq(self.pos[i], center) <= r2 {
                     out.push(self.ids[i]);
@@ -376,11 +389,12 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
         T: Send + Sync,
     {
         run_batch_ranges(jobs, centers.len(), |range, counts, out| {
-            let mut runs: Vec<Range<usize>> = Vec::new();
+            let mut runs: Vec<Run> = Vec::new();
             let mut ends: Vec<usize> = Vec::with_capacity(PHASE_GROUP);
+            let r2 = radius * radius;
             for group in centers[range].chunks(PHASE_GROUP) {
-                // Phase 1 finds the runs of every query of the group (reading only the cell
-                // table), phase 2 scans them, so the memory reads of several queries overlap.
+                // Each phase does one kind of memory read for the whole group, so the reads of
+                // several queries overlap: the cell table, the first element of each run, the rest.
                 runs.clear();
                 ends.clear();
                 for &center in group {
@@ -389,10 +403,19 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                 }
                 let mut from = 0;
                 for (&center, &end) in group.iter().zip(&ends) {
+                    for run in &mut runs[from..end] {
+                        run.first_hit = distance_sq(self.pos[run.start as usize], center) <= r2;
+                    }
+                    from = end;
+                }
+                let mut from = 0;
+                for (&center, &end) in group.iter().zip(&ends) {
                     let before = out.len();
-                    let r2 = radius * radius;
                     for run in &runs[from..end] {
-                        for i in run.clone() {
+                        if run.first_hit {
+                            out.push(self.ids[run.start as usize]);
+                        }
+                        for i in run.start as usize + 1..run.end as usize {
                             if distance_sq(self.pos[i], center) <= r2 {
                                 out.push(self.ids[i]);
                             }
@@ -407,18 +430,19 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
 
     /// Appends to `runs` the runs of stored positions that may hold elements within `radius` of
     /// `center` (none for a negative or NaN radius).
-    fn radius_runs(&self, center: [Real; D], radius: Real, runs: &mut Vec<Range<usize>>) {
+    fn radius_runs(&self, center: [Real; D], radius: Real, runs: &mut Vec<Run>) {
         if radius.is_nan() || radius < 0.0 {
             return;
         }
-        let mut low = center;
-        let mut high = center;
-        for i in 0..D {
-            low[i] -= radius;
-            high[i] += radius;
-        }
-        self.rows(self.coords(low), self.coords(high), |range| {
-            runs.push(range);
+        let b = reach(center, radius);
+        self.rows(self.coords(b.min), self.coords(b.max), |range| {
+            if !range.is_empty() {
+                runs.push(Run {
+                    start: u32::try_from(range.start).unwrap_or(u32::MAX),
+                    end: u32::try_from(range.end).unwrap_or(u32::MAX),
+                    first_hit: false,
+                });
+            }
         });
     }
 
