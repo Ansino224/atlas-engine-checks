@@ -429,10 +429,42 @@ fn lookup_graph(
     loaded.map(Some)
 }
 
+/// What imports the skeletons and clips of a project folder's models; only
+/// [`Imports::of`](crate::Imports::of) makes one, so a run of a pack links no importer.
+#[derive(Clone, Copy)]
+pub(crate) struct ImportRigs {
+    /// The model at a project path of a folder.
+    open: fn(&Path, &str) -> Result<Box<ModelAsset>>,
+    /// The skeleton of a model and its clip of a name, bound.
+    clip: fn(&ModelAsset, &str, &str) -> Result<(Skeleton, Clip)>,
+}
+
+impl ImportRigs {
+    /// The engine's own.
+    pub(crate) fn standard() -> Self {
+        Self {
+            open: import_rig,
+            clip: atlas_import::model_animation,
+        }
+    }
+}
+
+/// The model at the project path `skeleton`, imported from the project folder `dir`.
+fn import_rig(dir: &Path, skeleton: &str) -> Result<Box<ModelAsset>> {
+    let path = ProjectPath::new(skeleton)?;
+    match import_file(&Files::open(dir)?, &ImporterSet::standard(), &path)? {
+        Imported::Model(model) => Ok(Box::new(model)),
+        _ => Err(err!(
+            NO_SKELETON,
+            reason = format!("the file `{skeleton}` is not a model")
+        )),
+    }
+}
+
 /// What gives the skeleton and the clips of one model.
 enum Rig<'a> {
     /// The model as imported from the project folder.
-    Model(Box<ModelAsset>),
+    Model(Box<ModelAsset>, ImportRigs),
     /// The products of a pack.
     Products(&'a dyn ContentSource),
 }
@@ -446,28 +478,19 @@ impl<'a> Rig<'a> {
                 reason = "the Animator's `skeleton` is empty"
             ));
         }
-        match source.folder() {
-            Some(dir) => Self::import(dir, skeleton),
-            None => Ok(Self::Products(source)),
-        }
-    }
-
-    /// The model imported from the project folder `dir`.
-    fn import(dir: &Path, skeleton: &str) -> Result<Self> {
-        let path = ProjectPath::new(skeleton)?;
-        match import_file(&Files::open(dir)?, &ImporterSet::standard(), &path)? {
-            Imported::Model(model) => Ok(Self::Model(Box::new(model))),
-            _ => Err(err!(
-                NO_SKELETON,
-                reason = format!("the file `{skeleton}` is not a model")
-            )),
+        match (source.folder(), source.imports()) {
+            (Some(dir), Some(imports)) => {
+                let model = (imports.rigs.open)(dir, skeleton)?;
+                Ok(Self::Model(model, imports.rigs))
+            }
+            _ => Ok(Self::Products(source)),
         }
     }
 
     /// The skeleton of the model at `skeleton` and its clip `clip`, bound.
     fn clip(&self, skeleton: &str, clip: &str) -> Result<(Skeleton, Clip)> {
         let source = match self {
-            Self::Model(model) => return atlas_import::model_animation(model, skeleton, clip),
+            Self::Model(model, rigs) => return (rigs.clip)(model, skeleton, clip),
             Self::Products(source) => *source,
         };
         // A damaged entry keeps its own code (`ATL-PACK-0003`).

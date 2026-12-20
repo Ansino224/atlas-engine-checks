@@ -60,10 +60,46 @@ pub(crate) struct Loaded {
 /// Reads the bytes of a pack's entry by its path.
 pub type ReadProduct = Arc<dyn Fn(&str) -> std::io::Result<Vec<u8>> + Send + Sync>;
 
+/// Imports a model: the files of its project, its path, the name it gets and the codes it reports
+/// with; also the project paths of the files it read.
+type ImportModel =
+    fn(&Files, &ProjectPath, &str, &LoadCodes) -> Result<(Converted, BTreeSet<String>)>;
+/// Imports a picture.
+type ImportPicture = fn(&Files, &ProjectPath, &LoadCodes) -> Result<TextureAsset>;
+
+/// A project folder with the importers of its models and pictures. Nothing else here names an
+/// importer, so a program that makes none of these, the runner of an export, links none
+/// (L-runner-04).
+#[derive(Clone)]
+pub struct FolderImport {
+    pub(crate) root: PathBuf,
+    pub(crate) model: ImportModel,
+    pub(crate) picture: ImportPicture,
+}
+
+impl FolderImport {
+    /// The project in the folder `root`, read with the importers of the engine.
+    #[must_use]
+    pub fn new(root: &Path) -> Self {
+        Self {
+            root: root.to_path_buf(),
+            model: |files, source, name, codes| {
+                import_model(files, &ImporterSet::standard(), source, name, codes)
+            },
+            picture: |files, source, codes| {
+                import_picture(files, &ImporterSet::standard(), source, codes)
+            },
+        }
+    }
+
+    pub(crate) fn files(&self) -> Result<Files> {
+        Files::open(&self.root)
+    }
+}
+
 /// Reads and caches the model and texture files of one project.
 pub struct ModelLoader {
-    pub(crate) root: Option<PathBuf>,
-    set: ImporterSet,
+    pub(crate) folder: Option<FolderImport>,
     pub(crate) imports: usize,
     pub(crate) codes: LoadCodes,
     /// The models and materials read, by path.
@@ -90,7 +126,7 @@ impl Default for ModelLoader {
 impl std::fmt::Debug for ModelLoader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ModelLoader")
-            .field("root", &self.root)
+            .field("root", &self.folder.as_ref().map(|f| &f.root))
             .field("imports", &self.imports)
             .finish_non_exhaustive()
     }
@@ -99,8 +135,7 @@ impl std::fmt::Debug for ModelLoader {
 impl Clone for ModelLoader {
     fn clone(&self) -> Self {
         Self {
-            root: self.root.clone(),
-            set: ImporterSet::standard(),
+            folder: self.folder.clone(),
             imports: self.imports,
             codes: self.codes,
             models: self.models.clone(),
@@ -177,8 +212,7 @@ impl ModelLoader {
     #[must_use]
     pub fn with_codes(codes: LoadCodes) -> Self {
         Self {
-            root: None,
-            set: ImporterSet::standard(),
+            folder: None,
             imports: 0,
             codes,
             models: BTreeMap::new(),
@@ -198,7 +232,12 @@ impl ModelLoader {
 
     /// The project folder the paths are relative to.
     pub fn set_root(&mut self, root: &Path) {
-        self.root = Some(root.to_path_buf());
+        self.set_folder(FolderImport::new(root));
+    }
+
+    /// The project folder the paths are relative to, with its importers.
+    pub fn set_folder(&mut self, folder: FolderImport) {
+        self.folder = Some(folder);
     }
 
     /// Models and pictures come from the imported products `read` gives, not from a folder.
@@ -218,12 +257,9 @@ impl ModelLoader {
         self.imports
     }
 
-    fn files(&self) -> Result<Files> {
-        let root = self
-            .root
-            .as_deref()
-            .ok_or_else(|| AtlasError::Internal("the loader has no project folder".to_owned()))?;
-        Files::open(root)
+    fn folder(&self) -> Result<&FolderImport> {
+        let missing = || AtlasError::Internal("the loader has no project folder".to_owned());
+        self.folder.as_ref().ok_or_else(missing)
     }
 
     /// Brings the model file at `path` into `library` and returns its name there (it names the
@@ -239,7 +275,7 @@ impl ModelLoader {
         if let Some(read) = self.products.clone() {
             return self.load_product(library, &source, &read);
         }
-        let files = self.files()?;
+        let files = self.folder()?.files()?;
         let bytes = Hash::of(&files.read_bytes(&source)?);
         if let Some(seen) = self.models.get(path) {
             if seen.bytes == bytes && library.has_model(&seen.name) {
@@ -294,13 +330,9 @@ impl ModelLoader {
 
     /// Where the files are read from.
     pub(crate) fn origin(&self) -> Result<Origin> {
-        match (&self.products, &self.root) {
-            (Some(read), _) => Ok(Origin::Products(Arc::clone(read))),
-            (None, Some(root)) => Ok(Origin::Folder(root.clone())),
-            (None, None) => {
-                let reason = "the loader has no project folder".to_owned();
-                Err(AtlasError::Internal(reason))
-            }
+        match &self.products {
+            Some(read) => Ok(Origin::Products(Arc::clone(read))),
+            None => Ok(Origin::Folder(self.folder()?.clone())),
         }
     }
 
@@ -380,7 +412,7 @@ impl ModelLoader {
         name: String,
         bytes: Hash,
     ) -> Result<String> {
-        let (converted, reads) = import_model(files, &self.set, source, &name, &self.codes)?;
+        let (converted, reads) = (self.folder()?.model)(files, source, &name, &self.codes)?;
         self.imports += 1;
         model::add(library, &name, converted);
         let loaded = Loaded {
@@ -448,7 +480,7 @@ impl ModelLoader {
         let Some(seen) = self.models.get(path) else {
             return self.picture(library, path, false);
         };
-        let files = self.files()?;
+        let files = self.folder()?.files()?;
         let source = ProjectPath::new(path)?;
         let bytes = Hash::of(&files.read_bytes(&source)?);
         // The name covers the bytes of every file the last import read, so a changed picture
@@ -505,7 +537,7 @@ impl ModelLoader {
             });
             return Ok(self.accept_material(path, read)?.add(library, true));
         }
-        let files = self.files()?;
+        let files = self.folder()?.files()?;
         let source = ProjectPath::new(path)?;
         let bytes = Hash::of(&files.read_bytes(&source)?);
         let known = self.models.get(path).map(|m| m.name.clone());
@@ -540,8 +572,8 @@ impl ModelLoader {
             self.keep_picture(path, &name);
             return Ok(name);
         }
-        let files = self.files()?;
-        let asset = import_picture(&files, &self.set, &source, &self.codes)?;
+        let folder = self.folder()?;
+        let asset = (folder.picture)(&folder.files()?, &source, &self.codes)?;
         let name = format!("texture/{}", asset.content_hash);
         if again || library.texture(&name).is_none() {
             library.add_texture(&name, model::texture_data(&asset));
@@ -559,7 +591,7 @@ fn is_document(path: &str) -> bool {
 /// Where a load reads from: the project folder, or the products of a pack.
 #[derive(Clone)]
 pub(crate) enum Origin {
-    Folder(PathBuf),
+    Folder(FolderImport),
     Products(ReadProduct),
 }
 
@@ -567,7 +599,7 @@ impl Origin {
     /// The text of the file at `source`: in a pack, its entry of that path.
     pub(crate) fn text(&self, source: &ProjectPath) -> Result<String> {
         match self {
-            Self::Folder(root) => Files::open(root)?.read(source),
+            Self::Folder(folder) => folder.files()?.read(source),
             Self::Products(read) => {
                 let missing = || err!(PACK_NOT_IMPORTED, path = source);
                 let data = read(source.as_str());
@@ -580,9 +612,8 @@ impl Origin {
     /// The picture at `source`.
     pub(crate) fn picture(&self, source: &ProjectPath, codes: &LoadCodes) -> Result<TextureData> {
         match self {
-            Self::Folder(root) => {
-                let set = ImporterSet::standard();
-                let asset = import_picture(&Files::open(root)?, &set, source, codes)?;
+            Self::Folder(folder) => {
+                let asset = (folder.picture)(&folder.files()?, source, codes)?;
                 Ok(model::texture_data(&asset))
             }
             Self::Products(read) => {

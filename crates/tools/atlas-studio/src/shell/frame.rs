@@ -7,6 +7,7 @@
 use atlas_ui::widgets::Widget;
 use atlas_ui::{Decl, NodeKind, WidgetKey};
 use atlas_ui_host::View;
+use atlas_ui_style::ColorRole;
 
 use super::Studio;
 use crate::chrome::{BODY, DOCK};
@@ -52,7 +53,16 @@ impl Studio {
     /// Calls `wake` when a thread has something for the next frame.
     pub fn set_wake(&mut self, wake: &crate::wake::Wake) {
         self.shared.play.set_wake(wake.clone());
+        self.shared.check.set_wake(wake.clone());
         self.shared.wake = Some(wake.clone());
+    }
+
+    /// Launches and checks work on threads of their own from now on, as in the window; a Studio
+    /// over a script waits for them at the frame that asks, so its frames are the same on every
+    /// machine.
+    pub fn set_background(&mut self, on: bool) {
+        self.shared.play.set_background(on);
+        self.shared.check.set_background(on);
     }
 
     /// The panels, to open and close them as their commands do (the window's tests).
@@ -94,6 +104,10 @@ impl Studio {
         if self.marks.take_due() {
             self.save();
         }
+        if self.shared.check.poll() {
+            self.shared.changed = true;
+            self.checked();
+        }
         atlas_profile::zone!("studio.history", self.history_frame(dt));
         let out = self.shared.play.tick(dt);
         if !out.is_empty() {
@@ -130,6 +144,8 @@ impl Studio {
         );
         let primary = self.shared.selection.primary().map(str::to_owned);
         self.shared.view.set_primary(primary.as_deref());
+        let edge = self.look.color(ColorRole::BorderStrong);
+        self.shared.view.set_edge(crate::look::linear(edge));
         for (entity, error) in problems {
             self.shared.report(Diagnostic::of(&error, Some(&entity)));
             self.redeclare.dirty = true;

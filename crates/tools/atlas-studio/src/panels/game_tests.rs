@@ -3,8 +3,7 @@
 //! gives the scene's tab back; the person's edits during a run go to the edit state; Maximise on play gives
 //! the layout back on Stop. Over a fake launcher and a fake view, and one loopback round trip.
 
-use std::cell::Cell;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use atlas_command::Actor;
@@ -217,7 +216,20 @@ fn latest_frame_wins_when_behind() {
 }
 
 /// A slot read at a time the test moves.
-struct Timed(LatestSlot, Rc<Cell<Instant>>);
+struct Timed(LatestSlot, Clock);
+
+/// The time the test moves.
+#[derive(Clone)]
+struct Clock(Arc<Mutex<Instant>>);
+
+impl Clock {
+    fn get(&self) -> Instant {
+        *self.0.lock().unwrap()
+    }
+    fn set(&self, at: Instant) {
+        *self.0.lock().unwrap() = at;
+    }
+}
 
 impl FrameSource for Timed {
     fn take(&mut self) -> Option<Frame> {
@@ -236,11 +248,11 @@ impl FrameSource for Timed {
 #[test]
 fn fps_counts_real_frames_not_interface_time() {
     let start = Instant::now();
-    let now = Rc::new(Cell::new(start));
+    let now = Clock(Arc::new(Mutex::new(start)));
     let slot = LatestSlot::default();
     let mut play = crate::play::Play::default();
     play.game_mut()
-        .attach(Box::new(Timed(slot.clone(), Rc::clone(&now))));
+        .attach(Box::new(Timed(slot.clone(), now.clone())));
     slot.put(solid((2, 2), 1), start);
     for _ in 0..4 {
         play.pump_view(Duration::from_millis(500));

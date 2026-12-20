@@ -204,7 +204,10 @@ pub fn is_advanced(component: &str, field: &str) -> bool {
                     | "lock_position"
                     | "lock_rotation"
             )
-            | ("Collider", "density")
+            | (
+                "Collider",
+                "density" | "one_way_direction" | "one_way_angle"
+            )
             | (
                 "Joint",
                 "rest_rotation" | "collide" | "motor_force" | "broken"

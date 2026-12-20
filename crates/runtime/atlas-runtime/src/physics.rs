@@ -18,7 +18,8 @@
 //!    and named once (`ATL-SCENE-0018`; EP-5);
 //! 2. [`CHARACTER_SYSTEM`] moves every character with the controller of `atlas-physics` from
 //!    the tick's `move` and `jump` actions (`TickInput`): `move` x along the entity's right,
-//!    y along its forward (-z), at `speed`; `jump` pressed jumps at `jump_speed`; its queries
+//!    y along its forward (-z), at `speed`; `jump` pressed jumps at `jump_speed`; `drop` held goes down
+//!    through one-way colliders (PH-14); its queries
 //!    see the layers of its mask that its own layers collide with ([`query_mask`]); the
 //!    dynamic bodies its walk runs into get the controller's pushes at once, in entity order
 //!    (PH-8: a light box moves in the next step, a heavy one is held by its friction). A
@@ -58,7 +59,8 @@ use atlas_physics::errors::{NON_FINITE_BODY, SCALE_IN_PART, UNKNOWN_NAME};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{
     BoxPart, CharacterController as Mover, CharacterMove, CharacterSettings, ColliderDesc,
-    Material, PhysicsSettings, QueryFilter, Response, ResponseMatrix, Shape, SolverSettings,
+    Material, OneWay, PhysicsSettings, QueryFilter, Response, ResponseMatrix, Shape,
+    SolverSettings,
 };
 use atlas_scene::{report_non_finite, LocalTransform, PROPAGATE_SYSTEM};
 use atlas_sim::{SimContext, System};
@@ -161,10 +163,21 @@ pub fn collider_parts(
                 sensor: part.sensor,
                 layers: layer_mask(&part.layers, names, 1)?,
                 mask: layer_mask(&part.mask, names, u32::MAX)?,
+                one_way: one_way_of(part.one_way, part.one_way_direction, part.one_way_angle),
+                surface_velocity: part.surface_velocity,
                 ..ColliderDesc::new(shape)
             })
         })
         .collect()
+}
+
+/// The one-way side of a collider from its three fields (the angle in degrees); `None` when
+/// `one_way` is off, whatever the others say.
+pub(crate) fn one_way_of(one_way: bool, direction: Vec3, angle: Real) -> Option<OneWay> {
+    one_way.then(|| OneWay {
+        direction,
+        angle: angle.to_radians(),
+    })
 }
 
 /// The shape of a collider part.
@@ -503,12 +516,13 @@ fn step_bodies(ctx: &mut SimContext<'_>) -> Result<()> {
 }
 
 fn move_characters(ctx: &mut SimContext<'_>) -> Result<()> {
-    let (walk, jump) = ctx
-        .resources
-        .get::<TickInput>()
-        .map_or(([0.0; 2], false), |input| {
-            (input.vector("move"), input.pressed("jump"))
-        });
+    let (walk, jump, drop) =
+        ctx.resources
+            .get::<TickInput>()
+            .map_or(([0.0; 2], false, false), |input| {
+                let (jump, drop) = (input.pressed("jump"), input.down("drop"));
+                (input.vector("move"), jump, drop)
+            });
     let (dt, diagnostics, tick) = (ctx.dt, ctx.diagnostics, ctx.tick);
     // How the animation moves each character that follows its clip (AN-7).
     #[cfg(feature = "anim")]
@@ -565,12 +579,13 @@ fn move_characters(ctx: &mut SimContext<'_>) -> Result<()> {
         });
         // A follower walks its path (NAV-3) and does not hear the input.
         #[cfg(feature = "nav")]
-        let (velocity, jump) = paths
+        let (velocity, jump, drop) = paths
             .get(&entity)
-            .map_or((velocity, jump), |path| (*path, false));
+            .map_or((velocity, jump, drop), |path| (*path, false, false));
         let wanted = CharacterMove {
             velocity,
             jump_speed: if jump { character.jump_speed } else { 0.0 },
+            drop,
         };
         let filter = QueryFilter {
             exclude: Some(body),

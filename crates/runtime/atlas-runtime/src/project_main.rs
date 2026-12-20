@@ -629,13 +629,16 @@ fn windowed(
     let options = crate::LoopOptions {
         max_frames: args.frames,
     };
-    let errors = Some(Arc::clone(run.errors()));
+    let errors = Arc::clone(run.errors());
     let controls = args.control.then_some(crate::Controls {
         poll,
         out: &mut *out,
-        errors,
+        errors: Some(Arc::clone(&errors)),
     });
-    let stats = crate::run_project_window(run, window, options, controls)?;
+    let stats = crate::run_project_window(run, window, options, controls);
+    // What the run said as it ended.
+    errors.take_lines().into_iter().for_each(&mut *out);
+    let stats = stats?;
     if let Some(tick) = stats.quit {
         out(quit_line(tick));
     }
@@ -665,13 +668,16 @@ fn viewed(
         max_frames: args.frames,
         fps: Some(VIEW_FPS),
     };
-    let errors = Some(Arc::clone(run.errors()));
+    let errors = Arc::clone(run.errors());
     let controls = args.control.then_some(crate::Controls {
         poll,
         out: &mut *out,
-        errors,
+        errors: Some(Arc::clone(&errors)),
     });
-    let stats = crate::run_project_view(run, channel, options, controls)?;
+    let stats = crate::run_project_view(run, channel, options, controls);
+    // What the run said as it ended.
+    errors.take_lines().into_iter().for_each(&mut *out);
+    let stats = stats?;
     if let Some(tick) = stats.frames.quit {
         out(quit_line(tick));
     }

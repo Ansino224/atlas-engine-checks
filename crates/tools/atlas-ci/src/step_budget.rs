@@ -54,6 +54,14 @@ pub struct PastRun {
     pub selection: Vec<String>,
     /// True when the run may be a baseline.
     pub clean: bool,
+    /// True when every step of the tier ran for every package and passed.
+    pub full: bool,
+    /// True when a step shared the machine, or the run does not say (before report version 4).
+    pub loaded: bool,
+    /// When it started, in seconds since 1970.
+    pub started: u64,
+    /// Seconds of all its steps, so without the wait for the build lock.
+    pub work: f64,
     /// The steps that passed.
     pub steps: Vec<PastStep>,
 }
@@ -90,6 +98,8 @@ pub fn parse_history(history: &str) -> Vec<PastRun> {
         let Some(Json::Array(steps)) = value.get("steps") else {
             continue;
         };
+        let loads: Vec<&Json> = steps.iter().filter_map(|s| s.get("loaded")).collect();
+        let loaded = loads.is_empty() || loads.iter().any(|l| matches!(l, Json::Bool(true)));
         let steps = steps
             .iter()
             .filter(|s| text(s.get("status")) == "passed")
@@ -101,17 +111,27 @@ pub fn parse_history(history: &str) -> Vec<PastRun> {
                 loaded: matches!(s.get("loaded"), Some(Json::Bool(true))),
             })
             .collect();
-        let selection = match value.get("selection") {
+        let selection: Vec<String> = match value.get("selection") {
             Some(Json::Array(lines)) => lines.iter().map(|l| text(Some(l))).collect(),
             _ => Vec::new(),
         };
-        let clean = matches!(value.get("passed"), Some(Json::Bool(true)))
+        let passed = matches!(value.get("passed"), Some(Json::Bool(true)));
+        let clean = passed
             && text(value.get("cache")) != "cold"
             && number(value.get("lock_wait_seconds")) < CLEAN_LOCK_WAIT
             && matches!(value.get("shared_lock"), Some(Json::Bool(false)));
         runs.push(PastRun {
             tier: text(value.get("tier")),
             commit: text(value.get("commit")),
+            full: passed
+                && !matches!(value.get("partial"), Some(Json::Bool(true)))
+                && selection.iter().any(|line| line.starts_with("full: ")),
+            loaded,
+            started: match value.get("started_unix") {
+                Some(Json::Int(seconds)) => u64::try_from(*seconds).unwrap_or(0),
+                _ => 0,
+            },
+            work: number(value.get("work_seconds")),
             selection,
             clean,
             steps,

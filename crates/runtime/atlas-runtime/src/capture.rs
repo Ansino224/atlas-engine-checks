@@ -16,7 +16,9 @@ use atlas_rhi::DeviceKind;
 pub use atlas_rhi::Gpu;
 
 use crate::frames::GpuFrames;
-use crate::{FrameRenderer as _, ProjectRun};
+#[cfg(feature = "game-ui")]
+use crate::FrameRenderer as _;
+use crate::ProjectRun;
 
 /// The largest side of a picture, in pixels.
 pub const MAX_SIDE: u32 = 4096; // fixed: 64 MiB of pixels read back, above any reference picture
@@ -162,10 +164,7 @@ impl Capturer {
         if let Some((paint, _)) = &self.ui {
             paint.over(&mut pixels, size.0);
         }
-        let errors = self.frames.take_errors();
-        if !errors.is_empty() {
-            return Err(AtlasError::Internal(errors.join("; ")));
-        }
+        self.frames.errors().check()?;
         Image::new(size.0, size.1, pixels)
     }
 }
@@ -350,9 +349,16 @@ impl Shots {
             let Some((capturer, key)) = self.capturer.as_mut() else {
                 continue;
             };
-            run.work("capture.picture", || {
+            let taken = run.work("capture.picture", || {
                 write_png(&shot.file, &capturer.picture(run, size)?)
-            })?;
+            });
+            if taken.is_err() {
+                // What the device said of the failure.
+                for error in capturer.frames.errors().unsaid() {
+                    out(crate::gpu_lines::gpu_line(&error));
+                }
+            }
+            taken?;
             out(format!(
                 "atlas run: captured tick {tick} to {} ({}x{}, {key})",
                 shot.file.display(),

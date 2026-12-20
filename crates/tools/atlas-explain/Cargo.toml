@@ -33,7 +33,7 @@ atlas-format.workspace = true
 atlas-handles.workspace = true
 atlas-history.workspace = true
 atlas-image.workspace = true
-atlas-import.workspace = true
+atlas-import = { workspace = true, features = ["audio"] }
 atlas-input.workspace = true
 atlas-install.workspace = true
 atlas-jobs.workspace = true
