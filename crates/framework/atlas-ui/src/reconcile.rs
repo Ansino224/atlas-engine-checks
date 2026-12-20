@@ -57,13 +57,41 @@ impl UiTree {
             self.update_props(root, declared, &mut stats);
         }
 
+        self.reconcile_under(self.root, declared, &mut stats);
+        Ok(stats)
+    }
+
+    /// Makes the children of the node `key` equal to those of `declared`, as [`Self::reconcile`]
+    /// does for the whole tree, and leaves every other node alone; `None` when no node has that
+    /// key. The node keeps its key: the local key and the kind of `declared` are not read. An
+    /// anchored node it declares moves here from wherever it was.
+    ///
+    /// # Errors
+    /// `ATL-UI-0003` as for [`Self::reconcile`]; the tree is unchanged.
+    pub fn reconcile_part(
+        &mut self,
+        key: WidgetKey,
+        declared: &Decl,
+    ) -> Result<Option<ReconcileStats>> {
+        let Some(node) = self.index.get(&key).copied() else {
+            return Ok(None);
+        };
+        self.validate(declared)?;
+        self.frame += 1;
+        self.store.sweep(self.frame);
+        let mut stats = ReconcileStats::default();
+        self.reconcile_under(node, declared, &mut stats);
+        Ok(Some(stats))
+    }
+
+    /// Makes everything under `node` equal to what is under `declared`.
+    fn reconcile_under(&mut self, node: u32, declared: &Decl, stats: &mut ReconcileStats) {
         let mut order = std::mem::take(&mut self.scratch_order);
-        let mut stack = vec![(declared, self.root)];
+        let mut stack = vec![(declared, node)];
         while let Some((decl, node)) = stack.pop() {
-            self.reconcile_children(node as usize, decl, &mut order, &mut stack, &mut stats);
+            self.reconcile_children(node as usize, decl, &mut order, &mut stack, stats);
         }
         self.scratch_order = order;
-        Ok(stats)
     }
 
     /// Refuses a declaration in which two siblings share a local key or two anchored nodes share

@@ -503,3 +503,7 @@ impl<const D: usize> Narrow<D> {
         (near, hit)
     }
 }
+
+#[cfg(test)]
+#[path = "bvh_rays_tests.rs"]
+mod tests;

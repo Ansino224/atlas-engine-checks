@@ -416,12 +416,44 @@ fn a_chain_of_growing_boxes_does_not_make_the_tree_deep() {
             if i % 40 == 0 {
                 at *= 3.0;
             }
-            sized([at, 0.0, 0.0], [at * 0.1, 0.0, 0.0])
+            // On both sides of the middle of the scene, where `f32` tells the smallest apart.
+            let side = if i % 2 == 0 { at } else { at * -1.1 };
+            sized([side, 0.0, 0.0], [at * 0.1, 0.0, 0.0])
         })
         .filter(|b| b.max[0].is_finite())
         .collect();
     let bvh = Bvh::build(&numbered(boxes));
-    assert!(bvh.depth() <= 48, "depth {}", bvh.depth());
+    // Twice the ten halvings of a thousand leaves, the four spare levels and the leaf. The tree of
+    // halves is eleven deep, so this one does use uneven splits.
+    let depth = bvh.depth();
+    assert!(depth > 11 && depth <= 25, "depth {depth}");
+}
+
+#[test]
+fn knots_of_boxes_are_split_between_and_never_through() {
+    let mut r = Seeded(21);
+    let mut boxes = Vec::new();
+    let mut knots = Vec::new();
+    for (k, count) in [5_u32, 300, 9, 40, 700, 17, 100].into_iter().enumerate() {
+        let x = real(u32::try_from(k).unwrap()) * 100.0;
+        let mut knot: Option<BoxN<3>> = None;
+        for _ in 0..count {
+            let p = r.corner(1.0);
+            let b = sized([p[0] + x, p[1], p[2]], [0.1; 3]);
+            knot = Some(knot.map_or(b, |all| all.union(&b)));
+            boxes.push(b);
+        }
+        knots.push((knot.unwrap(), count));
+    }
+    let bvh = Bvh::build(&numbered(boxes));
+    for (bounds, count) in knots {
+        assert!(
+            bvh.nodes
+                .iter()
+                .any(|n| n.bounds == bounds && n.count == count),
+            "the knot of {count} boxes is not one node"
+        );
+    }
 }
 
 #[test]

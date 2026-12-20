@@ -78,6 +78,8 @@ pub(crate) struct RowRef {
 #[derive(Debug)]
 pub(crate) struct ListSlot {
     screen: usize,
+    /// The list's joined key path.
+    path: String,
     /// The viewport height when the tree has no node for the list yet.
     height: Option<f32>,
     list: VirtualList,
@@ -161,9 +163,17 @@ impl GameApp {
             return decl;
         };
         let keep = self.pinned(key);
-        self.rows.retain(|_, r| r.list != key);
+        let mut before = BTreeSet::new();
+        self.rows.retain(|node, r| {
+            let other = r.list != key;
+            if !other {
+                before.insert(*node);
+            }
+            other
+        });
         let mut slot = self.lists.remove(&key).unwrap_or_else(|| ListSlot {
             screen,
+            path: path.to_owned(),
             height: e.layout.height,
             list: VirtualList::new(OVERSCAN),
             window: Window::default(),
@@ -192,17 +202,20 @@ impl GameApp {
             }
             let node = key.child(local, kind);
             let stamp = rows.stamp(index);
-            let decl = match cache.remove(row_key) {
-                Some((s, d)) if s == stamp => d,
-                _ => {
-                    self.rows_built += 1;
-                    let ctx = Ctx::Row {
-                        screen,
-                        list: path,
-                        row: index,
-                    };
-                    self.decl(view, ctx, template, "", node)
-                }
+            let kept = cache.remove(row_key).filter(|(s, _)| *s == stamp);
+            if kept.is_none() || !before.contains(&node) {
+                self.new_rows.insert(node);
+            }
+            let decl = if let Some((_, d)) = kept {
+                d
+            } else {
+                self.rows_built += 1;
+                let ctx = Ctx::Row {
+                    screen,
+                    list: path,
+                    row: index,
+                };
+                self.decl(view, ctx, template, "", node)
             };
             slot.rows.insert(row_key.to_owned(), (stamp, decl.clone()));
             built.insert(index, decl);
@@ -233,8 +246,63 @@ impl GameApp {
         decl
     }
 
-    /// Lays out the rows of the list `e` (node `key`) and gives its spacers and rows their
-    /// heights.
+    /// Declares again, on their own, the lists whose window moved, and keeps the declarations of
+    /// their screens in step.
+    pub(crate) fn list_parts(&mut self, view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
+        let mut parts = Vec::new();
+        let state = self.state.clone();
+        for key in self.windows_moved(view) {
+            let Some((screen, path)) = self.lists.get(&key).map(|s| (s.screen, s.path.clone()))
+            else {
+                continue;
+            };
+            let segments: Vec<&str> = path.split('/').collect();
+            let Some(e) = state
+                .screens()
+                .get(screen)
+                .and_then(|s| s.document.element(&segments))
+            else {
+                continue;
+            };
+            let decl = self.list_decl(view, screen, e, &path, key);
+            let held = self.screens.get_mut(screen).and_then(Option::as_mut);
+            if let Some(held) = held.and_then(|d| at_path(&mut d.decl, &segments)) {
+                *held = decl.clone();
+            }
+            self.parts.push(key);
+            parts.push((key, decl));
+        }
+        parts
+    }
+
+    /// Lays out what is new in the lists [`Self::list_parts`] declared.
+    pub(crate) fn configure_parts(&mut self, ui: &mut Ui<'_>) {
+        let parts = std::mem::take(&mut self.parts);
+        if parts.is_empty() {
+            return;
+        }
+        // The pictures of the rows that left go with their nodes.
+        self.image_nodes.retain(|node, _| ui.tree.contains(*node));
+        let state = self.state.clone();
+        for key in parts {
+            let Some((screen, path)) = self.lists.get(&key).map(|s| (s.screen, s.path.clone()))
+            else {
+                continue;
+            };
+            let segments: Vec<&str> = path.split('/').collect();
+            let e = state
+                .screens()
+                .get(screen)
+                .and_then(|s| s.document.element(&segments));
+            if let Some(e) = e {
+                self.configure_rows(ui, screen, e, key, &path, true);
+            }
+        }
+        self.new_rows.clear();
+    }
+
+    /// Lays out the rows of the list `e` (node `key`), or with `only_new` the rows that are new
+    /// since its last declaration, and gives its spacers and rows their heights.
     pub(crate) fn configure_rows(
         &mut self,
         ui: &mut Ui<'_>,
@@ -242,6 +310,7 @@ impl GameApp {
         e: &Element,
         key: WidgetKey,
         path: &str,
+        only_new: bool,
     ) {
         let (Some(template), Some(node)) = (e.template.as_deref(), ui.tree.find(key)) else {
             return;
@@ -249,7 +318,7 @@ impl GameApp {
         let rows: Vec<(WidgetKey, usize)> = self
             .rows
             .iter()
-            .filter(|(_, r)| r.list == key)
+            .filter(|(k, r)| r.list == key && (!only_new || self.new_rows.contains(k)))
             .map(|(k, r)| (*k, r.index))
             .collect();
         for (row, index) in rows {
@@ -266,9 +335,8 @@ impl GameApp {
         }
     }
 
-    /// Marks the screens whose list window moved (a scroll, a new viewport, a row kept for
-    /// focus) for a new declaration; whether there was one.
-    pub(crate) fn windows_moved(&mut self, view: &View<'_>) -> bool {
+    /// The lists whose window moved: a scroll, a new viewport, a row kept for focus.
+    fn windows_moved(&self, view: &View<'_>) -> Vec<WidgetKey> {
         let mut moved = Vec::new();
         for (key, slot) in &self.lists {
             if !self.state.visible_at(slot.screen) {
@@ -276,15 +344,20 @@ impl GameApp {
             }
             let (offset, height) = viewport(view.tree, *key, slot.height, view.size[1]);
             if slot.list.window(offset, height, &self.pinned(*key)) != slot.window {
-                moved.push(slot.screen);
+                moved.push(*key);
             }
         }
-        for &screen in &moved {
-            if let Some(declared) = self.screens.get_mut(screen) {
+        moved
+    }
+
+    /// Marks the screens whose list window moved for a new declaration.
+    pub(crate) fn drop_moved(&mut self, view: &View<'_>) {
+        for key in self.windows_moved(view) {
+            let screen = self.lists.get(&key).map(|slot| slot.screen);
+            if let Some(declared) = screen.and_then(|s| self.screens.get_mut(s)) {
                 *declared = None;
             }
         }
-        !moved.is_empty()
     }
 
     /// Forgets the lists of the screen at `screen` (it was hidden), or of every screen.
@@ -375,6 +448,14 @@ impl GameApp {
         let slot = self.lists.get(&key)?;
         Some((slot.window.first(), slot.window.end()))
     }
+}
+
+/// The declaration at the key path `path` under `decl`.
+fn at_path<'a>(decl: &'a mut Decl, path: &[&str]) -> Option<&'a mut Decl> {
+    path.iter().try_fold(decl, |at, name| {
+        let local = LocalKey::named(name);
+        at.children.iter_mut().find(|c| c.local == local)
+    })
 }
 
 /// Scrolls every list or scroll element that holds `key` the least that shows it whole (in a
