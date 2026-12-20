@@ -25,6 +25,7 @@ use atlas_assets::{refusal_in, Pack, PackManifest};
 use atlas_core::{err, Result};
 use atlas_project::errors::PROJECT_IO;
 use atlas_project::MAX_RATE_HZ;
+use atlas_scene_render::FolderImport;
 
 /// The engine features of a project run this build has, by the names a pack's manifest uses.
 pub const RUN_FEATURES: &[&str] = &[
@@ -59,6 +60,35 @@ const USER_LOGS: &str = "logs"; // fixed: build-system design section 6.2, contr
 pub trait ReadSeek: Read + Seek + Send {}
 
 impl<T: Read + Seek + Send> ReadSeek for T {}
+
+/// What a run imports the source files of its project folder with. A [`ContentSource`] over a pack
+/// gives none, and nothing else of a run names an importer: the runner of an export opens nothing
+/// but a pack, so the linker leaves every importer out of it (L-runner-04).
+#[derive(Clone)]
+pub struct Imports {
+    /// The folder and the importers of its models and pictures.
+    pub(crate) files: FolderImport,
+    /// The skeletons and clips of its models.
+    #[cfg(feature = "anim")]
+    pub(crate) rigs: crate::anim::ImportRigs,
+    /// Cooks one of its sounds.
+    #[cfg(feature = "audio")]
+    pub(crate) sound: crate::sound_files::CookSound,
+}
+
+impl Imports {
+    /// The importers of the engine over the project in the folder `dir`.
+    #[must_use]
+    pub fn of(dir: &Path) -> Self {
+        Self {
+            files: FolderImport::new(dir),
+            #[cfg(feature = "anim")]
+            rigs: crate::anim::ImportRigs::standard(),
+            #[cfg(feature = "audio")]
+            sound: crate::sound_files::cook_file,
+        }
+    }
+}
 
 /// The files a run reads. Every method takes a project path (`/` separators, relative to the
 /// project); a file that is not there is an error of kind `NotFound`.
@@ -104,6 +134,10 @@ pub trait ContentSource: Send + Sync {
     /// The project folder, when the content is one: the importers of models and animations and
     /// live reload read it. A source without one gives imported products.
     fn folder(&self) -> Option<&Path>;
+
+    /// What imports the files of [`ContentSource::folder`] ([`Imports::of`]); `None` for a source
+    /// of imported products.
+    fn imports(&self) -> Option<Imports>;
 
     /// The seed and the ticks a second the content says it runs at (a pack's manifest), over the
     /// project's settings; `None` for a folder, which runs at its settings.
@@ -272,6 +306,10 @@ impl ContentSource for FolderSource {
         Some(&self.dir)
     }
 
+    fn imports(&self) -> Option<Imports> {
+        Some(Imports::of(&self.dir))
+    }
+
     fn run_at(&self) -> Option<(u64, u32)> {
         None
     }
@@ -376,6 +414,10 @@ impl ContentSource for PackSource {
     }
 
     fn folder(&self) -> Option<&Path> {
+        None
+    }
+
+    fn imports(&self) -> Option<Imports> {
         None
     }
 

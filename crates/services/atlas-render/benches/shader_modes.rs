@@ -153,15 +153,17 @@ fn print_frames(cases: &[Case], table: &[Row]) {
     println!("option       value   static           specialize       dynamic          root              spread");
     for (case, row) in cases.iter().zip(table) {
         let base = row[0].median.min(row[1].median);
-        let cells: String = row
-            .iter()
-            .map(|cost| {
-                let over = (cost.median / base - 1.0) * 100.0;
-                format!("{:>9.3} {over:>+5.1} %", cost.median)
-            })
-            .collect();
+        let cells = row.map(|cost| {
+            let over = (cost.median / base - 1.0) * 100.0;
+            format!("{:>9.3} {over:>+5.1} %", cost.median)
+        });
         let spread = row.iter().map(|cost| cost.spread).fold(0.0, f64::max);
-        println!("{}{cells} {:>6.1} %", label(case), spread * 100.0);
+        println!(
+            "{}{} {:>6.1} %",
+            label(case),
+            cells.concat(),
+            spread * 100.0
+        );
     }
 }
 
@@ -181,11 +183,8 @@ fn print_builds(cases: &[Case], builds: &BTreeMap<Variant, Builds>) {
     );
     for case in cases {
         let row = cells(case).map(|variant| build_of(builds, variant));
-        let cells: String = row
-            .iter()
-            .map(|[_, cold, warm]| format!("{cold:>7.1} {warm:>7.1}"))
-            .collect();
-        println!("{}{cells} {:>7.1}", label(case), row[0][0]);
+        let cells = row.map(|[_, cold, warm]| format!("{cold:>7.1} {warm:>7.1}"));
+        println!("{}{} {:>7.1}", label(case), cells.concat(), row[0][0]);
     }
 }
 

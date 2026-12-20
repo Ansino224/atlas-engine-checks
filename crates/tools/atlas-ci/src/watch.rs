@@ -219,7 +219,7 @@ impl Times {
 
 /// Ends `child` and, on Windows, every program it started (a nested cargo build outlives its
 /// test otherwise, and keeps its output open).
-fn end(child: &mut Child) {
+pub(crate) fn end(child: &mut Child) {
     if cfg!(windows) {
         let _ = crate::quiet::command("taskkill")
             .args(["/F", "/T", "/PID", &child.id().to_string()])

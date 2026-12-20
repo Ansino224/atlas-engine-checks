@@ -14,10 +14,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use atlas_assets::{EntryKind, Project as Files, ProjectPath};
+use atlas_assets::{EntryKind, ProjectPath};
 use atlas_core::{AtlasError, Diagnostic, Result};
 use atlas_history::Hash;
-use atlas_import::ImporterSet;
 use atlas_jobs::{Background, Priority, Ticket};
 use atlas_math::Mat4;
 use atlas_reflect::Value;
@@ -25,8 +24,7 @@ use atlas_render::Mips;
 
 use crate::items::{ModelSource, Shape, ViewItem};
 use crate::loader::{
-    dress, import_model, import_picture, model_load, named, read_product, LoadCodes, Loaded,
-    ModelLoader, Origin,
+    dress, model_load, named, read_product, LoadCodes, Loaded, ModelLoader, Origin,
 };
 use crate::material::{read_material, Broken, ReadMaterial, Surfaces};
 use crate::meshes::{MeshLibrary, TextureData};
@@ -196,12 +194,11 @@ fn load(
             let read = read_material(from, &source, codes, surfaces);
             Ok(Product::Material(read.and_then(ReadMaterial::with_mips)))
         }
-        (Origin::Folder(root), Kind::Model) => {
-            let files = Files::open(root)?;
+        (Origin::Folder(folder), Kind::Model) => {
+            let files = folder.files()?;
             let bytes = Hash::of(&files.read_bytes(&source)?);
             let name = format!("model/{bytes}");
-            let set = ImporterSet::standard();
-            let (converted, reads) = import_model(&files, &set, &source, &name, codes)?;
+            let (converted, reads) = (folder.model)(&files, &source, &name, codes)?;
             let mips = model_mips(&converted)?;
             let loaded = Loaded { bytes, name, reads };
             Ok(Product::Model {
@@ -224,10 +221,8 @@ fn load(
                 mips,
             })
         }
-        (Origin::Folder(root), Kind::Picture) => {
-            let files = Files::open(root)?;
-            let set = ImporterSet::standard();
-            let asset = import_picture(&files, &set, &source, codes)?;
+        (Origin::Folder(folder), Kind::Picture) => {
+            let asset = (folder.picture)(&folder.files()?, &source, codes)?;
             let data = model::texture_data(&asset);
             let mips = mips_of(&data)?;
             let name = format!("texture/{}", asset.content_hash);

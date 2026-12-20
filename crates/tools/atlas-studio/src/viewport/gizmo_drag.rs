@@ -13,19 +13,23 @@
 //! the pointer's exactly, unsnapped; `X`, `Y`, `Z` lock that axis (again: the other space's, a
 //! third time: free), `Shift` with one locks the plane across it; `Enter` confirms, `Escape`
 //! cancels. The keyboard transform commands start the same drag without a handle.
+//!
+//! While the pivot of a group is edited (*Edit Pivot*, [`super::pivot`]) the drag moves the gizmo
+//! alone and writes `scene.group.pivot`, which leaves the parts where they are.
 
 use atlas_command::Step;
-use atlas_math::{Quat, Transform, Vec3};
+use atlas_math::{Mat4, Quat, Transform, Vec3};
 use atlas_project::SceneDoc;
 use atlas_reflect::Value;
 use atlas_ui::input::Key;
 
-use super::bridge::{frames, has_transform, TRANSFORM};
+use super::bridge::{frames, has_transform, parent_matrix, world_turn, TRANSFORM};
 use super::gizmo::{
     hud_text, move_distance, move_in_plane, rotate_angle, rotate_view_angle, scale_factor,
     scale_free_factor, Axis, Delta, Frame, Handle, Hud, Space, Tool,
 };
 use super::gizmo_typed::{axis_of, typed_axes, typed_move, Typed};
+use super::pivot;
 use super::state::ViewState;
 use super::surface::{Body, Place, PlaceMode, Placement};
 use crate::project::{obj, text};
@@ -35,8 +39,9 @@ use crate::shared::{arg_text, Shared};
 #[derive(Clone, Debug)]
 struct Target {
     entity: String,
-    /// The parent's world transform.
-    parent: Transform,
+    /// The parent's world matrix, and its inverse.
+    parent: Mat4,
+    inverse: Mat4,
     /// The local transform at the press.
     local: Transform,
     has_transform: bool,
@@ -46,17 +51,26 @@ struct Target {
 
 impl Target {
     fn world_rotation(&self) -> Quat {
-        self.parent.rotation * self.local.rotation
+        world_turn(&self.parent, self.local.rotation)
     }
 
     fn origin(&self) -> Vec3 {
-        self.parent.transform_point(self.local.translation)
+        self.parent.transform_point3(self.local.translation)
     }
 
     /// The local position after the origin moved by `world` (exactly the old one for a zero
     /// move).
     fn moved(&self, world: Vec3) -> Vec3 {
-        self.local.translation + self.parent.rotation.inverse() * world / self.parent.scale
+        self.local.translation + self.inverse.transform_vector3(world)
+    }
+
+    /// The local rotation after the world turn `by`: about the same axis seen from the parent's
+    /// frame, the other way round in a mirrored one.
+    fn turned(&self, by: Quat) -> Quat {
+        let axis = Vec3::new(by.x, by.y, by.z);
+        let seen = self.inverse.transform_vector3(axis).normalize_or_zero();
+        let seen = seen * (axis.length() * self.parent.determinant().signum());
+        (Quat::from_xyzw(seen.x, seen.y, seen.z, by.w) * self.local.rotation).normalize()
     }
 
     /// The transform fields the edit changed, with their new values.
@@ -104,6 +118,8 @@ pub struct GizmoDrag {
     /// held, which replaces the handle's move (studio-ux-v2 TT-5).
     body: Body,
     place: Option<Place>,
+    /// Only the pivot of the one target moves, a group.
+    pivot_only: bool,
 }
 
 /// An axis, or the plane across it, that the axis keys lock a drag to, in global or local axes.
@@ -183,20 +199,24 @@ fn moved_by(
 }
 
 /// The entities of `ids` that are not under another of them (a child moves with its parent).
-fn roots<'a>(scene: &SceneDoc, ids: &'a [String]) -> Vec<&'a String> {
+/// A folder never moves, so it is none of them and what is under it moves by itself.
+fn roots<'a>(view: &ViewState, scene: &SceneDoc, ids: &'a [String]) -> Vec<&'a String> {
+    let is_folder = |id: &str| view.draw.groups().is_folder(id);
     let under_another = |id: &str| {
         let mut up = scene.entity(id).and_then(|e| e.parent.as_deref());
         // A walk longer than the scene is a cycle: stop there.
         for _ in 0..scene.entities().len() {
             let Some(p) = up else { return false };
-            if ids.iter().any(|i| i == p) {
+            if !is_folder(p) && ids.iter().any(|i| i == p) {
                 return true;
             }
             up = scene.entity(p).and_then(|e| e.parent.as_deref());
         }
         false
     };
-    ids.iter().filter(|id| !under_another(id)).collect()
+    ids.iter()
+        .filter(|id| !is_folder(id) && !under_another(id))
+        .collect()
 }
 
 impl GizmoDrag {
@@ -214,13 +234,15 @@ impl GizmoDrag {
         size: (f64, f64),
     ) -> Option<Self> {
         let frame = view.gizmo().frame()?;
-        let targets: Vec<Target> = roots(scene, ids)
+        let targets: Vec<Target> = roots(view, scene, ids)
             .into_iter()
             .filter_map(|id| {
-                let (parent, local) = frames(scene, id)?;
+                let (_, local) = frames(scene, id)?;
+                let parent = parent_matrix(scene, id);
                 Some(Target {
                     entity: id.clone(),
                     parent,
+                    inverse: parent.inverse(),
                     local,
                     has_transform: has_transform(scene, id),
                     edit: None,
@@ -232,7 +254,15 @@ impl GizmoDrag {
         }
         let space = view.gizmo().space;
         let entities: Vec<String> = targets.iter().map(|t| t.entity.clone()).collect();
-        let body = Body::of(view, scene, &entities);
+        let pivot_only = matches!(entities.as_slice(), [id] if view.pivot_edit() == Some(id));
+        let mut body = Body::of(view, scene, &entities);
+        if pivot_only {
+            body = Body {
+                up: body.up,
+                point: Some(targets[0].origin()),
+                ..Body::default()
+            };
+        }
         view.gizmo_op(|g| g.active = Some(handle));
         Some(Self {
             targets,
@@ -249,6 +279,7 @@ impl GizmoDrag {
             typed: None,
             body,
             place: None,
+            pivot_only,
         })
     }
 
@@ -326,8 +357,7 @@ impl GizmoDrag {
             let (translation, rotation) = if placement.turn == Quat::IDENTITY {
                 (t.moved(placement.offset), t.local.rotation)
             } else {
-                let q = t.parent.rotation.inverse() * placement.turn * t.world_rotation();
-                (t.moved(placement.apply(p) - p), q.normalize())
+                (t.moved(placement.apply(p) - p), t.turned(placement.turn))
             };
             t.edit = Some(Transform {
                 translation,
@@ -553,7 +583,15 @@ impl GizmoDrag {
             }
         };
         self.preview(shared);
-        shared.view.gizmo_op(|g| g.pivot = Some(shown));
+        let first = self.targets.first().filter(|_| self.pivot_only);
+        let edited = first.and_then(|t| Some(world_turn(&t.parent, t.edit?.rotation)));
+        shared.view.gizmo_op(|g| {
+            g.pivot = Some(shown);
+            // Nothing else shows the turn of an edited pivot.
+            if let Some(turn) = edited.filter(|_| g.follows_entity()) {
+                g.orient = turn;
+            }
+        });
         shared
             .view
             .set_hud(Some(self.readout(handle, delta, snap, placed)));
@@ -573,10 +611,9 @@ impl GizmoDrag {
             let q = Quat::from_axis_angle(axis, angle);
             let p = t.origin();
             let to = if each { p } else { center + q * (p - center) };
-            let turned = t.parent.rotation.inverse() * q * t.world_rotation();
             t.edit = Some(Transform {
                 translation: t.moved(to - p),
-                rotation: turned.normalize(),
+                rotation: t.turned(q),
                 scale: t.local.scale,
             });
         }
@@ -634,8 +671,12 @@ impl GizmoDrag {
         Some(e.scale.to_array()[nearest_axis(t.world_rotation(), frame.dir(axis))])
     }
 
-    /// Draws every target from its new transform (nothing is written).
+    /// Draws every target from its new transform (nothing is written); an edited pivot moves
+    /// nothing.
     fn preview(&self, shared: &mut Shared) {
+        if self.pivot_only {
+            return;
+        }
         let Some(scene) = shared.project.as_ref().and_then(|p| p.scene()) else {
             return;
         };
@@ -676,6 +717,14 @@ impl GizmoDrag {
             let changes = t.changes();
             if changes.is_empty() {
                 continue;
+            }
+            if self.pivot_only {
+                let scene = shared.project.as_ref().and_then(|p| p.scene());
+                let row = scene.and_then(|s| s.entity(&t.entity));
+                let to = row.map(|row| pivot::transform_with(row, changes));
+                return to
+                    .into_iter()
+                    .for_each(|to| pivot::write(shared, &t.entity, to));
             }
             let set = |path: &str, value: Value| {
                 let args = obj(&[

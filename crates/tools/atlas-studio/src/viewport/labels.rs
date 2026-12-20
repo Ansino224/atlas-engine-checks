@@ -108,10 +108,14 @@ const BEHIND_PCT: u8 = 50; // fixed: read, and behind
 
 /// Where the label of `entity` points, in the view's own pixels, and whether something stands in
 /// front of it: the top centre of its drawn items, or its origin when it draws nothing; `None`
-/// behind the camera or out of the view.
+/// behind the camera or out of the view, and for a folder, which stands nowhere.
 fn anchor(shared: &Shared, entity: &str, (w, h): (f64, f64)) -> Option<([f64; 2], bool)> {
     let view = &shared.view;
-    let top = if let Some(b) = bounds_of(view.draw.of(entity), &view.meshes) {
+    let groups = view.draw.groups();
+    if groups.is_folder(entity) {
+        return None;
+    }
+    let top = if let Some(b) = bounds_of(view.draw.with_under(entity), &view.meshes) {
         Vec3::new(b.center().x, b.max.y, b.center().z)
     } else {
         let scene = shared.project.as_ref()?.scene()?;
@@ -121,7 +125,9 @@ fn anchor(shared: &Shared, entity: &str, (w, h): (f64, f64)) -> Option<([f64; 2]
     let camera = view.shown_camera();
     let at = project(&camera, top, w, h)
         .filter(|p| p[0] >= 0.0 && p[0] <= w && p[1] >= 0.0 && p[1] <= h)?;
+    let own = [entity.to_owned()];
     let items = view.draw.items();
+    let items = items.filter(|i| !groups.belongs(&i.entity, &own));
     let behind = super::pick::is_behind(&camera, top, (w, h), items, &view.meshes, entity);
     Some((at, behind))
 }

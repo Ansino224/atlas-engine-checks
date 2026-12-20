@@ -68,6 +68,6 @@ pub use items::{
     MARKER_COLOR, MARKER_SIZE, MESH, TRANSFORM,
 };
 pub use lights::{apply_lights, entity_light, light, LIGHT};
-pub use loader::{LoadCodes, ModelLoader, Models, ReadProduct};
+pub use loader::{FolderImport, LoadCodes, ModelLoader, Models, ReadProduct};
 pub use meshes::{mesh_bounds, MaterialData, MeshLibrary, ModelPart, SurfaceData, TextureData};
 pub use table::{DrawTable, GpuObjects, Ids, MaterialUpload, Part, Uploads};

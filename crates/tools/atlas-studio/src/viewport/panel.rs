@@ -3,8 +3,10 @@
 //! around from the eye and `W A S D Q E` fly meanwhile (`Shift` faster, the wheel sets the speed:
 //! [`super::navigate`]); middle drag (or `Alt` and left drag) orbits the selection, else the point
 //! under the pointer; `Shift` and middle drag pans the point under the pointer; the wheel dollies
-//! toward it; `F` ([`FRAME`]) frames the selection, `Home` resets the view, a left click selects (`Ctrl` toggles, `Shift` adds, empty space clears; a second click
-//! on entities in the same place selects the next of them), and a left drag off the handles draws
+//! toward it; `F` ([`FRAME`]) frames the selection, `Home` resets the view, a left click selects ([`picking`]: the outermost
+//! group of the part hit, the part with `Alt`; `Ctrl` toggles, `Shift` adds, empty space leaves the
+//! entered group or clears; a second click on entities in the same place selects the next of them),
+//! a double-click enters a group and `Escape` leaves it, and a left drag off the handles draws
 //! a box that selects what it covers (`Shift` adds, `Ctrl` removes). `Q` is the select tool (no
 //! handles); `W`, `E` and `R` pick the move, rotate and scale gizmo of the selection, whose handle
 //! under the pointer takes the hover colour and whose size keypad `+` and `-` change (studio-ux-v2
@@ -38,7 +40,7 @@ use super::icons;
 pub use super::labels::label_name;
 use super::labels::{hud_label, marquee, name_labels, Box4};
 use super::overlay::{self as bar, axis_gizmo, in_overlay, unhover, view_bar};
-use super::pick::{box_pick, click, covered, next_in_level, pick_level};
+use super::pivot;
 use super::snap::{Snap, SNAP_STEP, SNAP_TOGGLE};
 use super::state::ViewState;
 use super::strip::{set_gizmo_size, set_snap, stepped};
@@ -47,6 +49,9 @@ use crate::panel::{
     arg_text, path_from, Panel, PanelCx, PanelDecl, PanelEvent, PanelView, Shared, CONTENT,
 };
 use crate::panels::hierarchy;
+
+#[path = "picking.rs"]
+mod picking;
 
 /// The commands that pick a tool, with their `Q`, `W`, `E` and `R` shortcuts (`Q`: select only,
 /// no handles).
@@ -181,6 +186,8 @@ pub struct Viewport {
     /// The drag was started by a keyboard command: it follows the pointer with no button held,
     /// a left click confirms it and a right click cancels it.
     modal: bool,
+    /// Where the last release selected with no key held: a double-click enters a group there.
+    clicked: Option<[f32; 2]>,
     /// `V` is held: a move drag snaps a vertex (studio-ux-v2 TT-5).
     vertex: bool,
     /// The stats plate shows ([`bar::VIEW_STATS`], `F3`); off, nothing of it is declared.
@@ -204,24 +211,6 @@ enum Grab {
     Pan(f64),
     /// Nothing.
     None,
-}
-
-/// Selects what the box between the view points `a` and `b` covers in a view of `size`
-/// ([`covered`], [`box_pick`]: `Shift` adds, `Ctrl` removes); the hierarchy shows the row of the
-/// primary selection.
-fn box_select(
-    shared: &mut Shared,
-    span: ([f64; 2], [f64; 2]),
-    size: (f64, f64),
-    modifiers: Modifiers,
-) {
-    let view = &shared.view;
-    let mut ids = covered(view.camera(), view.draw.items(), &view.meshes, span, size);
-    ids.extend(icons::covered(shared, span, size));
-    box_pick(&mut shared.selection, &ids, modifiers);
-    if let Some(id) = shared.selection.primary().map(str::to_owned) {
-        shared.reveal(&id);
-    }
 }
 
 impl Viewport {
@@ -266,69 +255,6 @@ impl Viewport {
             Button::Left if modifiers.contains(Modifiers::ALT) => Grab::Orbit(pivot(view)),
             _ => Grab::None,
         }
-    }
-
-    /// The entities under `at`, nearest first (a level of overlapping ones).
-    fn level_at(&self, shared: &Shared, at: [f32; 2]) -> Vec<String> {
-        let Some((point, (w, h))) = self.local(at) else {
-            return Vec::new();
-        };
-        let over = icons::level_at(shared, point, (w, h));
-        if !over.is_empty() {
-            return over;
-        }
-        let view = &shared.view;
-        let ray = view.camera().ray(point[0], point[1], w, h);
-        pick_level(&ray, view.draw.items(), &view.meshes)
-    }
-
-    fn select_at(&self, cx: &mut PanelCx<'_>, at: [f32; 2], modifiers: Modifiers) {
-        let level = self.level_at(cx.shared, at);
-        let hit = if modifiers.contains(Modifiers::CTRL) || modifiers.contains(Modifiers::SHIFT) {
-            level.first().map(String::as_str)
-        } else {
-            next_in_level(&level, cx.shared.selection.ids())
-        };
-        let hit = hit.map(str::to_owned);
-        click(&mut cx.shared.selection, hit.as_deref(), modifiers);
-        // The hierarchy shows the row of what was picked (studio-ux-v2 5.1).
-        if let Some(id) = hit.filter(|h| cx.shared.selection.contains(h)) {
-            cx.shared.reveal(&id);
-        }
-    }
-
-    /// A right click in the picture: what is under it is selected, as in the hierarchy, and the
-    /// menu opens. A press that turned or moved the camera (`before` it) was not a click.
-    fn open_context(&self, cx: &mut PanelCx<'_>, at: [f32; 2], before: &ViewportCamera) {
-        let now = cx.shared.view.camera();
-        let turned = now.axes().2.dot(before.axes().2) < STILL.0;
-        if turned || (now.eye() - before.eye()).length() > STILL.1 {
-            return;
-        }
-        let level = self.level_at(cx.shared, at);
-        let held = |id: &String| cx.shared.selection.contains(id);
-        match level.iter().find(|id| held(id)).or(level.first()) {
-            Some(hit) if !held(hit) => {
-                let hit = hit.clone();
-                cx.shared.selection.set(&hit);
-                cx.shared.reveal(&hit);
-            }
-            _ => {}
-        }
-        cx.open_menu = Some((vec![CONTEXT.to_owned()], at));
-    }
-
-    /// Selects what the box between the window points `a` and `b` covers ([`box_select`]).
-    fn select_box(&self, shared: &mut Shared, a: [f32; 2], b: [f32; 2], modifiers: Modifiers) {
-        if let (Some((a, size)), Some((b, _))) = (self.local(a), self.local(b)) {
-            box_select(shared, (a, b), size, modifiers);
-        }
-    }
-
-    /// The entity under the pointer becomes the hovered one (its row and outline show it).
-    fn hover_at(&self, shared: &mut Shared, at: [f32; 2]) {
-        let level = self.level_at(shared, at);
-        shared.view.set_hovered(level.first().map(String::as_str));
     }
 
     /// The pointer in the view's own pixels, with the view's size.
@@ -414,10 +340,18 @@ impl Viewport {
         let Some(press) = self.press.as_mut() else {
             let hover = self.handle_at(cx.shared, p.position);
             cx.shared.view.set_hover(hover);
-            self.hover_at(cx.shared, p.position);
+            self.hover_at(cx.shared, p.position, p.modifiers);
             return;
         };
+        // `Alt` and the left button pick on a click: the camera waits until the press is a drag,
+        // then it follows the whole of it.
+        let waits = press.button == Button::Left && press.travel < CLICK_SLOP;
         press.travel += d[0].abs() + d[1].abs();
+        let d = match waits {
+            true if press.travel < CLICK_SLOP => return,
+            true => [p.position[0] - press.from[0], p.position[1] - press.from[1]],
+            false => d,
+        };
         let height = self.rect.map_or(1.0, |r| f64::from(r.h));
         let (dx, dy) = (f64::from(d[0]), f64::from(d[1]));
         let view = &mut cx.shared.view;
@@ -434,6 +368,7 @@ impl Viewport {
     fn pointer(&mut self, cx: &mut PanelCx<'_>, p: &atlas_ui::input::PointerEvent) {
         match p.kind {
             PointerKind::Down => {
+                self.clicked = None;
                 // During a drag a right click puts the start back, and a left click confirms a
                 // keyboard transform; neither selects nor orbits.
                 if self.drag.is_some() {
@@ -485,7 +420,9 @@ impl Viewport {
                 }
                 if let Some(drag) = self.drag.take() {
                     // A click on the centre square (the entity itself) selects like any click.
-                    let click = drag.is_click() && drag.handle() == Handle::Center;
+                    let click = drag.is_click()
+                        && drag.handle() == Handle::Center
+                        && cx.shared.view.pivot_edit().is_none();
                     drag.finish(cx.shared);
                     // A release of `V` the view did not see does not hold it for the next drag.
                     self.vertex = false;
@@ -534,6 +471,14 @@ impl Viewport {
                 DragKey::Confirm => return self.end_drag(cx.shared, true),
                 DragKey::Cancel => return self.end_drag(cx.shared, false),
                 DragKey::Unused => {}
+            }
+        }
+        if key == Key::Escape {
+            // One thing at a time: the pivot edit, then a level of the groups; never more.
+            if cx.shared.view.pivot_edit().is_some() {
+                cx.shared.view.set_pivot_edit(None);
+            } else {
+                self.leave(cx.shared);
             }
         }
         let aspect = self.aspect();
@@ -613,7 +558,7 @@ impl Panel for Viewport {
                     Some("remove") => Modifiers::CTRL,
                     _ => Modifiers::NONE,
                 };
-                box_select(cx.shared, (a, b), size, modifiers);
+                picking::box_select(cx.shared, (a, b), size, modifiers);
             }
             return true;
         }
@@ -647,6 +592,9 @@ impl Panel for Viewport {
             if let Ok(result) = add_environment(cx.shared) {
                 crate::panels::add::show(cx.shared, &result);
             }
+            return true;
+        }
+        if self.drag.is_none() && pivot::on_command(cx.shared, id) {
             return true;
         }
         if id == FRAME {
@@ -772,6 +720,9 @@ impl Panel for Viewport {
                     cx.open_menu = Some((vec![bar::VIEW_MENU.to_owned()], [r.x, r.y + r.h]));
                 }
             }
+            EventKind::DoubleClick {
+                button: Button::Left,
+            } if !in_overlay(cx.tree, d.target) => self.enter(cx.shared),
             EventKind::Pointer(p) if !in_overlay(cx.tree, d.target) => self.pointer(cx, p),
             // Over the view's buttons, or off the picture, nothing of the scene is hovered.
             EventKind::Pointer(_) => unhover(cx.shared),

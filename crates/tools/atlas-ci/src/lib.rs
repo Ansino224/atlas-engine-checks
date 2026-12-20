@@ -20,7 +20,9 @@ pub mod content_loss;
 pub mod deny;
 pub mod exec;
 pub mod flakes;
+pub mod hand_mutants;
 pub mod last;
+pub mod link_map;
 pub mod mutants;
 pub mod mutants_diff;
 pub mod new_error_code;
@@ -65,7 +67,11 @@ mod flakes_tests;
 #[cfg(test)]
 mod fuzz_tests;
 #[cfg(test)]
+mod hand_mutants_tests;
+#[cfg(test)]
 mod last_tests;
+#[cfg(test)]
+mod link_map_tests;
 #[cfg(test)]
 mod mutants_diff_tests;
 #[cfg(test)]

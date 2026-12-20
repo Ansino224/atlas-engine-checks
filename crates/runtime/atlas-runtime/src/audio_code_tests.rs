@@ -262,6 +262,10 @@ impl ContentSource for Watched {
         self.files.folder()
     }
 
+    fn imports(&self) -> Option<crate::Imports> {
+        self.files.imports()
+    }
+
     fn run_at(&self) -> Option<(u64, u32)> {
         self.files.run_at()
     }

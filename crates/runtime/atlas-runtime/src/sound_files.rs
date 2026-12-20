@@ -66,6 +66,10 @@ pub(crate) struct SoundReload {
 /// is not there).
 pub(crate) type Given<'a> = (&'a str, Option<&'a [u8]>);
 
+/// Cooks a sound file of a project folder ([`cook_file`]); only [`Imports::of`](crate::Imports::of)
+/// names it, so a run of a pack links no sound importer.
+pub(crate) type CookSound = fn(&dyn ContentSource, &str, Option<Given<'_>>) -> Result<SoundFile>;
+
 /// The sounds read so far.
 pub(crate) struct SoundFiles {
     /// The project's files.
@@ -103,15 +107,24 @@ pub(crate) fn read_file(
     given: Option<Given<'_>>,
 ) -> Result<SoundFile> {
     check_sound_path(sound)?;
-    let failed = |e: std::io::Error| err!(SOUND_IO, path = sound, reason = e);
-    if source.folder().is_none() {
-        let entry = product_path(sound, EntryKind::CookedSound).unwrap_or_default();
-        return match source.read(&entry) {
-            Ok(bytes) => hold(sound, decode_sound_product(&entry, &bytes)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => read_as_it_is(source, sound),
-            Err(e) => Err(failed(e)),
-        };
+    if let Some(imports) = source.imports() {
+        return (imports.sound)(source, sound, given);
     }
+    let entry = product_path(sound, EntryKind::CookedSound).unwrap_or_default();
+    match source.read(&entry) {
+        Ok(bytes) => hold(sound, decode_sound_product(&entry, &bytes)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => read_as_it_is(source, sound),
+        Err(e) => Err(err!(SOUND_IO, path = sound, reason = e)),
+    }
+}
+
+/// [`read_file`] of a project folder: the file cooked with its settings, as an export does.
+pub(crate) fn cook_file(
+    source: &dyn ContentSource,
+    sound: &str,
+    given: Option<Given<'_>>,
+) -> Result<SoundFile> {
+    let failed = |e: std::io::Error| err!(SOUND_IO, path = sound, reason = e);
     let read = |path: &str| match given {
         Some((of, bytes)) if of == path => bytes
             .map(<[u8]>::to_vec)

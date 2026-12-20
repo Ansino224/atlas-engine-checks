@@ -224,6 +224,8 @@ pub struct Body {
     pub items: Vec<ViewItem>,
     /// The world up axis of the last selected entity.
     pub up: Vec3,
+    /// The pivot of a group, when that alone is placed: no entity moves, so each can be met.
+    pub point: Option<Vec3>,
 }
 
 impl Body {
@@ -258,7 +260,12 @@ impl Body {
             .map_or(Vec3::Y, |(parent, local)| {
                 parent.rotation * local.rotation * Vec3::Y
             });
-        Self { skip, items, up }
+        Self {
+            skip,
+            items,
+            up,
+            point: None,
+        }
     }
 
     /// The items of `view` that are not of the body.
@@ -290,6 +297,7 @@ impl Place {
         size: (f64, f64),
     ) -> Self {
         let source = match mode {
+            PlaceMode::Vertex if body.point.is_some() => body.point,
             PlaceMode::Vertex => {
                 nearest_vertex(view.camera(), body.items.iter(), &view.meshes, from, size)
             }
@@ -298,7 +306,9 @@ impl Place {
         Self {
             mode,
             align: view.snap().align,
-            corners: corners(&body.items, &view.meshes),
+            corners: body
+                .point
+                .map_or_else(|| corners(&body.items, &view.meshes), |p| vec![p]),
             source,
         }
     }
