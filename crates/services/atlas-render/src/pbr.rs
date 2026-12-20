@@ -102,10 +102,10 @@ impl Made {
     }
 
     /// Pipelines no renderer draws with yet.
-    pub(crate) fn ahead(gpu: &Gpu, target: (TextureFormat, u32), kind: Arc<Kind>) -> Self {
+    pub(crate) fn ahead(gpu: &Gpu, target: (TextureFormat, u32), kind: &Arc<Kind>) -> Self {
         Self {
-            ahead: Some(Arc::clone(&kind)),
-            ..Self::of(gpu, target, &kind)
+            ahead: Some(Arc::clone(kind)),
+            ..Self::of(gpu, target, kind)
         }
     }
 
