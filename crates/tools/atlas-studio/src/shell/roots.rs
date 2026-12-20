@@ -305,3 +305,46 @@ impl Studio {
             .child(tips)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use atlas_ui::input::{Button, Dispatch, FocusReason, KeyEvent};
+
+    use super::*;
+
+    /// A new kind of action is heavy until somebody finds it reaches nothing but a panel.
+    #[test]
+    fn only_the_pointer_and_a_drag_going_on_are_light() {
+        let target = status_key();
+        let event = |event| {
+            light(&Action::Event(Dispatch {
+                target,
+                path: vec![target],
+                event,
+            }))
+        };
+        let at = [1.0, 2.0];
+        assert!(event(EventKind::Enter { pointer_id: 0 }));
+        assert!(event(EventKind::DragMove {
+            origin: at,
+            position: at
+        }));
+        assert!(light(&Action::Scrolled {
+            node: target,
+            offset: at
+        }));
+        let button = Button::Left;
+        assert!(!event(EventKind::Click { button }));
+        assert!(!event(EventKind::DragStart { origin: at }));
+        assert!(!event(EventKind::Text("a".to_owned())));
+        let key = KeyEvent::press(atlas_ui::input::Key::Enter);
+        assert!(!event(EventKind::Key(key)));
+        assert!(!light(&Action::Command("studio.help".to_owned())));
+        assert!(!light(&Action::FocusChanged {
+            from: None,
+            to: Some(target),
+            visible: true,
+            reason: FocusReason::Keyboard,
+        }));
+    }
+}

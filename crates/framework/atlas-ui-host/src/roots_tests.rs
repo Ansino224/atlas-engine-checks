@@ -287,6 +287,31 @@ fn root_key_change_redeclares_that_root() {
 }
 
 #[test]
+fn a_root_that_read_the_clock_is_stale_but_asks_for_no_frame() {
+    let (host, app) = rest();
+    let mut root = Root::default();
+    // The first declaration shows a change, the second settles it.
+    for _ in 0..2 {
+        assert_eq!(root.declare(&app.data, host.tree(), 5, Seen::time_ms), 5);
+    }
+    assert!(root.stale(&app.data, host.tree()));
+    assert!(!root.unsettled(&app.data, host.tree()));
+}
+
+#[test]
+fn a_cell_that_is_gone_is_a_change() {
+    let (host, _) = rest();
+    let mut models = vec![Data::default(), Data::default()];
+    let mut root = Root::default();
+    for _ in 0..2 {
+        root.declare(&&models[..], host.tree(), 0, |_| models[1].title.len());
+    }
+    assert!(!root.stale(&&models[..], host.tree()));
+    models.pop();
+    assert!(root.stale(&&models[..], host.tree()));
+}
+
+#[test]
 fn a_replaced_cell_is_a_change() {
     let (mut host, mut app) = rest();
     app.data.title = Watched::new("Other".to_owned());

@@ -11,6 +11,7 @@ use atlas_ui::UiNode;
 
 use crate::chrome::{BODY, DOCK};
 use crate::commands;
+use crate::look::HEADER;
 use crate::panel::CONTENT;
 use crate::panels::{console, files, hierarchy, inspector};
 use crate::play::tests::{FakeLauncher, Shared as FakeState};
@@ -109,9 +110,10 @@ fn a_divider_drag_declares_the_panels_it_resizes() {
     let before = width(&r);
     for i in 2..6_u8 {
         let report = r.s.frame(&[to(x + 8.0 * f32::from(i), y)], FRAME);
-        for part in declared_parts(&r, &report) {
-            assert_ne!(part.0, "shell", "move {i}");
-        }
+        let parts = declared_parts(&r, &report);
+        assert!(parts.iter().all(|p| p.0 != "shell"), "move {i}: {parts:?}");
+        // The tabs that fit follow the width.
+        assert!(parts.contains(&(hierarchy::ID, HEADER)), "{parts:?}");
     }
     assert!(
         (width(&r) - before - 32.0).abs() < 1.0,
