@@ -5,7 +5,7 @@
 //! corners clear, and a frame draws an image whose empty parts are transparent, to lay over the
 //! 3D view.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use atlas_core::{AtlasError, Result};
@@ -216,13 +216,13 @@ fn layout_of(e: &Element) -> LayoutStyle {
 /// The declaration of one screen as last built, and the stamp of the state it was built from.
 pub(crate) struct Declared {
     stamp: u64,
-    decl: Decl,
+    pub(crate) decl: Decl,
 }
 
 /// The application of the host: declares the shown screens of the state, lays them out and
 /// collects the commands of clicks. Each screen's declaration is kept and rebuilt only when its
-/// stamp moved (one of its values changed), that is shown again or whose list window moved;
-/// only rebuilt screens are configured.
+/// stamp moved (one of its values changed) or that is shown again; only rebuilt screens are
+/// configured. A list whose window of rows moved is declared again on its own.
 pub(crate) struct GameApp {
     pub(crate) state: UiState,
     /// The state the tree holds; `None` forces a full declaration (a new theme or pictures).
@@ -238,7 +238,7 @@ pub(crate) struct GameApp {
     theme: Theme,
     images: UiImages,
     /// What each image node shows, with the screen it belongs to.
-    image_nodes: BTreeMap<UiNode, (usize, Shown)>,
+    pub(crate) image_nodes: BTreeMap<UiNode, (usize, Shown)>,
     clicks: Vec<String>,
     /// The focus moves of the next frame, in order.
     nav: Vec<UiNav>,
@@ -250,6 +250,10 @@ pub(crate) struct GameApp {
     pub(crate) rows: BTreeMap<WidgetKey, RowRef>,
     /// List rows declared again since the last frame report.
     pub(crate) rows_built: usize,
+    /// Lists declared on their own, to configure, and the rows that are new in a list since its
+    /// last declaration.
+    pub(crate) parts: Vec<WidgetKey>,
+    pub(crate) new_rows: BTreeSet<WidgetKey>,
     /// The row that holds focus, and the one under a drag.
     pub(crate) focus_row: Option<WidgetKey>,
     pub(crate) drag_row: Option<WidgetKey>,
@@ -396,7 +400,7 @@ impl GameApp {
             }
         }
         if e.kind == ElementKind::List {
-            self.configure_rows(ui, ctx.screen(), e, key, path);
+            self.configure_rows(ui, ctx.screen(), e, key, path, false);
         } else {
             let scroll = e.kind == ElementKind::Scroll;
             self.configure_list(ui, ctx, &e.children, key, path, scroll);
@@ -482,10 +486,15 @@ impl UiApp for GameApp {
             .declared
             .as_ref()
             .is_some_and(|d| d.shares(&self.state));
-        if same && !self.windows_moved(view) {
+        if same {
             return None;
         }
+        self.drop_moved(view);
         Some(self.build(view))
+    }
+
+    fn declare_parts(&mut self, view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
+        self.list_parts(view)
     }
 
     fn configure(&mut self, ui: &mut Ui<'_>) {
@@ -497,6 +506,7 @@ impl UiApp for GameApp {
             }
         }
         focus::sync_modals(&mut self.modals, &self.state, ui);
+        self.configure_parts(ui);
         if self.rebuilt.is_empty() {
             return;
         }
@@ -515,6 +525,7 @@ impl UiApp for GameApp {
             let _ = ui.tree.set_layout_style(node, style);
             self.configure_list(ui, Ctx::Screen(i), &s.document.elements, key, "", false);
         }
+        self.new_rows.clear();
     }
 
     fn on_action(&mut self, ui: &mut Ui<'_>, action: &Action) {
@@ -603,6 +614,8 @@ impl GameUiView {
                 lists: BTreeMap::new(),
                 rows: BTreeMap::new(),
                 rows_built: 0,
+                parts: Vec::new(),
+                new_rows: BTreeSet::new(),
                 focus_row: None,
                 drag_row: None,
                 drag: None,

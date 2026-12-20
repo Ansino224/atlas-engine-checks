@@ -1,7 +1,9 @@
 //! The pixel target, the painter trait and the resource hooks a painter calls.
 
 use crate::layout::PhysRect;
+use crate::paint::geom::intersect;
 use crate::paint::list::{DrawList, GlyphRunId, ImageHandle};
+use crate::paint::shift::moved;
 
 /// An RGBA8 premultiplied pixel buffer with the scale factor it was laid out for.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,6 +63,30 @@ impl Surface {
     /// Sets every pixel to transparent.
     pub fn clear(&mut self) {
         self.data.fill(0);
+    }
+
+    /// Moves drawn pixels: each pixel of `to` takes the one that is `by` away from it (right
+    /// and down), as they were before the call. Pixels whose source or place is outside the
+    /// surface keep theirs.
+    pub fn shift(&mut self, to: PhysRect, by: [i32; 2]) {
+        let all = self.bounds();
+        let Some(to) = intersect(to, all).and_then(|t| intersect(t, moved(all, by))) else {
+            return;
+        };
+        // `to` and its source are inside the surface, so no offset is negative.
+        let stride = self.stride;
+        let at = |x: i32, y: i32| y as usize * stride + x as usize * 4;
+        let bytes = to.w as usize * 4;
+        let mut row = |y: i32| {
+            let from = at(to.x - by[0], y - by[1]);
+            self.data.copy_within(from..from + bytes, at(to.x, y));
+        };
+        // Away from the side it moves to, so no row is read after it was written.
+        if by[1] > 0 {
+            (to.y..to.y + to.h).rev().for_each(&mut row);
+        } else {
+            (to.y..to.y + to.h).for_each(&mut row);
+        }
     }
 }
 
