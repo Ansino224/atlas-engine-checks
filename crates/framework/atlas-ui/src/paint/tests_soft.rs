@@ -460,3 +460,36 @@ fn batched_execution_paints_the_same_pixels() {
     assert_eq!(s, plain);
     assert!(stats.batches > 0);
 }
+
+#[test]
+fn a_round_border_and_a_run_stay_inside_a_rounded_clip() {
+    let all = r(0, 0, 40, 40);
+    let clip = DrawCmd::PushClip {
+        rect: all,
+        radii: [20; 4],
+    };
+    let border = DrawCmd::Border {
+        rect: all,
+        widths: [2; 4],
+        radii: [2; 4],
+        color: RED,
+    };
+    let run = DrawCmd::GlyphRun {
+        origin: [0, 0],
+        color: WHITE,
+        run: run_id("##"),
+        clip: all,
+    };
+    for cmd in [border, run] {
+        let s = paint(&list(&[clip, cmd, DrawCmd::PopClip]), 40, 40);
+        let open = paint(&list(&[cmd]), 40, 40);
+        assert_eq!(open.pixel(3, 1)[3], 255, "drawn there without the clip");
+        assert_eq!(s.pixel(3, 1), [0; 4], "outside the arc of the clip");
+    }
+    let s = paint(&list(&[clip, border, DrawCmd::PopClip]), 40, 40);
+    assert_eq!(
+        s.pixel(20, 0),
+        [255, 0, 0, 255],
+        "where the arc touches the edge"
+    );
+}

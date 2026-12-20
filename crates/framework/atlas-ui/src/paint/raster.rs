@@ -145,23 +145,31 @@ impl RRect {
         if qx <= 0 || qy <= 0 {
             return coverage_of(qx.max(qy) - r);
         }
-        // Half a pixel past the arc nothing is covered, half a pixel inside it everything: only
+        // A pixel of the rectangle past the centre of a corner means that corner has a radius, so
+        // `full` is positive. Half a pixel past the arc nothing is covered, half a pixel inside it everything: only
         // the pixels between pay for the square root.
         let d2 = qx * qx + qy * qy;
         let (out, full) = (r + Q / 2, r - Q / 2 + 1);
         if d2 >= out * out {
             return 0;
         }
-        if full > 0 && d2 < full * full {
+        if d2 < full * full {
             return 255;
         }
         coverage_of(isqrt(d2) - r)
     }
 
+    /// The columns and the rows that cross no corner: in them every pixel of the rectangle is
+    /// fully covered. One of the two is empty (its size not positive) when the corners meet.
+    #[must_use]
+    pub(crate) fn straight(&self) -> PhysRect {
+        geom::grow(self.rect, -self.max_r)
+    }
+
     /// The rectangle where coverage is always 255 (the interior away from the corners).
     #[must_use]
     pub(crate) fn solid_core(&self) -> Option<PhysRect> {
-        let core = geom::grow(self.rect, -self.max_r);
+        let core = self.straight();
         (!geom::is_empty(core)).then_some(core)
     }
 }

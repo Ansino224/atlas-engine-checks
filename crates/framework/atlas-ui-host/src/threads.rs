@@ -13,7 +13,7 @@ pub(crate) struct PaintThreads {
 }
 
 /// The most threads a paint uses by default.
-const MOST_THREADS: usize = 4; // fixed: past four the copies of the rows wait for the memory
+const MOST_THREADS: usize = 4; // fixed: from two to four threads a whole HUD gains a tenth (TG-7); the rest is the game's
 
 impl PaintThreads {
     /// Half the threads of the machine, the rest is the game's, and at most [`MOST_THREADS`].

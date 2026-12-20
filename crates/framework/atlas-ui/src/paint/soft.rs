@@ -19,7 +19,9 @@ use crate::paint::raster::{
     div255, gradient_at, line_coverage, over, premul, scale4, shadow_alpha, RRect,
 };
 use crate::paint::sample::{bilinear, fit_dest, nearest, tint_px};
-use crate::paint::span::{border_strips, fill_rounded, fill_rows, round_border_parts, Target};
+use crate::paint::span::{
+    blit_rows, border_strips, fill_rounded, fill_rows, round_border_parts, Target,
+};
 use crate::paint::surface::{GlyphSource, ImageSource, PaintStats, Surface, UiPainter};
 
 /// The deterministic software painter.
@@ -685,11 +687,9 @@ impl Run<'_> {
             scale4(src, div255(oc * (255 - ic)))
         };
         // Between the corners the ring is four strips of full coverage.
-        let parts = inner.filter(|_| self.fast()).and_then(|inner| {
-            let (outer, inner) = (outer.solid_core()?, inner.solid_core()?);
-            round_border_parts(rect, inner_rect, intersect(outer, inner)?)
-        });
-        if let Some((strips, corners)) = parts {
+        if let Some(inner) = inner.filter(|_| self.fast()) {
+            let (strips, corners) =
+                round_border_parts(rect, inner_rect, outer.straight(), inner.straight());
             for strip in strips {
                 self.fill_fast(strip, &RRect::new(strip, [0; 4]), [0; 4], src);
             }
@@ -717,6 +717,21 @@ impl Run<'_> {
         };
         let src = premul(color);
         let width = bm.width as usize;
+        if self.fast() {
+            let Some(area) = self.area().and_then(|a| intersect(area, a)) else {
+                return;
+            };
+            let (buf, stride, ox, oy) = self.target();
+            let mut t = Target {
+                buf,
+                stride,
+                origin: [ox, oy],
+            };
+            let first = (area.y - rect.y) as usize * width + (area.x - rect.x) as usize;
+            let alpha = bm.alpha.get(first..).unwrap_or_default();
+            self.written += blit_rows(&mut t, area, alpha, width, src);
+            return;
+        }
         self.fill_region(area, None, |x, y| {
             let i = (y - rect.y) as usize * width + (x - rect.x) as usize;
             bm.alpha

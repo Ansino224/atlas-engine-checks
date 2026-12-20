@@ -144,31 +144,64 @@ pub(super) fn border_strips(rect: PhysRect, widths: [u16; 4]) -> [PhysRect; 4] {
     ]
 }
 
+/// Blends `src` through a coverage bitmap whose rows are `width` apart and whose first byte is
+/// the pixel at the corner of `area`. Returns the pixel writes.
+pub(super) fn blit_rows(
+    t: &mut Target<'_>,
+    area: PhysRect,
+    alpha: &[u8],
+    width: usize,
+    src: [u8; 4],
+) -> u64 {
+    let mut count = 0;
+    for (y, covered) in (area.y..area.y + area.h).zip(alpha.chunks(width.max(1))) {
+        let at = t.row(y, area.x, area.x + area.w);
+        for (px, a) in t.buf[at].chunks_exact_mut(4).zip(covered) {
+            // Most of a run is empty.
+            if *a != 0 {
+                let s = scale4(src, u32::from(*a));
+                if s[3] != 0 {
+                    over(px, s);
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
 /// A border with rounded corners as four strips of full coverage and the four corners left to
-/// the per-pixel path. `inner` is the hole; in the rows and in the columns of `core` both edges
-/// of the ring are straight. `None` when the corners leave no straight part.
+/// the per-pixel path. `inner` is the hole; `outer_straight` and `inner_straight` are where the
+/// two edges of the ring cross no corner. Corners that meet (a bar as round as it is high) leave
+/// strips on two sides only, or none, and the corners then hold the rest.
 pub(super) fn round_border_parts(
     rect: PhysRect,
     inner: PhysRect,
-    core: PhysRect,
-) -> Option<([PhysRect; 4], [PhysRect; 4])> {
+    outer_straight: PhysRect,
+    inner_straight: PhysRect,
+) -> ([PhysRect; 4], [PhysRect; 4]) {
     let part = |[x0, x1]: [i32; 2], [y0, y1]: [i32; 2]| PhysRect {
         x: x0,
         y: y0,
         w: x1 - x0,
         h: y1 - y0,
     };
-    let ends = |r: PhysRect| {
-        let (x1, y1) = (
-            i32::try_from(right(r)).ok()?,
-            i32::try_from(bottom(r)).ok()?,
-        );
-        Some(([r.x, x1], [r.y, y1]))
+    let ends = |r: PhysRect| ([r.x, r.x + r.w], [r.y, r.y + r.h]);
+    // What both have, or nothing at the near edge.
+    let both = |a: [i32; 2], b: [i32; 2], edge: i32| {
+        let (from, to) = (a[0].max(b[0]), a[1].min(b[1]));
+        if from < to {
+            [from, to]
+        } else {
+            [edge; 2]
+        }
     };
-    let ((ox, oy), (ix, iy), (cx, cy)) = (ends(rect)?, ends(inner)?, ends(core)?);
+    let ((ox, oy), (ix, iy)) = (ends(rect), ends(inner));
+    let (a, b) = (ends(outer_straight), ends(inner_straight));
+    let (cx, cy) = (both(a.0, b.0, ox[0]), both(a.1, b.1, oy[0]));
     let (left, right) = ([ox[0], cx[0]], [cx[1], ox[1]]);
     let (top, bottom) = ([oy[0], cy[0]], [cy[1], oy[1]]);
-    Some((
+    (
         [
             part(cx, [oy[0], iy[0]]),
             part(cx, [iy[1], oy[1]]),
@@ -181,7 +214,7 @@ pub(super) fn round_border_parts(
             part(left, bottom),
             part(right, bottom),
         ],
-    ))
+    )
 }
 
 #[cfg(test)]

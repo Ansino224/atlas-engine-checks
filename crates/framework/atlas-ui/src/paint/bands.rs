@@ -268,3 +268,45 @@ fn shown<T: Ord>(
     all.dedup();
     all
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::testfont::{run_id, TestFont};
+
+    const fn r(x: i32, y: i32, w: i32, h: i32) -> PhysRect {
+        PhysRect { x, y, w, h }
+    }
+
+    #[test]
+    fn the_cuts_share_the_damaged_pixels_and_leave_no_band_without_any() {
+        assert_eq!(row_cuts(&[r(0, 0, 10, 100)], 100, 4), [25, 50, 75]);
+        // The rows with no damage are not shared out.
+        assert_eq!(row_cuts(&[r(0, 60, 10, 40)], 100, 2), [80]);
+        assert_eq!(row_cuts(&[r(0, 0, 10, 10), r(5, 90, 10, 10)], 100, 2), [10]);
+        // One full row and one pixel: a single cut, not one in each empty row after it.
+        assert_eq!(row_cuts(&[r(0, 5, 100, 1), r(0, 50, 1, 1)], 100, 8), [6]);
+        assert_eq!(row_cuts(&[r(0, 5, 100, 1)], 100, 8), [0; 0]);
+        assert_eq!(row_cuts(&[r(0, 0, 10, 100)], 100, 1), [0; 0]);
+        assert_eq!(row_cuts(&[], 0, 4), [0; 0]);
+    }
+
+    #[test]
+    fn the_table_holds_one_paint_and_not_the_last_ones() {
+        let mut list = DrawList::new();
+        list.push(DrawCmd::GlyphRun {
+            origin: [0, 0],
+            color: atlas_ui_style::Rgba::rgb(1, 2, 3),
+            run: run_id("Hi"),
+            clip: r(0, 0, 20, 8),
+        });
+        let mut table = GlyphTable::default();
+        let mut font = TestFont::default();
+        for _ in 0..3 {
+            table.resolve(&list, &[r(0, 0, 20, 8)], 1.0, Some(&mut font));
+            assert_eq!((table.len(), table.alpha.len()), (1, 12 * 7));
+        }
+        table.resolve(&list, &[r(0, 20, 20, 8)], 1.0, Some(&mut font));
+        assert_eq!((table.len(), table.alpha.len()), (0, 0));
+    }
+}
