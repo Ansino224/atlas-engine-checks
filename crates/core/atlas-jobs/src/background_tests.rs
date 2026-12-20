@@ -208,7 +208,7 @@ fn what_follows_a_task_finds_its_result_there() {
         let task = move || assert!(!fails, "a task that fails");
         let by = move || told.send(thread::current().id()).unwrap();
         let ticket = lane.submit_then(Priority::Normal, task, by);
-        assert_ne!(tells.recv().unwrap(), thread::current().id());
+        assert_ne!(tells.recv_timeout(HANG).unwrap(), thread::current().id());
         assert!(ticket.is_done(), "told before the result was there");
         assert_eq!(ticket.wait().is_err(), fails);
     }

@@ -5,6 +5,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
+use std::time::Duration;
 
 use atlas_math::Mat4;
 use atlas_reflect::{Reflect as _, Value};
@@ -19,6 +20,8 @@ use crate::work::Step;
 
 const THING: &str = "models/thing.gltf";
 const PAINT: &str = "models/paint.png";
+/// How long a test waits for a thread before it calls it hung: a guard, never a speed claim.
+const HANG: Duration = Duration::from_mins(5);
 
 struct Bench {
     dir: Dir,
@@ -72,6 +75,18 @@ impl Bench {
         }
     }
 
+    /// Waits for the next load to end.
+    #[track_caller]
+    fn ended(&self) {
+        self.done.recv_timeout(HANG).expect("no load ended");
+    }
+
+    /// Waits for the next read.
+    #[track_caller]
+    fn read(&self) -> (String, ThreadId) {
+        self.reads.recv_timeout(HANG).expect("nothing was read")
+    }
+
     fn request(&mut self, path: &str, kind: Kind) -> bool {
         self.loads
             .request(&mut self.loader, &mut self.library, path, kind)
@@ -103,14 +118,14 @@ impl Bench {
 fn a_load_that_ended_can_be_joined_when_the_host_is_told() {
     let mut b = Bench::new("loads-told", false);
     assert!(!b.request(THING, Kind::Model));
-    b.done.recv().unwrap();
+    b.ended();
     let arrived = b.join();
     assert_eq!(arrived.len(), 1, "never a wake with nothing to take");
     assert_eq!(
         (arrived[0].path.as_str(), &arrived[0].cause),
         (THING, &None)
     );
-    assert_ne!(b.reads.recv().unwrap().1, std::thread::current().id());
+    assert_ne!(b.read().1, std::thread::current().id());
     assert!(!b.loads.busy());
     assert!(b.join().is_empty());
 }
@@ -120,12 +135,12 @@ fn a_file_changed_under_its_load_is_read_again() {
     for changed in [THING, PAINT] {
         let mut b = Bench::new("loads-under", false);
         b.request(THING, Kind::Model);
-        b.done.recv().unwrap();
+        b.ended();
         b.dir.write(THING, &[&gltf()[..], b"  "].concat());
         b.changed(changed, true);
         assert!(b.join().is_empty(), "what was read before is dropped");
         assert!(b.loads.is_waiting(THING) && b.library.model_names().count() == 0);
-        b.done.recv().unwrap();
+        b.ended();
         assert_eq!(b.join().len(), 1);
         assert_eq!(b.name(THING), Some(b.in_place()));
         assert_eq!(b.reads.try_iter().count(), 2);
@@ -133,7 +148,7 @@ fn a_file_changed_under_its_load_is_read_again() {
     // Another file: the read stands.
     let mut b = Bench::new("loads-beside", false);
     b.request(THING, Kind::Model);
-    b.done.recv().unwrap();
+    b.ended();
     b.changed("models/other.png", true);
     assert_eq!(b.join().len(), 1);
     assert_eq!(b.reads.try_iter().count(), 1);
@@ -143,7 +158,7 @@ fn a_file_changed_under_its_load_is_read_again() {
 fn a_changed_file_keeps_its_last_version_until_the_next_is_there() {
     let mut b = Bench::new("loads-again", false);
     b.request(THING, Kind::Model);
-    b.done.recv().unwrap();
+    b.ended();
     b.join();
     let first = b.name(THING).unwrap();
     b.dir.write(PAINT, &png([0, 255, 0, 255]));
@@ -153,7 +168,7 @@ fn a_changed_file_keeps_its_last_version_until_the_next_is_there() {
         b.request(THING, Kind::Model),
         "settled: the last one is drawn"
     );
-    b.done.recv().unwrap();
+    b.ended();
     let arrived = b.join();
     assert_eq!(arrived[0].cause.as_deref(), Some(PAINT));
     assert!(arrived[0].error.is_none());
@@ -167,7 +182,7 @@ fn a_changed_file_keeps_its_last_version_until_the_next_is_there() {
     // One that cannot be read keeps the last one and says why.
     b.dir.write(THING, b"{ not a model");
     b.changed(THING, true);
-    b.done.recv().unwrap();
+    b.ended();
     let arrived = b.join();
     assert!(arrived[0].error.is_some() && arrived[0].cause.is_some());
     assert_eq!(b.name(THING), Some(second));
@@ -178,14 +193,14 @@ fn a_model_that_failed_loads_again_when_its_folder_changes() {
     let mut b = Bench::new("loads-mend", false);
     std::fs::remove_file(b.dir.path().join(PAINT)).unwrap();
     b.request(THING, Kind::Model);
-    b.done.recv().unwrap();
+    b.ended();
     b.join();
     assert!(matches!(b.loads.status(THING), Status::Failed(Some(_))));
     b.changed("other/paint.png", true);
     assert!(!b.loads.busy());
     b.dir.write(PAINT, &png([0, 0, 255, 255]));
     b.changed(PAINT, true);
-    b.done.recv().unwrap();
+    b.ended();
     b.join();
     assert!(matches!(b.loads.status(THING), Status::Ready(_)));
 }
@@ -194,7 +209,7 @@ fn a_model_that_failed_loads_again_when_its_folder_changes() {
 fn a_changed_file_nothing_uses_is_forgotten_not_read() {
     let mut b = Bench::new("loads-unused", false);
     b.request(THING, Kind::Model);
-    b.done.recv().unwrap();
+    b.ended();
     b.join();
     b.changed(THING, false);
     assert!(!b.loads.busy() && b.name(THING).is_none());
@@ -209,7 +224,7 @@ fn a_scene_left_does_not_do_what_had_not_started() {
     b.request(THING, Kind::Model);
     b.request("models/two.gltf", Kind::Model);
     b.request(PAINT, Kind::Picture);
-    assert_eq!(b.reads.recv().unwrap().0, THING);
+    assert_eq!(b.read().0, THING);
     b.loads.cancel(&mut b.loader);
     assert!(!b.loads.busy() && b.loads.is_empty());
     b.go.send(()).unwrap();
@@ -269,18 +284,43 @@ fn what_nothing_draws_goes_oldest_first_past_the_bytes_that_stay() {
     );
 }
 
+/// A `Mesh` of the model with the picture over it.
+fn painted() -> Value {
+    let mesh = atlas_scene::Mesh {
+        path: THING.to_owned(),
+        texture: PAINT.to_owned(),
+        ..atlas_scene::Mesh::default()
+    };
+    mesh.to_value()
+}
+
+#[test]
+fn an_entity_waits_for_the_last_of_its_files() {
+    let mut b = Bench::new("loads-last", false);
+    b.request(THING, Kind::Model);
+    b.loads.finish(&mut b.loader, &mut b.library);
+    let mesh = painted();
+    let mut given = Given::default();
+    for there in [false, true] {
+        let mut models = FrameModels::new(
+            &mut b.loads,
+            &mut b.loader,
+            &mut b.library,
+            &mut given,
+            Budget::unlimited(),
+        );
+        assert_eq!(models.ready(&mesh), there, "never drawn without its picture");
+        b.loads.finish(&mut b.loader, &mut b.library);
+    }
+}
+
 #[test]
 fn uploads_are_given_within_the_budget_and_the_meshes_last() {
     let mut b = Bench::new("loads-budget", false);
     b.request(THING, Kind::Model);
     b.request(PAINT, Kind::Picture);
     b.loads.finish(&mut b.loader, &mut b.library);
-    let mesh = atlas_scene::Mesh {
-        path: THING.to_owned(),
-        texture: PAINT.to_owned(),
-        ..atlas_scene::Mesh::default()
-    };
-    let mesh: Value = mesh.to_value();
+    let mesh = painted();
     let mut given = Given::default();
     let mut frames = Vec::new();
     for _ in 0..9 {
