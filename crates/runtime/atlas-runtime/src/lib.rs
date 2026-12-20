@@ -318,6 +318,17 @@ mod physics_push_tests;
 mod physics_save_tests;
 #[cfg(all(test, feature = "physics"))]
 mod physics_scale_tests;
+#[cfg(all(
+    test,
+    feature = "saves",
+    feature = "physics",
+    feature = "nav",
+    feature = "scripts",
+    feature = "audio",
+    feature = "anim",
+    feature = "game-ui"
+))]
+mod physics_surface_tests;
 #[cfg(all(test, feature = "physics"))]
 mod physics_sync_tests;
 #[cfg(all(test, feature = "physics"))]

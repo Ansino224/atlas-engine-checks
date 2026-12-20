@@ -32,6 +32,10 @@
 //!    runs inside a step and a light box moves in the tick it is met while a heavy one is held
 //!    by its friction.
 //!
+//! One-way colliders (PH-14) hold it from their side only, and a surface that moves carries it
+//! along at the end of the step. With [`CharacterMove::drop`] it goes down through the one-way
+//! collider it stands on, and through those it meets while that is asked for.
+//!
 //! The capsule always keeps `skin` metres from what it touches, so a sweep never starts inside
 //! geometry. All maths is plain arithmetic and square roots on the step's inputs, so the same
 //! world and inputs give the same result on every run and thread count.
@@ -40,7 +44,7 @@ use atlas_core::{err, Result};
 use atlas_math::{det, Quat, Real, Vec3};
 
 use crate::errors::INVALID_VALUE;
-use crate::{BodyId, BodyKind, PhysicsBackend, QueryFilter, Shape, ShapeHit};
+use crate::{BodyId, BodyKind, OneWayQuery, PhysicsBackend, QueryFilter, Shape, ShapeHit};
 
 /// Collide-and-slide iterations of one sweep.
 const MAX_SLIDES: usize = 4; // fixed: Jolt and Godot use 4 to 5; a corner needs two
@@ -72,6 +76,8 @@ const MAX_DEPENETRATIONS: usize = 4; // fixed: a corner of two walls and a floor
 const PADDING: Real = 0.25; // fixed: below cos(45 deg) of a slope rest, above rounding
 /// Halvings that find how far along the way out a body ends.
 const BISECTIONS: usize = 12; // fixed: 1/4096 of a step's reach, about 20 um at 5 m/s and 60 Hz
+/// How deep (m) the capsule may be in a one-way collider and still stand on it.
+const ONE_WAY_DEPTH: Real = 2e-3; // fixed: above rounding in both precisions, below what is seen
 
 /// What a character is and how it moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -252,6 +258,9 @@ pub struct CharacterMove {
     pub velocity: Vec3,
     /// Jump with this speed along `up` when on the ground (0: no jump).
     pub jump_speed: Real,
+    /// Go down through the one-way collider it stands on (in place of a jump) and through
+    /// those it meets while this is set; nothing happens on solid ground.
+    pub drop: bool,
 }
 
 /// A character controller of fixed settings. It holds no state: one controller can move many
@@ -318,8 +327,8 @@ impl CharacterController {
 
     /// Moves `state` by one step of `dt` seconds through `world` (queried as its last step left
     /// it; `filter` leaves out the character's own body, and a body it does not let through is
-    /// neither met nor pushed) and gives the pushes of the walk, for the caller to apply
-    /// between steps ([`CharacterPush::apply`]).
+    /// neither met nor pushed; its `one_way` is set here) and gives the pushes of the walk, for
+    /// the caller to apply between steps ([`CharacterPush::apply`]).
     ///
     /// # Errors
     /// `ATL-PHYS-0002` for a negative or non-finite `dt`, a non-finite move or position, or a
@@ -340,9 +349,30 @@ impl CharacterController {
         let up = self.up;
         let skin = self.settings.skin;
         let grounded = state.ground.is_some();
+        let sided = QueryFilter {
+            one_way: OneWayQuery::Sided {
+                margin: ONE_WAY_DEPTH,
+            },
+            ..filter
+        };
         let (mut position, inside) =
-            self.depenetrate(world, carried(world, state), grounded, dt, filter)?;
-        let jump = grounded && wanted.jump_speed > 0.0 && !inside;
+            self.depenetrate(world, carried(world, state), grounded, dt, sided)?;
+        let ignored = QueryFilter {
+            one_way: OneWayQuery::Ignored,
+            ..filter
+        };
+        let through = wanted.drop
+            && !inside
+            && (!grounded || self.probe(world, position, 2.0 * skin, ignored)?.is_none());
+        let filter = if through { ignored } else { sided };
+        if through && grounded {
+            // At once deeper than what still stands on it, on a slope too.
+            let down = -up * (skin + 4.0 * ONE_WAY_DEPTH);
+            position = self
+                .slide(world, position, down, Mode::Free, filter, None)?
+                .0;
+        }
+        let jump = grounded && wanted.jump_speed > 0.0 && !inside && !through;
         let mut speed = if jump {
             wanted.jump_speed
         } else if grounded {
@@ -350,7 +380,7 @@ impl CharacterController {
         } else {
             state.vertical_speed - self.pull(state.vertical_speed) * dt
         };
-        let walking = grounded && !jump;
+        let walking = grounded && !jump && !through;
         let across = wanted.velocity - up * wanted.velocity.dot(up);
         let (walked, met) = self.walk(world, position, across * dt, walking, filter)?;
         position = walked;
@@ -384,6 +414,11 @@ impl CharacterController {
             Some(hit) => {
                 position -= up * (hit.distance - skin);
                 speed = 0.0;
+                let belt = hit.surface_velocity;
+                let along = (belt - hit.normal * belt.dot(hit.normal)) * dt;
+                position = self
+                    .slide(world, position, along, Mode::Walk, filter, None)?
+                    .0;
                 Some(on(hit.body, hit.normal, world.body(hit.body)?))
             }
             None => None,
@@ -407,6 +442,13 @@ impl CharacterController {
         filter: QueryFilter,
     ) -> Result<(Vec3, bool)> {
         let up = self.up;
+        // The padding is as much deeper in a one-way collider as the capsule.
+        let padded = QueryFilter {
+            one_way: OneWayQuery::Sided {
+                margin: ONE_WAY_DEPTH + self.settings.skin * PADDING,
+            },
+            ..filter
+        };
         let mut position = start;
         let mut reach = self.settings.depenetration_speed * dt;
         let mut inside = false;
@@ -414,7 +456,7 @@ impl CharacterController {
             if reach <= EPSILON {
                 break;
             }
-            let found = world.overlap(&self.padded, position, self.rotation, filter)?;
+            let found = world.overlap(&self.padded, position, self.rotation, padded)?;
             inside = !found.is_empty();
             if !inside {
                 break;
@@ -429,7 +471,7 @@ impl CharacterController {
                     self.rotation,
                     direction,
                     self.settings.skin,
-                    filter,
+                    padded,
                 )?;
                 hit = cast.filter(|h| h.distance <= EPSILON && found.contains(&h.body));
                 if hit.is_some() {
@@ -449,7 +491,7 @@ impl CharacterController {
             let way = way.normalize();
             let clear = |t: Real| -> Result<bool> {
                 let found =
-                    world.overlap(&self.padded, position + way * t, self.rotation, filter)?;
+                    world.overlap(&self.padded, position + way * t, self.rotation, padded)?;
                 Ok(!found.contains(&hit.body))
             };
             let travel = if clear(reach)? {
@@ -725,6 +767,7 @@ impl CharacterController {
             distance: b.distance - radius,
             point: b.point,
             normal: b.normal,
+            surface_velocity: b.surface_velocity,
         }))
     }
 }

@@ -4,9 +4,7 @@
 
 #[cfg(any(test, feature = "window"))]
 use {
-    crate::shared::Diagnostic,
-    crate::shell::Studio,
-    crate::viewport::render::Problems,
+    crate::shared::Diagnostic, crate::shell::Studio, crate::viewport::render::Problems,
     atlas_rhi::GpuErrors,
 };
 
