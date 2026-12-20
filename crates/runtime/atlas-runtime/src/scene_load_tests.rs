@@ -309,7 +309,11 @@ fn a_run_lets_go_of_models_nothing_draws() {
     }
     let entity = make(&mut run, "assets/body1.gltf");
     run.step().unwrap();
-    assert_eq!(models(&shapes(&run, entity)), 2, "in the pass after its tick");
+    assert_eq!(
+        models(&shapes(&run, entity)),
+        2,
+        "in the pass after its tick"
+    );
 }
 
 #[test]
