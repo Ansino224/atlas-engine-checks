@@ -1,0 +1,2531 @@
+diff --git a/crates/framework/atlas-ui-host/src/roots.rs b/crates/framework/atlas-ui-host/src/roots.rs
+index a2a3ffc64..00b04a628 100644
+--- a/crates/framework/atlas-ui-host/src/roots.rs
++++ b/crates/framework/atlas-ui-host/src/roots.rs
+@@ -343,12 +343,6 @@ impl Root {
+         self.fresh = false;
+     }
+ 
+-    /// Says that its owner keeps nothing from one declaration to the next that the layout could
+-    /// change: the declaration just made shows its change whole, and is not made once more.
+-    pub fn settle(&mut self) {
+-        self.again = false;
+-    }
+-
+     /// How many times it was declared.
+     #[must_use]
+     pub fn declared(&self) -> u64 {
+diff --git a/crates/framework/atlas-ui-host/src/roots_tests.rs b/crates/framework/atlas-ui-host/src/roots_tests.rs
+index 496bbfdfe..2b6afa0ac 100644
+--- a/crates/framework/atlas-ui-host/src/roots_tests.rs
++++ b/crates/framework/atlas-ui-host/src/roots_tests.rs
+@@ -299,20 +299,6 @@ fn a_root_that_read_the_clock_is_stale_but_asks_for_no_frame() {
+     assert!(!root.unsettled(&app.data, host.tree()));
+ }
+ 
+-#[test]
+-fn a_settled_root_is_declared_once_for_a_change() {
+-    let (host, mut app) = rest();
+-    let mut root = Root::default();
+-    for title in ["One", "Two"] {
+-        app.data.title.assign(title.to_owned());
+-        assert!(root.stale(&app.data, host.tree()));
+-        root.declare(&app.data, host.tree(), 0, |_| app.data.title.len());
+-        assert!(root.stale(&app.data, host.tree()), "once more by itself");
+-        root.settle();
+-        assert!(!root.stale(&app.data, host.tree()));
+-    }
+-}
+-
+ #[test]
+ fn a_cell_that_is_gone_is_a_change() {
+     let (host, _) = rest();
+diff --git a/crates/runtime/atlas-ui-runtime/src/cells.rs b/crates/runtime/atlas-ui-runtime/src/cells.rs
+deleted file mode 100644
+index 63c806734..000000000
+--- a/crates/runtime/atlas-ui-runtime/src/cells.rs
++++ /dev/null
+@@ -1,108 +0,0 @@
+-//! What the declarations of the game interface read, in cells ([`Watched`]): the documents, which
+-//! screens are shown, the values of each screen and the theme. A declaration is given this and
+-//! nothing else of the state, so a screen cannot show something its root did not see it read.
+-
+-use std::sync::Arc;
+-
+-use atlas_ui_host::{Input, Model, Watched};
+-use atlas_ui_style::Theme;
+-
+-use crate::document::UiDocument;
+-use crate::list::ListRows;
+-use crate::model::{BoundValue, Loaded, ScreenLive, UiState};
+-
+-/// The values of a screen, told by identity: a change stores others ([`UiState`] shares them).
+-#[derive(Clone, Debug)]
+-struct Values(Arc<ScreenLive>);
+-
+-impl PartialEq for Values {
+-    fn eq(&self, other: &Self) -> bool {
+-        Arc::ptr_eq(&self.0, &other.0)
+-    }
+-}
+-
+-/// The cells of one state.
+-#[derive(Debug)]
+-pub(crate) struct Cells {
+-    loaded: Watched<Loaded>,
+-    shown: Watched<Vec<bool>>,
+-    pub(crate) theme: Watched<Theme>,
+-    /// By screen.
+-    values: Vec<Watched<Values>>,
+-}
+-
+-impl Model for Cells {
+-    fn inputs(&self, each: &mut dyn FnMut(&dyn Input)) {
+-        let Self {
+-            loaded,
+-            shown,
+-            theme,
+-            values,
+-        } = self;
+-        each(loaded);
+-        each(shown);
+-        each(theme);
+-        for screen in values {
+-            each(screen);
+-        }
+-    }
+-}
+-
+-impl Cells {
+-    pub(crate) fn new(theme: Theme) -> Self {
+-        Self {
+-            loaded: Watched::default(),
+-            shown: Watched::default(),
+-            theme: Watched::new(theme),
+-            values: Vec::new(),
+-        }
+-    }
+-
+-    /// Takes `state`: what differs from the one before is a change. Whether its documents are
+-    /// others (a load or a reload).
+-    pub(crate) fn take(&mut self, state: &UiState) -> bool {
+-        let others = *self.loaded != state.loaded;
+-        if others {
+-            self.loaded.assign(state.loaded.clone());
+-            self.values.clear();
+-        }
+-        if *self.shown != state.live.visible {
+-            self.shown.assign(state.live.visible.clone());
+-        }
+-        for (i, live) in state.live.screens.iter().enumerate() {
+-            let values = Values(live.clone());
+-            match self.values.get_mut(i) {
+-                Some(cell) => cell.assign(values),
+-                None => self.values.push(Watched::new(values)),
+-            }
+-        }
+-        others
+-    }
+-
+-    /// How many screens there are.
+-    pub(crate) fn count(&self) -> usize {
+-        self.loaded.screens.len()
+-    }
+-
+-    /// Whether the screen at `screen` is shown.
+-    pub(crate) fn shown(&self, screen: usize) -> bool {
+-        self.shown.get(screen).copied().unwrap_or(false)
+-    }
+-
+-    /// The document of the screen at `screen`.
+-    pub(crate) fn document(&self, screen: usize) -> Option<&UiDocument> {
+-        Some(&self.loaded.screens.get(screen)?.document)
+-    }
+-
+-    /// What the element at the joined key path `path` of the screen at `screen` shows.
+-    pub(crate) fn value_at(&self, screen: usize, path: &str) -> Option<&BoundValue> {
+-        let values = &self.values.get(screen)?.0;
+-        self.loaded.index.get(screen)?.value(values, path)
+-    }
+-
+-    /// The rows of the list at the joined key path `path` of the screen at `screen`.
+-    pub(crate) fn list_at(&self, screen: usize, path: &str) -> Option<ListRows<'_>> {
+-        let values = &self.values.get(screen)?.0;
+-        self.loaded.index.get(screen)?.list(values, path)
+-    }
+-}
+diff --git a/crates/runtime/atlas-ui-runtime/src/focus.rs b/crates/runtime/atlas-ui-runtime/src/focus.rs
+index 8488fd4c5..cf31d091c 100644
+--- a/crates/runtime/atlas-ui-runtime/src/focus.rs
++++ b/crates/runtime/atlas-ui-runtime/src/focus.rs
+@@ -20,8 +20,7 @@ use atlas_ui_host::Ui;
+ 
+ use crate::document::{Element, UiDocument};
+ use crate::model::UiState;
+-use crate::screens::screen_key;
+-use crate::view::node_kind;
++use crate::view::{node_kind, root_key};
+ 
+ /// One focus move or press of the game interface, from the actions of a tick.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -66,9 +65,14 @@ impl UiNav {
+     }
+ }
+ 
++/// The node of the screen of `doc`.
++fn screen_key(doc: &UiDocument) -> WidgetKey {
++    root_key().child(LocalKey::named(&doc.name), atlas_ui::NodeKind::Container)
++}
++
+ /// The node of the element at the joined key path `path` of `doc`.
+ fn key_of(doc: &UiDocument, path: &str) -> Option<WidgetKey> {
+-    let mut key = screen_key(&doc.name);
++    let mut key = screen_key(doc);
+     let mut list = &doc.elements;
+     for name in path.split('/') {
+         let e = list.iter().find(|e| e.key == name)?;
+@@ -101,7 +105,7 @@ fn find(state: &UiState, key: WidgetKey) -> Option<(&UiDocument, Vec<&Element>)>
+         .enumerate()
+         .filter(|(i, _)| state.visible_at(*i))
+         .find_map(|(_, s)| {
+-            let found = chain(&s.document.elements, screen_key(&s.document.name), key)?;
++            let found = chain(&s.document.elements, screen_key(&s.document), key)?;
+             Some((&s.document, found))
+         })
+ }
+@@ -122,7 +126,7 @@ pub(crate) fn sync_modals(open: &mut Vec<WidgetKey>, state: &UiState, ui: &mut U
+     let Some(top) = state.top_modal() else {
+         return;
+     };
+-    let key = screen_key(&top.document.name);
++    let key = screen_key(&top.document);
+     if open.contains(&key) || ui.tree.find(key).is_none() {
+         return;
+     }
+diff --git a/crates/runtime/atlas-ui-runtime/src/lib.rs b/crates/runtime/atlas-ui-runtime/src/lib.rs
+index 891e60a01..d53a3b4d5 100644
+--- a/crates/runtime/atlas-ui-runtime/src/lib.rs
++++ b/crates/runtime/atlas-ui-runtime/src/lib.rs
+@@ -25,7 +25,6 @@
+ //! over a 3D view in a window.
+ 
+ pub mod binding;
+-mod cells;
+ pub mod document;
+ pub mod errors;
+ pub mod focus;
+@@ -33,7 +32,6 @@ pub mod images;
+ pub mod list;
+ mod list_view;
+ pub mod model;
+-mod screens;
+ pub mod theme;
+ pub mod view;
+ 
+diff --git a/crates/runtime/atlas-ui-runtime/src/list.rs b/crates/runtime/atlas-ui-runtime/src/list.rs
+index 1589a148b..4d596234e 100644
+--- a/crates/runtime/atlas-ui-runtime/src/list.rs
++++ b/crates/runtime/atlas-ui-runtime/src/list.rs
+@@ -9,6 +9,7 @@
+ 
+ use std::collections::BTreeMap;
+ use std::fmt::Write as _;
++use std::sync::Arc;
+ 
+ use atlas_core::{Resources, Result};
+ use atlas_ecs::World;
+@@ -16,7 +17,7 @@ use atlas_reflect::{Reflect, TypeInfo, Value};
+ 
+ use crate::binding::{field_type, path, unresolved, walk, Resolved, UiSources};
+ use crate::document::{Element, ElementKind, Reader};
+-use crate::model::{show, store, unchanged, write_text, BoundValue, LiveMut, Scratch};
++use crate::model::{show, store, unchanged, write_text, BoundValue, Live, Scratch};
+ 
+ impl Reader<'_> {
+     /// Reads `template`, `row_key` or `row_height` of the list `e`.
+@@ -80,8 +81,6 @@ struct Cell {
+ pub(crate) struct ListBinding {
+     /// The index of its screen.
+     pub(crate) screen: usize,
+-    /// The place of its rows in the screen.
+-    at: usize,
+     resolved: Resolved,
+     /// The key field of an item, `None` for the index.
+     key: Option<Vec<String>>,
+@@ -97,11 +96,11 @@ pub(crate) struct ListLive {
+     stamps: Vec<u64>,
+ }
+ 
+-/// Where the lists of a screen are, and the cells of each list's template.
++/// Where the lists of each screen are, and the cells of each list's template.
+ #[derive(Debug, Default, PartialEq)]
+ pub(crate) struct ListIndex {
+-    /// The joined key path of a list to its index.
+-    by_path: BTreeMap<String, usize>,
++    /// Per screen, the joined key path of a list to its index.
++    by_path: Vec<BTreeMap<String, usize>>,
+     /// Per list, the key path of a bound template element inside the row (`""` for the
+     /// template itself) to its cell.
+     cells: Vec<BTreeMap<String, usize>>,
+@@ -133,14 +132,6 @@ impl<'a> ListRows<'a> {
+         self.live.keys.get(index).map(String::as_str)
+     }
+ 
+-    /// Where the row `key` is now; `last` is where it was.
+-    pub(crate) fn find(&self, key: &str, last: usize) -> Option<usize> {
+-        if self.key(last) == Some(key) {
+-            return Some(last);
+-        }
+-        self.live.keys.iter().position(|k| k == key)
+-    }
+-
+     /// What the template element at the key path `path` (inside the row; `[]` for the template
+     /// itself) shows in the row `index`.
+     #[must_use]
+@@ -162,14 +153,14 @@ impl<'a> ListRows<'a> {
+ }
+ 
+ impl ListIndex {
+-    /// How many lists the screen has.
+-    pub(crate) fn len(&self) -> usize {
+-        self.cells.len()
+-    }
+-
+-    /// The rows of the list at the joined key path `path`.
+-    pub(crate) fn rows<'a>(&'a self, lists: &'a [ListLive], path: &str) -> Option<ListRows<'a>> {
+-        let l = *self.by_path.get(path)?;
++    /// The rows of the list at the joined key path `path` of the screen at `screen`.
++    pub(crate) fn rows<'a>(
++        &'a self,
++        lists: &'a [ListLive],
++        screen: usize,
++        path: &str,
++    ) -> Option<ListRows<'a>> {
++        let l = *self.by_path.get(screen)?.get(path)?;
+         Some(ListRows {
+             live: lists.get(l)?,
+             cells: self.cells.get(l)?,
+@@ -212,6 +203,9 @@ pub(crate) fn load(
+     out: &mut Vec<ListBinding>,
+     index: &mut ListIndex,
+ ) -> Result<()> {
++    if index.by_path.len() <= screen {
++        index.by_path.resize_with(screen + 1, BTreeMap::new);
++    }
+     for e in elements {
+         let key_path = if prefix.is_empty() {
+             e.key.clone()
+@@ -247,12 +241,10 @@ pub(crate) fn load(
+                     resolved: Resolved::in_row(spec, file, sources, item)?,
+                 });
+             }
+-            let at = index.len();
+-            index.by_path.insert(key_path.clone(), at);
++            index.by_path[screen].insert(key_path.clone(), out.len());
+             index.cells.push(paths);
+             out.push(ListBinding {
+                 screen,
+-                at,
+                 resolved,
+                 key,
+                 cells,
+@@ -285,7 +277,7 @@ fn row_field(
+ }
+ 
+ impl ListBinding {
+-    /// Reads the rows of the list into `live`, stamping the rows that changed with
++    /// Reads the rows of the list at `l` into `live`, stamping the rows that changed with
+     /// `next`. Returns whether anything changed, and adds the label texts stored to `texts`.
+     #[expect(
+         clippy::too_many_arguments,
+@@ -293,10 +285,11 @@ impl ListBinding {
+     )]
+     pub(crate) fn sync(
+         &self,
++        l: usize,
+         sources: &UiSources,
+         world: &World,
+         resources: &Resources,
+-        live: &mut LiveMut<'_>,
++        live: &mut Arc<Live>,
+         next: u64,
+         scratch: &mut Scratch,
+         texts: &mut u64,
+@@ -310,11 +303,11 @@ impl ListBinding {
+         let mut changed = false;
+         let mut i = 0;
+         while let Some(row) = items.and_then(|items| items.index(i)) {
+-            changed |= self.sync_row(i, row, live, next, scratch, texts);
++            changed |= self.sync_row(l, i, row, live, next, scratch, texts);
+             i += 1;
+         }
+-        if self.rows(live).is_some_and(|list| list.keys.len() > i) {
+-            if let Some(list) = self.rows_mut(live) {
++        if live.lists.get(l).is_some_and(|list| list.keys.len() > i) {
++            if let Some(list) = Arc::make_mut(live).lists.get_mut(l) {
+                 list.keys.truncate(i);
+                 list.values.truncate(i * n);
+                 list.stamps.truncate(i);
+@@ -324,19 +317,16 @@ impl ListBinding {
+         changed
+     }
+ 
+-    fn rows<'a>(&self, live: &'a LiveMut<'_>) -> Option<&'a ListLive> {
+-        live.get()?.lists.get(self.at)
+-    }
+-
+-    fn rows_mut<'a>(&self, live: &'a mut LiveMut<'_>) -> Option<&'a mut ListLive> {
+-        live.change()?.lists.get_mut(self.at)
+-    }
+-
++    #[expect(
++        clippy::too_many_arguments,
++        reason = "the row, its place and the kept buffers"
++    )]
+     fn sync_row(
+         &self,
++        l: usize,
+         i: usize,
+         row: &dyn Reflect,
+-        live: &mut LiveMut<'_>,
++        live: &mut Arc<Live>,
+         next: u64,
+         scratch: &mut Scratch,
+         texts: &mut u64,
+@@ -354,10 +344,10 @@ impl ListBinding {
+                 let _ = write!(scratch.key, "{i}");
+             }
+         }
+-        let stored = self.rows(live).and_then(|list| list.keys.get(i));
++        let stored = live.lists.get(l).and_then(|list| list.keys.get(i));
+         let mut changed = stored.map(String::as_str) != Some(scratch.key.as_str());
+         if changed {
+-            if let Some(list) = self.rows_mut(live) {
++            if let Some(list) = Arc::make_mut(live).lists.get_mut(l) {
+                 if let Some(key) = list.keys.get_mut(i) {
+                     key.clone_from(&scratch.key);
+                 } else {
+@@ -375,20 +365,22 @@ impl ListBinding {
+                 scratch,
+             );
+             let at = i * n + c;
+-            let stored = self
+-                .rows(live)
+-                .and_then(|list| list.values.get(at)?.as_ref());
++            let stored = live
++                .lists
++                .get(l)
++                .and_then(|list| list.values.get(at))
++                .and_then(Option::as_ref);
+             if unchanged(stored, shown, &scratch.text) {
+                 continue;
+             }
+-            let list = self.rows_mut(live);
++            let list = Arc::make_mut(live).lists.get_mut(l);
+             if let Some(slot) = list.and_then(|list| list.values.get_mut(at)) {
+                 *texts += u64::from(store(slot, shown, &scratch.text));
+             }
+             changed = true;
+         }
+         if changed {
+-            let list = self.rows_mut(live);
++            let list = Arc::make_mut(live).lists.get_mut(l);
+             if let Some(stamp) = list.and_then(|list| list.stamps.get_mut(i)) {
+                 *stamp = next;
+             }
+diff --git a/crates/runtime/atlas-ui-runtime/src/list_view.rs b/crates/runtime/atlas-ui-runtime/src/list_view.rs
+index 1bb543b5e..ee927ae0b 100644
+--- a/crates/runtime/atlas-ui-runtime/src/list_view.rs
++++ b/crates/runtime/atlas-ui-runtime/src/list_view.rs
+@@ -13,11 +13,8 @@ use atlas_ui::input::EventKind;
+ use atlas_ui::{Action, Decl, LocalKey, NodeKind, UiNode, UiTree, WidgetKey};
+ use atlas_ui_host::{Ui, View};
+ 
+-use crate::cells::Cells;
+ use crate::document::{Element, ElementKind, ROW_HEIGHT};
+-use crate::list::ListRows;
+ use crate::model::{BoundValue, UiState};
+-use crate::screens::Declare;
+ use crate::view::{node_kind, GameApp};
+ 
+ /// Rows declared beyond each side of the viewport.
+@@ -49,20 +46,20 @@ impl Ctx<'_> {
+     }
+ 
+     /// The key of the row, `None` outside a list.
+-    pub(crate) fn row_key(self, cells: &Cells) -> Option<&str> {
++    pub(crate) fn row_key(self, state: &UiState) -> Option<&str> {
+         match self {
+             Self::Screen(_) => None,
+-            Self::Row { screen, list, row } => cells.list_at(screen, list)?.key(row),
++            Self::Row { screen, list, row } => state.list_at(screen, list)?.key(row),
+         }
+     }
++}
+ 
+-    /// What the element at the joined key path `path` shows (inside a row, the path is relative
+-    /// to the row).
+-    pub(crate) fn value<'s>(self, cells: &'s Cells, path: &str) -> Option<&'s BoundValue> {
+-        match self {
+-            Self::Screen(screen) => cells.value_at(screen, path),
+-            Self::Row { screen, list, row } => cells.list_at(screen, list)?.value_at(row, path),
+-        }
++/// What the element at the joined key path `path` shows in `ctx` (inside a row, the path is
++/// relative to the row).
++pub(crate) fn value<'s>(state: &'s UiState, ctx: Ctx<'_>, path: &str) -> Option<&'s BoundValue> {
++    match ctx {
++        Ctx::Screen(screen) => state.value_at(screen, path),
++        Ctx::Row { screen, list, row } => state.list_at(screen, list)?.value_at(row, path),
+     }
+ }
+ 
+@@ -124,193 +121,57 @@ fn scrolls(kind: Option<NodeKind>) -> bool {
+     matches!(kind, Some(NodeKind::Scroll | NodeKind::List))
+ }
+ 
+-/// The scroll offset and the viewport height of the list `key` in the tree; `height` (else the
+-/// surface's) before it was laid out. The root of a screen is not told of these questions: a
+-/// scroll inside the declared rows changes nothing, so what is compared from one frame to the
+-/// next is the window of rows ([`Lists::moved`]).
+-fn viewport(view: &View<'_>, key: WidgetKey, height: Option<f32>) -> (f32, f32) {
+-    match view.tree.find(key) {
++/// The scroll offset and the viewport height of the list `key` in `tree`; `height` (else the
++/// surface's) before it was laid out.
++fn viewport(tree: &UiTree, key: WidgetKey, height: Option<f32>, surface: f32) -> (f32, f32) {
++    match tree.find(key) {
+         Some(node) => (
+-            view.tree.scroll_offset(node).map_or(0.0, |o| o[1]),
+-            view.tree.layout_rect(node).map_or(0.0, |r| r.h),
++            tree.scroll_offset(node).map_or(0.0, |o| o[1]),
++            tree.layout_rect(node).map_or(0.0, |r| r.h),
+         ),
+-        None => (0.0, height.unwrap_or(view.size[1])),
++        None => (0.0, height.unwrap_or(surface)),
+     }
+ }
+ 
+-/// The lists of the shown screens as they are declared, and the rows focus and a drag hold.
+-#[derive(Debug, Default)]
+-pub(crate) struct Lists {
+-    /// The declared lists by node.
+-    pub(crate) slots: BTreeMap<WidgetKey, ListSlot>,
+-    /// The declared list rows by node.
+-    pub(crate) rows: BTreeMap<WidgetKey, RowRef>,
+-    /// Rows declared again since the last frame report.
+-    pub(crate) built: usize,
+-    /// Lists declared on their own, to configure, and the rows that are new in a list since its
+-    /// last declaration.
+-    parts: Vec<WidgetKey>,
+-    pub(crate) new_rows: BTreeSet<WidgetKey>,
+-    /// The row that holds focus, and the one under a drag.
+-    focus_row: Option<WidgetKey>,
+-    drag_row: Option<WidgetKey>,
+-    /// The node a drag scrolls and the pointer's last position.
+-    drag: Option<(WidgetKey, [f32; 2])>,
+-}
+-
+-impl Lists {
++impl GameApp {
+     /// The rows of the list `list` that stay declared outside the window: the focused and the
+-    /// dragged row, where they are now in `rows`.
+-    fn pinned(&self, list: WidgetKey, rows: ListRows<'_>) -> Vec<usize> {
++    /// dragged row.
++    fn pinned(&self, list: WidgetKey) -> Vec<usize> {
+         [self.focus_row, self.drag_row]
+             .into_iter()
+             .flatten()
+             .filter_map(|k| self.rows.get(&k))
+             .filter(|r| r.list == list)
+-            .filter_map(|r| rows.find(&r.key, r.index))
++            .map(|r| r.index)
+             .collect()
+     }
+ 
+-    /// The lists whose window moved: a scroll, a new viewport, a row kept for focus.
+-    fn moved(&self, cells: &Cells, view: &View<'_>) -> Vec<WidgetKey> {
+-        let mut moved = Vec::new();
+-        for (key, slot) in &self.slots {
+-            let (offset, height) = viewport(view, *key, slot.height);
+-            let rows = cells.list_at(slot.screen, &slot.path);
+-            let keep = rows.map_or_else(Vec::new, |rows| self.pinned(*key, rows));
+-            if slot.list.window(offset, height, &keep) != slot.window {
+-                moved.push(*key);
+-            }
+-        }
+-        moved
+-    }
+-
+-    /// Forgets the declarations of the rows.
+-    #[cfg(test)]
+-    pub(crate) fn forget_rows(&mut self) {
+-        self.slots.values_mut().for_each(|s| s.rows.clear());
+-    }
+-
+-    /// Forgets the lists of the screen at `screen` (it was hidden), or of every screen.
+-    pub(crate) fn forget(&mut self, screen: Option<usize>) {
+-        let keep = |s: usize| screen.is_some_and(|hidden| hidden != s);
+-        self.slots.retain(|_, slot| keep(slot.screen));
+-        self.rows.retain(|_, r| keep(r.screen));
+-        if screen.is_none() {
+-            self.parts.clear();
+-            self.new_rows.clear();
+-        }
+-    }
+-
+-    /// Follows the router's actions for lists: a drag scrolls the list or scroll element under
+-    /// its press, and the rows of focus and of a drag stay declared.
+-    pub(crate) fn follow(&mut self, ui: &mut Ui<'_>, action: &Action) {
+-        match action {
+-            Action::FocusChanged { to, .. } => {
+-                self.focus_row = to.and_then(|k| self.row_of(ui.tree, k));
+-            }
+-            Action::Event(d) => match d.event {
+-                EventKind::DragStart { origin } => {
+-                    let scroller = d
+-                        .path
+-                        .iter()
+-                        .rev()
+-                        .copied()
+-                        .find(|k| scrolls(ui.tree.find(*k).and_then(|n| ui.tree.kind(n))));
+-                    self.drag = scroller.map(|k| (k, origin));
+-                    self.drag_row = d
+-                        .path
+-                        .iter()
+-                        .rev()
+-                        .copied()
+-                        .find(|k| self.rows.contains_key(k));
+-                }
+-                EventKind::DragMove { position, .. } => {
+-                    if let Some((key, last)) = &mut self.drag {
+-                        if let Some(node) = ui.tree.find(*key) {
+-                            let delta = [last[0] - position[0], last[1] - position[1]];
+-                            // A scroll at the edge of the content stays there.
+-                            let _ = ui.tree.scroll_by(node, delta);
+-                        }
+-                        *last = position;
+-                    }
+-                }
+-                EventKind::DragEnd { .. } => {
+-                    self.drag = None;
+-                    self.drag_row = None;
+-                }
+-                _ => {}
+-            },
+-            _ => {}
+-        }
+-    }
+-
+-    /// The declared row that holds the node `key` (or is it).
+-    fn row_of(&self, tree: &UiTree, key: WidgetKey) -> Option<WidgetKey> {
+-        let mut node = tree.find(key);
+-        while let Some(n) = node {
+-            let k = tree.key(n)?;
+-            if self.rows.contains_key(&k) {
+-                return Some(k);
+-            }
+-            node = tree.parent(n);
+-        }
+-        None
+-    }
+-
+-    /// The screen name and the joined key path (`items/alpha/use`) of a node in a list row.
+-    pub(crate) fn describe_row(&self, state: &UiState, key: WidgetKey) -> Option<(String, String)> {
+-        self.rows.iter().find_map(|(row, r)| {
+-            let doc = &state.screens().get(r.screen)?.document;
+-            let list: Vec<&str> = r.path.split('/').collect();
+-            let template = doc.element(&list)?.template.as_deref()?;
+-            let below = if *row == key {
+-                Vec::new()
+-            } else {
+-                crate::focus::chain(&template.children, *row, key)?
+-            };
+-            let mut path = format!("{}/{}", r.path, r.key);
+-            for e in below {
+-                path.push('/');
+-                path.push_str(&e.key);
+-            }
+-            Some((doc.name.clone(), path))
+-        })
+-    }
+-
+-    /// The window of the list node `key`: its first row and one past its last.
+-    pub(crate) fn window_of(&self, key: WidgetKey) -> Option<(usize, usize)> {
+-        let slot = self.slots.get(&key)?;
+-        Some((slot.window.first(), slot.window.end()))
+-    }
+-}
+-
+-impl Declare<'_> {
+     /// The declaration of the list element `e` at `path` of the screen `screen`, node `key`:
+     /// the rows of its window between spacers.
+     pub(crate) fn list_decl(
+         &mut self,
++        view: &View<'_>,
+         screen: usize,
+         e: &Element,
+         path: &str,
+         key: WidgetKey,
+     ) -> Decl {
+-        let cells = self.cells;
++        let state = self.state.clone();
+         let decl = Decl::named(&e.key, NodeKind::List).overrides(self.overrides(screen, e));
+-        let (Some(rows), Some(template)) = (cells.list_at(screen, path), e.template.as_deref())
++        let (Some(rows), Some(template)) = (state.list_at(screen, path), e.template.as_deref())
+         else {
+             return decl;
+         };
+-        let keep = self.lists.pinned(key, rows);
++        let keep = self.pinned(key);
+         let mut before = BTreeSet::new();
+-        self.lists.rows.retain(|node, r| {
++        self.rows.retain(|node, r| {
+             let other = r.list != key;
+             if !other {
+                 before.insert(*node);
+             }
+             other
+         });
+-        let mut slot = self.lists.slots.remove(&key).unwrap_or_else(|| ListSlot {
++        let mut slot = self.lists.remove(&key).unwrap_or_else(|| ListSlot {
+             screen,
+             path: path.to_owned(),
+             height: e.layout.height,
+@@ -325,7 +186,7 @@ impl Declare<'_> {
+             extent,
+             keys: &locals,
+         });
+-        let (offset, height) = viewport(self.view, key, slot.height);
++        let (offset, height) = viewport(view.tree, key, slot.height, view.size[1]);
+         let window = slot.list.window(offset, height, &keep);
+         let mut cache = std::mem::take(&mut slot.rows);
+         let mut built = BTreeMap::new();
+@@ -334,33 +195,32 @@ impl Declare<'_> {
+         for index in (window.first()..window.end()).chain(window.keep().iter().copied()) {
+             let row_key = rows.key(index).unwrap_or_default();
+             let mut local = LocalKey::named(row_key);
+-            // Two items with one key: the later one is drawn under its index too.
+-            let mut name = row_key.to_owned();
+-            while !used.insert(local) {
+-                name = format!("{name}#{index}");
+-                local = LocalKey::named(&name);
++            if !used.insert(local) {
++                // Two items with one key: the later one is drawn under its index too.
++                local = LocalKey::named(&format!("{row_key}#{index}"));
++                used.insert(local);
+             }
+             let node = key.child(local, kind);
+             let stamp = rows.stamp(index);
+             let kept = cache.remove(row_key).filter(|(s, _)| *s == stamp);
+             if kept.is_none() || !before.contains(&node) {
+-                self.lists.new_rows.insert(node);
++                self.new_rows.insert(node);
+             }
+             let decl = if let Some((_, d)) = kept {
+                 d
+             } else {
+-                self.lists.built += 1;
++                self.rows_built += 1;
+                 let ctx = Ctx::Row {
+                     screen,
+                     list: path,
+                     row: index,
+                 };
+-                self.decl(ctx, template, "", node)
++                self.decl(view, ctx, template, "", node)
+             };
+             slot.rows.insert(row_key.to_owned(), (stamp, decl.clone()));
+             built.insert(index, decl);
+             locals.insert(index, local);
+-            self.lists.rows.insert(
++            self.rows.insert(
+                 node,
+                 RowRef {
+                     list: key,
+@@ -382,39 +242,42 @@ impl Declare<'_> {
+                 .unwrap_or_else(|| Decl::named("", NodeKind::Container))
+         });
+         slot.window = window;
+-        self.lists.slots.insert(key, slot);
++        self.lists.insert(key, slot);
+         decl
+     }
+-}
+ 
+-impl GameApp {
+     /// Declares again, on their own, the lists whose window moved, and keeps the declarations of
+     /// their screens in step.
+-    pub(crate) fn list_parts(&mut self, view: &View<'_>, parts: &mut Vec<(WidgetKey, Decl)>) {
+-        for key in self.lists.moved(&self.cells, view) {
+-            let Some(slot) = self.lists.slots.get(&key) else {
++    pub(crate) fn list_parts(&mut self, view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
++        let mut parts = Vec::new();
++        let state = self.state.clone();
++        for key in self.windows_moved(view) {
++            let Some((screen, path)) = self.lists.get(&key).map(|s| (s.screen, s.path.clone()))
++            else {
+                 continue;
+             };
+-            let (screen, path) = (slot.screen, slot.path.clone());
+             let segments: Vec<&str> = path.split('/').collect();
+-            let document = self.cells.document(screen);
+-            let Some(e) = document.and_then(|d| d.element(&segments)) else {
++            let Some(e) = state
++                .screens()
++                .get(screen)
++                .and_then(|s| s.document.element(&segments))
++            else {
+                 continue;
+             };
+-            let (cells, lists) = (&self.cells, &mut self.lists);
+-            let decl = Declare { cells, lists, view }.list_decl(screen, e, &path, key);
+-            let held = self.screens.get_mut(screen).and_then(|s| s.decl.as_mut());
+-            if let Some(held) = held.and_then(|d| at_path(d, &segments)) {
+-                held.clone_from(&decl);
++            let decl = self.list_decl(view, screen, e, &path, key);
++            let held = self.screens.get_mut(screen).and_then(Option::as_mut);
++            if let Some(held) = held.and_then(|d| at_path(&mut d.decl, &segments)) {
++                *held = decl.clone();
+             }
+-            self.lists.parts.push(key);
++            self.parts.push(key);
+             parts.push((key, decl));
+         }
++        parts
+     }
+ 
+     /// Lays out what is new in the lists [`Self::list_parts`] declared.
+     pub(crate) fn configure_parts(&mut self, ui: &mut Ui<'_>) {
+-        let parts = std::mem::take(&mut self.lists.parts);
++        let parts = std::mem::take(&mut self.parts);
+         if parts.is_empty() {
+             return;
+         }
+@@ -422,10 +285,10 @@ impl GameApp {
+         self.image_nodes.retain(|node, _| ui.tree.contains(*node));
+         let state = self.state.clone();
+         for key in parts {
+-            let Some(slot) = self.lists.slots.get(&key) else {
++            let Some((screen, path)) = self.lists.get(&key).map(|s| (s.screen, s.path.clone()))
++            else {
+                 continue;
+             };
+-            let (screen, path) = (slot.screen, slot.path.clone());
+             let segments: Vec<&str> = path.split('/').collect();
+             let e = state
+                 .screens()
+@@ -435,7 +298,7 @@ impl GameApp {
+                 self.configure_rows(ui, screen, e, key, &path, true);
+             }
+         }
+-        self.lists.new_rows.clear();
++        self.new_rows.clear();
+     }
+ 
+     /// Lays out the rows of the list `e` (node `key`), or with `only_new` the rows that are new
+@@ -453,10 +316,9 @@ impl GameApp {
+             return;
+         };
+         let rows: Vec<(WidgetKey, usize)> = self
+-            .lists
+             .rows
+             .iter()
+-            .filter(|(k, r)| r.list == key && (!only_new || self.lists.new_rows.contains(k)))
++            .filter(|(k, r)| r.list == key && (!only_new || self.new_rows.contains(k)))
+             .map(|(k, r)| (*k, r.index))
+             .collect();
+         for (row, index) in rows {
+@@ -467,11 +329,125 @@ impl GameApp {
+             };
+             self.configure_element(ui, ctx, template, row, "", false);
+         }
+-        if let Some(slot) = self.lists.slots.get(&key) {
++        if let Some(slot) = self.lists.get(&key) {
+             // The children were declared from this window: a refusal keeps the rows unsized.
+             let _ = slot.list.style_children(ui.tree, node, &slot.window);
+         }
+     }
++
++    /// The lists whose window moved: a scroll, a new viewport, a row kept for focus.
++    fn windows_moved(&self, view: &View<'_>) -> Vec<WidgetKey> {
++        let mut moved = Vec::new();
++        for (key, slot) in &self.lists {
++            if !self.state.visible_at(slot.screen) {
++                continue;
++            }
++            let (offset, height) = viewport(view.tree, *key, slot.height, view.size[1]);
++            if slot.list.window(offset, height, &self.pinned(*key)) != slot.window {
++                moved.push(*key);
++            }
++        }
++        moved
++    }
++
++    /// Marks the screens whose list window moved for a new declaration.
++    pub(crate) fn drop_moved(&mut self, view: &View<'_>) {
++        for key in self.windows_moved(view) {
++            let screen = self.lists.get(&key).map(|slot| slot.screen);
++            if let Some(declared) = screen.and_then(|s| self.screens.get_mut(s)) {
++                *declared = None;
++            }
++        }
++    }
++
++    /// Forgets the lists of the screen at `screen` (it was hidden), or of every screen.
++    pub(crate) fn forget_lists(&mut self, screen: Option<usize>) {
++        let keep = |s: usize| screen.is_some_and(|hidden| hidden != s);
++        self.lists.retain(|_, slot| keep(slot.screen));
++        self.rows.retain(|_, r| keep(r.screen));
++    }
++
++    /// Follows the router's actions for lists: a drag scrolls the list or scroll element under
++    /// its press, and the rows of focus and of a drag stay declared.
++    pub(crate) fn follow(&mut self, ui: &mut Ui<'_>, action: &Action) {
++        match action {
++            Action::FocusChanged { to, .. } => {
++                self.focus_row = to.and_then(|k| self.row_of(ui.tree, k));
++            }
++            Action::Event(d) => match d.event {
++                EventKind::DragStart { origin } => {
++                    let scroller = d
++                        .path
++                        .iter()
++                        .rev()
++                        .copied()
++                        .find(|k| scrolls(ui.tree.find(*k).and_then(|n| ui.tree.kind(n))));
++                    self.drag = scroller.map(|k| (k, origin));
++                    self.drag_row = d
++                        .path
++                        .iter()
++                        .rev()
++                        .copied()
++                        .find(|k| self.rows.contains_key(k));
++                }
++                EventKind::DragMove { position, .. } => {
++                    if let Some((key, last)) = &mut self.drag {
++                        if let Some(node) = ui.tree.find(*key) {
++                            let delta = [last[0] - position[0], last[1] - position[1]];
++                            // A scroll at the edge of the content stays there.
++                            let _ = ui.tree.scroll_by(node, delta);
++                        }
++                        *last = position;
++                    }
++                }
++                EventKind::DragEnd { .. } => {
++                    self.drag = None;
++                    self.drag_row = None;
++                }
++                _ => {}
++            },
++            _ => {}
++        }
++    }
++
++    /// The declared row that holds the node `key` (or is it).
++    fn row_of(&self, tree: &UiTree, key: WidgetKey) -> Option<WidgetKey> {
++        let mut node = tree.find(key);
++        while let Some(n) = node {
++            let k = tree.key(n)?;
++            if self.rows.contains_key(&k) {
++                return Some(k);
++            }
++            node = tree.parent(n);
++        }
++        None
++    }
++
++    /// The screen name and the joined key path (`items/alpha/use`) of a node in a list row.
++    pub(crate) fn describe_row(&self, key: WidgetKey) -> Option<(String, String)> {
++        self.rows.iter().find_map(|(row, r)| {
++            let doc = &self.state.screens().get(r.screen)?.document;
++            let list: Vec<&str> = r.path.split('/').collect();
++            let template = doc.element(&list)?.template.as_deref()?;
++            let below = if *row == key {
++                Vec::new()
++            } else {
++                crate::focus::chain(&template.children, *row, key)?
++            };
++            let mut path = format!("{}/{}", r.path, r.key);
++            for e in below {
++                path.push('/');
++                path.push_str(&e.key);
++            }
++            Some((doc.name.clone(), path))
++        })
++    }
++
++    /// The window of the list node `key`: its first row and one past its last.
++    pub(crate) fn window_of(&self, key: WidgetKey) -> Option<(usize, usize)> {
++        let slot = self.lists.get(&key)?;
++        Some((slot.window.first(), slot.window.end()))
++    }
+ }
+ 
+ /// The declaration at the key path `path` under `decl`.
+diff --git a/crates/runtime/atlas-ui-runtime/src/model.rs b/crates/runtime/atlas-ui-runtime/src/model.rs
+index 15a25096c..c7c2afb4d 100644
+--- a/crates/runtime/atlas-ui-runtime/src/model.rs
++++ b/crates/runtime/atlas-ui-runtime/src/model.rs
+@@ -6,8 +6,6 @@
+ //! A state is three shared parts (the screens, the binding index, the live values), so taking
+ //! one is three reference counts; a tick that changed nothing keeps the same parts, and a frame
+ //! tells an unchanged state by identity ([`UiState::shares`]) instead of comparing documents.
+-//! The live values are shared per screen: a change while a frame holds the state copies the values
+-//! of its screen and no other, and the same identity tells the frame which screens changed.
+ //! Values sit in a `Vec` by binding index; a label's text is formatted into a kept buffer and
+ //! stored only when it differs, so an unchanged tick allocates nothing.
+ 
+@@ -43,71 +41,25 @@ pub struct Screen {
+     pub document: UiDocument,
+ }
+ 
+-/// Where the bound elements of a screen are: the joined key path to the place of the value.
++/// Where the bound elements of each screen are: the joined key path to the binding index.
+ #[derive(Debug, Default, PartialEq)]
+-pub(crate) struct BindIndex {
+-    by_path: BTreeMap<String, usize>,
++struct BindIndex {
++    by_path: Vec<BTreeMap<String, usize>>,
++    /// The lists of each screen.
+     lists: ListIndex,
+ }
+ 
+-impl BindIndex {
+-    /// What the element at the joined key path `path` shows.
+-    pub(crate) fn value<'a>(&self, live: &'a ScreenLive, path: &str) -> Option<&'a BoundValue> {
+-        live.values.get(*self.by_path.get(path)?)?.as_ref()
+-    }
+-
+-    /// The rows of the list at the joined key path `path`.
+-    pub(crate) fn list<'a>(&'a self, live: &'a ScreenLive, path: &str) -> Option<ListRows<'a>> {
+-        self.lists.rows(&live.lists, path)
+-    }
+-}
+-
+-/// What a load or a reload gives: the documents and where their bound elements are.
+-#[derive(Clone, Debug, Default)]
+-pub(crate) struct Loaded {
+-    pub(crate) screens: Arc<Vec<Screen>>,
+-    /// By screen.
+-    pub(crate) index: Arc<Vec<BindIndex>>,
+-}
+-
+-/// The same load, told by identity.
+-impl PartialEq for Loaded {
+-    fn eq(&self, other: &Self) -> bool {
+-        Arc::ptr_eq(&self.screens, &other.screens)
+-    }
+-}
+-
+-/// The values of one screen.
+-#[derive(Clone, Debug, Default, PartialEq)]
+-pub(crate) struct ScreenLive {
+-    /// The rows of each list.
+-    pub(crate) lists: Vec<ListLive>,
+-    /// By binding; `None` until read, or when the binding cannot be read.
+-    values: Vec<Option<BoundValue>>,
+-}
+-
+ /// What changes from tick to tick.
+ #[derive(Clone, Debug, Default, PartialEq)]
+ pub(crate) struct Live {
+-    pub(crate) visible: Vec<bool>,
+-    pub(crate) screens: Vec<Arc<ScreenLive>>,
+-}
+-
+-/// The values of one screen in a state, copied by the first change when the state is shared.
+-pub(crate) struct LiveMut<'a> {
+-    live: &'a mut Arc<Live>,
+-    screen: usize,
+-}
+-
+-impl LiveMut<'_> {
+-    pub(crate) fn get(&self) -> Option<&ScreenLive> {
+-        self.live.screens.get(self.screen).map(|s| &**s)
+-    }
+-
+-    pub(crate) fn change(&mut self) -> Option<&mut ScreenLive> {
+-        let screens = &mut Arc::make_mut(self.live).screens;
+-        screens.get_mut(self.screen).map(Arc::make_mut)
+-    }
++    /// The rows of each list, by list index.
++    pub(crate) lists: Vec<ListLive>,
++    visible: Vec<bool>,
++    /// By binding index; `None` until read, or when the binding cannot be read.
++    values: Vec<Option<BoundValue>>,
++    /// Per screen, the version at which one of its values last changed (a view rebuilds a
++    /// shown screen whose stamp moved; a screen shown again is rebuilt anyway).
++    stamps: Vec<u64>,
+ }
+ 
+ /// The interface as a frame draws it: the screens, which are shown and the bound values.
+@@ -116,15 +68,16 @@ impl LiveMut<'_> {
+ pub struct UiState {
+     /// Grows each time a shown screen or a bound value changes (the view rebuilds only then).
+     pub version: u64,
+-    pub(crate) loaded: Loaded,
+-    pub(crate) live: Arc<Live>,
++    screens: Arc<Vec<Screen>>,
++    index: Arc<BindIndex>,
++    live: Arc<Live>,
+ }
+ 
+ impl PartialEq for UiState {
+     /// The same version, screens and values (two runs of the same ticks give equal states).
+     fn eq(&self, other: &Self) -> bool {
+         self.version == other.version
+-            && (self.loaded == other.loaded || self.screens() == other.screens())
++            && (Arc::ptr_eq(&self.screens, &other.screens) || self.screens == other.screens)
+             && (Arc::ptr_eq(&self.live, &other.live) || self.live == other.live)
+     }
+ }
+@@ -133,7 +86,7 @@ impl UiState {
+     /// The screens in path order.
+     #[must_use]
+     pub fn screens(&self) -> &[Screen] {
+-        &self.loaded.screens
++        &self.screens
+     }
+ 
+     /// Whether `other` is this very state: the same version of the same model, sharing its
+@@ -142,7 +95,12 @@ impl UiState {
+     pub fn shares(&self, other: &UiState) -> bool {
+         // The version grows with every change of one model's values or visibility, so the
+         // same screens at the same version are the same storage.
+-        self.version == other.version && self.loaded == other.loaded
++        self.version == other.version && Arc::ptr_eq(&self.screens, &other.screens)
++    }
++
++    /// Whether `other` comes from the same model (the same loaded screens).
++    pub(crate) fn same_screens(&self, other: &UiState) -> bool {
++        Arc::ptr_eq(&self.screens, &other.screens)
+     }
+ 
+     /// Whether the screen called `name` is shown.
+@@ -161,7 +119,7 @@ impl UiState {
+     /// whose document is `modal`. Focus stays inside it; the action `ui_back` hides it.
+     #[must_use]
+     pub fn top_modal(&self) -> Option<&Screen> {
+-        self.screens()
++        self.screens
+             .iter()
+             .enumerate()
+             .rev()
+@@ -169,6 +127,11 @@ impl UiState {
+             .map(|(_, s)| s)
+     }
+ 
++    /// The version at which a value of the screen at `index` last changed.
++    pub(crate) fn stamp(&self, index: usize) -> u64 {
++        self.live.stamps.get(index).copied().unwrap_or(0)
++    }
++
+     /// What the element at the key path `path` of the screen `name` shows now.
+     #[must_use]
+     pub fn value(&self, name: &str, path: &[&str]) -> Option<&BoundValue> {
+@@ -178,8 +141,8 @@ impl UiState {
+     /// The value of the element at the joined key path `path` of the screen at `index`.
+     #[must_use]
+     pub fn value_at(&self, index: usize, path: &str) -> Option<&BoundValue> {
+-        let live = self.live.screens.get(index)?;
+-        self.loaded.index.get(index)?.value(live, path)
++        let i = *self.index.by_path.get(index)?.get(path)?;
++        self.live.values.get(i)?.as_ref()
+     }
+ 
+     /// The rows of the list at the key path `path` of the screen `name`.
+@@ -191,12 +154,11 @@ impl UiState {
+     /// The rows of the list at the joined key path `path` of the screen at `index`.
+     #[must_use]
+     pub fn list_at(&self, index: usize, path: &str) -> Option<ListRows<'_>> {
+-        let live = self.live.screens.get(index)?;
+-        self.loaded.index.get(index)?.list(live, path)
++        self.index.lists.rows(&self.live.lists, index, path)
+     }
+ 
+     fn index(&self, name: &str) -> Option<usize> {
+-        self.screens().iter().position(|s| s.document.name == name)
++        self.screens.iter().position(|s| s.document.name == name)
+     }
+ }
+ 
+@@ -204,8 +166,6 @@ impl UiState {
+ #[derive(Debug)]
+ struct Bound {
+     screen: usize,
+-    /// The place of its value in the screen.
+-    at: usize,
+     kind: ElementKind,
+     /// The label's format split at each `{}` (the value goes between the parts).
+     format: Option<Vec<String>>,
+@@ -387,22 +347,16 @@ impl UiModel {
+         }
+         let mut bound = Vec::new();
+         let mut lists = Vec::new();
+-        let mut index = Vec::with_capacity(screens.len());
+-        let mut live = Live {
+-            visible: vec![true; screens.len()],
+-            screens: Vec::with_capacity(screens.len()),
+-        };
++        let mut index = BindIndex::default();
+         for (screen, (path, doc)) in screens.iter().enumerate() {
+             let mut elements = Vec::new();
+             collect(&doc.elements, "", &mut elements);
+             let mut by_path = BTreeMap::new();
+             for (key_path, element) in elements {
+                 let Some(spec) = &element.bind else { continue };
+-                let at = by_path.len();
+-                by_path.insert(key_path, at);
++                by_path.insert(key_path, bound.len());
+                 bound.push(Bound {
+                     screen,
+-                    at,
+                     kind: element.kind,
+                     format: element
+                         .format
+@@ -411,7 +365,7 @@ impl UiModel {
+                     resolved: Resolved::new(spec, path, sources, world)?,
+                 });
+             }
+-            let mut lists_index = ListIndex::default();
++            index.by_path.push(by_path);
+             list::load(
+                 screen,
+                 path,
+@@ -420,16 +374,8 @@ impl UiModel {
+                 sources,
+                 world,
+                 &mut lists,
+-                &mut lists_index,
++                &mut index.lists,
+             )?;
+-            live.screens.push(Arc::new(ScreenLive {
+-                lists: vec![ListLive::default(); lists_index.len()],
+-                values: vec![None; by_path.len()],
+-            }));
+-            index.push(BindIndex {
+-                by_path,
+-                lists: lists_index,
+-            });
+         }
+         let screens: Vec<Screen> = screens
+             .into_iter()
+@@ -443,14 +389,18 @@ impl UiModel {
+                 Some((entity, i))
+             })
+             .collect();
++        let live = Live {
++            lists: vec![ListLive::default(); lists.len()],
++            visible: vec![true; screens.len()],
++            values: vec![None; bound.len()],
++            stamps: vec![0; screens.len()],
++        };
+         Ok(Self {
+             shown_by,
+             state: UiState {
+                 version: 0,
+-                loaded: Loaded {
+-                    screens: Arc::new(screens),
+-                    index: Arc::new(index),
+-                },
++                screens: Arc::new(screens),
++                index: Arc::new(index),
+                 live: Arc::new(live),
+             },
+             bound,
+@@ -480,7 +430,7 @@ impl UiModel {
+                 changed = true;
+             }
+         }
+-        for b in &self.bound {
++        for (i, b) in self.bound.iter().enumerate() {
+             let value;
+             let read = if b.resolved.is_value() {
+                 value = b.resolved.game_value(sources, resources);
+@@ -489,27 +439,29 @@ impl UiModel {
+                 b.resolved.read(sources, world, resources)
+             };
+             let shown = show(b.kind, b.format.as_deref(), read, &mut self.scratch);
+-            let mut live = LiveMut {
+-                live: &mut self.state.live,
+-                screen: b.screen,
+-            };
+-            let stored = live.get().and_then(|l| l.values.get(b.at)?.as_ref());
++            let stored = self.state.live.values.get(i).and_then(Option::as_ref);
+             if unchanged(stored, shown, &self.scratch.text) {
+                 continue;
+             }
+-            if let Some(slot) = live.change().and_then(|l| l.values.get_mut(b.at)) {
++            let live = Arc::make_mut(&mut self.state.live);
++            if let Some(slot) = live.values.get_mut(i) {
+                 self.text_writes += u64::from(store(slot, shown, &self.scratch.text));
+             }
++            if let Some(s) = live.stamps.get_mut(b.screen) {
++                *s = next;
++            }
+             changed = true;
+         }
+-        for list in &self.lists {
+-            let mut live = LiveMut {
+-                live: &mut self.state.live,
+-                screen: list.screen,
+-            };
++        for (l, list) in self.lists.iter().enumerate() {
++            let live = &mut self.state.live;
+             let scratch = &mut self.scratch;
+             let texts = &mut self.text_writes;
+-            changed |= list.sync(sources, world, resources, &mut live, next, scratch, texts);
++            if list.sync(l, sources, world, resources, live, next, scratch, texts) {
++                if let Some(s) = Arc::make_mut(live).stamps.get_mut(list.screen) {
++                    *s = next;
++                }
++                changed = true;
++            }
+         }
+         if changed {
+             self.state.version = next;
+@@ -532,7 +484,7 @@ impl UiModel {
+         sources: &UiSources,
+         world: &World,
+     ) -> Result<Self> {
+-        if !self.state.screens().iter().any(|s| s.path == path) {
++        if !self.state.screens.iter().any(|s| s.path == path) {
+             return Err(err!(
+                 SCREEN_CONFLICT,
+                 first = path,
+@@ -543,7 +495,7 @@ impl UiModel {
+         let mut document = Some(document);
+         let screens = self
+             .state
+-            .screens()
++            .screens
+             .iter()
+             .map(|s| {
+                 let doc = match document.take_if(|_| s.path == path) {
+@@ -555,10 +507,10 @@ impl UiModel {
+             .collect();
+         let mut next = Self::load(screens, sources, world)?;
+         let live = Arc::make_mut(&mut next.state.live);
+-        for (i, screen) in next.state.loaded.screens.iter().enumerate() {
++        for (i, screen) in next.state.screens.iter().enumerate() {
+             let before = self
+                 .state
+-                .screens()
++                .screens
+                 .iter()
+                 .position(|s| s.path == screen.path);
+             if let (Some(v), Some(b)) = (live.visible.get_mut(i), before) {
+@@ -589,7 +541,7 @@ impl UiModel {
+     #[must_use]
+     pub fn path_of(&self, name: &str) -> Option<&str> {
+         let i = self.state.index(name)?;
+-        Some(&self.state.screens()[i].path)
++        Some(&self.state.screens[i].path)
+     }
+ 
+     /// The state a frame draws (it shares its storage with the model: no copy).
+diff --git a/crates/runtime/atlas-ui-runtime/src/screens.rs b/crates/runtime/atlas-ui-runtime/src/screens.rs
+deleted file mode 100644
+index 3de040bbc..000000000
+--- a/crates/runtime/atlas-ui-runtime/src/screens.rs
++++ /dev/null
+@@ -1,191 +0,0 @@
+-//! The screens of the game interface as declaration roots ([`Root`], UIA-1): a frame declares the
+-//! shown screens something they read changed in, and the lists whose window of rows moved, each on
+-//! its own; the rest of the tree is not visited. The whole is put together only when the screens
+-//! that are shown change or the documents do, from the declarations each screen keeps.
+-
+-use atlas_scene::view_name;
+-use atlas_ui::{Decl, LocalKey, NodeKind, StyleOverrides, WidgetKey};
+-use atlas_ui_host::{Root, View};
+-use atlas_ui_style::{ColorRole, Component};
+-
+-use crate::cells::Cells;
+-use crate::document::{Element, ElementKind};
+-use crate::list_view::{Ctx, Lists};
+-use crate::model::BoundValue;
+-use crate::view::{join_key, node_kind, root_key, GameApp, CLEAR};
+-
+-/// A screen: its root and, while it is shown, its declaration as last made, with the windows of
+-/// its lists as they are in the tree.
+-#[derive(Debug, Default)]
+-pub(crate) struct ScreenRoot {
+-    pub(crate) root: Root,
+-    pub(crate) decl: Option<Decl>,
+-}
+-
+-/// Overrides that draw nothing (the root and the screen containers).
+-fn clear() -> StyleOverrides {
+-    StyleOverrides {
+-        bg: Some(CLEAR),
+-        border: Some(CLEAR),
+-        ..StyleOverrides::NONE
+-    }
+-}
+-
+-/// The node of the screen called `name`.
+-pub(crate) fn screen_key(name: &str) -> WidgetKey {
+-    root_key().child(LocalKey::named(name), NodeKind::Container)
+-}
+-
+-/// What a declaration is made with.
+-pub(crate) struct Declare<'a> {
+-    pub(crate) cells: &'a Cells,
+-    pub(crate) lists: &'a mut Lists,
+-    pub(crate) view: &'a View<'a>,
+-}
+-
+-impl Declare<'_> {
+-    /// The overrides of an element of the screen at `screen`: its colours, and the text size of
+-    /// a label or a button (its own, else its theme's).
+-    pub(crate) fn overrides(&self, screen: usize, e: &Element) -> StyleOverrides {
+-        let mut o = StyleOverrides::NONE;
+-        match e.kind {
+-            ElementKind::Label => {
+-                let text = || self.cells.theme.color(ColorRole::Text);
+-                o.fg = Some(e.color.unwrap_or_else(text));
+-            }
+-            ElementKind::Image => {
+-                o.bg = Some(CLEAR);
+-                o.border = Some(CLEAR);
+-            }
+-            ElementKind::Panel
+-            | ElementKind::Button
+-            | ElementKind::Bar
+-            | ElementKind::List
+-            | ElementKind::Scroll => o.bg = e.color,
+-        }
+-        if matches!(e.kind, ElementKind::Label | ElementKind::Button) {
+-            let size = || self.cells.document(screen)?.theme.size;
+-            o.font_size = e.size.or_else(size);
+-        }
+-        o
+-    }
+-
+-    /// The declaration of the element `e` at the joined key path `path` (inside a row: relative
+-    /// to the row), node `key`.
+-    pub(crate) fn decl(&mut self, ctx: Ctx<'_>, e: &Element, path: &str, key: WidgetKey) -> Decl {
+-        if e.kind == ElementKind::List {
+-            return self.list_decl(ctx.screen(), e, path, key);
+-        }
+-        let text = match (e.kind, ctx.value(self.cells, path)) {
+-            (ElementKind::Label, Some(BoundValue::Text(t))) => t.clone(),
+-            (ElementKind::Label | ElementKind::Button, _) => e.text.clone(),
+-            _ => String::new(),
+-        };
+-        let mut d = Decl::named(&e.key, node_kind(e.kind)).text(text);
+-        if e.kind == ElementKind::Bar {
+-            let accent = || self.cells.theme.color(ColorRole::Accent);
+-            let fill = StyleOverrides {
+-                bg: Some(e.color.unwrap_or_else(accent)),
+-                ..StyleOverrides::NONE
+-            };
+-            d = d
+-                .component(Component::ProgressBar)
+-                .child(Decl::named("fill", NodeKind::Panel).overrides(fill));
+-        } else {
+-            d = d.overrides(self.overrides(ctx.screen(), e));
+-        }
+-        if e.image.as_deref().is_some_and(|n| view_name(n).is_some()) {
+-            d = d.see_through();
+-        }
+-        for c in &e.children {
+-            let child = key.child(LocalKey::named(&c.key), node_kind(c.kind));
+-            let decl = self.decl(ctx, c, &join_key(path, &c.key), child);
+-            d.children.push(decl);
+-        }
+-        d
+-    }
+-
+-    /// The declaration of the screen at `index`.
+-    fn screen(&mut self, index: usize) -> Decl {
+-        let cells = self.cells;
+-        let Some(doc) = cells.document(index) else {
+-            return Decl::named("", NodeKind::Container);
+-        };
+-        let key = screen_key(&doc.name);
+-        let mut d = Decl::named(&doc.name, NodeKind::Container).overrides(clear());
+-        for e in &doc.elements {
+-            let child = key.child(LocalKey::named(&e.key), node_kind(e.kind));
+-            let decl = self.decl(Ctx::Screen(index), e, &e.key, child);
+-            d.children.push(decl);
+-        }
+-        d
+-    }
+-}
+-
+-impl GameApp {
+-    /// The parts of this frame: the shown screens something changed in, then the lists of the
+-    /// others whose window of rows moved.
+-    pub(crate) fn parts(&mut self, view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
+-        let mut parts = Vec::new();
+-        for (i, screen) in self.screens.iter_mut().enumerate() {
+-            let cells = &self.cells;
+-            if !cells.shown(i) || !screen.root.stale(cells, view.tree) {
+-                continue;
+-            }
+-            let lists = &mut self.lists;
+-            let decl = screen.root.declare(cells, view.tree, view.time_ms, |_| {
+-                Declare { cells, lists, view }.screen(i)
+-            });
+-            // What it reads of the layout, the windows of its lists, is compared by itself.
+-            screen.root.settle();
+-            screen.decl = Some(decl.clone());
+-            self.rebuilt.push(i);
+-            self.reported.push(i);
+-            parts.extend(cells.document(i).map(|d| (screen_key(&d.name), decl)));
+-        }
+-        self.list_parts(view, &mut parts);
+-        parts
+-    }
+-
+-    /// The declaration of the whole: the screens that are shown, in path order. Only those that
+-    /// are new or changed are declared; a hidden one keeps nothing.
+-    pub(crate) fn whole(&mut self, view: &View<'_>) -> Decl {
+-        let cells = &self.cells;
+-        let hidden: Vec<usize> = self.root.declare(cells, view.tree, view.time_ms, |_| {
+-            (0..cells.count()).filter(|i| !cells.shown(*i)).collect()
+-        });
+-        self.root.settle();
+-        for i in hidden {
+-            // Its nodes go with the reconcile; showing it again declares it anew.
+-            self.forget(i);
+-        }
+-        // Each part ends in what its screen keeps.
+-        self.parts(view);
+-        let mut root = Decl::named("root", NodeKind::Panel).overrides(clear());
+-        root.children = self.screens.iter().filter_map(|s| s.decl.clone()).collect();
+-        root
+-    }
+-
+-    /// Forgets what is kept of the screen at `index`.
+-    fn forget(&mut self, index: usize) {
+-        if let Some(screen) = self.screens.get_mut(index) {
+-            *screen = ScreenRoot::default();
+-        }
+-        self.image_nodes.retain(|_, (s, _)| *s != index);
+-        self.lists.forget(Some(index));
+-    }
+-
+-    /// Forgets what is kept of every screen: the documents or the pictures are others, or a
+-    /// declaration was refused and the tree is not what the roots say. The next frame declares
+-    /// the whole.
+-    pub(crate) fn forget_all(&mut self) {
+-        self.screens.clear();
+-        self.screens
+-            .resize_with(self.cells.count(), ScreenRoot::default);
+-        self.rebuilt.clear();
+-        self.image_nodes.clear();
+-        self.lists.forget(None);
+-        self.root.mark();
+-        self.configure_root = true;
+-    }
+-}
+diff --git a/crates/runtime/atlas-ui-runtime/src/screens_tests.rs b/crates/runtime/atlas-ui-runtime/src/screens_tests.rs
+deleted file mode 100644
+index 4dc385712..000000000
+--- a/crates/runtime/atlas-ui-runtime/src/screens_tests.rs
++++ /dev/null
+@@ -1,495 +0,0 @@
+-//! Each screen is a declaration root: a frame declares the screens something changed in and
+-//! leaves the others alone, and what comes out is what declaring everything gives.
+-
+-use std::sync::Arc;
+-
+-use atlas_core::Resources;
+-use atlas_ecs::World;
+-use atlas_reflect::{reflect, TypeRegistry};
+-use atlas_ui_host::FrameReport;
+-
+-use super::*;
+-use crate::{parse_document, UiModel, UiSources};
+-
+-const SIZE: (u32, u32) = (320, 180);
+-
+-#[derive(Clone, Debug, Default, PartialEq)]
+-struct Item {
+-    id: String,
+-    count: i64,
+-}
+-reflect!(Item {
+-    id: String,
+-    count: i64
+-});
+-
+-/// What the screens show.
+-#[derive(Clone, Debug, Default, PartialEq)]
+-struct Hud {
+-    first: i64,
+-    rest: i64,
+-    shared: i64,
+-    level: f64,
+-    items: Vec<Item>,
+-}
+-reflect!(Hud {
+-    first: i64,
+-    rest: i64,
+-    shared: i64,
+-    level: f64,
+-    items: Vec<Item>
+-});
+-
+-/// A HUD: its own label, a label it shares with the side screen, a bar, a button and a view
+-/// texture. `words` are the fixed texts of a language, `base` the theme.
+-fn hud(words: &str, base: &str) -> String {
+-    format!(
+-        "//! atlas ui 1\n{{ name: \"hud\", reference: [320, 180], theme: {{ base: \"{base}\" }}, elements: [\n\
+-         {{ kind: \"panel\", key: \"top\", anchor: {{ left: 4, top: 4 }}, width: 130, gap: 2, children: [\n\
+-           {{ kind: \"label\", key: \"title\", text: \"{words}\" }},\n\
+-           {{ kind: \"label\", key: \"first\", format: \"F {{}}\", bind: {{ resource: \"Hud\", field: \"first\" }} }},\n\
+-           {{ kind: \"label\", key: \"shared\", format: \"S {{}}\", bind: {{ resource: \"Hud\", field: \"shared\" }} }},\n\
+-           {{ kind: \"bar\", key: \"level\", width: 100, height: 6, bind: {{ resource: \"Hud\", field: \"level\", max: 4 }} }},\n\
+-           {{ kind: \"button\", key: \"go\", text: \"{words}\", width: 60, height: 16, event: \"go\" }},\n\
+-           {{ kind: \"image\", key: \"map\", image: \"view:map\", width: 30, height: 20 }} ] }} ] }}\n"
+-    )
+-}
+-
+-/// A side screen over the edge of the HUD: two labels and a list.
+-const SIDE: &str = "//! atlas ui 1\n{ name: \"side\", reference: [320, 180], elements: [\n\
+-    { kind: \"panel\", key: \"box\", anchor: { left: 120, top: 10 }, width: 120, height: 130, gap: 2, children: [\n\
+-      { kind: \"label\", key: \"rest\", format: \"R {}\", bind: { resource: \"Hud\", field: \"rest\" } },\n\
+-      { kind: \"label\", key: \"shared\", format: \"S {}\", bind: { resource: \"Hud\", field: \"shared\" } },\n\
+-      { kind: \"list\", key: \"items\", width: 110, height: 70, row_height: 16, row_key: \"id\",\n\
+-        bind: { resource: \"Hud\", field: \"items\" },\n\
+-        template: { kind: \"panel\", key: \"row\", direction: \"row\", gap: 2, children: [\n\
+-          { kind: \"label\", key: \"count\", width: 40, format: \"x{}\", bind: { field: \"count\" } },\n\
+-          { kind: \"image\", key: \"map\", image: \"view:map\", width: 10, height: 10 },\n\
+-          { kind: \"button\", key: \"use\", text: \"Use\", width: 40, height: 14, event: \"use\" } ] } } ] } ] }\n";
+-
+-/// A modal menu on top of both.
+-const TOP: &str = "//! atlas ui 1\n{ name: \"top\", reference: [320, 180], modal: true, first_focus: \"box/yes\", elements: [\n\
+-    { kind: \"panel\", key: \"box\", anchor: { left: 60, top: 30 }, width: 150, height: 90, gap: 4, padding: 4, children: [\n\
+-      { kind: \"label\", key: \"rest\", format: \"Rest {}\", bind: { resource: \"Hud\", field: \"rest\" } },\n\
+-      { kind: \"button\", key: \"yes\", text: \"Yes\", width: 60, height: 18, event: \"yes\" },\n\
+-      { kind: \"button\", key: \"no\", text: \"No\", width: 60, height: 18, event: \"no\" } ] } ] }\n";
+-
+-fn items(count: i64) -> Vec<Item> {
+-    let item = |i| Item {
+-        id: format!("i{i}"),
+-        count: i,
+-    };
+-    (0..count).map(item).collect()
+-}
+-
+-struct Game {
+-    world: World,
+-    resources: Resources,
+-    sources: UiSources,
+-    model: UiModel,
+-}
+-
+-impl Game {
+-    /// A game that shows `screens` (name, document), twenty items in the list.
+-    fn new(screens: &[(&str, &str)]) -> Self {
+-        let (world, mut resources) = (World::new(), Resources::default());
+-        resources.insert(Hud {
+-            items: items(20),
+-            ..Hud::default()
+-        });
+-        let mut types = TypeRegistry::new();
+-        types.register::<Item>().unwrap();
+-        let mut sources = UiSources::new(Arc::new(types));
+-        sources.resource::<Hud>().unwrap();
+-        let model = load(screens, &sources, &world);
+-        let mut game = Self {
+-            world,
+-            resources,
+-            sources,
+-            model,
+-        };
+-        game.sync();
+-        game
+-    }
+-
+-    fn all() -> Self {
+-        Self::new(&[("hud", &hud("Go", "dark")), ("side", SIDE), ("top", TOP)])
+-    }
+-
+-    fn sync(&mut self) {
+-        self.model.sync(&self.sources, &self.world, &self.resources);
+-    }
+-
+-    /// Changes what the game holds and reads it.
+-    fn set(&mut self, change: impl FnOnce(&mut Hud)) {
+-        change(self.resources.get_mut::<Hud>().unwrap());
+-        self.sync();
+-    }
+-}
+-
+-fn load(screens: &[(&str, &str)], sources: &UiSources, world: &World) -> UiModel {
+-    let documents = screens.iter().map(|(name, text)| {
+-        let path = format!("ui/{name}.atl");
+-        let document = parse_document(&path, text).unwrap();
+-        (path, document)
+-    });
+-    UiModel::load(documents.collect(), sources, world).unwrap()
+-}
+-
+-/// A view that drew the state of `game`.
+-fn view_of(game: &Game) -> GameUiView {
+-    let mut view = GameUiView::new(test_text().unwrap());
+-    assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
+-    view
+-}
+-
+-/// One frame of the host with the state of `game`.
+-fn report(view: &mut GameUiView, game: &Game) -> FrameReport {
+-    view.app.take(game.model.state());
+-    let report = view.host.frame(&mut view.app, &[], Duration::ZERO);
+-    assert_eq!(report.error, None);
+-    report
+-}
+-
+-fn screen_node(name: &str) -> WidgetKey {
+-    root_key().child(LocalKey::named(name), NodeKind::Container)
+-}
+-
+-/// The screens a frame declared on their own.
+-fn parts(report: &FrameReport) -> Vec<&'static str> {
+-    let name = |key: &WidgetKey| {
+-        let mut names = ["hud", "side", "top"].into_iter();
+-        names.find(|n| screen_node(n) == *key).unwrap_or("a list")
+-    };
+-    report.parts.iter().map(|(key, _)| name(key)).collect()
+-}
+-
+-#[test]
+-fn a_changed_value_declares_only_its_screen() {
+-    let mut game = Game::all();
+-    let mut view = view_of(&game);
+-    assert_eq!(report(&mut view, &game).declared, 0, "nothing changed");
+-    game.set(|h| h.first = 5);
+-    let first = report(&mut view, &game);
+-    assert_eq!(parts(&first), ["hud"]);
+-    assert_eq!(first.declared, 9, "the nodes of the HUD and no other");
+-    assert_eq!(view.text("hud", &["top", "first"]).unwrap(), "F 5");
+-    assert_eq!(report(&mut view, &game).declared, 0, "and only once");
+-    // One value two screens show, and one that another two show.
+-    game.set(|h| h.shared = 7);
+-    assert_eq!(parts(&report(&mut view, &game)), ["hud", "side"]);
+-    assert_eq!(view.text("side", &["box", "shared"]).unwrap(), "S 7");
+-    game.set(|h| h.rest = 8);
+-    assert_eq!(parts(&report(&mut view, &game)), ["side", "top"]);
+-    // A hidden screen declares nothing.
+-    assert!(game.model.set_visible("side", false));
+-    report(&mut view, &game);
+-    game.set(|h| h.items[0].count = 40);
+-    assert_eq!(report(&mut view, &game).declared, 0);
+-    game.set(|h| h.rest = 9);
+-    assert_eq!(parts(&report(&mut view, &game)), ["top"]);
+-    // Shown again, it shows what changed meanwhile.
+-    assert!(game.model.set_visible("side", true));
+-    report(&mut view, &game);
+-    let count = ["box", "items", "i0", "count"];
+-    assert_eq!(view.text("side", &count).unwrap(), "x40");
+-}
+-
+-/// The run keeps a copy of the state for its frames: a change copies the values of its screen,
+-/// not those of every other (a long list under a clock).
+-#[test]
+-fn a_changed_value_copies_only_its_screen() {
+-    let mut game = Game::all();
+-    let held = game.model.state();
+-    let text = |state: &UiState, screen: &str, path: &[&str]| match state.value(screen, path) {
+-        Some(BoundValue::Text(t)) => t.as_ptr(),
+-        other => panic!("not a text: {other:?}"),
+-    };
+-    let row = |state: &UiState| {
+-        let rows = state.list("side", &["box", "items"]).unwrap();
+-        rows.key(3).unwrap().as_ptr()
+-    };
+-    game.set(|h| h.first = 5);
+-    let next = game.model.state();
+-    let (first, shared) = (["top", "first"], ["box", "shared"]);
+-    assert_ne!(text(&held, "hud", &first), text(&next, "hud", &first));
+-    assert_eq!(text(&held, "side", &shared), text(&next, "side", &shared));
+-    assert_eq!(row(&held), row(&next), "the rows are the same storage");
+-    assert_eq!(
+-        held.value("hud", &first),
+-        Some(&BoundValue::Text("F 0".to_owned())),
+-        "the held state keeps what it showed"
+-    );
+-}
+-
+-/// The row that holds focus stays declared out of the viewport, also when its place in the list
+-/// changes.
+-#[test]
+-fn a_focused_row_out_of_sight_keeps_its_focus_when_the_rows_move() {
+-    let mut game = Game::new(&[("side", SIDE)]);
+-    let mut view = view_of(&game);
+-    view.navigate(&[UiNav::Down, UiNav::Down]);
+-    let over = PlatformEvent::MouseMove { x: 150.0, y: 80.0 };
+-    let down = PlatformEvent::Scroll { dx: 0.0, dy: -20.0 };
+-    view.frame(&game.model.state(), SIZE, &[]);
+-    let focused = Some(("side".to_owned(), "box/items/i1/use".to_owned()));
+-    assert_eq!(view.focused(), focused);
+-    view.frame(&game.model.state(), SIZE, &[over, down]);
+-    assert_eq!(view.focused(), focused, "scrolled out of sight");
+-    for _ in 0..3 {
+-        game.set(|h| h.items.rotate_right(3));
+-        for _ in 0..2 {
+-            view.frame(&game.model.state(), SIZE, &[]);
+-            assert_eq!(view.focused(), focused);
+-        }
+-    }
+-}
+-
+-/// A small seeded generator (splitmix64).
+-struct Rng(u64);
+-
+-impl Rng {
+-    fn below(&mut self, n: u64) -> u64 {
+-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+-        let mut z = self.0;
+-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+-        (z ^ (z >> 31)) % n
+-    }
+-}
+-
+-/// Every node, in order: its name, kind, text, place and scroll, and what a press of it raises;
+-/// then the focus, the view textures and the window of the list.
+-fn picture(view: &GameUiView) -> String {
+-    fn node(view: &GameUiView, n: UiNode, out: &mut String) {
+-        use std::fmt::Write as _;
+-        let tree = view.host.tree();
+-        let props = tree.key(n).and_then(|k| view.host.router().props(k));
+-        let what = (tree.key(n), tree.kind(n), tree.text(n));
+-        let (rect, scroll) = (tree.layout_abs_rect(n), tree.scroll_offset(n));
+-        writeln!(out, "{what:?} {rect:?} {scroll:?} {props:?}").unwrap();
+-        for c in tree.children(n) {
+-            node(view, c, out);
+-        }
+-    }
+-    let mut out = String::new();
+-    if let Some(root) = view.host.tree().root() {
+-        node(view, root, &mut out);
+-    }
+-    let window = view.list_window("side", &["box", "items"]);
+-    format!("{out}{:?} {:?} {window:?}", view.focused(), view.views())
+-}
+-
+-/// What is kept is of the screens that are shown, and no node of it is gone.
+-fn kept_is_shown(view: &GameUiView, at: &str) {
+-    let app = &view.app;
+-    let tree = view.host.tree();
+-    for (i, screen) in app.screens.iter().enumerate() {
+-        assert_eq!(screen.decl.is_some(), app.cells.shown(i), "{at}");
+-    }
+-    let nodes = app.image_nodes.iter();
+-    let mut images = nodes.map(|(node, (screen, _))| (*screen, tree.contains(*node)));
+-    assert!(images.all(|(s, live)| live && app.cells.shown(s)), "{at}");
+-    let mut held = app.lists.slots.keys().chain(app.lists.rows.keys());
+-    assert!(held.all(|k| tree.find(*k).is_some()), "{at}");
+-    let list = app.state.visible("side");
+-    assert_eq!(app.lists.slots.len(), usize::from(list), "{at}");
+-}
+-
+-/// One change of the game: values, the rows of the list, what is shown, the documents.
+-fn change(game: &mut Game, rng: &mut Rng, pick: u64) {
+-    let n = i64::try_from(rng.below(6)).unwrap();
+-    let at = rng.below(1000) as usize;
+-    match pick {
+-        0 => game.set(|h| h.first = n),
+-        1 => game.set(|h| h.rest = n),
+-        2 => game.set(|h| h.shared = n),
+-        3 => game.set(|h| h.level = n as f64),
+-        4 => game.set(|h| {
+-            let len = h.items.len().max(1);
+-            if let Some(item) = h.items.get_mut(at % len) {
+-                item.count += 1;
+-            }
+-        }),
+-        5 => game.set(|h| {
+-            let id = format!("n{at}");
+-            if h.items.iter().all(|i| i.id != id) {
+-                let place = at % (h.items.len() + 1);
+-                h.items.insert(place, Item { id, count: n });
+-            }
+-        }),
+-        6 => game.set(|h| h.items.retain(|i| i.count % 3 != n % 3)),
+-        7 => game.set(|h| {
+-            let len = h.items.len().max(1);
+-            h.items.rotate_left(at % len);
+-        }),
+-        8 => game.set(|h| h.items.reverse()),
+-        9 => game.set(|h| h.items = items(n * 5)),
+-        10..=12 => {
+-            let name = ["hud", "side", "top"][at % 3];
+-            let shown = game.model.state().visible(name);
+-            game.model.set_visible(name, !shown);
+-        }
+-        // The same screen with the words of another language or another theme: a reload.
+-        13 => {
+-            let words = ["Go", "Adelante"][at % 2];
+-            let text = hud(words, ["dark", "light"][at / 2 % 2]);
+-            let document = parse_document("ui/hud.atl", &text).unwrap();
+-            let next = game
+-                .model
+-                .with_screen("ui/hud.atl", document, &game.sources, &game.world);
+-            game.model =
+-                next.unwrap_or_else(|_| load(&[("hud", &text)], &game.sources, &game.world));
+-            game.sync();
+-        }
+-        // Screens added and removed: another load.
+-        _ => {
+-            let text = hud("Go", "dark");
+-            let all = [("hud", text.as_str()), ("side", SIDE), ("top", TOP)];
+-            let some: Vec<_> = (0..3)
+-                .filter(|i| (at >> i) & 1 == 1)
+-                .map(|i| all[i])
+-                .collect();
+-            game.model = load(&some, &game.sources, &game.world);
+-            game.sync();
+-        }
+-    }
+-}
+-
+-/// What a person does in one frame.
+-fn person(rng: &mut Rng, size: &mut (u32, u32)) -> (Vec<PlatformEvent>, Vec<UiNav>) {
+-    let (x, y) = (rng.below(320) as f64, rng.below(180) as f64);
+-    let button = |state| PlatformEvent::MouseButton {
+-        button: MouseButton::Left,
+-        state,
+-    };
+-    let dy = rng.below(9) as f64 - 4.0;
+-    let to = PlatformEvent::MouseMove { x, y };
+-    let events = match rng.below(9) {
+-        0 => vec![to],
+-        1 => vec![to, PlatformEvent::Scroll { dx: 0.0, dy }],
+-        2 => vec![
+-            to,
+-            button(ButtonState::Pressed),
+-            button(ButtonState::Released),
+-        ],
+-        3 => vec![button(ButtonState::Pressed)],
+-        4 => vec![to, button(ButtonState::Released)],
+-        5 => {
+-            *size = (280 + rng.below(90) as u32, 160 + rng.below(50) as u32);
+-            Vec::new()
+-        }
+-        _ => Vec::new(),
+-    };
+-    let nav = (0..rng.below(3)).map(|_| UiNav::ALL[rng.below(5) as usize]);
+-    (events, nav.collect())
+-}
+-
+-/// Two views of one game, one that declares what changed and one that declares everything in
+-/// every frame, are the same tree and the same pixels. `ATLAS_UI_SEEDS` widens the sweep.
+-#[test]
+-fn declared_by_screen_equals_declared_whole() {
+-    let seeds = std::env::var("ATLAS_UI_SEEDS").map_or(24, |n| n.parse().unwrap());
+-    let mut parts = [0_usize; 2];
+-    for seed in 0..seeds {
+-        let mut rng = Rng(seed);
+-        let mut game = Game::all();
+-        let mut size = SIZE;
+-        let mut views = [view_of(&game), view_of(&game)];
+-        views[0].app.pace = Pace::Counted;
+-        views[1].app.pace = Pace::Whole;
+-        for step in 0..60 {
+-            // Several changes may come between two frames, and none.
+-            let picks: Vec<u64> = (0..rng.below(3)).map(|_| rng.below(15)).collect();
+-            for &pick in &picks {
+-                change(&mut game, &mut rng, pick);
+-            }
+-            let (events, nav) = person(&mut rng, &mut size);
+-            let at = format!("seed {seed}, step {step}, changes {picks:?}, {events:?}, {nav:?}");
+-            let state = game.model.state();
+-            let mut clicks = Vec::new();
+-            for (view, parts) in views.iter_mut().zip(&mut parts) {
+-                view.navigate(&nav);
+-                let out = view.frame(&state, size, &events);
+-                assert_eq!(out.error, None, "{at}");
+-                *parts += out.declared.len();
+-                kept_is_shown(view, &at);
+-                clicks.push(out.clicks);
+-            }
+-            let [a, b] = &views;
+-            assert_eq!(picture(a), picture(b), "{at}");
+-            assert!(a.surface().data == b.surface().data, "pixels: {at}");
+-            assert_eq!(clicks[0], clicks[1], "{at}");
+-            // A script answers a press: the change comes with the next frame.
+-            for click in &clicks[0] {
+-                match click.as_str() {
+-                    "ui:go" => game.set(|h| h.shared += 1),
+-                    "ui:yes" => drop(game.model.set_visible("top", false)),
+-                    _ => game.set(|h| h.first -= 1),
+-                }
+-            }
+-        }
+-    }
+-    assert!(parts[0] * 2 < parts[1], "the roots were used: {parts:?}");
+-}
+-
+-/// What was read of a load goes with it: the view keeps no document and no value of the last one.
+-#[test]
+-fn what_a_reload_replaces_is_freed() {
+-    let mut game = Game::all();
+-    let mut view = view_of(&game);
+-    let state = game.model.state();
+-    let documents = Arc::downgrade(&state.loaded.screens);
+-    let values = Arc::downgrade(&state.live.screens[1]);
+-    drop(state);
+-    let document = parse_document("ui/hud.atl", &hud("Other", "light")).unwrap();
+-    game.model = game
+-        .model
+-        .with_screen("ui/hud.atl", document, &game.sources, &game.world)
+-        .unwrap();
+-    game.sync();
+-    assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
+-    assert!(documents.upgrade().is_none());
+-    assert!(values.upgrade().is_none());
+-    assert_eq!(view.text("hud", &["top", "title"]).unwrap(), "Other");
+-}
+-
+-/// A frame that could not be built says so every time, and the next good one is whole.
+-#[test]
+-fn a_refused_declaration_is_made_again() {
+-    let mut game = Game::all();
+-    let mut view = view_of(&game);
+-    let mut twice = parse_document("ui/hud.atl", &hud("Go", "dark")).unwrap();
+-    twice.elements.push(twice.elements[0].clone());
+-    let reload = |game: &mut Game, document| {
+-        let next = game
+-            .model
+-            .with_screen("ui/hud.atl", document, &game.sources, &game.world);
+-        game.model = next.unwrap();
+-        game.sync();
+-    };
+-    reload(&mut game, twice);
+-    for _ in 0..2 {
+-        let out = view.frame(&game.model.state(), SIZE, &[]);
+-        assert!(out.error.is_some(), "two elements with one key");
+-    }
+-    let good = parse_document("ui/hud.atl", &hud("Go", "dark")).unwrap();
+-    reload(&mut game, good);
+-    assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
+-    assert_eq!(picture(&view), picture(&view_of(&game)));
+-}
+-
+-/// Items that share a key all draw, whatever the other keys are.
+-#[test]
+-fn rows_with_one_key_draw_whatever_the_others_are_called() {
+-    let mut game = Game::all();
+-    let mut view = view_of(&game);
+-    let item = |id: &str| Item {
+-        id: id.to_owned(),
+-        count: 1,
+-    };
+-    game.set(|h| h.items = vec![item("a"), item("a#2"), item("a")]);
+-    assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
+-    let rows = |name: &str| view.rect("side", &["box", "items", name, "use"]).is_some();
+-    assert!(rows("a") && rows("a#2") && rows("a#2#2"));
+-}
+diff --git a/crates/runtime/atlas-ui-runtime/src/view.rs b/crates/runtime/atlas-ui-runtime/src/view.rs
+index 390e2943b..512e673d7 100644
+--- a/crates/runtime/atlas-ui-runtime/src/view.rs
++++ b/crates/runtime/atlas-ui-runtime/src/view.rs
+@@ -5,27 +5,26 @@
+ //! corners clear, and a frame draws an image whose empty parts are transparent, to lay over the
+ //! 3D view.
+ 
+-use std::collections::BTreeMap;
++use std::collections::{BTreeMap, BTreeSet};
+ use std::time::Duration;
+ 
+ use atlas_core::{AtlasError, Result};
+ use atlas_platform::{ButtonState, InputState, MouseButton, PlatformEvent};
++use atlas_scene::view_name;
+ use atlas_text::test_font::TestFontSpec;
+ use atlas_text::{default_font, FontSystem, TextStyle, DEFAULT_FONT_FAMILY, DEFAULT_FONT_LICENCE};
+ use atlas_ui::layout::{Anchor, Container, Edges, LayoutStyle, Len, PhysRect, Position};
+ use atlas_ui::paint::{Filter, Fit, ImageRef, Surface};
+-use atlas_ui::{Action, Decl, LocalKey, NodeKind, NodeProps, UiNode, WidgetKey};
+-use atlas_ui_host::{FrameReport, HostConfig, Root, Ui, UiApp, UiHost, View};
+-use atlas_ui_style::{Rgba, Theme};
++use atlas_ui::{Action, Decl, LocalKey, NodeKind, NodeProps, StyleOverrides, UiNode, WidgetKey};
++use atlas_ui_host::{HostConfig, Ui, UiApp, UiHost, View};
++use atlas_ui_style::{ColorRole, Component, Rgba, Theme};
+ use atlas_ui_text::TextBridge;
+ 
+-use crate::cells::Cells;
+ use crate::document::{row_command, Element, ElementKind};
+ use crate::focus::{self, UiNav};
+ use crate::images::{Shown, UiImages};
+-use crate::list_view::{self, Ctx, Lists};
++use crate::list_view::{self, Ctx, ListSlot, RowRef};
+ use crate::model::{BoundValue, UiState};
+-use crate::screens::{screen_key, ScreenRoot};
+ use crate::theme::GameTheme;
+ 
+ #[path = "view_shown.rs"]
+@@ -38,7 +37,7 @@ const PLACEHOLDER_FAMILY: &str = "Atlas Test"; // fixed: the family the test fon
+ const TEXT_SIZE: f32 = 10.0; // fixed: the size the bridge starts from; nodes take their style's
+ /// The far edge of a picture in the painter's 16.16 coordinates.
+ const UV_ONE: u32 = 1 << 16; // fixed: 1.0 in 16.16 fixed point
+-pub(crate) const CLEAR: Rgba = Rgba {
++const CLEAR: Rgba = Rgba {
+     r: 0,
+     g: 0,
+     b: 0,
+@@ -214,24 +213,29 @@ fn layout_of(e: &Element) -> LayoutStyle {
+     s
+ }
+ 
++/// The declaration of one screen as last built, and the stamp of the state it was built from.
++pub(crate) struct Declared {
++    stamp: u64,
++    pub(crate) decl: Decl,
++}
++
+ /// The application of the host: declares the shown screens of the state, lays them out and
+-/// collects the commands of clicks. Each screen is a declaration root (`screens.rs`): a frame
+-/// declares and configures the screens something changed in.
++/// collects the commands of clicks. Each screen's declaration is kept and rebuilt only when its
++/// stamp moved (one of its values changed) or that is shown again; only rebuilt screens are
++/// configured. A list whose window of rows moved is declared again on its own.
+ pub(crate) struct GameApp {
+-    /// The state of the run: what focus and the layout of a declared screen read.
+     pub(crate) state: UiState,
+-    /// The same state as the declarations read it.
+-    pub(crate) cells: Cells,
+-    /// The root of the whole: which screens there are.
+-    pub(crate) root: Root,
+-    /// By screen; a hidden one keeps nothing.
+-    pub(crate) screens: Vec<ScreenRoot>,
++    /// The state the tree holds; `None` forces a full declaration (a new theme or pictures).
++    declared: Option<UiState>,
++    /// Per screen, its last declaration.
++    pub(crate) screens: Vec<Option<Declared>>,
+     /// Screens declared again, to configure.
+-    pub(crate) rebuilt: Vec<usize>,
++    rebuilt: Vec<usize>,
+     /// Screens declared again in this frame, for [`UiFrame::declared`].
+-    pub(crate) reported: Vec<usize>,
+-    /// The root's own layout is set again (the first frame after a load).
+-    pub(crate) configure_root: bool,
++    reported: Vec<usize>,
++    /// The root's own layout is set again (the first frame after a full declaration).
++    configure_root: bool,
++    theme: Theme,
+     images: UiImages,
+     /// What each image node shows, with the screen it belongs to.
+     pub(crate) image_nodes: BTreeMap<UiNode, (usize, Shown)>,
+@@ -240,32 +244,94 @@ pub(crate) struct GameApp {
+     nav: Vec<UiNav>,
+     /// The screens whose focus scope is open, bottom first.
+     modals: Vec<WidgetKey>,
+-    pub(crate) lists: Lists,
+-    #[cfg(test)]
+-    pace: Pace,
+-}
+-
+-/// What a frame of a test declares.
+-#[cfg(test)]
+-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+-enum Pace {
+-    /// What changed.
+-    #[default]
+-    Changed,
+-    /// What changed, and in a frame with no change a part of nothing: the tree counts the frames
+-    /// with a declaration, and forgets the scroll of a node that is gone after some.
+-    Counted,
+-    /// Everything: what the parts are compared with.
+-    Whole,
++    /// The declared lists by node.
++    pub(crate) lists: BTreeMap<WidgetKey, ListSlot>,
++    /// The declared list rows by node.
++    pub(crate) rows: BTreeMap<WidgetKey, RowRef>,
++    /// List rows declared again since the last frame report.
++    pub(crate) rows_built: usize,
++    /// Lists declared on their own, to configure, and the rows that are new in a list since its
++    /// last declaration.
++    pub(crate) parts: Vec<WidgetKey>,
++    pub(crate) new_rows: BTreeSet<WidgetKey>,
++    /// The row that holds focus, and the one under a drag.
++    pub(crate) focus_row: Option<WidgetKey>,
++    pub(crate) drag_row: Option<WidgetKey>,
++    /// The node a drag scrolls and the pointer's last position.
++    pub(crate) drag: Option<(WidgetKey, [f32; 2])>,
+ }
+ 
+ impl GameApp {
+-    /// Takes the state to show.
+-    fn take(&mut self, state: UiState) {
+-        if self.cells.take(&state) {
+-            self.forget_all();
++    /// The overrides of an element of the screen at `screen`: its colours, and the text size of
++    /// a label or a button (its own, else its theme's).
++    pub(crate) fn overrides(&self, screen: usize, e: &Element) -> StyleOverrides {
++        let mut o = StyleOverrides::NONE;
++        match e.kind {
++            ElementKind::Label => {
++                o.fg = Some(e.color.unwrap_or_else(|| self.theme.color(ColorRole::Text)));
++            }
++            ElementKind::Image => {
++                o.bg = Some(CLEAR);
++                o.border = Some(CLEAR);
++            }
++            ElementKind::Panel
++            | ElementKind::Button
++            | ElementKind::Bar
++            | ElementKind::List
++            | ElementKind::Scroll => o.bg = e.color,
++        }
++        if matches!(e.kind, ElementKind::Label | ElementKind::Button) {
++            o.font_size = e.size.or_else(|| {
++                let screen = self.state.screens().get(screen)?;
++                screen.document.theme.size
++            });
++        }
++        o
++    }
++
++    /// The declaration of the element `e` at the joined key path `path` (inside a row: relative
++    /// to the row), node `key`.
++    pub(crate) fn decl(
++        &mut self,
++        view: &View<'_>,
++        ctx: Ctx<'_>,
++        e: &Element,
++        path: &str,
++        key: WidgetKey,
++    ) -> Decl {
++        if e.kind == ElementKind::List {
++            return self.list_decl(view, ctx.screen(), e, path, key);
++        }
++        let state = self.state.clone();
++        let text = match (e.kind, list_view::value(&state, ctx, path)) {
++            (ElementKind::Label, Some(BoundValue::Text(t))) => t.clone(),
++            (ElementKind::Label | ElementKind::Button, _) => e.text.clone(),
++            _ => String::new(),
++        };
++        let mut d = Decl::named(&e.key, node_kind(e.kind)).text(text);
++        if e.kind == ElementKind::Bar {
++            let fill = StyleOverrides {
++                bg: Some(
++                    e.color
++                        .unwrap_or_else(|| self.theme.color(ColorRole::Accent)),
++                ),
++                ..StyleOverrides::NONE
++            };
++            d = d
++                .component(Component::ProgressBar)
++                .child(Decl::named("fill", NodeKind::Panel).overrides(fill));
++        } else {
++            d = d.overrides(self.overrides(ctx.screen(), e));
++        }
++        if e.image.as_deref().is_some_and(|n| view_name(n).is_some()) {
++            d = d.see_through();
+         }
+-        self.state = state;
++        for c in &e.children {
++            let child = key.child(LocalKey::named(&c.key), node_kind(c.kind));
++            let decl = self.decl(view, ctx, c, &join_key(path, &c.key), child);
++            d.children.push(decl);
++        }
++        d
+     }
+ 
+     /// Lays out the elements `list` under the node `parent` (at the joined key path `path`).
+@@ -298,6 +364,7 @@ impl GameApp {
+         let Some(node) = ui.tree.find(key) else {
+             return;
+         };
++        let state = self.state.clone();
+         let mut style = layout_of(e);
+         if in_scroll {
+             // The content of a scroll keeps its size; the scroll shows a part of it.
+@@ -308,7 +375,7 @@ impl GameApp {
+         if e.press.is_some() || e.focusable.is_some() {
+             let mut props = NodeProps::new();
+             if let Some(press) = &e.press {
+-                props = props.command(match ctx.row_key(&self.cells) {
++                props = props.command(match ctx.row_key(&state) {
+                     Some(row) => row_command(&press.command(), row),
+                     None => press.command(),
+                 });
+@@ -322,7 +389,7 @@ impl GameApp {
+             self.image_nodes.insert(node, (ctx.screen(), shown));
+         }
+         if e.kind == ElementKind::Bar {
+-            let fraction = match ctx.value(&self.cells, path) {
++            let fraction = match list_view::value(&state, ctx, path) {
+                 Some(BoundValue::Fraction(f)) => *f,
+                 _ => 0.0,
+             };
+@@ -339,34 +406,95 @@ impl GameApp {
+             self.configure_list(ui, ctx, &e.children, key, path, scroll);
+         }
+     }
++
++    /// The declaration of the shown screens: a screen whose stamp did not move since its last
++    /// declaration is copied from it, the others are built again (and configured this frame).
++    fn build(&mut self, view: &View<'_>) -> Decl {
++        let fresh = self
++            .declared
++            .as_ref()
++            .is_none_or(|d| !d.same_screens(&self.state));
++        if fresh {
++            self.screens.clear();
++            self.image_nodes.clear();
++            self.forget_lists(None);
++            self.configure_root = true;
++        }
++        let count = self.state.screens().len();
++        self.screens.resize_with(count, || None);
++        let mut children = Vec::new();
++        for i in 0..count {
++            if !self.state.visible_at(i) {
++                // Its nodes go with the reconcile; showing it again declares it anew.
++                self.screens[i] = None;
++                self.image_nodes.retain(|_, (s, _)| *s != i);
++                self.forget_lists(Some(i));
++                continue;
++            }
++            let stamp = self.state.stamp(i);
++            let kept = self.screens[i].take().filter(|d| d.stamp == stamp);
++            let decl = if let Some(d) = kept {
++                d.decl
++            } else {
++                self.rebuilt.push(i);
++                self.reported.push(i);
++                self.screen_decl(view, i)
++            };
++            children.push(decl.clone());
++            self.screens[i] = Some(Declared { stamp, decl });
++        }
++        self.declared = Some(self.state.clone());
++        let mut root = Decl::named("root", NodeKind::Panel).overrides(clear());
++        root.children = children;
++        root
++    }
++
++    /// The declaration of the screen at `index`.
++    fn screen_decl(&mut self, view: &View<'_>, index: usize) -> Decl {
++        let state = self.state.clone();
++        let Some(s) = state.screens().get(index) else {
++            return Decl::named("", NodeKind::Container);
++        };
++        let key = root_key().child(LocalKey::named(&s.document.name), NodeKind::Container);
++        let mut d = Decl::named(&s.document.name, NodeKind::Container).overrides(clear());
++        for e in &s.document.elements {
++            let child = key.child(LocalKey::named(&e.key), node_kind(e.kind));
++            let decl = self.decl(view, Ctx::Screen(index), e, &e.key, child);
++            d.children.push(decl);
++        }
++        d
++    }
++}
++
++/// Overrides that draw nothing (the root and the screen containers).
++fn clear() -> StyleOverrides {
++    StyleOverrides {
++        bg: Some(CLEAR),
++        border: Some(CLEAR),
++        ..StyleOverrides::NONE
++    }
+ }
+ 
+ impl UiApp for GameApp {
+     fn declare(&mut self, view: &View<'_>) -> Decl {
+-        self.whole(view)
++        self.declared = None;
++        self.build(view)
+     }
+ 
+     fn declare_if_changed(&mut self, view: &View<'_>) -> Option<Decl> {
+-        #[cfg(test)]
+-        if self.pace == Pace::Whole {
+-            self.root.mark();
+-            self.screens.iter_mut().for_each(|s| s.root.mark());
+-            self.lists.forget_rows();
++        let same = self
++            .declared
++            .as_ref()
++            .is_some_and(|d| d.shares(&self.state));
++        if same {
++            return None;
+         }
+-        let stale = self.root.stale(&self.cells, view.tree);
+-        stale.then(|| self.whole(view))
++        self.drop_moved(view);
++        Some(self.build(view))
+     }
+ 
+     fn declare_parts(&mut self, view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
+-        #[cfg_attr(not(test), expect(unused_mut, reason = "a test adds a part"))]
+-        let mut parts = self.parts(view);
+-        #[cfg(test)]
+-        if self.pace == Pace::Counted && parts.is_empty() {
+-            let name = "no node has this name";
+-            let key = WidgetKey::root(LocalKey::named(name), NodeKind::Panel);
+-            parts.push((key, Decl::named(name, NodeKind::Panel)));
+-        }
+-        parts
++        self.list_parts(view)
+     }
+ 
+     fn configure(&mut self, ui: &mut Ui<'_>) {
+@@ -387,7 +515,7 @@ impl UiApp for GameApp {
+             let Some(s) = state.screens().get(i) else {
+                 continue;
+             };
+-            let key = screen_key(&s.document.name);
++            let key = root.child(LocalKey::named(&s.document.name), NodeKind::Container);
+             let Some(node) = ui.tree.find(key) else {
+                 continue;
+             };
+@@ -397,14 +525,14 @@ impl UiApp for GameApp {
+             let _ = ui.tree.set_layout_style(node, style);
+             self.configure_list(ui, Ctx::Screen(i), &s.document.elements, key, "", false);
+         }
+-        self.lists.new_rows.clear();
++        self.new_rows.clear();
+     }
+ 
+     fn on_action(&mut self, ui: &mut Ui<'_>, action: &Action) {
+         if let Action::Command(id) = action {
+             self.clicks.push(id.clone());
+         }
+-        self.lists.follow(ui, action);
++        self.follow(ui, action);
+     }
+ 
+     fn after_layout(&mut self, ui: &mut Ui<'_>) -> bool {
+@@ -472,20 +600,25 @@ impl GameUiView {
+             host,
+             app: GameApp {
+                 state: UiState::default(),
+-                cells: Cells::new(theme),
+-                root: Root::default(),
++                declared: None,
+                 screens: Vec::new(),
+                 rebuilt: Vec::new(),
+                 reported: Vec::new(),
+-                configure_root: true,
++                configure_root: false,
++                theme,
+                 images: UiImages::new(),
+                 image_nodes: BTreeMap::new(),
+                 clicks: Vec::new(),
+                 nav: Vec::new(),
+                 modals: Vec::new(),
+-                lists: Lists::default(),
+-                #[cfg(test)]
+-                pace: Pace::default(),
++                lists: BTreeMap::new(),
++                rows: BTreeMap::new(),
++                rows_built: 0,
++                parts: Vec::new(),
++                new_rows: BTreeSet::new(),
++                focus_row: None,
++                drag_row: None,
++                drag: None,
+             },
+             size: None,
+         }
+@@ -496,7 +629,7 @@ impl GameUiView {
+     pub fn with_images(mut self, images: UiImages) -> Self {
+         self.host.set_images(Box::new(images.clone()));
+         self.app.images = images;
+-        self.app.forget_all();
++        self.app.declared = None;
+         self
+     }
+ 
+@@ -519,11 +652,12 @@ impl GameUiView {
+         let changed = !self.app.state.shares(state);
+         if changed {
+             let theme = first.map_or_else(|| GameTheme::default().theme(), |d| d.theme.theme());
+-            if theme != *self.app.cells.theme {
++            if theme != self.app.theme {
+                 self.host.set_theme(theme);
+-                self.app.cells.theme.assign(theme);
++                self.app.theme = theme;
++                self.app.declared = None;
+             }
+-            self.app.take(state.clone());
++            self.app.state = state.clone();
+         }
+         self.app.reported.clear();
+         let mut all = Vec::with_capacity(events.len() + 1);
+@@ -537,38 +671,29 @@ impl GameUiView {
+         let mut damage = Vec::new();
+         if changed && !events.is_empty() {
+             // The pointer acts on the screens of this state: lay them out before the events.
+-            let report = self.run(&all);
++            let report = self.host.frame(&mut self.app, &all, Duration::ZERO);
+             if report.error.is_some() {
+                 return UiFrame {
+                     clicks: Vec::new(),
+                     damage: report.damage,
+                     error: report.error,
+                     declared: std::mem::take(&mut self.app.reported),
+-                    rows: std::mem::take(&mut self.app.lists.built),
++                    rows: std::mem::take(&mut self.app.rows_built),
+                 };
+             }
+             damage = report.damage;
+             all.clear();
+         }
+         all.extend_from_slice(events);
+-        let report = self.run(&all);
++        let report = self.host.frame(&mut self.app, &all, Duration::ZERO);
+         damage.extend(report.damage);
+         UiFrame {
+             clicks: std::mem::take(&mut self.app.clicks),
+             damage,
+             error: report.error,
+             declared: std::mem::take(&mut self.app.reported),
+-            rows: std::mem::take(&mut self.app.lists.built),
+-        }
+-    }
+-
+-    /// One frame of the host.
+-    fn run(&mut self, events: &[PlatformEvent]) -> FrameReport {
+-        let report = self.host.frame(&mut self.app, events, Duration::ZERO);
+-        if report.error.is_some() {
+-            self.app.forget_all();
++            rows: std::mem::take(&mut self.app.rows_built),
+         }
+-        report
+     }
+ 
+     /// Queues the focus moves `nav` (the run's, [`UiNav`]) for the next frame, which applies
+@@ -581,8 +706,7 @@ impl GameUiView {
+     #[must_use]
+     pub fn focused(&self) -> Option<(String, String)> {
+         let key = self.host.router().focused()?;
+-        focus::describe(&self.app.state, key)
+-            .or_else(|| self.app.lists.describe_row(&self.app.state, key))
++        focus::describe(&self.app.state, key).or_else(|| self.app.describe_row(key))
+     }
+ 
+     /// The picture of the last frame (premultiplied RGBA, transparent where nothing is drawn).
+@@ -612,7 +736,7 @@ impl GameUiView {
+             .iter()
+             .find(|s| s.document.name == screen)?
+             .document;
+-        let key = screen_key(screen);
++        let key = root_key().child(LocalKey::named(screen), NodeKind::Container);
+         Some(list_view::key_path(key, &doc.elements, path))
+     }
+ 
+@@ -631,7 +755,7 @@ impl GameUiView {
+     /// past the last (the rows kept for focus or a drag are apart).
+     #[must_use]
+     pub fn list_window(&self, screen: &str, path: &[&str]) -> Option<(usize, usize)> {
+-        self.app.lists.window_of(self.key(screen, path)?)
++        self.app.window_of(self.key(screen, path)?)
+     }
+ 
+     /// Where the element at the key path `path` of the screen `screen` is laid out, before any
+@@ -651,7 +775,3 @@ impl GameUiView {
+             .map(str::to_owned)
+     }
+ }
+-
+-#[cfg(test)]
+-#[path = "screens_tests.rs"]
+-mod screens_tests;
