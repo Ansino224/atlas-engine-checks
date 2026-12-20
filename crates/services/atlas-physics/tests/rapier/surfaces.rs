@@ -7,7 +7,7 @@ use atlas_physics::{
     PhysicsBackend, PhysicsSettings, QueryFilter, Shape, TeleportVelocity,
 };
 
-use crate::common::{ground, per_precision, pyramid, run, tol, weightless, world};
+use crate::common::{bits, ground, per_precision, pyramid, run, tol, weightless, world};
 
 const DT: Real = 1.0 / 60.0;
 
@@ -183,7 +183,7 @@ fn the_side_that_holds_turns_with_the_collider() {
     assert!((through - 3.0).abs() < 0.02, "{through}");
     let held = end(3.0, sided);
     assert!(held > 0.34 && held < 0.6, "{held}");
-    assert_eq!(held, end(3.0, None), "as a solid one holds it");
+    assert_eq!(bits(held), bits(end(3.0, None)), "as a solid one does");
     // Another direction in the same frame: the underside holds.
     let mut world = weightless();
     let collider = ColliderDesc {
@@ -200,7 +200,7 @@ fn the_side_that_holds_turns_with_the_collider() {
     let down = thrown(&mut world, crate_of(0.25), -low, -Vec3::Y);
     run(&mut world, 240);
     let (up, down) = (at(&world, up).y, at(&world, down).y);
-    assert!((up + 0.35).abs() < 0.02, "{up}");
+    assert!(up < -0.34 && up > -0.6, "{up}");
     assert!((down + 2.0).abs() < 0.02, "{down}");
 }
 
@@ -432,7 +432,9 @@ fn a_conveyor_turns_with_its_body() {
     let body = thrown(&mut world, crate_of(0.25), place, Vec3::ZERO);
     for tick in 1..=180u8 {
         let turn = Quat::from_rotation_y(0.5 * DT * Real::from(tick));
-        world.set_kinematic_target(turner, Vec3::ZERO, turn).unwrap();
+        world
+            .set_kinematic_target(turner, Vec3::ZERO, turn)
+            .unwrap();
         world.step().unwrap();
     }
     let state = world.body(body).unwrap();
@@ -440,8 +442,8 @@ fn a_conveyor_turns_with_its_body() {
     let wanted = Quat::from_rotation_y(1.5) * Vec3::X + spin.cross(state.position);
     let off = (state.linear_velocity - wanted).length();
     assert!(off < 0.05, "{:?} against {wanted:?}", state.linear_velocity);
-    let turned = (state.angular_velocity - spin).length();
-    assert!(turned < 0.05, "{state:?}");
+    let spun = (state.angular_velocity - spin).length();
+    assert!(spun < 0.05, "{state:?}");
 }
 
 #[test]

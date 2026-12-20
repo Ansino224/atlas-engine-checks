@@ -13,7 +13,9 @@ use std::sync::Arc;
 
 use atlas_core::{AtlasError, Result};
 use atlas_math::Mat4;
-use atlas_render::{slot_of, DrawItem, Gpu, Material, MeshData, Mips, Renderer, Slots};
+use atlas_render::{
+    slot_of, DrawItem, Gpu, Material, MeshData, Mips, Renderer, Slots, SurfaceMaterial,
+};
 
 use crate::items::{Shape, ViewItem};
 use crate::meshes::{MeshLibrary, TextureData};
@@ -61,6 +63,21 @@ pub struct Ids {
     pub materials: BTreeSet<usize>,
 }
 
+/// A material of a table: one of a model, or one with its own surface.
+#[derive(Clone, Debug)]
+pub enum MaterialUpload {
+    /// The standard PBR model.
+    Standard(Material),
+    /// A material of a type.
+    Surface(SurfaceMaterial),
+}
+
+impl From<Material> for MaterialUpload {
+    fn from(material: Material) -> Self {
+        Self::Standard(material)
+    }
+}
+
 /// What a renderer uploads and frees to hold what a table holds, by the ids of the table.
 #[derive(Clone, Debug, Default)]
 pub struct Uploads {
@@ -69,7 +86,7 @@ pub struct Uploads {
     /// The pictures to add.
     pub textures: Vec<(usize, TextureData)>,
     /// The materials to add, after the textures (their texture ids are the table's).
-    pub materials: Vec<(usize, Material)>,
+    pub materials: Vec<(usize, MaterialUpload)>,
     /// The mips made ahead of some of the pictures to add, by texture id (BL-1).
     pub mips: BTreeMap<usize, Arc<Mips>>,
     /// What to free first.
@@ -82,7 +99,7 @@ impl Uploads {
     pub fn in_order(
         meshes: Vec<MeshData>,
         textures: Vec<TextureData>,
-        materials: Vec<Material>,
+        materials: Vec<MaterialUpload>,
     ) -> Self {
         Self {
             meshes: meshes.into_iter().enumerate().collect(),
@@ -221,8 +238,7 @@ impl DrawTable {
         if let Some(id) = self.material_ids.get(name) {
             return Some(*id);
         }
-        let data = library.material(name)?;
-        for texture in data.texture_names() {
+        for texture in library.material_textures(name)? {
             if library.texture(texture).is_some() {
                 self.texture_id(texture);
             }
@@ -265,8 +281,9 @@ impl DrawTable {
         self.texture_ids
             .retain(|name, id| library.texture(name).is_some() || textures.remove(*id).is_none());
         let materials = &mut self.materials;
-        self.material_ids
-            .retain(|name, id| library.material(name).is_some() || materials.remove(*id).is_none());
+        self.material_ids.retain(|name, id| {
+            library.material_textures(name).is_some() || materials.remove(*id).is_none()
+        });
     }
 
     /// Forgets the shapes, textures and materials no part of `parts` uses (the textures of a
@@ -286,10 +303,11 @@ impl DrawTable {
             used.materials.extend(part.material);
         }
         for id in &used.materials {
-            let data = self.materials.get(*id).and_then(|m| library.material(m));
-            let named = data
-                .into_iter()
-                .flat_map(crate::meshes::MaterialData::texture_names);
+            let name = self.materials.get(*id);
+            let named = name
+                .and_then(|m| library.material_textures(m))
+                .unwrap_or_default();
+            let named = named.into_iter();
             used.textures
                 .extend(named.filter_map(|t| self.texture_ids.get(t).copied()));
         }
@@ -381,18 +399,19 @@ impl DrawTable {
 
     /// Material `name`, its textures as ids of this table (one `library` no longer holds is the
     /// default material).
-    fn material_data(&self, library: &MeshLibrary, name: &str) -> Material {
-        library
-            .material(name)
-            .map_or_else(Material::default, |data| {
-                data.resolve(&mut |t: &str| self.texture_id_of(t))
-            })
+    fn material_data(&self, library: &MeshLibrary, name: &str) -> MaterialUpload {
+        let id = &mut |t: &str| self.texture_id_of(t);
+        if let Some(surface) = library.surface(name) {
+            return MaterialUpload::Surface(surface.resolve(id));
+        }
+        let data = library.material(name);
+        MaterialUpload::Standard(data.map_or_else(Material::default, |data| data.resolve(id)))
     }
 
     /// The materials in id order, their textures as ids of this table (one `library` no
     /// longer holds is the default material).
     #[must_use]
-    pub fn materials(&self, library: &MeshLibrary) -> Vec<Material> {
+    pub fn materials(&self, library: &MeshLibrary) -> Vec<MaterialUpload> {
         let all = self.materials.iter();
         all.map(|(_, m)| self.material_data(library, m)).collect()
     }
@@ -529,19 +548,27 @@ impl GpuObjects {
         for (id, material) in &uploads.materials {
             if self.materials.get(*id).is_none() {
                 let of = |texture: Option<usize>| texture.and_then(|t| self.textures.get(t));
-                let material = Material {
-                    base_colour_texture: of(material.base_colour_texture),
-                    metallic_roughness_texture: of(material.metallic_roughness_texture),
-                    normal_texture: of(material.normal_texture),
-                    occlusion_texture: of(material.occlusion_texture),
-                    emissive_texture: of(material.emissive_texture),
-                    ..*material
+                let made = match material {
+                    MaterialUpload::Standard(m) => renderer.add_material(
+                        gpu,
+                        &Material {
+                            base_colour_texture: of(m.base_colour_texture),
+                            metallic_roughness_texture: of(m.metallic_roughness_texture),
+                            normal_texture: of(m.normal_texture),
+                            occlusion_texture: of(m.occlusion_texture),
+                            emissive_texture: of(m.emissive_texture),
+                            ..*m
+                        },
+                    ),
+                    MaterialUpload::Surface(m) => {
+                        let mut own = m.clone();
+                        for texture in &mut own.textures {
+                            *texture = of(*texture);
+                        }
+                        renderer.add_surface_material(gpu, &own)
+                    }
                 };
-                keep(
-                    &mut self.materials,
-                    *id,
-                    renderer.add_material(gpu, &material),
-                );
+                keep(&mut self.materials, *id, made);
             }
         }
         first.map_or(Ok(()), Err)

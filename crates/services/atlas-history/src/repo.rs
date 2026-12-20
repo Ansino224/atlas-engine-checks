@@ -1,20 +1,45 @@
 //! Project versions: snapshots, history, comparison and lossless restore.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, Metadata};
+use std::fs::{self, File};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 use atlas_core::{err, Result};
 
 use crate::errors::{BAD_RECORD, NOT_IN_VERSION, UNSAFE_PATH};
 use crate::hash::Hash;
-use crate::stat_table::{self, Row, StatTable};
-use crate::store::{atomic_write, io_error, Store};
+use crate::stat_table::{self, Row, Stat, StatTable};
+use crate::store::{atomic_write, in_parallel, io_error, Store};
 use crate::tree::{validate_path, Tree, HISTORY_DIR};
 
 /// File of the stat table, inside the repository's own state folder.
 const STAT_FILE: &str = "stat.txt"; // fixed: name of the cache file
+
+/// Most threads a scan uses.
+const MAX_THREADS: usize = 6; // fixed: the disk is the limit of a scan, and the editor runs beside it
+
+/// A larger file is read with no other beside it, so a scan never holds several in memory.
+const LARGE_FILE: u64 = 64 << 20; // fixed: 6 threads hold at most 384 MiB
+
+/// A regular file found by the walk: its path in the project and what the listing said of it.
+pub(crate) type Listed = (String, Option<Stat>);
+
+/// The hash of one listed file.
+struct Found {
+    /// Its place in the listing.
+    index: usize,
+    hash: Hash,
+    /// The hash is that of the bytes the file had with the size and time of the listing.
+    steady: bool,
+}
+
+/// Whether a file is read with no other beside it: it is large, or its size is not known.
+pub(crate) fn one_at_a_time(stat: Option<Stat>) -> bool {
+    stat.is_none_or(|(len, _)| len > LARGE_FILE)
+}
 
 /// A saved version: a file tree with its history.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -121,6 +146,8 @@ pub struct Change {
 pub struct Repo {
     root: PathBuf,
     store: Store,
+    /// Threads of a scan.
+    threads: usize,
     /// Files read in full by the scans of this repository.
     reads: AtomicU64,
 }
@@ -136,8 +163,19 @@ impl Repo {
         Ok(Self {
             root,
             store,
+            threads: std::thread::available_parallelism()
+                .map_or(1, usize::from)
+                .min(MAX_THREADS),
             reads: AtomicU64::new(0),
         })
+    }
+
+    /// Changes how many threads look for changes in a save or a restore (by default one per
+    /// logical processor, 6 at most). The versions are the same with any number.
+    #[must_use]
+    pub fn with_threads(mut self, threads: usize) -> Self {
+        self.threads = threads;
+        self
     }
 
     /// Returns the object store.
@@ -177,7 +215,7 @@ impl Repo {
     /// Disk failures, files that are too large, or names that cannot be versioned.
     pub fn snapshot(&self, name: &str, note: &str, time: u64) -> Result<Hash> {
         atlas_profile::zone!("history.save");
-        let tree = atlas_profile::zone!("history.scan", self.scan_and_store()?);
+        let tree = atlas_profile::zone!("history.scan", self.scan_and_store(|_, _| true)?);
         self.commit(&tree, name, note, time)
     }
 
@@ -268,7 +306,8 @@ impl Repo {
                 writes.push((path.to_owned(), self.store.get(hash)?));
             }
         }
-        self.save_current_state(time)?;
+        // The bytes of every file were just read: they decide, not the size and the time.
+        self.save_current_state(time, |path, hash| current.get(path) == Some(hash))?;
         for (path, bytes) in &writes {
             atomic_write(&self.work_path(path)?, bytes)?;
         }
@@ -297,18 +336,18 @@ impl Repo {
                 .ok_or_else(|| err!(NOT_IN_VERSION, path = *path))?;
             writes.push(((*path).to_owned(), self.store.get(hash)?));
         }
-        self.save_current_state(time)?;
+        self.save_current_state(time, |path, _| !paths.contains(&path))?;
         for (path, bytes) in &writes {
             atomic_write(&self.work_path(path)?, bytes)?;
         }
-        let tree = self.scan_and_store()?;
+        let tree = self.scan_and_store(|_, _| true)?;
         let name = format!("Partial restore from {}", &id.to_string()[..8]);
         self.commit(&tree, &name, &paths.join(", "), time)
     }
 
     /// Saves the current state as "Before restore" if it differs from the last version.
-    fn save_current_state(&self, time: u64) -> Result<()> {
-        let current = self.scan_and_store()?;
+    fn save_current_state(&self, time: u64, trusted: impl Fn(&str, &Hash) -> bool) -> Result<()> {
+        let current = self.scan_and_store(trusted)?;
         let head_tree = match self.head()? {
             Some(head) => Some(self.tree_of(&head)?),
             None => None,
@@ -338,88 +377,163 @@ impl Repo {
         Ok(())
     }
 
-    /// Walks the project saving each file into the store. A file whose size and time match a
-    /// settled row of the stat table is not read: its stored hash is used if the object is
-    /// still in the store. The table is replaced by what this scan saw.
-    fn scan_and_store(&self) -> Result<Tree> {
+    /// Walks the project saving each file into the store (see [`Repo::store_files`]).
+    fn scan_and_store(&self, trusted: impl Fn(&str, &Hash) -> bool) -> Result<Tree> {
+        let started = SystemTime::now();
+        self.store_files(&self.walk()?, started, trusted)
+    }
+
+    /// Saves the listed files into the store. A file whose size and time match a settled row of
+    /// the stat table is not read: its stored hash is used if it is `trusted` and the store has
+    /// that object with the size of the file. The table is replaced by what this scan saw.
+    /// `started` is a time before the listing.
+    pub(crate) fn store_files(
+        &self,
+        files: &[Listed],
+        started: SystemTime,
+        trusted: impl Fn(&str, &Hash) -> bool,
+    ) -> Result<Tree> {
         let table_path = self.store.root().join(STAT_FILE);
         let limit = self.store.max_object_size();
-        let mut table = StatTable::load(&table_path, limit);
-        let mut seen = BTreeMap::new();
-        let mut tree = Tree::default();
-        for (relative, path, metadata) in self.walk()? {
-            let stat = stat_table::stat(&metadata);
-            let known = stat.and_then(|(len, mtime)| table.lookup(&relative, len, mtime));
-            let hash = match known {
-                Some(hash) if self.store.contains(&hash) => hash,
-                _ => {
-                    let bytes = fs::read(&path).map_err(|e| io_error(&path, &e))?;
-                    self.reads.fetch_add(1, Ordering::Relaxed);
-                    self.store.put(&bytes)?
-                }
-            };
-            if let Some((len, mtime_ns)) = stat.filter(|&(_, mtime)| stat_table::settled(mtime)) {
-                seen.insert(
-                    relative.clone(),
-                    Row {
-                        len,
-                        mtime_ns,
-                        hash,
-                    },
-                );
+        let table = StatTable::load(&table_path, limit);
+        let known: Vec<Option<(u64, Hash)>> = files
+            .iter()
+            .map(|(path, stat)| {
+                let (len, mtime_ns) = (*stat)?;
+                let hash = table.lookup(path, len, mtime_ns)?;
+                trusted(path, &hash).then_some((len, hash))
+            })
+            .collect();
+        let wanted: Vec<Hash> = known.iter().flatten().map(|(_, hash)| *hash).collect();
+        let stored = self.store.sizes(&wanted, self.threads);
+        let (mut found, mut unknown) = (Vec::with_capacity(files.len()), Vec::new());
+        for (index, known) in known.into_iter().enumerate() {
+            match known.filter(|(len, hash)| stored.get(hash) == Some(len)) {
+                Some((_, hash)) => found.push(Found {
+                    index,
+                    hash,
+                    steady: true,
+                }),
+                None => unknown.push(index),
             }
-            tree.insert(relative, hash)?;
         }
-        let old = table.clone();
-        table.replace(seen);
-        if table != old {
+        found.extend(self.read_files(files, unknown, |bytes| self.store.put(bytes))?);
+        let mut rows = BTreeMap::new();
+        let mut tree = Tree::default();
+        for Found {
+            index,
+            hash,
+            steady,
+        } in found
+        {
+            let (path, stat) = &files[index];
+            if let Some((len, mtime_ns)) =
+                stat.filter(|(_, mtime)| steady && stat_table::settled(*mtime, started))
+            {
+                let row = Row {
+                    len,
+                    mtime_ns,
+                    hash,
+                };
+                rows.insert(path.clone(), row);
+            }
+            tree.insert(path.clone(), hash)?;
+        }
+        let seen = StatTable::new(rows, limit);
+        if seen != table {
             // The table is only a cache: failing to write it costs one full scan.
-            let _ = atomic_write(&table_path, table.to_text().as_bytes());
+            let _ = atomic_write(&table_path, seen.to_text().as_bytes());
         }
         Ok(tree)
     }
 
     /// Walks the project computing only the hashes (without writing to the store).
-    fn scan_hashes(&self) -> Result<Tree> {
+    pub(crate) fn scan_hashes(&self) -> Result<Tree> {
+        let files = self.walk()?;
+        let all = (0..files.len()).collect();
         let mut tree = Tree::default();
-        for (relative, path, _) in self.walk()? {
-            let bytes = fs::read(&path).map_err(|e| io_error(&path, &e))?;
-            tree.insert(relative, Hash::of(&bytes))?;
+        for found in self.read_files(&files, all, |bytes| Ok(Hash::of(bytes)))? {
+            tree.insert(files[found.index].0.clone(), found.hash)?;
         }
         Ok(tree)
     }
 
-    /// Returns the regular files of the project as `(relative path, real path, metadata)`, without
-    /// following symbolic links and without the history folder.
-    fn walk(&self) -> Result<Vec<(String, PathBuf, Metadata)>> {
+    /// Reads the files at `places` of the listing on several threads and gives the bytes of each
+    /// to `hash`. A file that is gone, renamed or locked is an error: a version never leaves out
+    /// in silence a file that was listed.
+    fn read_files(
+        &self,
+        files: &[Listed],
+        places: Vec<usize>,
+        hash: impl Fn(&[u8]) -> Result<Hash> + Sync,
+    ) -> Result<Vec<Found>> {
+        let read = |&index: &usize| {
+            let (relative, listed) = &files[index];
+            let path = self.root.join(relative);
+            let failed = |e| io_error(&path, &e);
+            let mut file = File::open(&path).map_err(failed)?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(failed)?;
+            // Asked of the open file, so one put in its place does not answer for it.
+            let after = stat_table::stat(&file.metadata().map_err(failed)?);
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            Ok(Found {
+                index,
+                hash: hash(&bytes)?,
+                steady: after == *listed,
+            })
+        };
+        let (alone, together): (Vec<usize>, Vec<usize>) = places
+            .into_iter()
+            .partition(|&index| one_at_a_time(files[index].1));
+        let mut found = in_parallel(&together, self.threads, read)?;
+        found.extend(in_parallel(&alone, 1, read)?);
+        Ok(found)
+    }
+
+    /// Returns the regular files of the project sorted by path, without following symbolic links
+    /// and without the history folder. The folders of one depth are listed on several threads.
+    pub(crate) fn walk(&self) -> Result<Vec<Listed>> {
         let mut out = Vec::new();
-        let mut pending = vec![(String::new(), self.root.clone())];
-        while let Some((prefix, dir)) = pending.pop() {
-            let entries = fs::read_dir(&dir).map_err(|e| io_error(&dir, &e))?;
-            for entry in entries {
-                let entry = entry.map_err(|e| io_error(&dir, &e))?;
-                let path = entry.path();
-                let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                    return Err(err!(UNSAFE_PATH, path = path.display()));
-                };
-                if prefix.is_empty() && name == HISTORY_DIR {
-                    continue;
-                }
-                // Does not follow links; on Windows it reuses the listing data (no extra system call).
-                let metadata = entry.metadata().map_err(|e| io_error(&path, &e))?;
-                let relative = if prefix.is_empty() {
-                    name
-                } else {
-                    format!("{prefix}/{name}")
-                };
-                if metadata.is_dir() {
-                    pending.push((relative, path));
-                } else if metadata.is_file() {
-                    out.push((relative, path, metadata));
-                }
+        let mut depth = vec![String::new()];
+        while !depth.is_empty() {
+            let lists = in_parallel(&depth, self.threads, |folder| self.list(folder))?;
+            depth.clear();
+            for (folders, files) in lists {
+                depth.extend(folders);
+                out.extend(files);
             }
         }
-        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         Ok(out)
+    }
+
+    /// The folders and the regular files of one folder of the project.
+    fn list(&self, folder: &str) -> Result<(Vec<String>, Vec<Listed>)> {
+        let (mut folders, mut files) = (Vec::new(), Vec::new());
+        let dir = self.root.join(folder);
+        for entry in fs::read_dir(&dir).map_err(|e| io_error(&dir, &e))? {
+            let entry = entry.map_err(|e| io_error(&dir, &e))?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                return Err(err!(UNSAFE_PATH, path = entry.path().display()));
+            };
+            if folder.is_empty() && name == HISTORY_DIR {
+                continue;
+            }
+            // Does not follow links; on Windows it reuses the listing data (no extra system call).
+            let metadata = entry.metadata().map_err(|e| io_error(&entry.path(), &e))?;
+            let relative = if folder.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{folder}/{name}")
+            };
+            if metadata.is_dir() {
+                folders.push(relative);
+            } else if metadata.is_file() {
+                files.push((relative, stat_table::stat(&metadata)));
+            }
+        }
+        Ok((folders, files))
     }
 }

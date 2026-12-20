@@ -177,6 +177,7 @@ dependencies = [
  "atlas-math",
  "atlas-physics",
  "atlas-reflect",
+ "atlas-shader",
  "divan",
  "proptest",
 ]
@@ -749,6 +750,7 @@ dependencies = [
  "atlas-render",
  "atlas-rhi",
  "atlas-scene",
+ "atlas-shader",
 ]
 
 [[package]]
@@ -797,6 +799,8 @@ dependencies = [
  "atlas-jobs",
  "atlas-math",
  "atlas-profile",
+ "atlas-scenarios",
+ "atlas-spatial",
  "divan",
 ]
 

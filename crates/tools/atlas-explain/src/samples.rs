@@ -125,6 +125,7 @@ pub const SAMPLE_GROUPS: &[&[Sample]] = &[
     rows_lang::ROWS,
     rows_level::ROWS,
     rows_lua::ROWS,
+    rows_material::ROWS,
     rows_mcp::ROWS,
     rows_nav::ROWS,
     rows_pack::ROWS,
@@ -178,6 +179,7 @@ mod rows_l10n;
 mod rows_lang;
 mod rows_level;
 mod rows_lua;
+mod rows_material;
 mod rows_mcp;
 mod rows_nav;
 mod rows_pack;

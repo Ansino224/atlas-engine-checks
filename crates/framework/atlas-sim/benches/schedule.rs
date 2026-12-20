@@ -1,6 +1,11 @@
-//! Scheduler cost (empty systems) and a movement system over one million entities.
+//! Scheduler cost (empty systems), a movement system over one million entities, and one tick of one
+//! million agents (target T-71).
+#![expect(clippy::unwrap_used, reason = "a benchmark may unwrap its own setup")]
+
+mod flock;
 
 use atlas_math::Seed;
+use atlas_scenarios::arena::world::{build as arena, ArenaParams};
 use atlas_sim::{SimConfig, Simulation, System};
 
 const N: usize = 1 << 20;
@@ -57,6 +62,27 @@ fn move_one_million_entities(bencher: divan::Bencher<'_, '_>) {
     bencher.bench_local(|| {
         let _ = sim.step();
     });
+}
+
+/// One tick of the arena of `headless-sim`: every agent walks to its goal, some are replaced every 32
+/// ticks (the slowest samples). The population the figures of T-71 were extrapolated from.
+#[divan::bench(args = [1, 12], sample_count = 96, sample_size = 1)]
+fn arena_tick_1m(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let params = ArenaParams {
+        agents: N,
+        ..ArenaParams::default()
+    };
+    let mut sim = arena(&params, 1, threads).unwrap();
+    bencher.bench_local(|| sim.step().unwrap());
+    assert_eq!(sim.world.len(), N);
+}
+
+/// One tick of a flock: every agent looks at its neighbours, at the density of 10 000 agents in a
+/// cube of 100 m.
+#[divan::bench(args = [1, 12], sample_count = 10, sample_size = 1)]
+fn flock_tick_1m(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let mut sim = flock::flock(N, 235.0, threads).unwrap();
+    bencher.bench_local(|| sim.step().unwrap());
 }
 
 struct A(f64);

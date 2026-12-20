@@ -2,12 +2,12 @@
 {
   scenario: "walk_and_collide",
   engine: "0.1.0",
-  reason: "HO-8: the sections and the Groups are new entities; nothing else changed",
+  reason: "the course has a rock with a project surface (SH-4)",
   every: 30,
   checkpoints: [
     {
       tick: 1040,
-      hash: "432dc4e0bde2b66b619562825cd74bdfc1065898a446f442a155bf06fe6a5af7",
+      hash: "926cc5b70a2a8db814f41598e2ec6774f0ff0961f263e6f65c0d83a164352f69",
       state: [
         {
           entity: "ent_audio1",
@@ -460,6 +460,21 @@
           value: 0.0,
         },
         {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
           entity: "ent_stairs1",
           field: "position.x",
           value: 0.0,
@@ -583,7 +598,7 @@
     },
     {
       tick: 1070,
-      hash: "a7fceab2455a74cba16048c4e1377c6f75fc3565b4a6b274a6146529219bcbbc",
+      hash: "c9d8b57321cc7de3be9ad7a7facef49319703e079b047a37da101f4104e4d26f",
       state: [
         {
           entity: "ent_audio1",
@@ -1036,6 +1051,21 @@
           value: 0.0,
         },
         {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
           entity: "ent_stairs1",
           field: "position.x",
           value: 0.0,
@@ -1159,7 +1189,7 @@
     },
     {
       tick: 1100,
-      hash: "bb5d06cb589fbed64dc663f33b336cd694f571c3cfc70e5bab0e1f4374e9bee1",
+      hash: "729e301c22067d8c72947a129824861d76226d8aee93ac2e92592a63c189ec2f",
       state: [
         {
           entity: "ent_audio1",
@@ -1612,6 +1642,21 @@
           value: 0.0,
         },
         {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
           entity: "ent_stairs1",
           field: "position.x",
           value: 0.0,
@@ -1735,7 +1780,7 @@
     },
     {
       tick: 1130,
-      hash: "a1fa3d753a9e914150fa480396e0d626c978d811158b4530f99facd25f1ad7c4",
+      hash: "91f8e30118a9d3c744406e159f96c81983cbcffbb9f91729e841f6fcdfa356da",
       state: [
         {
           entity: "ent_audio1",
@@ -2186,6 +2231,21 @@
           entity: "ent_ramps1",
           field: "position.z",
           value: 0.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
         },
         {
           entity: "ent_stairs1",

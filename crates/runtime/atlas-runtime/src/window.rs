@@ -23,9 +23,9 @@ use atlas_platform::{
     App, Flow, FrameContext, IconPicture, InputState, NextFrame, PlatformEvent, Window, WindowApp,
     WindowConfig, WindowIcon, HEADLESS_WINDOWS_VAR,
 };
-use atlas_render::{ContactShadow, Material, MeshData, RenderSettings, Renderer};
+use atlas_render::{ContactShadow, MeshData, RenderSettings, Renderer};
 use atlas_rhi::{Gpu, PresentMode, Surface, Texture};
-use atlas_scene_render::{GpuObjects, Shading, TextureData};
+use atlas_scene_render::{GpuObjects, MaterialUpload, Shading, TextureData};
 
 use crate::frames::{look, prepare};
 use crate::pointer::{PointerGate, PointerShare};
@@ -46,9 +46,9 @@ pub struct WindowRun {
     /// The textures the pictures use, uploaded in this order: `DrawItem::texture` is an index
     /// here.
     pub textures: Vec<TextureData>,
-    /// The PBR materials, uploaded after the textures in this order: `DrawItem::material` is an
+    /// The materials, uploaded after the textures in this order: `DrawItem::material` is an
     /// index here.
-    pub materials: Vec<Material>,
+    pub materials: Vec<MaterialUpload>,
 }
 
 struct Graphics {
@@ -135,7 +135,7 @@ impl<W: Show> Reveal<W> {
 impl GpuPresenter {
     pub(crate) fn new(
         meshes: Vec<MeshData>,
-        (textures, materials): (Vec<TextureData>, Vec<Material>),
+        (textures, materials): (Vec<TextureData>, Vec<MaterialUpload>),
         shading: Option<Shading>,
     ) -> Self {
         Self {

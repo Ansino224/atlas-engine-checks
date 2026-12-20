@@ -313,11 +313,15 @@ fn hash_world_1m(bencher: divan::Bencher<'_, '_>) {
     bencher.bench_local(|| hash_world(&world, &registry));
 }
 
-/// `hash_world_on` of the same world, with as many threads as the simulation of the other cases.
-#[divan::bench(sample_count = 30, sample_size = 1)]
-fn hash_world_1m_on_jobs(bencher: divan::Bencher<'_, '_>) {
+/// `hash_world_on` of the same world (target T-73 is for 12 threads, as the targets beside it).
+#[divan::bench(sample_count = 30, sample_size = 1, args = [4, 12])]
+fn hash_world_1m_on_jobs(bencher: divan::Bencher<'_, '_>, threads: usize) {
     let (world, _, registry) = million();
-    let jobs = atlas_jobs::JobSystem::new(THREADS).unwrap();
+    let jobs = atlas_jobs::JobSystem::new(threads).unwrap();
+    assert_eq!(
+        hash_world_on(&jobs, &world, &registry),
+        hash_world(&world, &registry)
+    );
     bencher.bench_local(|| hash_world_on(&jobs, &world, &registry));
 }
 

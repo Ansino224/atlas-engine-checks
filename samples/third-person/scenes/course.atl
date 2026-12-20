@@ -120,6 +120,12 @@
       Collider: { shape: "box", half_extents: { x: 0.25, y: 0.25, z: 0.25 }, density: 100.0 },
       Look: { r: 0.8, g: 0.62, b: 0.35, sx: 0.5, sy: 0.5, sz: 0.5 } },
 
+    // Its surface is written in the project (SH-4): shaders/rock.wgsl, through materials/.
+    { id: "ent_rock1", name: "Rock", transform: { position: [-14.0, 0.75, 1.5] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.2, y: 0.75, z: 1.0 } },
+      Mesh: { path: "models/rock.glb", texture: "", color: [], material: "materials/mossy_rock.material.atl" } },
+
     { id: "ent_wall1", name: "Wall", transform: { position: [0.0, 1.5, -10.5] },
       RigidBody: { kind: "static", ccd: false },
       Collider: { shape: "box", half_extents: { x: 24.0, y: 1.5, z: 0.5 } },
@@ -166,6 +172,7 @@
     { kind: "parent", from: "ent_crate4", to: "ent_crates1" },
     { kind: "parent", from: "ent_crate5", to: "ent_crates1" },
     { kind: "parent", from: "ent_crate6", to: "ent_crates1" },
+    { kind: "parent", from: "ent_rock1", to: "ent_world1" },
     { kind: "parent", from: "ent_wall1", to: "ent_world1" },
     { kind: "parent", from: "ent_finish1", to: "ent_world1" },
     { kind: "parent", from: "ent_environment1", to: "ent_lighting1" },

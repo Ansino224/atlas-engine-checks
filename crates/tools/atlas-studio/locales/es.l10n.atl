@@ -528,7 +528,7 @@
   { key: "field.radius", text: "Radio" },
   { key: "field.half_height", text: "Media altura" },
   { key: "field.boxes", text: "Cajas" },
-  { key: "field.material", text: "Material físico" },
+  { key: "field.material", text: "Material" },
   { key: "field.friction", text: "Fricción" },
   { key: "field.restitution", text: "Rebote" },
   { key: "field.density", text: "Densidad" },
