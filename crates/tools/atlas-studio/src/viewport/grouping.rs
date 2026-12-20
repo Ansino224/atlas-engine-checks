@@ -74,7 +74,7 @@ impl Groups {
     /// The nearest group above `id`.
     #[must_use]
     pub fn group_above(&self, id: &str) -> Option<&str> {
-        self.up(id).skip(1).find(|up| self.is_group(up))
+        self.up(self.above.get(id)?).find(|up| self.is_group(up))
     }
 
     /// The group that is entered with `primary` selected; with nothing selected the one `kept`

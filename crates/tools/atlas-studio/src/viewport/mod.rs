@@ -73,6 +73,8 @@ mod gizmo_tests;
 #[cfg(test)]
 mod grouping_edit_tests;
 #[cfg(test)]
+mod grouping_look_tests;
+#[cfg(test)]
 mod grouping_tests;
 #[cfg(test)]
 mod icon_tests;

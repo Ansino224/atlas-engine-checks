@@ -52,6 +52,8 @@ pub(super) const UPPER: Vec3 = Vec3::new(3.0, 2.5, 0.0);
 
 pub(super) fn open(test: &str, scene: &str) -> Rig {
     let mut r = Rig::with(test, scene, (1280, 900), Lang::En, ThemeChoice::Dark);
+    // Groups start folded; the tests click rows of every level.
+    run(&mut r, crate::panels::hierarchy::group::EXPAND_ALL, &[]);
     // No handles: a click is on the scene.
     r.key(PKey::Char('Q'), &[]);
     r
