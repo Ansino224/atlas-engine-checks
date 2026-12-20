@@ -3,7 +3,7 @@
 //! preview of it above everything, and the drop. Nothing moves until the button goes up; `Esc`
 //! ends the drag with nothing done.
 
-use atlas_ui::containers::{DockSide, DockTarget};
+use atlas_ui::containers::{DockSide, DockTarget, DockTree};
 use atlas_ui::input::{EventKind, HitMode};
 use atlas_ui::layout::{Edges, LayoutStyle, Len, Position, Rect};
 use atlas_ui::widgets::Widget;
@@ -154,18 +154,22 @@ impl PanelHost {
     ) -> atlas_core::Result<bool> {
         match event {
             EventKind::DragStart { origin } => {
-                self.drag = self.handle_of(tree, target).map(|panel| PanelDrag {
+                let drag = self.handle_of(tree, target).map(|panel| PanelDrag {
                     panel,
                     drop: None,
                     at: *origin,
                 });
+                // Most drags are of something else.
+                if drag.is_some() || self.drag.is_some() {
+                    *self.drag = drag;
+                }
             }
             EventKind::DragMove { position, .. } => {
                 if let Some(panel) = self.drag.as_ref().map(|d| d.panel.clone()) {
                     let drop = dock
                         .zip(body)
                         .and_then(|(d, b)| self.place_at(tree, d, b, &panel, *position));
-                    self.drag = Some(PanelDrag {
+                    *self.drag = Some(PanelDrag {
                         panel,
                         drop,
                         at: *position,
@@ -173,6 +177,9 @@ impl PanelHost {
                 }
             }
             EventKind::DragEnd { cancelled, .. } => {
+                if self.drag.is_none() {
+                    return Ok(false);
+                }
                 let Some(drag) = self.drag.take() else {
                     return Ok(false);
                 };
@@ -266,7 +273,7 @@ impl PanelHost {
 
     /// A whole side of the window, when everything still fits beside it.
     fn window_place(&self, whole: Rect, panel: &str, side: DockSide) -> Option<(Place, Rect)> {
-        let mut next = self.dock.clone();
+        let mut next = DockTree::clone(&self.dock);
         let target = DockTarget::Root;
         let gap = self.layout.divider;
         next.dock_in(panel, target, side, [whole.w, whole.h], gap)
@@ -356,7 +363,7 @@ impl PanelHost {
     /// picture and the run's frame, and never hit.
     #[must_use]
     pub fn drag_preview(&self, shared: &Shared, theme: &Theme) -> Vec<Widget> {
-        let Some(drag) = &self.drag else {
+        let Some(drag) = &*self.drag else {
             return Vec::new();
         };
         let accent = theme.color(ColorRole::Accent);
@@ -375,7 +382,7 @@ impl PanelHost {
             .panels
             .iter()
             .find(|p| p.id() == drag.panel)
-            .map_or_else(String::new, |p| shared.text(p.title_key(), &[]));
+            .map_or_else(String::new, |p| shared.text(p.title_key, &[]));
         let mut style = placed([drag.at[0] + CHIP_AT, drag.at[1] + CHIP_AT]);
         style.padding = Edges::xy(Len::Px(crate::look::BAR_PAD), Len::Px(6.0));
         let label = Widget::new(

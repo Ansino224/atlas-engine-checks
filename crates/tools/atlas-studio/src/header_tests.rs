@@ -395,7 +395,7 @@ fn status_bar_shows_tool_snap_count_and_fps() {
     assert!(r.studio().shared().view.snap().on);
     {
         let shared = r.s.app_mut().shared_mut();
-        shared.frame = Some(crate::chrome::FrameRate::of(
+        *shared.frame = Some(crate::chrome::FrameRate::of(
             std::time::Duration::from_millis(7),
             std::time::Duration::from_micros(6_900),
         ));
@@ -420,7 +420,7 @@ fn status_bar_shows_tool_snap_count_and_fps() {
     let status = at(&r, &[crate::chrome::STATUS]);
     assert!(r.under(status, &["snap"]).is_none());
     // Spanish has its own words.
-    r.s.app_mut().shared_mut().lang = Lang::Es;
+    r.s.app_mut().shared_mut().lang.assign(Lang::Es);
     r.s.app_mut().shared_mut().changed = true;
     r.settle();
     assert_eq!(status_text(&r, &["entities", "value"]), "Entidades 4"); // lang-ignore
@@ -429,7 +429,7 @@ fn status_bar_shows_tool_snap_count_and_fps() {
 /// Gives the status bar a frame of `fps` frames a second whose work took `ms`.
 fn feed_rate(r: &mut Rig, fps: u32, ms: f32) {
     let shared = r.s.app_mut().shared_mut();
-    shared.frame = Some(crate::chrome::FrameRate { fps, ms });
+    *shared.frame = Some(crate::chrome::FrameRate { fps, ms });
     shared.changed = true;
     r.settle();
 }

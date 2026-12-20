@@ -371,7 +371,7 @@ impl Files {
                 ("duplicate", DUPLICATE, !row.folder),
                 ("new_folder", NEW_FOLDER, true),
                 ("copy_path", COPY_PATH, true),
-                ("show_in_folder", SHOW_IN_FOLDER, shared.dialogs),
+                ("show_in_folder", SHOW_IN_FOLDER, *shared.dialogs),
                 ("delete", DELETE, Self::deletes(shared, Some(&row.path))),
             ] {
                 if offered {

@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use atlas_command::Step;
 use atlas_core::{err, AtlasError, LogLine, Result, Severity};
 use atlas_reflect::Value;
+use atlas_ui_host::Watched;
 
 use crate::errors::EDIT_DURING_RUN;
 use crate::history::versions::VersionRow;
@@ -178,41 +179,45 @@ const DIAGNOSTICS_KEPT: usize = 200; // fixed: the console shows the recent ones
 /// Most lines of a run read into the console in one frame; of more, the newest are.
 const LINES_A_FRAME: usize = 1000; // fixed: five times what is kept, so a flood costs no more than this
 
-/// What every panel may read and change: the document model of the session.
+#[path = "shared_model.rs"]
+mod model;
+
+/// What every panel may read and change: the document model of the session. What a declaration
+/// may show is in cells ([`Watched`]), so a root that reads one is declared again when it changes.
 pub struct Shared {
     /// The open project.
-    pub project: Option<Project>,
+    pub project: Watched<Option<Project>>,
     /// The selected entities.
-    pub selection: Selection,
+    pub selection: Watched<Selection>,
     /// The files selected in the Files panel, by project path (FB-2).
-    pub files: Selection,
+    pub files: Watched<Selection>,
     /// Where a delete in Files moves the files: the system's Recycle Bin, given by the window;
     /// none offers no Delete (a script, a test without its double).
-    pub bin: Option<Box<dyn crate::panels::files::edit::RecycleBin>>,
+    pub bin: Watched<Option<Box<dyn crate::panels::files::edit::RecycleBin>>>,
     /// The interface language.
-    pub lang: Lang,
+    pub lang: Watched<Lang>,
     /// The recent diagnostics, newest last.
-    pub diagnostics: Vec<Diagnostic>,
+    pub diagnostics: Watched<Vec<Diagnostic>>,
     /// The scene changed since the panels last declared (a command or another actor).
     pub changed: bool,
     /// The viewport model: draw items, meshes, camera and the dirty flag of the 3D pass.
     pub view: ViewState,
     /// The run of the project (play and stop).
-    pub play: Play,
+    pub play: Watched<Play>,
     /// The check of the project's files.
-    pub check: crate::check::ProjectCheck,
+    pub check: Watched<crate::check::ProjectCheck>,
     /// The edit journal and autosave of the open project (none while recovered work waits).
     pub history: Option<History>,
     /// Work found at open that waits for Recover or Discard.
-    pub recovery: Option<Recovery>,
+    pub recovery: Watched<Option<Recovery>>,
     /// The versions of the open project, newest first.
-    pub versions: Vec<VersionRow>,
+    pub versions: Watched<Vec<VersionRow>>,
     /// The version a first Restore armed (the second Restore of it restores).
-    pub armed_restore: Option<String>,
+    pub armed_restore: Watched<Option<String>>,
     /// Seconds since the Unix epoch, as the host gave them (the time of a saved version).
-    pub clock_s: u64,
+    pub clock_s: Watched<u64>,
     /// The watcher of the open project's folder (live reload).
-    pub live: Option<crate::live::LiveFiles>,
+    pub live: Watched<Option<crate::live::LiveFiles>>,
     /// The builds of the project's shaders and the preview of the inspected one (SH-7).
     pub shaders: crate::shaders::Shaders,
     /// Opens a file of the project at a line in the person's code editor; none (a script, a test)
@@ -221,31 +226,31 @@ pub struct Shared {
     /// Wakes the window from a thread; without one (a script) the folder is walked on the frame.
     pub wake: Option<crate::wake::Wake>,
     /// The open scene changed on disk under unsaved edits: the bar asks Reload or Keep mine.
-    pub disk_changed: Option<String>,
+    pub disk_changed: Watched<Option<String>>,
     /// The last entity picked in the viewport, with a count that moves on every pick: the
     /// hierarchy unfolds its parents and scrolls to its row once per pick.
-    pub reveal: Option<(u64, String)>,
+    pub reveal: Watched<Option<(u64, String)>>,
     /// The file a console line opened, with a count that moves on every request: the Files panel
     /// shows its row once per request.
-    pub reveal_file: Option<(u64, String)>,
+    pub reveal_file: Watched<Option<(u64, String)>>,
     /// The console line to select ([`Diagnostic::id`]), with a count that moves on
     /// every request: the console selects it once per request (*Pause on error*).
-    pub console_focus: Option<(u64, u64)>,
+    pub console_focus: Watched<Option<(u64, u64)>>,
     /// The editor's own frame rate, set by the window each frame (none without a window); the
     /// status bar shows it.
-    pub frame: Option<crate::chrome::FrameRate>,
+    pub frame: Watched<Option<crate::chrome::FrameRate>>,
     /// What the viewport's last 3D pass drew, set by the window after a pass (none without a
     /// window); the stats plate shows it.
-    pub scene_stats: Option<atlas_render::FrameStats>,
+    pub scene_stats: Watched<Option<atlas_render::FrameStats>>,
     /// The short coded line of the status bar about a refused drop, with the input time it came.
-    pub notice: Option<(u64, String)>,
+    pub notice: Watched<Option<(u64, String)>>,
     /// The system dialogs are there (Choose, Show in folder).
-    pub dialogs: bool,
+    pub dialogs: Watched<bool>,
     /// The order of siblings in the hierarchy, saved with the layout.
-    look: HierarchyLook,
+    look: Watched<HierarchyLook>,
     /// How many times a project opened.
-    opens: u64,
-    strings: Option<Strings>,
+    opens: Watched<u64>,
+    strings: Watched<Option<Strings>>,
     intents: Vec<(String, Value)>,
     /// The newest diagnostic is a build progress line (the next one replaces it).
     progress: bool,
@@ -268,36 +273,36 @@ impl Shared {
     #[must_use]
     pub fn new(lang: Lang) -> Self {
         Self {
-            project: None,
-            selection: Selection::default(),
-            files: Selection::default(),
-            bin: None,
-            lang,
-            diagnostics: Vec::new(),
+            project: Watched::default(),
+            selection: Watched::default(),
+            files: Watched::default(),
+            bin: Watched::default(),
+            lang: Watched::new(lang),
+            diagnostics: Watched::default(),
             changed: true,
             view: ViewState::default(),
-            play: Play::default(),
-            check: crate::check::ProjectCheck::default(),
+            play: Watched::default(),
+            check: Watched::default(),
             history: None,
-            recovery: None,
-            versions: Vec::new(),
-            armed_restore: None,
-            clock_s: 0,
-            live: None,
+            recovery: Watched::default(),
+            versions: Watched::default(),
+            armed_restore: Watched::default(),
+            clock_s: Watched::default(),
+            live: Watched::default(),
             shaders: crate::shaders::Shaders::default(),
             editor: None,
             wake: None,
-            disk_changed: None,
-            reveal: None,
-            reveal_file: None,
-            console_focus: None,
-            frame: None,
-            scene_stats: None,
-            notice: None,
-            look: HierarchyLook::default(),
-            opens: 0,
-            dialogs: false,
-            strings: Strings::new().ok(),
+            disk_changed: Watched::default(),
+            reveal: Watched::default(),
+            reveal_file: Watched::default(),
+            console_focus: Watched::default(),
+            frame: Watched::default(),
+            scene_stats: Watched::default(),
+            notice: Watched::default(),
+            look: Watched::default(),
+            opens: Watched::default(),
+            dialogs: Watched::default(),
+            strings: Watched::new(Strings::new().ok()),
             intents: Vec::new(),
             progress: false,
             lines_taken: 0,
@@ -310,13 +315,15 @@ impl Shared {
     pub fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
         self.strings
             .as_ref()
-            .map_or_else(|| key.to_owned(), |s| s.get(self.lang, key, args))
+            .map_or_else(|| key.to_owned(), |s| s.get(*self.lang, key, args))
     }
 
     /// Whether the catalogue has a key.
     #[must_use]
     pub fn has_text(&self, key: &str) -> bool {
-        self.strings.as_ref().is_some_and(|s| s.has(self.lang, key))
+        self.strings
+            .as_ref()
+            .is_some_and(|s| s.has(*self.lang, key))
     }
 
     /// The shown name of the reflected component `name`: the string `component.<key>` (the key
@@ -355,7 +362,7 @@ impl Shared {
     pub fn count_text(&self, key: &str, count: u64) -> String {
         self.strings
             .as_ref()
-            .map_or_else(|| key.to_owned(), |s| s.count(self.lang, key, count))
+            .map_or_else(|| key.to_owned(), |s| s.count(*self.lang, key, count))
     }
 
     /// Records a diagnostic at the host clock. One that says what a kept one says moves that line
@@ -363,7 +370,7 @@ impl Shared {
     /// then the oldest line.
     pub fn report(&mut self, mut diagnostic: Diagnostic) {
         self.progress = false;
-        diagnostic.time_s = self.clock_s;
+        diagnostic.time_s = *self.clock_s;
         let kept = self.diagnostics.iter().rposition(|d| d.same(&diagnostic));
         if let Some(at) = kept {
             let mut line = self.diagnostics.remove(at);
@@ -392,7 +399,7 @@ impl Shared {
     /// Asks the console to select the line `id`.
     pub fn focus_line(&mut self, id: u64) {
         let next = self.console_focus.as_ref().map_or(1, |(n, _)| n + 1);
-        self.console_focus = Some((next, id));
+        *self.console_focus = Some((next, id));
     }
 
     /// Runs a command: a project command through the project's dispatcher, a Studio command
@@ -570,25 +577,28 @@ impl Shared {
     /// How the person sees the hierarchy.
     #[must_use]
     pub fn hierarchy_look(&self) -> HierarchyLook {
-        self.look
+        *self.look
     }
 
     /// Takes the look of the hierarchy the layout of an opened project says.
     pub fn load_look(&mut self, look: HierarchyLook) {
-        self.look = look;
+        self.look.assign(look);
     }
 
     /// Sets the order of siblings in the hierarchy and saves it in the person's layout of the
     /// project, whose panels stay as they are in the file: never in the scene.
     pub fn set_sort(&mut self, sort: Sort) {
-        self.set_look(HierarchyLook { sort, ..self.look });
+        self.set_look(HierarchyLook { sort, ..*self.look });
     }
 
     /// Shows the component marks of the hierarchy's rows, or hides them, and saves it like the
     /// order.
     pub fn toggle_marks(&mut self) {
         let marks = !self.look.marks;
-        self.set_look(HierarchyLook { marks, ..self.look });
+        self.set_look(HierarchyLook {
+            marks,
+            ..*self.look
+        });
     }
 
     fn set_look(&mut self, look: HierarchyLook) {
@@ -596,7 +606,7 @@ impl Shared {
         let Some(file) = root.map(|r| r.join(LAYOUT_FILE)) else {
             return;
         };
-        if std::mem::replace(&mut self.look, look) != look {
+        if std::mem::replace(&mut *self.look, look) != look {
             let text = std::fs::read_to_string(file).unwrap_or_default();
             let (dock, _) = split_person(&text);
             self.save_person(LAYOUT_FILE, &person_layout(&dock, look), None);
@@ -607,7 +617,7 @@ impl Shared {
     /// moves.
     #[must_use]
     pub fn opens(&self) -> u64 {
-        self.opens
+        *self.opens
     }
 
     /// Writes `text` as the person's file `file` of the project; a failed write is a diagnostic
@@ -640,19 +650,19 @@ impl Shared {
         let hidden = parse_person(HIDDEN_HEADER, &read(HIDDEN_FILE));
         let locked = parse_person(&locked_header(), &read(LOCKED_FILE));
         self.view.draw.load_person(hidden, locked);
-        self.opens += 1;
+        *self.opens += 1;
     }
 
     /// Asks the Files panel to show the row of `path`.
     pub fn reveal_file(&mut self, path: &str) {
         let next = self.reveal_file.as_ref().map_or(1, |(n, _)| n + 1);
-        self.reveal_file = Some((next, path.to_owned()));
+        *self.reveal_file = Some((next, path.to_owned()));
     }
 
     /// Asks the hierarchy to show the row of `id` (a pick in the viewport).
     pub fn reveal(&mut self, id: &str) {
         let next = self.reveal.as_ref().map_or(1, |(n, _)| n + 1);
-        self.reveal = Some((next, id.to_owned()));
+        *self.reveal = Some((next, id.to_owned()));
     }
 
     /// How many lines of runs were read into the console, in all.

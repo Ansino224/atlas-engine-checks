@@ -115,6 +115,8 @@ pub struct UiTree {
     pub(crate) index: HashMap<WidgetKey, u32, KeyBuild>,
     pub(crate) store: StateStore,
     pub(crate) frame: u64,
+    /// The reconcile steps so far: what a step declared has its number in `seen`.
+    pub(crate) stamp: u64,
     pub(crate) ctx: StyleContext,
     pub(crate) last_pass_version: u64,
     pub(crate) scratch_nodes: Vec<u32>,
@@ -167,6 +169,7 @@ impl UiTree {
             index: HashMap::default(),
             store: StateStore::new(),
             frame: 0,
+            stamp: 0,
             ctx: StyleContext::new(),
             last_pass_version: 0,
             scratch_nodes: Vec::new(),

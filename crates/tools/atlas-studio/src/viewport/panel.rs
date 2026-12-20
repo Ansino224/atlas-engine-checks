@@ -39,6 +39,7 @@ use super::gizmo_drag::{DragKey, GizmoDrag};
 use super::icons;
 pub use super::labels::label_name;
 use super::labels::{hud_label, marquee, name_labels, Box4};
+use super::navigate::Navigator;
 use super::overlay::{self as bar, axis_gizmo, in_overlay, unhover, view_bar};
 use super::pivot;
 use super::snap::{Snap, SNAP_STEP, SNAP_TOGGLE};
@@ -434,7 +435,7 @@ impl Viewport {
                 }
                 if let Some(press) = self.press.take_if(|q| Some(q.button) == p.button) {
                     if press.grab == Grab::Look {
-                        cx.shared.view.nav_mut().stop();
+                        cx.shared.view.nav_op(Navigator::stop);
                     }
                     if press.boxes() {
                         self.select_box(cx.shared, press.from, p.position, p.modifiers);
@@ -450,7 +451,7 @@ impl Viewport {
                 let lines = f64::from(p.wheel[1] / WHEEL_LINE_PX);
                 let view = &mut cx.shared.view;
                 if view.nav().looking() {
-                    view.nav_mut().wheel(-lines);
+                    view.nav_op(|n| n.wheel(-lines));
                 } else if let (None, Some((point, size))) = (self.press, self.local(p.position)) {
                     let point = view.point_under(point, size);
                     view.camera_op(|c| c.dolly_at(point, -lines));
@@ -458,7 +459,7 @@ impl Viewport {
             }
             PointerKind::Cancel => {
                 self.press = None;
-                cx.shared.view.nav_mut().stop();
+                cx.shared.view.nav_op(Navigator::stop);
                 self.end_drag(cx.shared, false);
             }
         }
@@ -631,7 +632,7 @@ impl Panel for Viewport {
         // Behind another tab the picture has no size: its bar and marks stay as they were.
         let laid = view
             .node
-            .and_then(|n| view_node(view.tree, n))
+            .and_then(|n| view.tree.at(n, &[VIEW]))
             .and_then(|n| view.tree.layout_abs_rect(n));
         let was = self.rect;
         self.rect = laid.filter(|r| r.w > 0.0 && r.h > 0.0).or(was);
@@ -660,16 +661,16 @@ impl Panel for Viewport {
         let size = self.rect.map_or([f32::MAX; 2], |r| [r.w, r.h]);
         let fit = bar::view_fit(view.shared, size, view.tree.style_context());
         if let Some(r) = self.rect {
-            let shown = view.node.and_then(|n| view_node(view.tree, n));
+            let shown = view.node.and_then(|n| view.tree.at(n, &[VIEW]));
             let laid = |name: &str| {
-                let label = path_from(view.tree, shown?, &[name.to_owned()])?;
+                let label = view.tree.at(shown?, &[name])?;
                 view.tree.layout_rect(label).map(|r| (r.w, r.h))
             };
             let size = (f64::from(r.w), f64::from(r.h));
             let taken: Vec<Box4> = [bar::BAR, bar::AXES, bar::STATS]
                 .into_iter()
                 .filter_map(|name| {
-                    let part = path_from(view.tree, shown?, &[name.to_owned()])?;
+                    let part = view.tree.at(shown?, &[name])?;
                     let p = view.tree.layout_abs_rect(part)?;
                     Some((p.x - r.x, p.y - r.y, p.w, p.h))
                 })

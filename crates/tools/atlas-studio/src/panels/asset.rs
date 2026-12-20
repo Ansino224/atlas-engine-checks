@@ -273,8 +273,8 @@ fn facts(asset: &Asset, shared: &Shared) -> Vec<Widget> {
 /// The inspector of `asset`.
 pub(super) fn declare(asset: &Asset, view: &PanelView<'_>) -> PanelDecl {
     let theme = view.tree.style_context().theme();
-    let size = view.node.and_then(|n| view.tree.layout_rect(n));
-    let (width, height) = size.map_or((0.0, 0.0), |r| (r.w, r.h));
+    let size = view.node.and_then(|n| view.tree.size(n));
+    let [width, height] = size.unwrap_or_default();
     let mut content = LayoutStyle::column();
     content.grow = 1.0;
     content.min_height = Len::Px(0.0);

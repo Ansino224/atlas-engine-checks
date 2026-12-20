@@ -20,6 +20,7 @@ use atlas_math::{Mat3, Mat4, Quat, Transform, Vec3};
 use atlas_project::{EntityRow, SceneDoc};
 use atlas_reflect::Value;
 use atlas_render::LocalLight;
+use atlas_ui_host::{Input, Model, Watched};
 use atlas_ui_style::StudioIcon;
 
 pub use atlas_scene_render::{
@@ -75,26 +76,51 @@ pub struct SyncReport {
 /// The draw items of one scene.
 #[derive(Clone, Debug, Default)]
 pub struct SceneDraw {
-    scene: String,
+    scene: Watched<String>,
     revision: Option<u64>,
-    items: BTreeMap<String, Vec<ViewItem>>,
+    items: Watched<BTreeMap<String, Vec<ViewItem>>>,
     /// The icon and the place of each entity that stands somewhere and draws nothing.
-    icons: BTreeMap<String, (StudioIcon, Vec3)>,
+    icons: Watched<BTreeMap<String, (StudioIcon, Vec3)>>,
     /// The shape of each light and camera, drawn while it is selected.
-    shapes: BTreeMap<String, Vec<OverlayLine>>,
+    shapes: Watched<BTreeMap<String, Vec<OverlayLine>>>,
     /// The entities the person hid with the hierarchy's eye, by scene path: an editor state of
     /// the person (studio-ux-v2 CG-3), kept across scenes and never written in one.
-    hidden: BTreeMap<String, BTreeSet<String>>,
+    hidden: Watched<BTreeMap<String, BTreeSet<String>>>,
     /// The entities not drawn now: the hidden ones of this scene and everything under them.
-    unseen: BTreeSet<String>,
+    unseen: Watched<BTreeSet<String>>,
     /// The entities the person locked in the hierarchy, by scene path, kept like `hidden`.
-    locked: BTreeMap<String, BTreeSet<String>>,
+    locked: Watched<BTreeMap<String, BTreeSet<String>>>,
     /// The entities not picked now: the locked ones of this scene and everything under them.
-    held: BTreeSet<String>,
+    held: Watched<BTreeSet<String>>,
     /// The folders and groups of the scene.
-    groups: Groups,
+    groups: Watched<Groups>,
     /// The entities something under them is drawn for: they need no icon.
-    shown_by: BTreeSet<String>,
+    shown_by: Watched<BTreeSet<String>>,
+}
+
+impl Model for SceneDraw {
+    fn inputs(&self, each: &mut dyn FnMut(&dyn Input)) {
+        let Self {
+            scene,
+            items,
+            icons,
+            shapes,
+            hidden,
+            unseen,
+            locked,
+            held,
+            groups,
+            shown_by,
+            // Which changes are still to read.
+            revision: _,
+        } = self;
+        let cells: [&dyn Input; 10] = [
+            scene, items, icons, shapes, hidden, unseen, locked, held, groups, shown_by,
+        ];
+        for cell in cells {
+            each(cell);
+        }
+    }
 }
 
 impl SceneDraw {
@@ -107,7 +133,7 @@ impl SceneDraw {
     /// [`SceneDraw::sync`] with the models of `Mesh` components read through `models`.
     pub fn sync_with(&mut self, scene: &SceneDoc, models: &mut dyn ModelSource) -> SyncReport {
         let head = scene.revision();
-        let same_scene = self.scene == scene.path();
+        let same_scene = self.scene.as_str() == scene.path();
         let Some(seen) = self.revision.filter(|r| same_scene && *r <= head) else {
             return self.rebuild(scene, models);
         };
@@ -149,7 +175,7 @@ impl SceneDraw {
         for row in rows.values() {
             self.place(row, world_matrix(&rows, row), models, &mut problems);
         }
-        scene.path().clone_into(&mut self.scene);
+        self.scene.assign(scene.path().to_owned());
         self.revision = Some(scene.revision());
         self.mark(scene);
         SyncReport {
@@ -162,20 +188,21 @@ impl SceneDraw {
 
     /// Finds the entities that are not shown and those shown by what is under them.
     fn mark(&mut self, scene: &SceneDoc) {
-        self.unseen = with_parts(scene, &self.hidden);
-        self.held = with_parts(scene, &self.locked);
-        self.groups = Groups::of(scene);
-        self.shown_by.clear();
+        self.unseen.assign(with_parts(scene, &self.hidden));
+        self.held.assign(with_parts(scene, &self.locked));
+        self.groups.assign(Groups::of(scene));
+        let mut shown_by = BTreeSet::new();
         for row in scene.entities() {
             if self.items.get(&row.id).is_none_or(Vec::is_empty) {
                 continue;
             }
             let mut up = row.parent.as_deref();
-            while let Some(p) = up.filter(|p| !self.shown_by.contains(*p)) {
-                self.shown_by.insert(p.to_owned());
+            while let Some(p) = up.filter(|p| !shown_by.contains(*p)) {
+                shown_by.insert(p.to_owned());
                 up = scene.entity(p).and_then(|e| e.parent.as_deref());
             }
         }
+        self.shown_by.assign(shown_by);
     }
 
     /// Builds what is shown of one entity: its items as `atlas-scene-render` draws them, else its
@@ -331,7 +358,7 @@ impl SceneDraw {
     #[must_use]
     pub fn is_hidden(&self, entity: &str) -> bool {
         self.hidden
-            .get(&self.scene)
+            .get(self.scene.as_str())
             .is_some_and(|ids| ids.contains(entity))
     }
 
@@ -344,20 +371,20 @@ impl SceneDraw {
     /// Hides `entity` of `scene` in the view, or shows it again; the scene is not touched.
     pub fn set_hidden(&mut self, scene: &SceneDoc, entity: &str, hidden: bool) {
         keep(&mut self.hidden, scene, entity, hidden);
-        self.unseen = with_parts(scene, &self.hidden);
+        self.unseen.assign(with_parts(scene, &self.hidden));
     }
 
     /// Whether the person locked `entity` of the current scene.
     #[must_use]
     pub fn is_locked(&self, entity: &str) -> bool {
-        let ids = self.locked.get(&self.scene);
+        let ids = self.locked.get(self.scene.as_str());
         ids.is_some_and(|ids| ids.contains(entity))
     }
 
     /// Locks `entity` of `scene` in the view, or frees it; the scene is not touched.
     pub fn set_locked(&mut self, scene: &SceneDoc, entity: &str, locked: bool) {
         keep(&mut self.locked, scene, entity, locked);
-        self.held = with_parts(scene, &self.locked);
+        self.held.assign(with_parts(scene, &self.locked));
     }
 
     /// Everything the person locked, by scene path (what the person's file saves).
@@ -379,7 +406,8 @@ impl SceneDraw {
         hidden: BTreeMap<String, BTreeSet<String>>,
         locked: BTreeMap<String, BTreeSet<String>>,
     ) {
-        (self.hidden, self.locked) = (hidden, locked);
+        self.hidden.assign(hidden);
+        self.locked.assign(locked);
     }
 }
 

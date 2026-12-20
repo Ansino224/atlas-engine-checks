@@ -9,12 +9,12 @@ use atlas_command::{Actor, Dispatcher};
 use atlas_project::ComponentTypes;
 use atlas_ui::commands::{CommandBridge, CommandCatalog, Context, Shortcuts};
 use atlas_ui::layout::Rect;
-use atlas_ui::widgets::{tooltip_host, Metrics, Output, Side, Widget, Widgets};
-use atlas_ui::{Decl, NodeKind, UiNode, UiTree, WidgetKey};
+use atlas_ui::widgets::{Output, Side, Widget, Widgets};
+use atlas_ui::{UiNode, UiTree, WidgetKey};
 use atlas_ui_host::Ui;
 use atlas_ui_text::{Clipboard, FieldSpec, TextBridge, TextFields};
 
-use crate::chrome::{self, BODY, OPEN_POPUP, PALETTE_POPUP, PATH, QUERY, TIPS};
+use crate::chrome::{self, BODY, OPEN_POPUP, PALETTE_POPUP, PATH, QUERY};
 use crate::commands::{self, Catalog, Intents, PROJECT_OPEN};
 use crate::panel::{path_from, Diagnostic, PanelHost, Shared};
 use crate::project::Project;
@@ -35,6 +35,7 @@ mod marks;
 pub use marks::mark_window;
 pub use marks::{app_id, relaunch_args, relaunch_name, Mode, RELEASE};
 mod play;
+mod roots;
 mod scenes;
 mod start;
 pub(crate) use start::CHECK_ORIGIN;
@@ -105,6 +106,7 @@ pub struct Studio {
     time_ms: u64,
     fault: Option<String>,
     redeclare: frame::Redeclare,
+    roots: roots::ShellRoots,
     marks: marks::SaveMarks,
     start: start::StartShell,
     play: play::PlayShell,
@@ -195,6 +197,7 @@ impl Studio {
             time_ms: 0,
             fault,
             redeclare: frame::Redeclare::default(),
+            roots: roots::ShellRoots::default(),
             marks: marks::SaveMarks::default(),
             start: start::StartShell::default(),
             play: play::PlayShell::default(),
@@ -247,7 +250,7 @@ impl Studio {
     /// Sets the wall clock in seconds (the time of a saved version); nothing shown depends on
     /// it, so the next frame does not declare again for it.
     pub fn set_clock(&mut self, seconds: u64) {
-        self.shared.clock_s = seconds;
+        self.shared.clock_s.change_if(|s| *s = seconds, |()| false);
     }
 
     /// Drops the decoded pixels of the textures a 3D pass uploaded (the GPU keeps them);
@@ -481,7 +484,7 @@ impl Studio {
         self.leaving.refused = None;
         let render = project.render_settings();
         self.shared.check.set_project(project.root());
-        self.shared.project = Some(project);
+        *self.shared.project = Some(project);
         self.start_history(dir);
         self.shared.selection.clear();
         self.shared.changed = true;
@@ -538,7 +541,7 @@ impl Studio {
             self.keep_layout();
             let _ = std::fs::write(root.join(CAMERA_FILE), self.shared.view.camera().to_text());
         }
-        self.marks.saved(self.time_ms, self.shared.clock_s);
+        self.marks.saved(self.time_ms, *self.shared.clock_s);
         self.history_saved();
         self.saved();
         Ok(())
@@ -568,7 +571,7 @@ impl Studio {
         self.shared.play.leave_project();
         self.shared.check.set_project(None);
         self.picture_on_close();
-        self.shared.project = None;
+        *self.shared.project = None;
         self.start.stale = true;
     }
 
@@ -610,7 +613,7 @@ impl Studio {
         let mut ctx = Context::new();
         ctx.set_bool(PROJECT_OPEN, self.shared.project.is_some());
         ctx.set_str(commands::PLAY_STATE, self.shared.play.state().key());
-        ctx.set_bool(commands::DIALOGS, self.shared.dialogs);
+        ctx.set_bool(commands::DIALOGS, *self.shared.dialogs);
         ctx.set_bool(commands::LEAVE_PENDING, self.leaving.asks());
         ctx.set_bool(commands::RECOVERY_PENDING, self.shared.recovery.is_some());
         ctx.set_bool(
@@ -628,6 +631,8 @@ impl Studio {
             .is_some_and(crate::project::Project::has_undo);
         ctx.set_bool(commands::UNDO_ANY, undo);
         self.panels.publish(&self.shared, &mut ctx);
+        // The menus, the bars and the palette show what is available.
+        self.redeclare.dirty |= ctx != self.ctx;
         self.ctx = ctx;
     }
 
@@ -675,79 +680,6 @@ impl Studio {
             Some(c) => format!("{title} ({c})"),
             None => title,
         }
-    }
-
-    fn shell_widget(&self, tree: &UiTree, width: f32, body: Decl) -> Widget {
-        let m = Metrics::default();
-        let tip = self
-            .widgets
-            .tooltip()
-            .map_or_else(String::new, |(_, t)| self.tip_text(t));
-        let mut tips = tooltip_host(TIPS, &m);
-        if let Some(t) = tips.decl.children.first_mut() {
-            t.text = tip;
-        }
-        let open = self.shared.project.is_some();
-        let refused = self.leaving.refused.as_deref();
-        let mut root = Widget::new(Decl::named("studio", NodeKind::Panel))
-            .with_layout(chrome::root_style(open));
-        root = if open {
-            let mut body = Widget::new(body).with_layout(chrome::body_style());
-            if body.decl.children.is_empty() {
-                body = body.child(chrome::reopen(&self.shared, &m));
-            }
-            root.child(body)
-        } else {
-            root.child(self.start_widget(tree, &m).unwrap_or_else(|| {
-                chrome::empty_state(&self.shared, self.body_reason(), &self.look, &m)
-            }))
-        };
-        let save = self.save_view();
-        let theme = self.look;
-        let ruler = chrome::Ruler {
-            text: &self.text,
-            tree,
-            width,
-        };
-        root = root
-            .children(chrome::status(&self.shared, &save, &ruler, &self.look))
-            .child(chrome::palette(
-                &self.shared,
-                &self.catalog,
-                &self.shortcuts.table,
-                &self.ctx,
-                chrome::PaletteView {
-                    results: &self.palette.results,
-                    highlighted: self.palette.index,
-                    all_keys: self.palette.keys,
-                },
-                &m,
-            ))
-            .child(chrome::open_popup(&self.shared, refused, &theme, &m))
-            .child(self.panels.menu(&self.shared))
-            .child(chrome::name_popup(&self.shared, &m));
-        let layouts = chrome::Menus {
-            shared: &self.shared,
-            panels: &self.panels,
-            catalog: &self.catalog,
-            table: &self.shortcuts.table,
-            ctx: &self.ctx,
-            recent: self.start.screen.as_ref(),
-        };
-        // The bars after the body: the menus they hold, which overflow them, are hit first.
-        if open {
-            root = root
-                .child(chrome::toolbar(&layouts, &ruler, &theme, &m))
-                .child(layouts.layout_popup())
-                .child(layouts.target_popup());
-        }
-        root = root.child(chrome::header(&layouts, &ruler, &theme, &m));
-        if let Some(dialog) = self.leave_widget() {
-            root = root.child(dialog);
-        }
-        // The preview of a panel's drop over everything.
-        root.children(self.panels.drag_preview(&self.shared, &theme))
-            .child(tips)
     }
 
     fn node(tree: &UiTree, path: &[&str]) -> Option<UiNode> {

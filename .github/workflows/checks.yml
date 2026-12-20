@@ -40,7 +40,12 @@ jobs:
           - name: format
             run: cargo fmt --all -- --check
           - name: clippy
-            run: cargo clippy --locked --workspace --all-targets -- -D warnings
+            # The runtime with fewer features too, as `atlas-ci` does: a name used only with a feature passes the first command.
+            run: >-
+              cargo clippy --locked --workspace --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features project,window --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features physics --all-targets -- -D warnings
           - name: tests
             run: >-
               cargo test --locked --workspace --no-fail-fast

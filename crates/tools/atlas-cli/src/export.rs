@@ -43,7 +43,7 @@ use atlas_core::{err, Result};
 use atlas_import::{ImportRules, ImporterSet};
 use atlas_jobs::JobSystem;
 use atlas_project::{
-    cache_folder, included, project_cache, run_values, BuildProfile, Manifest, Package, Preset,
+    cache_folder, included, project_cache, run_values, BuildProfile, Manifest, Preset,
     MANIFEST_FILE,
 };
 
@@ -63,7 +63,7 @@ use crate::shipped::{
     cargo_args, faults, flags, host, path_sources, process_places, runner_place, target,
     target_named, Places, Target, FLAG_VARIABLES, NATIVE_EXPORT_FLAG, RUNNERS,
 };
-use crate::sign::{sign_command, sign_executable, write_zip, zip_name, SIGN_VARIABLE};
+use crate::sign::{sign_command, sign_executable, write_zip, zip_files, SIGN_VARIABLE};
 use crate::sound_cache::ActionSounds;
 use crate::tasks::{run_in, Mode, CACHE_DIRS, STATE_DIR};
 
@@ -621,11 +621,11 @@ pub fn export_project_checked(
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let names: Vec<String> = files.iter().map(|(n, _)| n.clone()).collect();
-    let zip = (preset.package == Package::Zip).then(|| zip_name(&manifest.name, preset));
+    let zip = zip_files(&manifest.name, preset);
     check_out(&out, &[names.as_slice(), zip.as_slice()].concat())?;
     let mut written = write_files(&out, files)?;
-    if let Some(zip) = zip {
-        written.push((zip.clone(), write_zip(&out, &zip, &names)?));
+    if let Some(zip) = zip.first() {
+        written.push((zip.clone(), write_zip(&out, zip, &names, engine.threads)?));
         written.sort();
     }
     let mut report = ExportReport {
