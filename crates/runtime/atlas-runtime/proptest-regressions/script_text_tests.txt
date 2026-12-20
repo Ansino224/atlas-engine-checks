@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b8ec7ecf2660fc9c21a114107cdcd2e35a57df7ad1cc259fbecd56daf8fdea78 # shrinks to scripts = {"a": Globals(LuaState { random: None, globals: [LuaGlobal { name: Int(0), value: Gone, late: false }] })}, sounds = 0, pointer = false
+cc 6a66cfa4bcf4d714d2470ff1f590b8ee7536699befb8ad13cd317c725b72e252 # shrinks to scripts = {".": Globals(LuaState { random: None, globals: [LuaGlobal { name: Int(0), value: Gone, late: true }] })}, sounds = 0, pointer = false
