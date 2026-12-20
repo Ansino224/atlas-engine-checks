@@ -17,13 +17,14 @@
 //! The chips, copy-all and clear sit in the panel's header row, after its tabs (studio-ux-v2
 //! section 6, row 11): the bar is laid over the header from the content, placed with the
 //! header's layout of the frame before. The Problems tab there lists the problems of the project
-//! check (`atlas check`, [`atlas_cli::check_folder`]) over the files on disk, run when the tab is
-//! chosen, then the session's errors and warnings (the status bar's count); the tab again goes
-//! back to the log. The problem badge of a hierarchy row opens it with that entity's problems
+//! check (`atlas check`, [`crate::check`]) over the files on disk, checked again when the tab is
+//! chosen and after a save, then the session's errors and warnings (the status bar's count); the
+//! tab again goes back to the log. The problem badge of a hierarchy row opens it with that entity's problems
 //! alone and a chip that names the entity (HO-4).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use atlas_cli::Problem;
 use atlas_command::CommandSpec;
@@ -164,8 +165,8 @@ pub struct Console {
     focused: u64,
     /// The log or the problems.
     pub(super) view: View,
-    /// The problems of the last project check.
-    problems: Vec<Problem>,
+    /// The problems of the project check as last shown; none before there is a check.
+    problems: Option<Rc<Vec<Problem>>>,
     /// The entity whose problems alone are shown, none for every problem.
     entity: Option<String>,
     /// The text of each line shown, and of its fix, with their line breaks.
@@ -182,23 +183,6 @@ pub struct Console {
     menu_line: Option<u64>,
     /// The search was asked for in a console whose bar has no room for it.
     pub(super) searching: bool,
-}
-
-/// The problems of the project check over the open project's files (empty with no project); a
-/// check that cannot run is one problem of the project.
-fn check(shared: &Shared) -> Vec<Problem> {
-    let Some(root) = shared.project.as_ref().and_then(|p| p.root()) else {
-        return Vec::new();
-    };
-    match atlas_cli::check_folder(root, atlas_cli::Mode::Check) {
-        Ok(summary) => atlas_cli::problems(&summary),
-        Err(e) => vec![Problem {
-            code: crate::project::code(&e),
-            path: "(project)".to_owned(),
-            message: e.to_string(),
-            hint: String::new(),
-        }],
-    }
 }
 
 /// Whether `node` or one of its parents is named `name`.
@@ -252,7 +236,7 @@ impl Console {
             let parent = cx.tree.parent(n)?;
             if cx.tree.local_key(parent) == Some(list) {
                 let key = cx.tree.local_key(n)?;
-                let mut all = self.problems.iter().enumerate();
+                let mut all = self.problems.iter().flat_map(|p| p.iter()).enumerate();
                 return all
                     .find(|(i, _)| key == LocalKey::named(&format!("p{i}")))
                     .map(|(_, p)| p);
@@ -332,10 +316,9 @@ impl Console {
     /// name no entity.
     fn show(&mut self, cx: &mut PanelCx<'_>, view: View, entity: Option<String>) {
         self.view = view;
-        self.problems = match view {
-            View::Problems if entity.is_none() => check(cx.shared),
-            _ => Vec::new(),
-        };
+        cx.shared
+            .check
+            .watch(view == View::Problems && entity.is_none());
         self.entity = entity;
         self.hovered = None;
     }
@@ -352,7 +335,7 @@ impl Console {
             }
             Act::Search => {
                 self.searching = true;
-                self.view = View::Log;
+                self.show(cx, View::Log, None);
                 cx.focus_field = Some(SEARCH.to_owned());
             }
             Act::Copy => {
@@ -469,7 +452,7 @@ impl Panel for Console {
         list_style.basis = Len::Px(0.0);
         list_style.min_height = Len::Px(0.0);
         let theme = view.tree.style_context().theme();
-        if let Some((n, id)) = shared.console_focus {
+        if let Some((n, id)) = *shared.console_focus {
             if n != self.focused {
                 self.focused = n;
                 self.selected = BTreeSet::from([id]);
@@ -493,6 +476,9 @@ impl Panel for Console {
             width,
         };
         self.wrap_lines(shared, &ruler, width);
+        // The check's problems name no entity. The last list stays until the next is there.
+        let all = self.view == View::Problems && self.entity.is_none();
+        self.problems = shared.check.list().filter(|_| all).cloned();
         let newest = shared.diagnostics.iter().rev();
         let rows = newest
             .filter(|d| shown.contains(&d.id))
@@ -507,17 +493,21 @@ impl Panel for Console {
             .filter(|_| self.view == View::Problems);
         let only = only.map(|id| only_entity(shared, id, theme));
         let search = self.search_row(shared, Self::fits(shared, at), &mut fields, &m);
-        // With no lines the log is blank (the interface rule); no problem is an answer.
+        let problems = self.problems.as_deref().map_or(&[][..], Vec::as_slice);
+        // With no lines the log is blank (the interface rule); no problem is an answer, once
+        // there is one.
         let body = match self.view {
-            View::Problems if !self.problems.is_empty() || !shown.is_empty() => {
-                let checked = self.problems.iter().enumerate();
+            View::Problems if !problems.is_empty() || !shown.is_empty() => {
+                let checked = problems.iter().enumerate();
                 Widget::new(Decl::named(PROBLEMS, NodeKind::Scroll))
                     .with_layout(list_style)
                     .children(checked.map(|(i, p)| problem_row(i, p, (&ruler, width), theme)))
                     .children(rows)
             }
             View::Problems => {
-                let none = shared.text("console.no_problems", &[]);
+                let waits = all && shared.check.waits();
+                let key = if waits { "checking" } else { "no_problems" };
+                let none = shared.text(&format!("console.{key}"), &[]);
                 empty_state([Widget::new(
                     Decl::named("none", NodeKind::Label)
                         .component(atlas_ui_style::Component::Text)

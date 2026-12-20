@@ -8,6 +8,7 @@ use atlas_ui::containers::{DockNode, DockSide, DockTarget, DockTree, TabStack};
 use atlas_ui::layout::{Avail, Axis, Constraint, MeasureCall};
 use atlas_ui::widgets::{split_handle, Widgets};
 use atlas_ui::{InputRouter, NodeKind, UiNode, UiTree};
+use atlas_ui_host::Seen;
 use atlas_ui_style::{Component, State, StudioIcon};
 use atlas_ui_text::{NodeText, TextBridge};
 
@@ -242,7 +243,7 @@ pub(crate) const ELLIPSIS: char = '\u{2026}'; // fixed: one character, the usual
 const SLACK: f32 = 2.0; // fixed: a pixel at each side
 
 /// The width of `title` as a tab shows it.
-fn title_width(title: &str, text: &TextBridge, tree: &UiTree) -> f32 {
+fn title_width(title: &str, text: &TextBridge, tree: &Seen<'_>) -> f32 {
     label_width(Component::Text, title, text, tree)
 }
 
@@ -251,7 +252,7 @@ pub(crate) fn label_width(
     component: Component,
     title: &str,
     text: &TextBridge,
-    tree: &UiTree,
+    tree: &Seen<'_>,
 ) -> f32 {
     let Some(node) = tree.root() else {
         return 0.0;
@@ -290,7 +291,7 @@ pub(super) fn fit_tabs(
     tabs: Vec<Tab>,
     room: Option<f32>,
     text: &TextBridge,
-    tree: &UiTree,
+    tree: &Seen<'_>,
 ) -> (Vec<Tab>, bool) {
     let Some(room) = room.filter(|r| *r > 0.0) else {
         return (tabs, false);
@@ -332,7 +333,7 @@ pub(super) fn fit_tabs(
 }
 
 /// `title` cut to `width` with its ellipsis: the longest start that fits.
-pub(crate) fn cut(title: &str, width: f32, text: &TextBridge, tree: &UiTree) -> String {
+pub(crate) fn cut(title: &str, width: f32, text: &TextBridge, tree: &Seen<'_>) -> String {
     let ends: Vec<usize> = title.char_indices().map(|(at, _)| at).collect();
     let short = |end: usize| format!("{}{ELLIPSIS}", &title[..end]);
     let fits = ends.partition_point(|end| title_width(&short(*end), text, tree) <= width);

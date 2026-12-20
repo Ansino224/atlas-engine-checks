@@ -112,7 +112,7 @@ impl PanelHost {
                         .position(|p| tree.local_key(slot) == Some(LocalKey::named(p.id())))
                 });
                 if let Some(i) = index {
-                    self.menu_for = Some((i, *kind));
+                    *self.menu_for = Some((i, *kind));
                     self.menu_due = true;
                     return true;
                 }
@@ -128,7 +128,7 @@ impl PanelHost {
     pub fn menu(&self, shared: &Shared) -> Widget {
         let panel = self
             .menu_for
-            .and_then(|(i, kind)| Some((self.panels.get(i)?.as_ref(), kind)));
+            .and_then(|(i, kind)| Some((self.panels.get(i)?.panel(), kind)));
         let entries = match panel {
             None => Vec::new(),
             Some((p, HeaderMenu::Panel)) => {
@@ -139,10 +139,17 @@ impl PanelHost {
         menu(PANEL_MENU, &Metrics::default(), &entries)
     }
 
+    /// The menu of a header closed: what it lists is read no more.
+    pub(crate) fn menu_closed(&mut self) {
+        if !self.menu_due {
+            self.menu_for.set(None);
+        }
+    }
+
     /// The tabs of a panel's stack, each bringing its panel to the front.
     fn tab_entries(&self, id: &str, shared: &Shared) -> Vec<MenuEntry> {
         let item = |t: &String| {
-            let title = self.panels.iter().find(|p| p.id() == t)?.title_key();
+            let title = self.panels.iter().find(|p| p.id() == t)?.title_key;
             let mut item = MenuItemSpec::new(&t.replace('.', "_"), &shared.text(title, &[]));
             item.checked = Some(t == id);
             item.command = Some((PANEL_ACTIVATE.to_owned(), obj(&[("panel", text(t))])));
@@ -162,7 +169,7 @@ impl PanelHost {
         if !std::mem::take(&mut self.menu_due) {
             return None;
         }
-        let (index, kind) = self.menu_for?;
+        let (index, kind) = (*self.menu_for)?;
         let slot = Self::panel_node(tree, dock_root, self.panels.get(index)?.id())?;
         let button = match kind {
             HeaderMenu::Panel => MORE,

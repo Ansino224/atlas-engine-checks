@@ -732,7 +732,7 @@ pub(super) fn stats_plate(shared: &Shared, under_axes: bool, theme: &Theme) -> W
         let n = n.unwrap_or_else(|| "-".to_owned());
         shared.text(key, &[("n", &format!("{n:>room$}"))])
     };
-    let (frame, scene) = (shared.frame, shared.scene_stats);
+    let (frame, scene) = (*shared.frame, *shared.scene_stats);
     let rows = [
         vec![
             (

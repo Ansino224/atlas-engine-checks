@@ -15,6 +15,7 @@ use super::leaving::{Leave, DIALOG};
 use super::{key_of, FieldClipboard, Studio};
 use crate::chrome::{self, BODY, OPEN_POPUP, PALETTE_POPUP, PATH, QUERY};
 use crate::commands::{self, Sink};
+use crate::look::PANEL_MENU;
 use crate::panel::{arg_text, Diagnostic, PanelEvent, Requests};
 use crate::panels::hierarchy::several;
 use crate::play::{PlayEvent, PlayMode};
@@ -88,7 +89,7 @@ impl Studio {
                 self.focus_after = Some((None, QUERY.to_owned()));
             }
             // The system's picker when there is one (SE-2), else the typed field.
-            commands::OPEN if self.shared.dialogs => {
+            commands::OPEN if *self.shared.dialogs => {
                 self.dialog_intent(commands::FOLDER_CHOOSE, &Value::Null);
             }
             commands::OPEN => {
@@ -154,7 +155,7 @@ impl Studio {
             | commands::ZOOM_IN
             | commands::ZOOM_OUT
             | commands::ZOOM_RESET => self.prefs_intent(ui, id, args),
-            commands::LANG => self.shared.lang = self.shared.lang.other(),
+            commands::LANG => *self.shared.lang = self.shared.lang.other(),
             other if self.layout_intent(ui, other, args) => {}
             other if self.leave_intent(ui, other, args) => {}
             other if self.scene_intent(ui, other, args) => {}
@@ -249,11 +250,14 @@ impl Studio {
         let _ = atlas_ui::commands::CommandSink::run(&mut sink, id, &args);
     }
 
-    pub(super) fn commands(&mut self, ui: &mut Ui<'_>, actions: &[Action]) {
+    /// Runs the commands of `actions` and what they queued; `true` when there was one.
+    pub(super) fn commands(&mut self, ui: &mut Ui<'_>, actions: &[Action]) -> bool {
         // The bridge pairs each command with the arguments of the button that requested it; a
         // panel's command gets them as well as the sink's (L-studio-35).
         let mut rest = Vec::new();
-        for (id, args) in self.bridge.calls(actions) {
+        let calls = self.bridge.calls(actions);
+        let mut ran = !calls.is_empty();
+        for (id, args) in calls {
             let args = self.with_clipboard(&id, args);
             if self.catalog.availability_enabled(&id, &self.ctx) {
                 let r = self
@@ -266,7 +270,9 @@ impl Studio {
             }
             rest.push((id, args));
         }
-        let Some(person) = &self.person else { return };
+        let Some(person) = &self.person else {
+            return ran;
+        };
         let mut sink = Sink {
             shared: &mut self.shared,
             panels: &self.panels,
@@ -283,11 +289,14 @@ impl Studio {
             }
         }
         for (id, args) in std::mem::take(&mut self.queue) {
+            ran = true;
             self.intent(ui, &id, &args);
         }
         for (id, args) in self.shared.take_intents() {
+            ran = true;
             self.intent(ui, &id, &args);
         }
+        ran
     }
 
     pub(super) fn shell_field(&mut self, ui: &mut Ui<'_>, event: &FieldEvent) -> bool {
@@ -426,6 +435,9 @@ impl Studio {
             }
             if key_of(ui.tree, Self::node(ui.tree, &[DIALOG])) == Some(*key) {
                 self.leave_closed();
+            }
+            if key_of(ui.tree, Self::node(ui.tree, &[PANEL_MENU])) == Some(*key) {
+                self.panels.menu_closed();
             }
             return;
         }

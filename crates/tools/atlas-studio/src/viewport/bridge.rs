@@ -19,6 +19,7 @@ use atlas_math::{Mat4, Transform, Vec3};
 use atlas_project::{EntityRow, SceneDoc};
 use atlas_reflect::Value;
 use atlas_render::LocalLight;
+use atlas_ui_host::{Input, Model, Watched};
 use atlas_ui_style::StudioIcon;
 
 pub use atlas_scene_render::{
@@ -73,20 +74,40 @@ pub struct SyncReport {
 /// The draw items of one scene.
 #[derive(Clone, Debug, Default)]
 pub struct SceneDraw {
-    scene: String,
+    scene: Watched<String>,
     revision: Option<u64>,
-    items: BTreeMap<String, Vec<ViewItem>>,
+    items: Watched<BTreeMap<String, Vec<ViewItem>>>,
     /// The icon and the place of each entity that stands somewhere and draws nothing.
-    icons: BTreeMap<String, (StudioIcon, Vec3)>,
+    icons: Watched<BTreeMap<String, (StudioIcon, Vec3)>>,
     /// The shape of each light and camera, drawn while it is selected.
-    shapes: BTreeMap<String, Vec<OverlayLine>>,
+    shapes: Watched<BTreeMap<String, Vec<OverlayLine>>>,
     /// The entities the person hid with the hierarchy's eye, by scene path: an editor state of
     /// the person (studio-ux-v2 CG-3), kept across scenes and never written in one.
-    hidden: BTreeMap<String, BTreeSet<String>>,
+    hidden: Watched<BTreeMap<String, BTreeSet<String>>>,
     /// The entities not drawn now: the hidden ones of this scene and everything under them.
-    unseen: BTreeSet<String>,
+    unseen: Watched<BTreeSet<String>>,
     /// The entities something under them is drawn for: they need no icon.
-    shown_by: BTreeSet<String>,
+    shown_by: Watched<BTreeSet<String>>,
+}
+
+impl Model for SceneDraw {
+    fn inputs(&self, each: &mut dyn FnMut(&dyn Input)) {
+        let Self {
+            scene,
+            items,
+            icons,
+            shapes,
+            hidden,
+            unseen,
+            shown_by,
+            // Which changes are still to read.
+            revision: _,
+        } = self;
+        let cells: [&dyn Input; 7] = [scene, items, icons, shapes, hidden, unseen, shown_by];
+        for cell in cells {
+            each(cell);
+        }
+    }
 }
 
 impl SceneDraw {
@@ -99,7 +120,7 @@ impl SceneDraw {
     /// [`SceneDraw::sync`] with the models of `Mesh` components read through `models`.
     pub fn sync_with(&mut self, scene: &SceneDoc, models: &mut dyn ModelSource) -> SyncReport {
         let head = scene.revision();
-        let same_scene = self.scene == scene.path();
+        let same_scene = self.scene.as_str() == scene.path();
         let Some(seen) = self.revision.filter(|r| same_scene && *r <= head) else {
             return self.rebuild(scene, models);
         };
@@ -141,7 +162,7 @@ impl SceneDraw {
         for row in rows.values() {
             self.place(row, world_matrix(&rows, row), models, &mut problems);
         }
-        scene.path().clone_into(&mut self.scene);
+        self.scene.set(scene.path().to_owned());
         self.revision = Some(scene.revision());
         self.mark(scene);
         SyncReport {
@@ -154,18 +175,19 @@ impl SceneDraw {
 
     /// Finds the entities that are not shown and those shown by what is under them.
     fn mark(&mut self, scene: &SceneDoc) {
-        self.unseen = unseen(scene, &self.hidden);
-        self.shown_by.clear();
+        self.unseen.set(unseen(scene, &self.hidden));
+        let mut shown_by = BTreeSet::new();
         for row in scene.entities() {
             if self.items.get(&row.id).is_none_or(Vec::is_empty) {
                 continue;
             }
             let mut up = row.parent.as_deref();
-            while let Some(p) = up.filter(|p| !self.shown_by.contains(*p)) {
-                self.shown_by.insert(p.to_owned());
+            while let Some(p) = up.filter(|p| !shown_by.contains(*p)) {
+                shown_by.insert(p.to_owned());
                 up = scene.entity(p).and_then(|e| e.parent.as_deref());
             }
         }
+        self.shown_by.set(shown_by);
     }
 
     /// Builds what is shown of one entity: its items as `atlas-scene-render` draws them, else its
@@ -289,7 +311,7 @@ impl SceneDraw {
     #[must_use]
     pub fn is_hidden(&self, entity: &str) -> bool {
         self.hidden
-            .get(&self.scene)
+            .get(self.scene.as_str())
             .is_some_and(|ids| ids.contains(entity))
     }
 
@@ -310,7 +332,7 @@ impl SceneDraw {
         if ids.is_empty() {
             self.hidden.remove(scene.path());
         }
-        self.unseen = unseen(scene, &self.hidden);
+        self.unseen.set(unseen(scene, &self.hidden));
     }
 
     /// Everything the person hid, by scene path (what the person's file saves).
@@ -322,7 +344,7 @@ impl SceneDraw {
     /// Replaces what the person hid (read from the person's file); it applies from the next
     /// full read of the scene ([`SceneDraw::clear`]).
     pub fn load_hidden(&mut self, hidden: BTreeMap<String, BTreeSet<String>>) {
-        self.hidden = hidden;
+        *self.hidden = hidden;
     }
 }
 

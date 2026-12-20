@@ -8,6 +8,7 @@ use atlas_project::SceneDoc;
 
 use atlas_render::LocalLight;
 use atlas_scene_render::Shading;
+use atlas_ui_host::{Input, Model, Watched};
 
 use super::bridge::{changed_row, frames, preview_lights, scene_lights, SceneDraw};
 use super::camera::ViewportCamera;
@@ -70,33 +71,37 @@ fn icon_box(at: Vec3) -> Aabb {
     Aabb::new(at - Vec3::splat(ICON_HALF), at + Vec3::splat(ICON_HALF))
 }
 
-/// The viewport model.
+/// The viewport model. What an interface may read is in cells, so a declaration root that reads
+/// one is declared again when it changes; a cell changes only when its value does.
 #[derive(Clone, Debug, Default)]
 pub struct ViewState {
     /// The draw items of the open scene.
     pub draw: SceneDraw,
     /// The meshes and textures.
-    pub meshes: MeshLibrary,
+    pub meshes: Watched<MeshLibrary>,
     /// Reads the model files the scene names, cached by content hash.
     pub loader: ModelLoader,
-    camera: ViewportCamera,
-    nav: Navigator,
-    gizmo: GizmoState,
-    snap: Snap,
-    hud: Option<Hud>,
-    selected: Vec<String>,
+    camera: Watched<ViewportCamera>,
+    nav: Watched<Navigator>,
+    gizmo: Watched<GizmoState>,
+    /// The tool, the space and the pivot of [`ViewState::gizmo`]: what the bar shows of it, which
+    /// the moves of a drag do not change.
+    strip: Watched<(Tool, Space, PivotMode)>,
+    snap: Watched<Snap>,
+    hud: Watched<Option<Hud>>,
+    selected: Watched<Vec<String>>,
     /// The selected entity the inspector shows (outlined as the primary one).
-    primary: Option<String>,
+    primary: Watched<Option<String>>,
     /// The entity under the pointer, in the hierarchy or the view (studio-ux-v2 5.1).
-    hovered: Option<String>,
+    hovered: Watched<Option<String>>,
     generation: u64,
     framed: bool,
     /// The entity with the scene's `Environment` and the settings drawn (`None`: the preview).
-    environment: Option<(Option<String>, Shading)>,
+    environment: Watched<Option<(Option<String>, Shading)>>,
     /// The project's `render.*` settings: the sun's cascades of the shading drawn.
-    project_render: atlas_project::ProjectRender,
+    project_render: Watched<atlas_project::ProjectRender>,
     /// The point and spot lights of the scene's `Light` entities.
-    lights: Vec<LocalLight>,
+    lights: Watched<Vec<LocalLight>>,
     /// What the gizmo pivot and turn were computed for (they are recomputed only when one part
     /// moves: finding them walks the scene, audit AP-01).
     pivot_of: Option<PivotKey>,
@@ -104,6 +109,53 @@ pub struct ViewState {
     released: bool,
     /// The entities drawn from a value not yet written ([`ViewState::preview`]).
     previewed: Vec<String>,
+}
+
+impl Model for ViewState {
+    fn inputs(&self, each: &mut dyn FnMut(&dyn Input)) {
+        let Self {
+            draw,
+            meshes,
+            camera,
+            nav,
+            gizmo,
+            strip,
+            snap,
+            hud,
+            selected,
+            primary,
+            hovered,
+            environment,
+            project_render,
+            lights,
+            // The 3D pass's own marks, and what finds the values above.
+            loader: _,
+            generation: _,
+            framed: _,
+            pivot_of: _,
+            released: _,
+            previewed: _,
+        } = self;
+        draw.inputs(each);
+        let cells: [&dyn Input; 13] = [
+            meshes,
+            camera,
+            nav,
+            gizmo,
+            strip,
+            snap,
+            hud,
+            selected,
+            primary,
+            hovered,
+            environment,
+            project_render,
+            lights,
+        ];
+        for cell in cells {
+            each(cell);
+        }
+    }
 }
 
 impl ViewState {
@@ -117,7 +169,9 @@ impl ViewState {
     /// uploaded them; L-scene-render-06).
     pub fn release_pixels(&mut self, names: &[String]) {
         for name in names {
-            self.released |= self.meshes.release_pixels(name);
+            // The pixels are on the GPU: no size and no picture changes.
+            let gone = self.meshes.change_if(|m| m.release_pixels(name), |_| false);
+            self.released |= gone;
         }
     }
 
@@ -166,11 +220,22 @@ impl ViewState {
         &self.gizmo
     }
 
+    /// The tool, the space and the pivot the gizmo has (what a bar of them reads, so it does not
+    /// follow the moves of a drag).
+    #[must_use]
+    pub fn strip(&self) -> (Tool, Space, PivotMode) {
+        *self.strip
+    }
+
     /// Changes the gizmo; the picture is marked only if it changed.
     pub fn gizmo_op(&mut self, change: impl FnOnce(&mut GizmoState)) {
-        let before = self.gizmo;
-        change(&mut self.gizmo);
-        if self.gizmo != before {
+        let before = *self.gizmo;
+        let mut gizmo = before;
+        change(&mut gizmo);
+        if gizmo != before {
+            self.gizmo.set(gizmo);
+            let strip = (gizmo.tool, gizmo.space, gizmo.pivot_mode);
+            self.strip.set(strip);
             self.touch();
         }
     }
@@ -198,12 +263,12 @@ impl ViewState {
     /// Whether drags snap, and the steps.
     #[must_use]
     pub fn snap(&self) -> Snap {
-        self.snap
+        *self.snap
     }
 
     /// Replaces the snap state (the picture does not change; the tool strip shows it).
     pub fn set_snap(&mut self, snap: Snap) {
-        self.snap = snap;
+        self.snap.set(snap);
     }
 
     /// The label shown at the pointer while a handle is dragged.
@@ -214,17 +279,17 @@ impl ViewState {
 
     /// Shows or clears the drag label (the 3D picture is not redrawn: the interface shows it).
     pub fn set_hud(&mut self, hud: Option<Hud>) {
-        self.hud = hud;
+        self.hud.set(hud);
     }
 
     /// Changes the camera; the picture is marked only if it moved.
     pub fn camera_op(&mut self, change: impl FnOnce(&mut ViewportCamera)) {
-        let before = self.camera;
+        let before = *self.camera;
         let mut next = self.nav.shown(&before);
         change(&mut next);
         if next != self.nav.shown(&before) {
-            self.camera = next;
-            self.nav.end_ease();
+            self.camera.set(next);
+            self.nav_op(Navigator::end_ease);
             self.touch();
         }
     }
@@ -238,8 +303,8 @@ impl ViewState {
 
     /// Framing on its way ends where the picture is: a press grabs what is seen.
     pub fn land(&mut self) {
-        self.camera = self.shown_camera();
-        self.nav.end_ease();
+        self.camera.set(self.shown_camera());
+        self.nav_op(Navigator::end_ease);
     }
 
     /// The movement of the camera: the fly and its keys.
@@ -248,15 +313,18 @@ impl ViewState {
         &self.nav
     }
 
-    /// The movement of the camera, to give it keys.
-    pub fn nav_mut(&mut self) -> &mut Navigator {
-        &mut self.nav
+    /// Changes the movement of the camera (gives it keys).
+    pub fn nav_op<R>(&mut self, change: impl FnOnce(&mut Navigator) -> R) -> R {
+        let mut nav = Navigator::clone(&self.nav);
+        let result = change(&mut nav);
+        self.nav.set(nav);
+        result
     }
 
     /// Looking around starts: the keys fly at the speed of the scene's content.
     pub fn start_look(&mut self) {
         let content = self.content_bounds();
-        self.nav.look(content.as_ref());
+        self.nav_op(|n| n.look(content.as_ref()));
     }
 
     /// Looks around by a drag of `dx`, `dy` pixels.
@@ -268,16 +336,18 @@ impl ViewState {
     pub fn frame_bounds(&mut self, bounds: &Aabb, aspect: f64) {
         let from = self.shown_camera();
         self.camera_op(|c| c.frame(bounds, aspect));
-        if self.camera != from {
+        if *self.camera != from {
             self.nav.ease_from(&from);
         }
     }
 
     /// One frame of the camera's movement; the picture is marked (`true`) only if it moved.
     pub fn advance(&mut self, dt: std::time::Duration) -> bool {
-        let before = self.camera;
-        let eased = self.nav.advance(&mut self.camera, dt);
-        let moved = eased || self.camera != before;
+        let before = *self.camera;
+        let mut camera = before;
+        let eased = self.nav_op(|n| n.advance(&mut camera, dt));
+        self.camera.set(camera);
+        let moved = eased || camera != before;
         if moved {
             self.touch();
         }
@@ -300,10 +370,10 @@ impl ViewState {
     /// read.
     pub fn restore_camera(&mut self, camera: ViewportCamera) {
         let scene_radius = self.camera.scene_radius;
-        self.camera = ViewportCamera {
+        self.camera.set(ViewportCamera {
             scene_radius,
             ..camera
-        };
+        });
         self.framed = true;
         self.nav.end_ease();
         self.touch();
@@ -320,7 +390,7 @@ impl ViewState {
     /// (`render.shadow.directional.*`), as the runtime draws it.
     #[must_use]
     pub fn shading(&self) -> Shading {
-        let shading = match &self.environment {
+        let shading = match &*self.environment {
             Some((_, shading)) => *shading,
             None => preview(),
         };
@@ -342,8 +412,8 @@ impl ViewState {
     /// Sets the project's `render.*` settings (a project opened); the picture is marked only if
     /// they changed.
     pub fn set_project_render(&mut self, render: atlas_project::ProjectRender) {
-        if render != self.project_render {
-            self.project_render = render;
+        if render != *self.project_render {
+            self.project_render.set(render);
             self.touch();
         }
     }
@@ -358,8 +428,8 @@ impl ViewState {
     /// Replaces the lights (a scene placed by code, a test); the picture is marked only if they
     /// changed.
     pub fn set_lights(&mut self, lights: Vec<LocalLight>) {
-        if lights != self.lights {
-            self.lights = lights;
+        if lights != *self.lights {
+            self.lights.set(lights);
             self.touch();
         }
     }
@@ -373,8 +443,8 @@ impl ViewState {
                 None
             }
         };
-        if next != self.environment {
-            self.environment = next;
+        if next != *self.environment {
+            self.environment.set(next);
             self.touch();
         }
     }
@@ -396,7 +466,8 @@ impl ViewState {
         let mut models = Models::new(&mut self.loader, &mut self.meshes);
         self.draw.preview(scene, &row, &mut models);
         let mut problems = Vec::new();
-        self.lights = preview_lights(scene, &row, &mut problems);
+        self.lights
+            .set(preview_lights(scene, &row, &mut problems));
         if !self.previewed.iter().any(|p| p == entity) {
             self.previewed.push(entity.to_owned());
         }
@@ -413,7 +484,7 @@ impl ViewState {
             self.draw.restore(scene, &entity, &mut models);
         }
         let mut problems = Vec::new();
-        self.lights = scene_lights(scene, &mut problems);
+        self.lights.set(scene_lights(scene, &mut problems));
         self.touch();
     }
 
@@ -436,7 +507,7 @@ impl ViewState {
     /// Sets the primary selected entity (the selection's, after each sync).
     pub fn set_primary(&mut self, primary: Option<&str>) {
         if self.primary.as_deref() != primary {
-            self.primary = primary.map(str::to_owned);
+            self.primary.set(primary.map(str::to_owned));
             self.touch();
         }
     }
@@ -450,7 +521,7 @@ impl ViewState {
     /// Sets the entity under the pointer; the picture is marked only if it changed.
     pub fn set_hovered(&mut self, hovered: Option<&str>) {
         if self.hovered.as_deref() != hovered {
-            self.hovered = hovered.map(str::to_owned);
+            self.hovered.set(hovered.map(str::to_owned));
             self.touch();
         }
     }
@@ -515,9 +586,9 @@ impl ViewState {
         self.nav.stop();
         self.nav.end_ease();
         self.framed = false;
-        self.environment = None;
-        self.lights.clear();
-        self.hovered = None;
+        self.environment.set(None);
+        self.lights.set(Vec::new());
+        self.hovered.set(None);
         self.touch();
     }
 
@@ -575,8 +646,13 @@ impl ViewState {
                 }
             }
             Some(scene) => {
-                let mut models = Models::new(&mut self.loader, &mut self.meshes);
-                let report = self.draw.sync_with(scene, &mut models);
+                let (draw, loader) = (&mut self.draw, &mut self.loader);
+                let read = |m: &mut MeshLibrary| {
+                    let mut models = Models::new(loader, m);
+                    draw.sync_with(scene, &mut models)
+                };
+                // Every frame looks; only an entity drawn again reads a model.
+                let report = self.meshes.change_if(read, |r| r.full || r.updated > 0);
                 problems = report.problems;
                 if report.full || report.updated > 0 || report.removed > 0 {
                     self.sync_environment(scene, &mut problems);
@@ -585,23 +661,25 @@ impl ViewState {
                     self.touch();
                     let bounds = self.bounds();
                     let radius = bounds.map_or(0.0, |b| b.half_extents().length());
-                    self.camera.scene_radius = radius;
+                    let mut camera = *self.camera;
+                    camera.scene_radius = radius;
                     if !self.framed {
                         let shown = self.content_bounds().map(padded);
-                        self.camera.reset(shown.as_ref(), 1.0);
+                        camera.reset(shown.as_ref(), 1.0);
                         self.framed = true;
                     }
+                    self.camera.set(camera);
                 }
             }
         }
-        if self.selected != selection {
-            self.selected = selection.to_vec();
+        if *self.selected != selection {
+            self.selected.set(selection.to_vec());
             self.touch();
         }
         if self.gizmo.active.is_some() {
             self.pivot_of = None;
         } else {
-            let g = self.gizmo;
+            let g = *self.gizmo;
             let of = scene.map(|s| (s.revision(), selection, g.tool, g.space, g.pivot_mode));
             let known = self
                 .pivot_of

@@ -63,7 +63,7 @@ mod environment_tests;
 #[cfg(test)]
 mod gizmo_entry_tests;
 #[cfg(test)]
-mod gizmo_panel_tests;
+pub(crate) mod gizmo_panel_tests;
 #[cfg(test)]
 mod gizmo_tests;
 #[cfg(test)]

@@ -16,6 +16,7 @@ use atlas_ui::input::HitMode;
 use atlas_ui::layout::{Edges, LayoutStyle, Len, Position, Rect};
 use atlas_ui::widgets::{MenuItemSpec, Metrics, Widget};
 use atlas_ui::{Decl, LocalKey, NodeKind, NodeProps, StyleOverrides, UiNode, UiTree};
+use atlas_ui_host::Seen;
 use atlas_ui_style::Rgba;
 
 use super::hierarchy::view::Sort;
@@ -246,7 +247,7 @@ impl Refusal {
         let code = sorted(sort.word()).code().to_string();
         let key = format!("hierarchy.drop.sorted_{}", sort.word());
         let line = shared.text(&key, &[("code", &code)]);
-        shared.notice = Some((time_ms, line));
+        shared.notice.set(Some((time_ms, line)));
     }
 }
 
@@ -369,10 +370,12 @@ impl Hierarchy {
     }
 
     /// Unfolds the row a drag has stayed on long enough.
-    pub(super) fn drag_unfold(&mut self, time_ms: u64) {
+    pub(super) fn drag_unfold(&mut self, seen: &Seen<'_>) {
+        // The clock is read only while a row waits: a declaration that reads it is made again
+        // every frame.
         let stayed = self.drag.as_mut().and_then(|d| {
             d.over
-                .take_if(|(_, since)| time_ms.saturating_sub(*since) >= UNFOLD_MS)
+                .take_if(|(_, since)| seen.time_ms().saturating_sub(*since) >= UNFOLD_MS)
         });
         if let Some((id, _)) = stayed {
             self.expand(&id);
@@ -388,6 +391,7 @@ impl Hierarchy {
         offset: f32,
     ) -> Option<f32> {
         let drag = self.drag.as_mut()?;
+        let now = view.tree.time_ms();
         let area = list.and_then(|l| view.tree.layout_abs_rect(l));
         let (Some(area), Some(_)) = (area, self.rows.position(&drag.id)) else {
             // The row is gone with what holds the pointer: no event ends this drag.
@@ -401,11 +405,11 @@ impl Hierarchy {
             .scroll
             // The wheel moved the list meanwhile.
             .filter(|(y, _)| (y - offset).abs() <= 1.0)
-            .unwrap_or((offset, view.time_ms));
-        let ms = view.time_ms.saturating_sub(since).min(LONGEST_STEP_MS);
+            .unwrap_or((offset, now));
+        let ms = now.saturating_sub(since).min(LONGEST_STEP_MS);
         let to = (from + speed * ms as f32 / 1000.0).clamp(0.0, most);
-        drag.scroll = (speed != 0.0).then_some((to, view.time_ms));
-        self.aim(view.shared, area, to, view.time_ms);
+        drag.scroll = (speed != 0.0).then_some((to, now));
+        self.aim(view.shared, area, to, now);
         let drag = self.drag.as_mut()?;
         // At the end of the list there is nothing more to wait for.
         let moves = (speed < 0.0 && to > 0.0) || (speed > 0.0 && to < most);
@@ -424,7 +428,7 @@ impl Hierarchy {
         if let (Some(at), false) = (position, end) {
             if self.drag.is_none() {
                 if let Some((id, false)) = self.row_at(cx, node) {
-                    cx.shared.notice = None;
+                    cx.shared.notice.set(None);
                     let ids = if cx.shared.selection.contains(&id) {
                         several::selected(cx.shared)
                     } else {

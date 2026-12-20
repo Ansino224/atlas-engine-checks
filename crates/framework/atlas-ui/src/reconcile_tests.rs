@@ -454,6 +454,7 @@ fn the_parts_of_a_frame_age_the_view_state_once() {
         at(&tree, &["root", "list", "b"]),
     );
     let (key, gone) = (tree.key(list).unwrap(), tree.key(b).unwrap());
+    tree.view_state(b).unwrap().caret = 3;
     let part = Decl::named("list", NodeKind::List).child(label("a"));
     tree.advance_frame();
     for _ in 0..20 {

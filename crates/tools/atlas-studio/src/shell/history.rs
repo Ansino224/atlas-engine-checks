@@ -24,13 +24,13 @@ impl Studio {
         if let Some(e) = problem {
             self.shared.report(Diagnostic::of(&e, None));
         }
-        self.shared.recovery = None;
+        *self.shared.recovery = None;
         self.shared.history = None;
         match History::open(dir, settings.clone()) {
             Ok((history, recovery)) => {
                 self.shared.history = Some(history);
                 match recovery {
-                    Some(r) => self.shared.recovery = Some(r),
+                    Some(r) => *self.shared.recovery = Some(r),
                     None => self.begin_history(),
                 }
             }
@@ -40,7 +40,7 @@ impl Studio {
                 if let Ok(history) = History::open_without_recovery(dir, settings) {
                     self.shared.history = Some(history);
                 }
-                self.shared.recovery = Some(Recovery {
+                *self.shared.recovery = Some(Recovery {
                     documents: std::collections::BTreeMap::default(),
                     records: 0,
                     stopped: Some(e.to_string()),
@@ -117,7 +117,7 @@ impl Studio {
 
     fn reopen(&mut self, dir: &Path) {
         self.shared.history = None;
-        self.shared.project = None;
+        *self.shared.project = None;
         if let Err(e) = self.open(dir) {
             self.shared.report(Diagnostic::of(&e, None));
         }
@@ -138,13 +138,13 @@ impl Studio {
             self.shared.report(Diagnostic::of(&e, None));
             return;
         }
-        if let Err(e) = versions::save(&root, BEFORE_RECOVERY, self.shared.clock_s) {
+        if let Err(e) = versions::save(&root, BEFORE_RECOVERY, *self.shared.clock_s) {
             self.shared.report(Diagnostic::of(&e, None));
             return;
         }
         // The session releases its lock before the files change under it.
         self.shared.history = None;
-        self.shared.project = None;
+        *self.shared.project = None;
         for (path, text) in &recovery.documents {
             if let Err(e) = atlas_core::fs::write_atomically(&root.join(path), text.as_bytes()) {
                 let e = err!(RECOVERY_DAMAGED, reason = format!("{path}: {}", e.kind()));
@@ -160,12 +160,12 @@ impl Studio {
 
     /// Discard: the work found is removed and a new journal starts.
     pub(super) fn discard_recovery(&mut self) {
-        self.shared.recovery = None;
+        *self.shared.recovery = None;
         self.begin_history();
     }
 
     pub(super) fn refresh_versions(&mut self) {
-        self.shared.versions = self
+        *self.shared.versions = self
             .root()
             .and_then(|root| versions::list(&root).ok())
             .unwrap_or_default();
@@ -183,7 +183,7 @@ impl Studio {
             self.save();
         }
         let name = format!("Version {}", self.shared.versions.len() + 1);
-        if let Err(e) = versions::save(&root, &name, self.shared.clock_s) {
+        if let Err(e) = versions::save(&root, &name, *self.shared.clock_s) {
             self.shared.report(Diagnostic::of(&e, None));
         }
         self.refresh_versions();
@@ -196,10 +196,10 @@ impl Studio {
             return;
         };
         if self.shared.armed_restore.as_deref() != Some(id.as_str()) {
-            self.shared.armed_restore = Some(id);
+            *self.shared.armed_restore = Some(id);
             return;
         }
-        self.shared.armed_restore = None;
+        *self.shared.armed_restore = None;
         let Some(root) = self.root() else { return };
         let dirty = self
             .shared
@@ -211,8 +211,8 @@ impl Studio {
             return;
         }
         self.end_history(false);
-        self.shared.project = None;
-        if let Err(e) = versions::restore(&root, &id, self.shared.clock_s) {
+        *self.shared.project = None;
+        if let Err(e) = versions::restore(&root, &id, *self.shared.clock_s) {
             self.shared.report(Diagnostic::of(&e, None));
         }
         self.reopen(&root);

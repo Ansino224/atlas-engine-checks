@@ -4,6 +4,8 @@
 //!
 //! - [`state`]: the state machine (stopped, starting, running, paused, stopping, crashed,
 //!   unavailable).
+//! - [`launch`]: the copy, the view and the start of the process, one task in the window, so a
+//!   launch of any length holds no frame.
 //! - [`process`]: the launcher trait, the real child process and the runner check
 //!   (`atlas --version` names the run protocol; a missing or older runner disables Play).
 //! - [`view`]: the Game panel's frames (studio-ux-v2 PT-3): the loopback view a run sends its
@@ -13,13 +15,16 @@
 
 pub mod copy;
 pub mod copy_task;
+mod face;
+pub mod launch;
 pub mod meter;
 pub mod mode;
 pub mod process;
 pub mod state;
 pub mod view;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use atlas_cli::errors::{RUN_EXIT, RUN_START, RUN_TIMEOUT};
@@ -28,7 +33,7 @@ use atlas_runtime::camera::CameraAt;
 use atlas_runtime::{PAUSED_ON_ERROR, SCALE_MAX, SCALE_MIN, SCALE_NORMAL, STOPPED_AT};
 
 pub use copy::{copy_project, mirror_file};
-pub use copy_task::{CopyProgress, CopySource, CopyTask, Prepared};
+pub use copy_task::{CopyProgress, CopySource, Prepared};
 pub use mode::{
     load_maximise, load_mode, load_pause_on_error, save_maximise, save_mode, save_pause_on_error,
     PlayMode, MODE_FILE,
@@ -37,7 +42,9 @@ pub use process::{camera_args, run_args, view_args, Launcher, ProcessLauncher, R
 pub use state::{transition, Effect, Exit, PlayEvent, PlayState};
 pub use view::{Frame, FrameSource, GameView, ViewAddress};
 
-use crate::errors::VIEW_FALLBACK;
+use crate::task::{Cancel, Task};
+use crate::wake::Wake;
+use launch::{LaunchTask, Launched, Order, Outcome, SharedLauncher};
 
 /// Whether the runner Play starts has the in-game debug overlay: `cargo studio` builds it with
 /// the Studio in one cargo call, so it has the runtime features the Studio turns on.
@@ -91,7 +98,7 @@ pub enum PlayOutput {
 )]
 pub struct Play {
     state: PlayState,
-    launcher: Option<Box<dyn Launcher>>,
+    launcher: Option<SharedLauncher>,
     child: Option<Box<dyn RunChild>>,
     grace: Duration,
     /// Input time since the stop was asked, or since the run answered it.
@@ -129,10 +136,15 @@ pub struct Play {
     scale: u16,
     /// *Pause on error*: the runs pause at the end of a tick that logs a coded error.
     pause_on_error: bool,
-    /// The copy the starting run waits for.
-    copy: Option<CopyTask>,
-    /// Copies are made on a thread of their own (the window); else at the press (a script).
+    /// The launch on its way: the state is starting, or stopping once it is cancelled.
+    launching: Option<LaunchTask>,
+    /// The question to a refused runner on its way.
+    asking: Option<Task<Result<()>>>,
+    /// Launches and questions to the runner are tasks (the window); else they are carried out at
+    /// the press (a script).
     background: bool,
+    /// Wakes the window at the end of a task.
+    wake: Wake,
     /// A run was launched since [`Play::take_launched`].
     launched: bool,
     /// A test keeps copies from their first file on while it is set.
@@ -191,15 +203,17 @@ impl Play {
             restart: false,
             scale: SCALE_NORMAL,
             pause_on_error: false,
-            copy: None,
+            launching: None,
+            asking: None,
             background: false,
+            wake: Wake::default(),
             launched: false,
             #[cfg(test)]
             hold: std::sync::Arc::default(),
         }
     }
 
-    /// Makes the copies of the next runs on a thread of their own, the interface usable meanwhile.
+    /// Launches the next runs on a thread of their own, the interface usable meanwhile.
     pub fn set_background(&mut self, on: bool) {
         self.background = on;
     }
@@ -207,7 +221,7 @@ impl Play {
     /// The share of the project in the copy the starting run waits for, percent.
     #[must_use]
     pub fn copying(&self) -> Option<u8> {
-        self.copy.as_ref().map(CopyTask::percent)
+        self.launching.as_ref().and_then(LaunchTask::copying)
     }
 
     /// The file at `path` of the project at `root` changed on disk: it reaches the copy of a live
@@ -216,20 +230,20 @@ impl Play {
     /// # Errors
     /// `ATL-RUN-0001` when the copy cannot be written.
     pub fn file_changed(&mut self, root: &Path, path: &str) -> Result<()> {
-        match self.copy.as_mut() {
-            Some(copy) if copy.root() == root => copy.changed(path),
-            None if self.state.is_live() => return mirror_file(root, path),
-            _ => {}
+        let done = match &self.launching {
+            Some(launch) => launch.changed(root, path),
+            None => !self.state.is_live(),
+        };
+        if done {
+            return Ok(());
         }
-        Ok(())
+        mirror_file(root, path)
     }
 
-    /// Ends a copy being made (its project closes): the run it was for does not start.
-    pub fn drop_copy(&mut self) {
-        if self.copy.take().is_some() {
-            self.apply_alone(PlayEvent::Stop, &mut Vec::new());
-            self.apply_alone(PlayEvent::Exited(Exit::Code(0)), &mut Vec::new());
-        }
+    /// The project closes: a restart of its run goes with it. The run itself, or its launch, ends
+    /// by its Stop.
+    pub fn leave_project(&mut self) {
+        self.restart = false;
     }
 
     /// Whether a run was launched since the last call.
@@ -345,8 +359,9 @@ impl Play {
         self.maximise = on;
     }
 
-    /// Calls `wake` when a frame of the next runs arrives.
-    pub fn set_wake(&mut self, wake: crate::wake::Wake) {
+    /// Calls `wake` when a frame of the next runs arrives, and at the end of a launch.
+    pub fn set_wake(&mut self, wake: Wake) {
+        self.wake = wake.clone();
         self.game.set_wake(wake);
     }
 
@@ -380,7 +395,8 @@ impl Play {
     /// Sets the launcher of the next runs and asks its runner at once: a missing or older one
     /// disables Play, and the next tick reports why.
     pub fn set_launcher(&mut self, launcher: Box<dyn Launcher>) {
-        self.launcher = Some(launcher);
+        self.asking = None;
+        self.launcher = Some(Arc::new(Mutex::new(launcher)));
         let mut out = Vec::new();
         self.verify(&mut out);
         self.pending.extend(out);
@@ -392,23 +408,40 @@ impl Play {
         if self.state.is_live() {
             return;
         }
-        let Some(launcher) = self.launcher.as_mut() else {
+        let Some(launcher) = self.launcher.clone().filter(|_| self.asking.is_none()) else {
             return;
         };
         self.since_check = Duration::ZERO;
-        let mut none = || Err(err!(RUN_START, reason = "nothing to launch in a check"));
-        match launcher.check() {
+        if !self.background {
+            return self.runner_said(launch::ask(&launcher), out);
+        }
+        let ask = move || launch::ask(&launcher);
+        match Task::start("runner check", Cancel::default(), self.wake.clone(), ask) {
+            Ok(task) => self.asking = Some(task),
+            Err(e) => self.runner_said(Err(e), out),
+        }
+    }
+
+    /// What the runner said. A launch under way asks for itself.
+    fn runner_said(&mut self, answer: Result<()>, out: &mut Vec<PlayOutput>) {
+        if self.state.is_live() {
+            return;
+        }
+        match answer {
             Ok(()) => {
                 self.refused = None;
-                self.apply(PlayEvent::RunnerOk, &mut none, out);
+                self.apply_alone(PlayEvent::RunnerOk, out);
             }
-            Err(e) if self.state != PlayState::Unavailable => {
-                self.refused = Some(e.code().to_string());
-                self.launch_error = Some(e);
-                self.apply(PlayEvent::RunnerRefused, &mut none, out);
-            }
+            Err(e) if self.state != PlayState::Unavailable => self.refuse(e, out),
             Err(_) => {}
         }
+    }
+
+    /// The runner cannot run projects for this Studio: Play is disabled.
+    fn refuse(&mut self, e: AtlasError, out: &mut Vec<PlayOutput>) {
+        self.refused = Some(e.code().to_string());
+        self.launch_error = Some(e);
+        self.apply_alone(PlayEvent::RunnerRefused, out);
     }
 
     /// The code of the runner's refusal while Play is disabled.
@@ -440,8 +473,13 @@ impl Play {
                 self.verify(&mut out);
             }
         }
-        if self.copy.as_ref().is_some_and(CopyTask::ended) {
-            self.copied(&mut out);
+        if let Some(answer) = self.asking.as_mut().and_then(Task::take) {
+            self.asking = None;
+            self.runner_said(answer.and_then(|a| a), &mut out);
+        }
+        if let Some(launched) = self.launching.as_mut().and_then(LaunchTask::take) {
+            self.launching = None;
+            self.arrived(launched, &mut out);
         }
         let mut none = || Err(err!(RUN_START, reason = "nothing to launch in a tick"));
         let Some(child) = self.child.as_mut() else {
@@ -510,17 +548,11 @@ impl Play {
                 self.last_line.clear();
                 self.exit = None;
                 self.run_time = Duration::ZERO;
-                // The runner may have been replaced since it was last asked.
-                if let Some(Err(e)) = self.launcher.as_mut().map(|l| l.check()) {
-                    self.launch_error = Some(e);
-                    self.apply(PlayEvent::RunnerRefused, prepare, out);
-                    return;
-                }
-                self.last = Some(self.next.unwrap_or((self.mode, None)));
+                let launch = self.next.unwrap_or((self.mode, None));
+                self.last = Some(launch);
                 match prepare() {
-                    Ok(Prepared::Folder(folder)) => self.start(Ok(folder), out),
-                    Ok(Prepared::Copy(source)) => self.start_copy(source, out),
-                    Err(e) => self.start(Err(e), out),
+                    Ok(prepared) => self.launch(prepared, launch, out),
+                    Err(e) => self.failed(e, out),
                 }
             }
             Effect::SendPause => self.send("pause"),
@@ -529,8 +561,8 @@ impl Play {
             Effect::RequestStop => {
                 self.waited = Duration::ZERO;
                 self.answered = false;
-                if let Some(copy) = &self.copy {
-                    copy.cancel();
+                if let Some(launch) = &self.launching {
+                    launch.cancel();
                 }
                 if let Some(child) = self.child.as_mut() {
                     child.close_input();
@@ -556,48 +588,56 @@ impl Play {
         }
     }
 
-    /// Copies `source`, then starts the run on the copy: at once, or once the thread that makes
-    /// it has ended ([`Play::tick`]).
-    fn start_copy(&mut self, source: CopySource, out: &mut Vec<PlayOutput>) {
+    /// Launches `prepared` as `launch` says: at once, or on a thread whose end [`Play::tick`]
+    /// sees.
+    fn launch(&mut self, prepared: Prepared, launch: Launch, out: &mut Vec<PlayOutput>) {
+        let Some(launcher) = self.launcher.clone() else {
+            let none = err!(
+                RUN_START,
+                reason = "this Studio has no runner (the `atlas` binary was not found next to it)"
+            );
+            return self.failed(none, out);
+        };
+        self.game.detach();
+        let (mode, camera) = launch;
+        let order = Order {
+            prepared,
+            mode,
+            camera,
+        };
         #[cfg(test)]
-        let progress = CopyTask::held(&self.hold);
+        let progress = CopyProgress::held(&self.hold);
         #[cfg(not(test))]
         let progress = CopyProgress::default();
         if !self.background {
-            // Nothing cancels it here, so it gives its folder.
-            let dir = source.root.join(COPY_DIR);
-            let made = copy_project(&source, &progress).map(|_| dir);
-            return self.start(made, out);
+            let late = copy_task::Late::default();
+            return self.arrived(launch::launch(&launcher, order, &progress, &late), out);
         }
-        match CopyTask::start(source, progress) {
-            Ok(task) => self.copy = Some(task),
-            Err(e) => self.start(Err(e), out),
+        match LaunchTask::start(launcher, order, progress, self.wake.clone()) {
+            Ok(task) => self.launching = Some(task),
+            Err(e) => self.failed(e, out),
         }
     }
 
-    /// The copy ended: the run starts on it, or Stop's cancel has ended.
-    fn copied(&mut self, out: &mut Vec<PlayOutput>) {
-        let Some(task) = self.copy.take() else {
-            return;
-        };
-        match task.finish() {
-            Ok(Some(folder)) if self.state == PlayState::Starting => self.start(Ok(folder), out),
-            Err(e) if self.state == PlayState::Starting => self.start(Err(e), out),
-            Ok(_) | Err(_) => self.apply_alone(PlayEvent::Exited(Exit::Code(0)), out),
+    /// A launch ended: the run is there, or why it is not. After Stop what it says is no news, and
+    /// a run that came all the same is stopped as any other.
+    fn arrived(&mut self, launched: Launched, out: &mut Vec<PlayOutput>) {
+        let starting = self.state == PlayState::Starting;
+        if starting {
+            out.extend(launched.fallback.map(PlayOutput::Problem));
         }
-    }
-
-    /// An event that launches nothing.
-    fn apply_alone(&mut self, event: PlayEvent, out: &mut Vec<PlayOutput>) {
-        let mut none = || Err(err!(RUN_START, reason = "nothing to launch here"));
-        self.apply(event, &mut none, out);
-    }
-
-    /// Starts the run on `folder`, or reports why there is none.
-    fn start(&mut self, folder: Result<PathBuf>, out: &mut Vec<PlayOutput>) {
-        match folder.and_then(|f| self.launch(&f, out)) {
-            Ok(child) => {
-                self.child = Some(child);
+        match launched.outcome {
+            Outcome::Started(mut run) if !starting => {
+                run.child.close_input();
+                self.child = Some(run.child);
+                self.waited = Duration::ZERO;
+            }
+            Outcome::Started(run) => {
+                self.child = Some(run.child);
+                self.shown = Some(run.shown);
+                if let Some(view) = run.view {
+                    self.game.attach(view);
+                }
                 self.launched = true;
                 if self.pause_on_error {
                     self.send(pause_on_error_line(true));
@@ -606,47 +646,24 @@ impl Play {
                     self.send(&format!("scale {}", self.scale));
                 }
             }
-            Err(e) => {
-                self.launch_error = Some(e);
-                self.apply_alone(PlayEvent::LaunchFailed, out);
+            Outcome::Refused(e) if starting => self.refuse(e, out),
+            Outcome::Failed(e) if starting => self.failed(e, out),
+            Outcome::Refused(_) | Outcome::Failed(_) | Outcome::Cancelled => {
+                self.apply_alone(PlayEvent::Exited(Exit::Code(0)), out);
             }
         }
     }
 
-    /// Launches the run in the chosen mode. A Game run opens the view first; a project with its
-    /// own crate (the runner refuses `--view` for it) or a view that cannot open runs in its own
-    /// window instead, with `ATL-STUDIO-0009` in the console.
-    fn launch(&mut self, folder: &Path, out: &mut Vec<PlayOutput>) -> Result<Box<dyn RunChild>> {
-        let launcher = self.launcher.as_mut().ok_or_else(|| {
-            err!(
-                RUN_START,
-                reason = "this Studio has no runner (the `atlas` binary was not found next to it)"
-            )
-        })?;
-        self.game.detach();
-        let (mut mode, camera) = self.last.unwrap_or((self.mode, None));
-        let camera = camera.as_ref();
-        if mode == PlayMode::Game {
-            let view = if folder.join("Cargo.toml").is_file() {
-                Err("a project with its own crate draws in its own window".to_owned())
-            } else {
-                launcher.open_view().map_err(|e| e.to_string())
-            };
-            match view {
-                Ok((source, address)) => {
-                    let child = launcher.launch_view(folder, &address, camera)?;
-                    self.game.attach(source);
-                    self.shown = Some(PlayMode::Game);
-                    return Ok(child);
-                }
-                Err(reason) => {
-                    out.push(PlayOutput::Problem(err!(VIEW_FALLBACK, reason = reason)));
-                    mode = PlayMode::Window;
-                }
-            }
-        }
-        self.shown = Some(mode);
-        launcher.launch_as(folder, mode, camera)
+    /// The run could not be launched.
+    fn failed(&mut self, e: AtlasError, out: &mut Vec<PlayOutput>) {
+        self.launch_error = Some(e);
+        self.apply_alone(PlayEvent::LaunchFailed, out);
+    }
+
+    /// An event that launches nothing.
+    fn apply_alone(&mut self, event: PlayEvent, out: &mut Vec<PlayOutput>) {
+        let mut none = || Err(err!(RUN_START, reason = "nothing to launch here"));
+        self.apply(event, &mut none, out);
     }
 
     fn send(&mut self, line: &str) {
@@ -696,6 +713,10 @@ pub fn is_build_progress(line: &str) -> bool {
 mod copy_task_tests;
 #[cfg(test)]
 mod copy_tests;
+#[cfg(test)]
+pub(crate) mod fakes;
+#[cfg(test)]
+mod launch_tests;
 #[cfg(test)]
 mod native_tests;
 #[cfg(test)]

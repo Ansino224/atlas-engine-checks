@@ -695,7 +695,7 @@ impl WindowApp for StudioWindow {
             // Delete in Files moves files to the system's Recycle Bin; without one it offers none.
             if atlas_platform_glue::has_recycle_bin() {
                 let bin = crate::panels::files::edit::SystemBin;
-                self.session.app_mut().shared_mut().bin = Some(Box::new(bin));
+                self.session.app_mut().shared_mut().set_bin(Box::new(bin));
             }
         }
     }
@@ -736,7 +736,7 @@ pub fn run(options: &WindowOptions, text: TextBridge) -> std::result::Result<(),
     };
     let failure = Rc::new(RefCell::new(None));
     let mut session = crate::cli::window_session(text, options)?;
-    session.app_mut().shared_mut().play.set_background(true);
+    session.app_mut().set_background(true);
     crate::child::wire(session.app_mut(), options);
     // `--ui-scale` wins over the saved scale for this run (not saved).
     if (options.ui_scale - 1.0).abs() > 1e-9 {
