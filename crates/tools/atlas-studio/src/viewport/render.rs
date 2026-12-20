@@ -230,13 +230,9 @@ impl ViewportRenderer {
         };
         let material = match part.material {
             Some(m) => {
-                let data = self
-                    .table
-                    .material(m)
-                    .and_then(|name| library.material(name));
-                let named = data
-                    .into_iter()
-                    .flat_map(atlas_scene_render::MaterialData::texture_names);
+                let name = self.table.material(m);
+                let named = name.and_then(|name| library.material_textures(name));
+                let named = named.unwrap_or_default().into_iter();
                 let ids: Vec<usize> = named.filter_map(|t| self.table.texture_id_of(t)).collect();
                 for t in ids {
                     self.gpu_id((Kind::Texture, t))?;

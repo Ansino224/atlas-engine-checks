@@ -34,13 +34,14 @@ use crate::scripts::{script_files_of, SCRIPTS_DIR};
 use crate::INPUT_MAP_FILE;
 
 /// The scene components whose fields name project files: the component and the field.
-pub const SCENE_FILE_FIELDS: [(&str, &str); 7] = [
+pub const SCENE_FILE_FIELDS: [(&str, &str); 8] = [
     ("Animator", "skeleton"),
     ("Animator", "graph"),
     ("AudioSource", "sound"),
     ("Collider", "material"),
     ("Mesh", "path"),
     ("Mesh", "texture"),
+    ("Mesh", "material"),
     ("UiScreen", "document"),
 ]; // fixed: the path fields of the scene components of `atlas-scene`, checked by a test
 /// The fields in a list of a scene component that name project files: the component and the path of

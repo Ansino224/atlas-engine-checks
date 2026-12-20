@@ -16,16 +16,14 @@ struct Wide {
 }
 reflect!(Wide { a: u64, b: f64 });
 
-/// Present in the world and not registered.
-type Unseen = [u64; 16];
-
 fn registry() -> TypeRegistry {
     let mut registry = TypeRegistry::new();
     registry.register_component::<Wide>().unwrap();
     registry
 }
 
-/// Five chunks and a bit in two archetypes, after the tick of their spawn.
+/// Five chunks and a bit in two archetypes, one with a component that is not registered, after
+/// the tick of their spawn.
 fn world() -> (World, Vec<Entity>) {
     let mut world = World::new();
     let wide = |i: usize| Wide {
@@ -38,7 +36,7 @@ fn world() -> (World, Vec<Entity>) {
         .unwrap();
     ids.extend(
         world
-            .spawn_bulk((0..700).map(|i| (wide(i), [0; 16] as Unseen)).collect())
+            .spawn_bulk((0..700).map(|i| (wide(i), [0_u64; 16])).collect())
             .unwrap(),
     );
     world.advance_tick();

@@ -125,6 +125,7 @@ pub const SAMPLE_GROUPS: &[&[Sample]] = &[
     rows_lang::ROWS,
     rows_level::ROWS,
     rows_lua::ROWS,
+    rows_material::ROWS,
     rows_mcp::ROWS,
     rows_nav::ROWS,
     rows_pack::ROWS,
@@ -178,6 +179,7 @@ mod rows_l10n;
 mod rows_lang;
 mod rows_level;
 mod rows_lua;
+mod rows_material;
 mod rows_mcp;
 mod rows_nav;
 mod rows_pack;
@@ -645,6 +647,7 @@ pub const NO_SAMPLE: &[(&str, &str)] = &[
     ("ATL-PHYS-0006", RUNNER),
     ("ATL-PHYS-0007", QUARANTINE),
     ("ATL-PHYS-0018", "it is raised by the physics bridge of atlas-runtime, the runner above this crate, when a body's shape cannot follow the scale of its entity; the example is the runtime test a_round_collider_stays_round_and_says_so"),
+    ("ATL-PHYS-0020", "it is raised by the physics bridge of atlas-runtime, the runner above this crate, when a Joint names no entity with a body; the example is the runtime test joint_to_an_unknown_entity_is_a_coded_error"),
     ("ATL-PLATFORM-0001", DISPLAY),
     ("ATL-PLATFORM-0002", DISPLAY),
     ("ATL-PLATFORM-0003", PAD),

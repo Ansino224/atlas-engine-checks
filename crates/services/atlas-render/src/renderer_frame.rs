@@ -510,8 +510,11 @@ impl Renderer {
                 let Some(group) = self.materials.group(m, run.texture) else {
                     continue;
                 };
+                let Some((pipeline, key)) = self.materials.pipeline(m, run.facing, blend) else {
+                    continue;
+                };
                 pass.set_bind_group(group);
-                (self.materials.pipeline(run.facing, blend), true)
+                (pipeline, Some(key))
             } else {
                 let Some(drawn_with) = run
                     .texture
@@ -520,7 +523,7 @@ impl Renderer {
                     continue;
                 };
                 pass.set_bind_group(&drawn_with.bind_group);
-                (self.pipelines.get(run.facing, blend), false)
+                (self.pipelines.get(run.facing, blend), None)
             };
             if facing != Some((run.facing, pipeline.1)) {
                 pass.set_pipeline(pipeline.0);

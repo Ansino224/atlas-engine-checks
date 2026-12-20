@@ -3,6 +3,7 @@
 //! with a key, in a row that is there only while there is a chip; and the folds while filtering,
 //! which are not the person's. The query itself is in [`query`](super::query).
 
+use std::cell::LazyCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_command::CommandSpec;
@@ -177,14 +178,17 @@ impl Hierarchy {
         let Some(scene) = shared.project.as_ref().and_then(|p| p.scene()) else {
             return Vec::new();
         };
+        let ids = || shared.selection.ids().iter().map(String::as_str);
+        let selected = LazyCell::new(|| ids().collect::<BTreeSet<_>>());
         let is = |state: State, id: &str| match state {
             State::Hidden => shared.view.draw.is_hidden(id),
             State::Locked => shared.is_locked(id),
-            State::Selected => shared.selection.contains(id),
+            State::Selected => selected.contains(id),
             // A problem is in the index; the instances of a scene are not rows yet (L-studio-117).
             State::Problem | State::Prefab => false,
         };
-        query.find(scene.entities(), self.index.current(), &is)
+        let index = self.index.current();
+        (self.finder).find(&query, scene.entities(), index, self.index.builds, &is)
     }
 
     /// The filter changed: the rows are read again, and one that ended leaves no folds.

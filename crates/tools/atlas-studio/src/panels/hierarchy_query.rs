@@ -6,7 +6,6 @@
 //! that is not known filters nothing. Reading a text never fails, and the text of a query reads
 //! back as the same terms.
 
-use std::collections::BTreeSet;
 use std::fmt;
 use std::ops::Range;
 
@@ -172,12 +171,40 @@ impl Term {
         })
     }
 
+    /// Whether it asks for a state, which changes with no change of the scene.
+    fn is_state(&self) -> bool {
+        matches!(self.test, Test::Keyed(Key::State, _))
+    }
+
+    /// Whether every entity it matches matches `other` too: the same term, or one that goes on
+    /// from it as it is typed.
+    fn narrows(&self, other: &Self) -> bool {
+        let longer = match (&self.test, &other.test) {
+            (Test::Word(new), Test::Word(old)) => new.to_lowercase().contains(&old.to_lowercase()),
+            (Test::Keyed(Key::Component, new), Test::Keyed(Key::Component, old)) => {
+                new.to_lowercase().starts_with(&old.to_lowercase())
+            }
+            _ => false,
+        };
+        self == other || (!self.not && !other.not && longer)
+    }
+
     /// Whether it has a value but means nothing: an unknown key, kind or state. It is skipped.
     #[must_use]
     pub fn is_unknown(&self) -> bool {
         let waits = matches!(&self.test, Test::Keyed(_, value) if value.is_empty());
         !waits && self.check().is_none()
     }
+}
+
+/// Whether the lowercase of `name` is `text` (in lowercase), the `whole` of it or its start.
+fn lower_is(name: &str, text: &str, whole: bool) -> bool {
+    if !name.is_ascii() {
+        let name = name.to_lowercase();
+        return name.starts_with(text) && (!whole || name.len() == text.len());
+    }
+    let part = name.get(..text.len());
+    part.is_some_and(|p| p.eq_ignore_ascii_case(text)) && (!whole || name.len() == text.len())
 }
 
 /// `text` as a value after a colon, in quotes when it has a space.
@@ -345,17 +372,17 @@ impl Query {
     /// Whether what it finds can change with no change of the scene.
     #[must_use]
     pub fn asks_a_state(&self) -> bool {
-        let state = |t: &Term| matches!(t.test, Test::Keyed(Key::State, _));
-        self.terms.iter().any(state)
+        self.terms.iter().any(Term::is_state)
     }
 
     /// The nodes of `index` (over `entities`) every term matches, in tree order; `is` says
-    /// whether an entity is hidden, locked or selected.
+    /// whether an entity is hidden, locked or selected. With `among`, only those nodes are tested.
     pub fn find(
         &self,
         entities: &[EntityRow],
         index: &TreeIndex,
         is: &dyn Fn(State, &str) -> bool,
+        among: Option<&[usize]>,
     ) -> Vec<usize> {
         let checks: Vec<(bool, Check)> = self
             .terms
@@ -365,48 +392,48 @@ impl Query {
         let nodes = index.nodes();
         // The nodes under an entity of each name asked for, marked in one walk down.
         let under = |name: &str| {
-            let mut inside = BTreeSet::new();
+            let mut inside = vec![false; nodes.len()];
             for (at, node) in nodes.iter().enumerate() {
-                let above = node.parent;
-                if above.is_some_and(|p| inside.contains(&p) || nodes[p].name() == name) {
-                    inside.insert(at);
-                }
+                let holds = |p: usize| inside[p] || index.lower_name(&nodes[p]) == name;
+                inside[at] = node.parent().is_some_and(holds);
             }
             inside
         };
-        let inside: Vec<BTreeSet<usize>> = checks
+        let inside: Vec<Vec<bool>> = checks
             .iter()
             .map(|(_, check)| match check {
                 Check::In(name) => under(name),
-                _ => BTreeSet::new(),
+                _ => Vec::new(),
             })
             .collect();
         let holds = |at: usize, i: usize, check: &Check| {
             let node = &nodes[at];
             let components = || {
-                let fields = entities.get(node.entity).map(|e| e.fields.as_slice());
+                let fields = entities.get(node.entity()).map(|e| e.fields.as_slice());
                 let all = fields.unwrap_or_default().iter();
                 all.filter_map(|(name, value)| match value {
-                    Value::Struct(fields) => Some((name.to_lowercase(), fields.is_empty())),
+                    Value::Struct(fields) => Some((name.as_str(), fields.is_empty())),
                     _ => None,
                 })
             };
             match check {
-                Check::Word(word) => node.holds(word),
+                Check::Word(word) => index.holds(node, word),
                 Check::Kinds(kinds) => kinds.contains(&node.kind),
-                Check::Component(start) => components().any(|(n, _)| n.starts_with(start)),
-                Check::Tag(name) => components().any(|(n, empty)| empty && n == *name),
+                Check::Component(start) => components().any(|(n, _)| lower_is(n, start, false)),
+                Check::Tag(name) => components().any(|(n, empty)| empty && lower_is(n, name, true)),
                 Check::State(State::Problem) => node.own >= Some(Severity::Warning),
-                Check::State(state) => is(*state, &node.row.id),
-                Check::In(_) => inside[i].contains(&at),
+                Check::State(state) => is(*state, index.id(node)),
+                Check::In(_) => inside[i][at],
             }
         };
-        (0..nodes.len())
-            .filter(|at| {
-                let mut all = checks.iter().enumerate();
-                all.all(|(i, (not, check))| holds(*at, i, check) != *not)
-            })
-            .collect()
+        let matches = |at: &usize| {
+            let mut all = checks.iter().enumerate();
+            all.all(|(i, (not, check))| holds(*at, i, check) != *not)
+        };
+        match among {
+            Some(among) => among.iter().copied().filter(matches).collect(),
+            None => (0..nodes.len()).filter(matches).collect(),
+        }
     }
 
     /// The letters of `name` its words match, in order and joined where they touch; none for a
@@ -436,5 +463,55 @@ impl Query {
         } else {
             Vec::new()
         }
+    }
+}
+
+/// Finds what a query asks for and keeps what its terms found, so the same query tests nothing
+/// again and one that goes on from it tests only those. States are asked every time.
+#[derive(Debug, Default)]
+pub struct Finder {
+    /// The index and the terms of `found`, none of them a state.
+    built: u64,
+    terms: Vec<Term>,
+    found: Option<Vec<usize>>,
+    /// How many nodes the last query tested for its terms, its states apart.
+    pub tested: usize,
+}
+
+impl Finder {
+    /// What [`Query::find`] gives for `query`; `built` tells one index from another.
+    pub fn find(
+        &mut self,
+        query: &Query,
+        entities: &[EntityRow],
+        index: &TreeIndex,
+        built: u64,
+        is: &dyn Fn(State, &str) -> bool,
+    ) -> Vec<usize> {
+        let (states, terms): (Vec<Term>, Vec<Term>) =
+            query.terms.iter().cloned().partition(Term::is_state);
+        let narrower = |old: &Term| terms.iter().any(|new| new.narrows(old));
+        let last = self.found.take();
+        let last = last.filter(|_| self.built == built && self.terms.iter().all(narrower));
+        let found = match last {
+            Some(last) if self.terms == terms => {
+                self.tested = 0;
+                last
+            }
+            last => {
+                self.tested = last.as_ref().map_or(index.nodes().len(), Vec::len);
+                // What the last terms found matches those that stay.
+                let stays = |t: &&Term| last.is_some() && self.terms.contains(t);
+                let terms = terms.iter().filter(|t| !stays(t)).cloned().collect();
+                let terms = Query { terms };
+                terms.find(entities, index, is, last.as_deref())
+            }
+        };
+        (self.built, self.terms) = (built, terms);
+        let found = self.found.insert(found);
+        if states.is_empty() {
+            return found.clone();
+        }
+        Query { terms: states }.find(entities, index, is, Some(found))
     }
 }

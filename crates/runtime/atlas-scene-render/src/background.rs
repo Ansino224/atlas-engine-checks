@@ -11,7 +11,6 @@
 //! is loaded here: nothing the simulation reads, so when a load ends never changes a tick.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -26,10 +25,11 @@ use atlas_render::Mips;
 
 use crate::items::{ModelSource, Shape, ViewItem};
 use crate::loader::{
-    color, import_model, import_picture, model_load, read_product, LoadCodes, Loaded, ModelLoader,
-    ReadProduct,
+    dress, import_model, import_picture, model_load, named, read_product, LoadCodes, Loaded,
+    ModelLoader, Origin,
 };
-use crate::meshes::{MaterialData, MeshLibrary, TextureData};
+use crate::material::{read_material, Broken, ReadMaterial, Surfaces};
+use crate::meshes::{MeshLibrary, TextureData};
 use crate::model::{self, Converted};
 use crate::product;
 use crate::table::{mesh_bytes, DrawTable, Part};
@@ -41,7 +41,16 @@ pub enum Kind {
     Model,
     /// A picture.
     Picture,
+    /// A `material` document, with its type, its shaders and its pictures.
+    Material,
 }
+
+/// The fields of a `Mesh` value that name a file, and what it is loaded as.
+const MESH_FILES: [(&str, Kind); 3] = [
+    ("path", Kind::Model),
+    ("material", Kind::Material),
+    ("texture", Kind::Picture),
+]; // fixed: the fields of the component
 
 /// What a load made on the worker, ready to join.
 enum Product {
@@ -55,6 +64,8 @@ enum Product {
         data: TextureData,
         mips: Arc<Mips>,
     },
+    /// The material, or why it is none with the files it read.
+    Material(std::result::Result<ReadMaterial, Broken>),
 }
 
 /// The state of one file.
@@ -154,7 +165,7 @@ fn picture_bytes(library: &MeshLibrary, name: &str) -> usize {
 }
 
 /// The mips of a picture, made here.
-fn mips_of(data: &TextureData) -> Result<Arc<Mips>> {
+pub(crate) fn mips_of(data: &TextureData) -> Result<Arc<Mips>> {
     Ok(Arc::new(Mips::of(
         data.width,
         data.height,
@@ -172,17 +183,19 @@ fn model_mips(converted: &Converted) -> Result<BTreeMap<String, Arc<Mips>>> {
     made.collect()
 }
 
-/// Where a load reads from: the project folder, or the products of a pack.
-#[derive(Clone)]
-enum Origin {
-    Folder(PathBuf),
-    Products(ReadProduct),
-}
-
 /// Loads the file `path` as `kind` from `from`: what the worker runs.
-fn load(from: &Origin, path: &str, kind: Kind, codes: &LoadCodes) -> Result<Product> {
+fn load(
+    from: &Origin,
+    path: &str,
+    kind: Kind,
+    (codes, surfaces): (&LoadCodes, &Surfaces),
+) -> Result<Product> {
     let source = ProjectPath::new(path)?;
     match (from, kind) {
+        (_, Kind::Material) => {
+            let read = read_material(from, &source, codes, surfaces);
+            Ok(Product::Material(read.and_then(ReadMaterial::with_mips)))
+        }
         (Origin::Folder(root), Kind::Model) => {
             let files = Files::open(root)?;
             let bytes = Hash::of(&files.read_bytes(&source)?);
@@ -232,12 +245,15 @@ fn load(from: &Origin, path: &str, kind: Kind, codes: &LoadCodes) -> Result<Prod
 
 /// Puts a finished load into `library` (one already there under its name is kept) and records
 /// it in `loader`; returns its name.
+///
+/// # Errors
+/// The error of a material that could not be made.
 fn accept(
     loader: &mut ModelLoader,
     library: &mut MeshLibrary,
     path: &str,
     done: Product,
-) -> String {
+) -> Result<String> {
     match done {
         Product::Model {
             loaded,
@@ -259,14 +275,18 @@ fn accept(
                 library.add_model(&name, converted.parts);
             }
             loader.keep_model(path, loaded);
-            name
+            Ok(name)
         }
         Product::Picture { name, data, mips } => {
             if library.texture(&name).is_none() {
                 library.add_texture_with_mips(&name, data, mips);
             }
             loader.keep_picture(path, &name);
-            name
+            Ok(name)
+        }
+        Product::Material(read) => {
+            let material = loader.accept_material(path, read)?;
+            Ok(material.add(library, false))
         }
     }
 }
@@ -306,7 +326,7 @@ impl Loads {
         kind: Kind,
     ) -> bool {
         let stale = matches!(self.states.get(path), Some(State::Ready(name))
-            if !library.has_model(name) && library.texture(name).is_none());
+            if !library.holds(name));
         if stale {
             self.states.remove(path);
         }
@@ -341,6 +361,7 @@ impl Loads {
             let done = match kind {
                 Kind::Model => loader.load(library, path),
                 Kind::Picture => loader.texture(library, path),
+                Kind::Material => loader.material(library, path),
             };
             Self::settled(done)
         };
@@ -351,14 +372,13 @@ impl Loads {
         if kind == Kind::Picture && atlas_scene::view_name(path).is_some() {
             return in_place(loader, library);
         }
-        let from = match (&loader.products, &loader.root) {
-            (Some(read), _) => Origin::Products(Arc::clone(read)),
-            (None, Some(root)) => Origin::Folder(root.clone()),
-            (None, None) => return in_place(loader, library),
+        let Ok(from) = loader.origin() else {
+            return in_place(loader, library);
         };
-        let codes = loader.codes;
+        let (codes, surfaces) = (loader.codes, loader.surfaces.clone());
         if !self.background {
-            let done = load(&from, path, kind, &codes).map(|p| accept(loader, library, path, p));
+            let done = load(&from, path, kind, (&codes, &surfaces))
+                .and_then(|p| accept(loader, library, path, p));
             return Self::settled(done);
         }
         let lane = match self.lane.take() {
@@ -373,7 +393,7 @@ impl Loads {
             if cancel.load(Ordering::Relaxed) {
                 return Err(AtlasError::Internal("the run ended".to_owned()));
             }
-            load(&from, &owned, kind, &codes)
+            load(&from, &owned, kind, (&codes, &surfaces))
         });
         self.lane = Some(lane);
         self.order.push_back(path.to_owned());
@@ -416,7 +436,7 @@ impl Loads {
                 let done = ticket
                     .wait()
                     .and_then(|r| r)
-                    .map(|p| accept(loader, library, &path, p));
+                    .and_then(|p| accept(loader, library, &path, p));
                 self.states.insert(path, Self::settled(done));
                 joined += 1;
             }
@@ -431,22 +451,20 @@ impl Loads {
                 let done = ticket
                     .wait()
                     .and_then(|r| r)
-                    .map(|p| accept(loader, library, &path, p));
+                    .and_then(|p| accept(loader, library, &path, p));
                 self.states.insert(path, Self::settled(done));
             }
         }
     }
 }
 
-/// The files a `Mesh` value names: its model, then its picture (empty fields name none).
+/// The files a `Mesh` value names: its model, its material, then its picture (empty fields name
+/// none).
 #[must_use]
 pub fn mesh_files(mesh: &Value) -> Vec<(&str, Kind)> {
-    [("path", Kind::Model), ("texture", Kind::Picture)]
+    MESH_FILES
         .into_iter()
-        .filter_map(|(field, kind)| match mesh.field(field) {
-            Some(Value::Str(p)) if !p.is_empty() => Some((p.as_str(), kind)),
-            _ => None,
-        })
+        .filter_map(|(field, kind)| Some((named(mesh, field)?, kind)))
         .collect()
 }
 
@@ -480,28 +498,17 @@ impl<'a> ReadyModels<'a> {
 
 impl ModelSource for ReadyModels<'_> {
     fn items(&mut self, entity: &str, mesh: &Value, world: Mat4) -> Result<Vec<ViewItem>> {
-        let path = match mesh.field("path") {
-            Some(Value::Str(p)) => p.as_str(),
-            _ => "",
-        };
+        let path = named(mesh, "path").unwrap_or_default();
         let Some(name) = self.name(entity, path)? else {
             return Ok(Vec::new());
         };
         let mut items = model::items(self.library, entity, &name, world);
-        if let Some(rgba) = color(mesh) {
-            for item in &mut items {
-                item.color = rgba;
-            }
-        }
-        let texture = match mesh.field("texture") {
-            Some(Value::Str(t)) if !t.is_empty() => self.name(entity, t)?,
-            _ => None,
+        let mut own = |field: &str| match named(mesh, field) {
+            Some(file) => self.name(entity, file),
+            None => Ok(None),
         };
-        if let Some(texture) = texture {
-            for item in &mut items {
-                item.texture = Some(texture.clone());
-            }
-        }
+        let (material, texture) = (own("material")?, own("texture")?);
+        dress(&mut items, mesh, material.as_deref(), texture.as_deref());
         Ok(items)
     }
 }
@@ -565,8 +572,9 @@ impl Budget {
 fn pictures_of<'a>(library: &'a MeshLibrary, items: &'a [ViewItem]) -> Vec<&'a str> {
     let mut names: Vec<&str> = Vec::new();
     for item in items {
-        let material = item.material.as_deref().and_then(|m| library.material(m));
-        let textures = material.into_iter().flat_map(MaterialData::texture_names);
+        let material = item.material.as_deref();
+        let textures = material.and_then(|m| library.material_textures(m));
+        let textures = textures.into_iter().flatten();
         for name in item.texture.as_deref().into_iter().chain(textures) {
             if !names.contains(&name) {
                 names.push(name);

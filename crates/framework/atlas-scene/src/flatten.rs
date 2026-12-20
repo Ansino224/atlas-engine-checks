@@ -22,6 +22,7 @@ use atlas_core::{AtlasError, Diagnostic, ErrorInfo, Result, Span};
 use atlas_format::{apply_edit, Edit, Op, StableId};
 use atlas_reflect::Value;
 
+use crate::engine::{field_meaning, FieldMeaning};
 use crate::errors::{
     BAD_MARK, BAD_OVERRIDE, DUPLICATE_FLAT_ID, FLATTEN_LIMIT, OVERRIDE_LOCKED, OVERRIDE_TARGET,
     PREFAB_CYCLE, RELATION_ENDPOINT, UNKNOWN_PREFAB,
@@ -283,16 +284,14 @@ fn flat_id(chain: &[StableId]) -> Result<StableId> {
 
 /// Points `{ ref: id }` structs at the flattened identifiers of `scope`. Walks without
 /// recursion.
-pub(crate) fn remap_refs(value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
+fn remap_value(value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
     let mut stack = vec![value];
     while let Some(current) = stack.pop() {
         match current {
             Value::Struct(fields) => {
                 if let [(name, Value::Str(text))] = fields.as_mut_slice() {
                     if name == "ref" {
-                        if let Some(to) = StableId::parse(text).ok().and_then(|id| scope.get(&id)) {
-                            to.as_str().clone_into(text);
-                        }
+                        rename(text, scope);
                         continue;
                     }
                 }
@@ -300,6 +299,34 @@ pub(crate) fn remap_refs(value: &mut Value, scope: &BTreeMap<StableId, StableId>
             }
             Value::List(items) => stack.extend(items.iter_mut()),
             _ => {}
+        }
+    }
+}
+
+/// Puts the identifier `scope` gives for the one in `text`; another text stays.
+fn rename(text: &mut String, scope: &BTreeMap<StableId, StableId>) {
+    if let Some(to) = StableId::parse(text).ok().and_then(|id| scope.get(&id)) {
+        to.as_str().clone_into(text);
+    }
+}
+
+/// Follows `scope` in the value of a field that names an entity by its identifier.
+fn remap_name(value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
+    if let Value::Str(text) = value {
+        rename(text, scope);
+    }
+}
+
+/// Points what the value of the field `field` of an entity names at the identifiers of `scope`:
+/// every `{ ref: id }` in it, and the fields of an engine component that hold the identifier of
+/// an entity ([`field_meaning`], such as `Joint.other`).
+pub(crate) fn remap_refs(field: &str, value: &mut Value, scope: &BTreeMap<StableId, StableId>) {
+    remap_value(value, scope);
+    if let Value::Struct(parts) = value {
+        for (name, part) in parts {
+            if field_meaning(field, name) == Some(FieldMeaning::Entity) {
+                remap_name(part, scope);
+            }
         }
     }
 }
@@ -405,8 +432,8 @@ fn own_rows<'a>(
     }
     if !prefix.is_empty() {
         for row in &mut rows {
-            for (_, value) in &mut row.fields {
-                remap_refs(value, &scope);
+            for (field, value) in &mut row.fields {
+                remap_refs(field, value, &scope);
             }
         }
     }
@@ -640,7 +667,13 @@ fn apply_overrides(
             continue;
         };
         let mut value = value.clone();
-        remap_refs(&mut value, scope);
+        match ov.path.as_slice() {
+            [field] => remap_refs(field, &mut value, scope),
+            [field, name] if field_meaning(field, name) == Some(FieldMeaning::Entity) => {
+                remap_name(&mut value, scope);
+            }
+            _ => remap_value(&mut value, scope),
+        }
         let edit = Edit {
             path: ov.path.clone(),
             op: if merge {
@@ -682,7 +715,8 @@ fn drop_removed(part: &mut Part<'_>, gone: &[bool]) {
 ///
 /// Entities inside an instance get identifiers derived from the chain of instance identifiers
 /// and their own, so two instances of one prefab never collide and regenerating gives the same
-/// identifiers. `{ ref: id }` references to entities of the same prefab follow them.
+/// identifiers. `{ ref: id }` references and the fields of engine components that name an entity
+/// ([`field_meaning`]) of the same prefab follow them.
 ///
 /// # Errors
 /// `ATL-SCENE-0003` (unknown prefab), `0004` (cycle), `0005` (limits), `0006` (an override

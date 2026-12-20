@@ -195,7 +195,7 @@ pub(crate) fn asked_text(asked: &Result<Wanted>) -> String {
 
 /// Visits the chunks of `Q`: all of them, or with `since` only those whose `C` column changed
 /// at that tick or later.
-fn visit<Q: Query, C: Component>(
+pub(crate) fn visit<Q: Query, C: Component>(
     world: &mut World,
     since: Option<u64>,
     f: impl FnMut(&[Entity], Q::Slices<'_>),
