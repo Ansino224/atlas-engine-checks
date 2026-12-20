@@ -149,10 +149,14 @@ fn a_run_id_names_its_text_and_style() {
         }
     }
     // More styles than the bridge interns: the ids still say the style.
-    for size in 100..500 {
-        let t = NodeText { size, ..PLAIN };
+    for i in 0..=255u8 {
+        let t = NodeText {
+            size: 50 + i % 20,
+            line_height: 50 + i / 20,
+            ..PLAIN
+        };
         let full = source_hash(format!("a\0{:?}", b.node_style(t)).as_bytes());
-        assert_eq!(b.run_node("a", t).0, full, "size {size}");
+        assert_eq!(b.run_node("a", t).0, full, "style {i}");
     }
     // Another monospace family is another style of the same node values.
     let mono = NodeText {
