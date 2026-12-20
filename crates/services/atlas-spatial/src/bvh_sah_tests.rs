@@ -416,7 +416,9 @@ fn a_chain_of_growing_boxes_does_not_make_the_tree_deep() {
             if i % 40 == 0 {
                 at *= 3.0;
             }
-            sized([at, 0.0, 0.0], [at * 0.1, 0.0, 0.0])
+            // On both sides of the middle of the scene, where `f32` tells the smallest apart.
+            let side = if i % 2 == 0 { at } else { at * -1.1 };
+            sized([side, 0.0, 0.0], [at * 0.1, 0.0, 0.0])
         })
         .filter(|b| b.max[0].is_finite())
         .collect();
