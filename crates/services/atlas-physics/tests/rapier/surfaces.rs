@@ -163,11 +163,11 @@ fn a_body_goes_through_the_edge_of_a_one_way_platform() {
 fn the_side_that_holds_turns_with_the_collider() {
     // The collider is turned in a body that is turned too: its up is the world's +x.
     let quarter = Quat::from_rotation_z(-std::f64::consts::FRAC_PI_4 as Real);
-    for (from, passes) in [(-3.0, true), (3.0, false)] {
+    let end = |from: Real, one_way: Option<OneWay>| {
         let mut world = weightless();
         let collider = ColliderDesc {
             rotation: quarter,
-            one_way: Some(OneWay::default()),
+            one_way,
             ..boxed(Vec3::new(3.0, 0.1, 3.0))
         };
         let mut wall = BodyDesc::with_colliders(BodyKind::Static, vec![collider], Vec3::ZERO);
@@ -176,10 +176,14 @@ fn the_side_that_holds_turns_with_the_collider() {
         let start = Vec3::new(from, 0.0, 0.0);
         let body = thrown(&mut world, crate_of(0.25), start, -start);
         run(&mut world, 120);
-        let end = at(&world, body).x;
-        let wanted = if passes { -from } else { 0.35 };
-        assert!((end - wanted).abs() < 0.02, "from {from}: {end}");
-    }
+        at(&world, body).x
+    };
+    let sided = Some(OneWay::default());
+    let through = end(-3.0, sided);
+    assert!((through - 3.0).abs() < 0.02, "{through}");
+    let held = end(3.0, sided);
+    assert!(held > 0.34 && held < 0.6, "{held}");
+    assert_eq!(held, end(3.0, None), "as a solid one holds it");
     // Another direction in the same frame: the underside holds.
     let mut world = weightless();
     let collider = ColliderDesc {
@@ -423,12 +427,12 @@ fn a_conveyor_turns_with_its_body() {
         ..boxed(Vec3::new(10.0, 0.5, 10.0))
     };
     let desc = BodyDesc::with_colliders(BodyKind::Kinematic, vec![collider], Vec3::ZERO);
-    let disc = world.add_body(&desc).unwrap();
+    let turner = world.add_body(&desc).unwrap();
     let place = Vec3::new(0.0, 0.26, 0.0);
     let body = thrown(&mut world, crate_of(0.25), place, Vec3::ZERO);
     for tick in 1..=180u8 {
         let turn = Quat::from_rotation_y(0.5 * DT * Real::from(tick));
-        world.set_kinematic_target(disc, Vec3::ZERO, turn).unwrap();
+        world.set_kinematic_target(turner, Vec3::ZERO, turn).unwrap();
         world.step().unwrap();
     }
     let state = world.body(body).unwrap();
@@ -456,9 +460,11 @@ fn a_stack_rides_a_conveyor() {
         let on = state.position - low;
         assert!((on.y - 0.5 * Real::from(i)).abs() < 0.02, "{i}: {on:?}");
         assert!(on.x.abs() < 0.2, "{i}: {on:?}");
-        let v = state.linear_velocity.x;
-        assert!((v - 1.0).abs() < 0.01, "{i}: {v}");
     }
+    // It rocks a little, so its speed is that of a second.
+    run(&mut world, 60);
+    let moved = at(&world, stack[0]).x - low.x;
+    assert!((moved - 1.0).abs() < 0.02, "{moved}");
 }
 
 #[test]

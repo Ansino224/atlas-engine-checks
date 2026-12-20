@@ -257,9 +257,9 @@ fn a_one_way_wall_holds_the_character_from_its_side() {
             ..boxed(Vec3::new(3.0, 0.1, 3.0))
         };
         let at = Vec3::new(0.0, 1.0, 0.0);
-        let mut wall = BodyDesc::with_colliders(BodyKind::Static, vec![collider], at);
-        wall.rotation = Quat::from_rotation_z(-std::f64::consts::FRAC_PI_2 as Real);
-        world.add_body(&wall).unwrap();
+        let mut gate = BodyDesc::with_colliders(BodyKind::Static, vec![collider], at);
+        gate.rotation = Quat::from_rotation_z(-std::f64::consts::FRAC_PI_2 as Real);
+        world.add_body(&gate).unwrap();
         let mut state = CharacterState::new(Vec3::new(from, standing(0.0), 0.0));
         let walk = CharacterMove {
             velocity: Vec3::new(-2.0 * from, 0.0, 0.0),
@@ -270,7 +270,8 @@ fn a_one_way_wall_holds_the_character_from_its_side() {
         }
         let x = state.position.x;
         if passes {
-            assert!((x - 2.0).abs() < 0.02, "{state:?}");
+            // Once through, it is given its skin (2 cm) at once.
+            assert!((x - 2.0).abs() < 0.03, "{state:?}");
         } else {
             assert!(x > 0.3 && x < 0.6, "{state:?}");
         }

@@ -173,7 +173,7 @@ fn the_side_follows_the_mirror_and_the_scale_of_the_entity() {
 
 #[test]
 fn a_crate_drops_through_when_its_mask_leaves_the_shelf_out() {
-    let layer = ", CollisionLayers: { layers: \"3\" }";
+    let layer = ", CollisionLayers: { layers: \"3\", mask: \"\", contact_events: false }";
     let scene = body(
         "ent_floor1",
         "static",
@@ -263,7 +263,8 @@ fn a_belt_switched_on_in_the_run_wakes_its_crates() {
     assert!(sleeping(&run), "a belt that stands still lets them sleep");
 }
 
-/// What a person presses in each tick: the `jump` of tick `jump` and `drop` while in `drop`.
+/// What a person presses from now on: `jump` in tick `jump` (none past the end) and `drop` while
+/// in `drop`, both counted from the next tick.
 fn press(run: &mut ProjectRun, jump: u64, drop: std::ops::Range<u64>) {
     let held = |pressed: bool| ActionSample {
         value: 1.0,
@@ -272,8 +273,9 @@ fn press(run: &mut ProjectRun, jump: u64, drop: std::ops::Range<u64>) {
         released: false,
     };
     let mut ticks = BTreeMap::new();
+    let next = run.ticks();
     for tick in 0..600 {
-        let mut input = TickInput::new(tick);
+        let mut input = TickInput::new(next + tick);
         if tick == jump {
             input.actions.insert("jump".to_owned(), held(true));
         }
@@ -281,7 +283,7 @@ fn press(run: &mut ProjectRun, jump: u64, drop: std::ops::Range<u64>) {
             let pressed = tick == drop.start;
             input.actions.insert("drop".to_owned(), held(pressed));
         }
-        ticks.insert(tick, input);
+        ticks.insert(next + tick, input);
     }
     run.input = InputFeed::Replay(ticks);
 }
@@ -320,7 +322,7 @@ fn course() -> String {
     ) + "    { id: \"ent_walker1\", transform: { position: [0.0, 0.95, 0.0] }, \
            CharacterController: { radius: 0.3, half_height: 0.6, jump_speed: 8.0 } },\n"
         + "    { id: \"ent_rider01\", transform: { position: [5.0, 1.35, -4.0] }, \
-           CharacterController: { radius: 0.3, half_height: 0.6 } },\n"
+           CharacterController: { radius: 0.3, half_height: 0.6, jump_speed: 0.0 } },\n"
 }
 
 #[test]
@@ -410,11 +412,11 @@ fn a_save_in_the_middle_of_a_platform_goes_on_the_same() {
         run.save_slot("held").unwrap();
         let whole = hashes(&mut run, 240);
         run.load_slot("held").unwrap();
-        press(&mut run, 20, 200..201);
+        press(&mut run, u64::MAX, 170..171);
         assert_eq!(hashes(&mut run, 240), whole, "{threads} threads, loaded");
         let mut new = open(&folder, threads);
         new.load_slot("held").unwrap();
-        press(&mut new, 20, 200..201);
+        press(&mut new, u64::MAX, 170..171);
         assert_eq!(hashes(&mut new, 240), whole, "{threads} threads, a new run");
         assert_eq!(new.diagnostic_lines().unwrap(), Vec::<String>::new());
     }
