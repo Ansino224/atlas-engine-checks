@@ -1,0 +1,25 @@
+# The project's own crate: `atlas run` builds and starts it with `cargo run --release -- <folder>`.
+[package]
+name = "rp1-0"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The project is its own workspace, so cargo never joins it to a workspace in a folder above.
+[workspace]
+
+[dependencies]
+# The engine crates of this repository, two folders up. `project` runs the project folder and
+# `window` shows the scene with `--window`; `atlas-nav` gives the grid and the paths.
+atlas-core = { path = "../../crates/core/atlas-core" }
+atlas-nav = { path = "../../crates/services/atlas-nav" }
+atlas-runtime = { path = "../../crates/runtime/atlas-runtime", default-features = false, features = ["project", "window"] }
+
+[dev-dependencies]
+# The test helpers and the scenario runner of the engine (`atlas test` runs `cargo test`).
+atlas-test = { path = "../../crates/tools/atlas-test" }
+
+# How long a tick takes: `cargo bench` prints the percentiles.
+[[bench]]
+name = "ticks"
+harness = false
