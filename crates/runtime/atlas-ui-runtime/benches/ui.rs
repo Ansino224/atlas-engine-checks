@@ -48,7 +48,36 @@ fn main() {
     for (case, slice) in NOT_BUILT {
         println!("{case}: not built (waits for {slice})");
     }
+    if std::env::args().any(|a| a == "--split") {
+        return split();
+    }
     divan::main();
+}
+
+fn split() {
+    for profiled in [false, true] {
+        let Some((mut game, mut view, meter)) = hud() else { return };
+        atlas_ui_host::PROFILED.store(profiled, std::sync::atomic::Ordering::Relaxed);
+        let mut frames: Vec<Vec<(&'static str, u64)>> = Vec::new();
+        for _ in 0..300 {
+            let t = std::time::Instant::now();
+            game.change_all(meter);
+            game.sync();
+            let sync = t.elapsed().as_nanos() as u64;
+            if let Ok(mut s) = atlas_ui_host::SPLIT.lock() { s.clear(); }
+            view.frame(&game.model.state(), HUD_SIZE, &[]);
+            let all = t.elapsed().as_nanos() as u64;
+            let mut row = vec![("whole", all), ("sync", sync)];
+            if let Ok(s) = atlas_ui_host::SPLIT.lock() { row.extend(s.iter().copied()); }
+            frames.push(row);
+        }
+        println!("SPLIT profiled {profiled}");
+        for k in 0..frames[10].len() {
+            let mut v: Vec<u64> = frames.iter().filter_map(|f| f.get(k).map(|c| c.1)).collect();
+            v.sort_unstable();
+            println!("SPLIT {:24} fastest {:9} median {:9}", frames[10][k].0, v[0], v[v.len() / 2]);
+        }
+    }
 }
 
 /// The values the labels show, a resource.

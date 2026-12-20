@@ -21,6 +21,16 @@ use atlas_ui_text::{KeptRuns, NodeText, TextBridge, TextProfile};
 use crate::events::{EventMapper, Mapped};
 use crate::threads::PaintThreads;
 
+/// Laps of the last frames, and the paint profile switch.
+pub static SPLIT: std::sync::Mutex<Vec<(&'static str, u64)>> = std::sync::Mutex::new(Vec::new());
+/// Whether hosts profile.
+pub static PROFILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn lap(name: &'static str, at: &mut Instant) {
+    let now = Instant::now();
+    if let Ok(mut s) = SPLIT.lock() { s.push((name, (now - *at).as_nanos() as u64)); }
+    *at = Instant::now();
+}
+
 /// Rounds of actions an action may cause before the host stops following them.
 const MAX_ACTION_ROUNDS: usize = 8; // fixed: a bound against an app whose actions cause actions forever
 
@@ -592,6 +602,8 @@ impl UiHost {
         atlas_profile::zone!("ui.frame");
         let started = Instant::now();
         let mut report = FrameReport::default();
+        let mut at = Instant::now();
+        self.set_profiling(PROFILED.load(std::sync::atomic::Ordering::Relaxed));
         self.clock_us = self
             .clock_us
             .saturating_add(u64::try_from(dt.as_micros()).unwrap_or(u64::MAX));
@@ -606,6 +618,7 @@ impl UiHost {
             return report;
         }
 
+        lap("events", &mut at);
         let view = View {
             tree: &self.tree,
             size: [
@@ -616,12 +629,14 @@ impl UiHost {
             time_ms: self.clock_us / 1000,
         };
         let declared = atlas_profile::zone!("ui.declare", declarations(app, &view));
+        lap("declare", &mut at);
         for (part, decl) in &declared {
             if let Err(message) = self.apply_declaration(app, *part, decl, &mut report) {
                 report.error = Some(message);
                 return report;
             }
         }
+        lap("reconcile", &mut at);
         {
             let mut ui = Ui {
                 tree: &mut self.tree,
@@ -634,8 +649,10 @@ impl UiHost {
         report.actions += self.deliver(app);
         report.close_requested = self.close;
 
+        lap("configure", &mut at);
         atlas_profile::zone!("ui.style", self.tree.style_pass());
         report.walked = atlas_profile::zone!("ui.text_nodes", self.refresh_touched());
+        lap("style", &mut at);
         let mut measure = NodeMeasure {
             text: &mut self.text,
             styles: &self.node_text,
@@ -647,6 +664,7 @@ impl UiHost {
                 return report;
             }
         }
+        lap("layout", &mut at);
         if let Some(message) = atlas_profile::zone!("ui.relayout", self.relayout_if_asked(app)) {
             report.error = Some(message);
             return report;
@@ -654,6 +672,7 @@ impl UiHost {
         report.actions += self.deliver(app);
         report.ui_time = started.elapsed();
 
+        lap("relayout", &mut at);
         let painting = Instant::now();
         let mut hooks = TextHooks {
             text: &self.text,
@@ -668,6 +687,7 @@ impl UiHost {
             self.text.keep_runs(&self.runs, self.frame.list.runs());
         }
         report.pass_time = painting.elapsed();
+        lap("paint pass", &mut at);
         if !self.frame.damage.is_empty() {
             report.paint = atlas_profile::zone!("ui.software_paint", {
                 // A scroll moves the pixels it can and paints the rest.
@@ -677,8 +697,13 @@ impl UiHost {
                 self.painter
                     .paint(&self.frame.list, &mut self.surface, &self.frame.repaint)
             });
+            lap("software paint", &mut at);
             if self.profiling {
                 report.profile = *self.painter.profile();
+                if let Ok(mut s) = SPLIT.lock() {
+                    for p in atlas_ui::paint::Phase::ALL { s.push((p.name(), report.profile.ns[p as usize])); s.push(("calls", report.profile.calls[p as usize])); s.push(("px", report.profile.pixels[p as usize])); }
+                    for d in &self.frame.repaint { s.push(("damage w", d.w as u64)); s.push(("damage h", d.h as u64)); }
+                }
             }
         }
         if self.profiling {

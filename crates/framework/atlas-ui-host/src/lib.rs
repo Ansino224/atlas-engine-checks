@@ -24,7 +24,7 @@ pub mod script;
 mod threads;
 
 pub use events::{EventMapper, Mapped, WHEEL_LINE_PX};
-pub use host::{FrameReport, HostConfig, Ui, UiApp, UiHost, View};
+pub use host::{PROFILED, SPLIT, FrameReport, HostConfig, Ui, UiApp, UiHost, View};
 #[cfg(feature = "present")]
 pub use present_gpu::{Layer, PresentStats, Presenter};
 pub use present_shaders::shader_modules;
