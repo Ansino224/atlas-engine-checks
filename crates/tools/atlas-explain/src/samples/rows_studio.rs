@@ -83,4 +83,9 @@ pub(super) const ROWS: &[Sample] = &[
         "A drop between two rows of a list sorted by name",
         studio_0019
     ),
+    sample!(
+        "ATL-STUDIO-0020",
+        "A link to a script line with a code editor that is not installed",
+        studio_0020
+    ),
 ];

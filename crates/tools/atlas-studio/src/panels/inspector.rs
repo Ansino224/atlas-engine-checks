@@ -487,6 +487,15 @@ impl Panel for Inspector {
     }
 
     fn declare(&mut self, view: &PanelView<'_>) -> PanelDecl {
+        if let Some(asset) = view
+            .shared
+            .shaders
+            .asset()
+            .filter(|_| self.locked.is_none())
+        {
+            self.names.clear();
+            return super::asset::declare(asset, view);
+        }
         self.refresh(view.shared);
         let m = Metrics::default();
         let style = view.tree.style_context();
@@ -592,6 +601,7 @@ impl Panel for Inspector {
         specs.push(super::inspector_head::lock_spec());
         specs.push(super::inspector_range::spec_of());
         specs.push(super::inspector_asset::spec_of());
+        specs.push(super::asset::spec_of());
         specs
     }
 
@@ -617,6 +627,10 @@ impl Panel for Inspector {
                 true
             }
             SHOW_PROBLEM => self.show_problem(cx, args),
+            super::asset::SHOW_ERROR => {
+                super::asset::show_error(cx.shared);
+                true
+            }
             super::inspector_asset::DROP => {
                 self.drop_asset(cx, args);
                 true

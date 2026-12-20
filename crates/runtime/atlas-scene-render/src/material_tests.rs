@@ -311,7 +311,10 @@ fn a_job_reads_a_material_on_another_thread_and_the_loader_takes_it() {
     assert_eq!((read.path(), read.error().is_none()), (PATH, true));
     assert!(read.surface().is_some());
     for file in [PATH, "stone.material-type.atl", "shaders/noise.wgsl"] {
-        assert!(files.contains(file) && read.reads().contains(file), "{file}");
+        assert!(
+            files.contains(file) && read.reads().contains(file),
+            "{file}"
+        );
     }
     let name = loader.take_material(&mut library, read).unwrap();
     assert_eq!(name, expected);

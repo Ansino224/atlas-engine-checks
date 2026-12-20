@@ -1,6 +1,7 @@
 //! The built-in panels, each built only through the panel API of [`crate::panel`].
 
 pub mod add;
+pub mod asset;
 mod color_picker;
 pub mod console;
 mod console_bar;

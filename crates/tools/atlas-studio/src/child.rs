@@ -241,6 +241,11 @@ pub fn wire(studio: &mut Studio, options: &WindowOptions) {
     if let Some(exe) = &options.runner {
         studio.set_launcher(Box::new(crate::play::ProcessLauncher::new(exe.clone())));
     }
+    if !options.hidden {
+        let prefs = options.state.as_deref();
+        let prefs = prefs.map(|state| state.join(crate::prefs::PREFS_FILE));
+        studio.shared_mut().editor = Some(crate::editor::of_person(prefs));
+    }
     if options.project.is_none() {
         if let Some(hub) = StudioProcess::this_hub(options) {
             studio.set_hub(Box::new(hub));

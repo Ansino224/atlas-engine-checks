@@ -10,9 +10,9 @@ use atlas_core::{err, AtlasError, Result};
 use atlas_math::{Real, Vec3};
 use atlas_rhi::{
     BindGroup, BindLayout, Binding, BlendMode, Buffer, BufferUsage, Compare, CullMode,
-    DepthAttachment, DepthBias, DepthLoad, DepthMode, DeviceId, Frame, Gpu, PassTiming, PipelineDesc,
-    PipelineState, PrimitiveTopology, RenderPassDesc, RenderPipeline, Resource, Sampler, Texture,
-    TextureFormat, TextureUsage,
+    DepthAttachment, DepthBias, DepthLoad, DepthMode, DeviceId, Frame, Gpu, PassTiming,
+    PipelineDesc, PipelineState, PrimitiveTopology, RenderPassDesc, RenderPipeline, Resource,
+    Sampler, Texture, TextureFormat, TextureUsage,
 };
 
 use crate::contact::UNIFORM_FLOATS;
@@ -50,14 +50,14 @@ pub(crate) fn lit_bindings() -> Vec<Binding> {
 }
 
 /// What every material of one shader draws with: the bindings and the pipelines.
-struct Kind {
+pub(crate) struct Kind {
     key: u64,
     layout: BindLayout,
     pipelines: LitPipelines,
 }
 
 impl Kind {
-    fn new(
+    pub(crate) fn new(
         gpu: &Gpu,
         surface: &Surface,
         source: &str,

@@ -160,6 +160,7 @@ impl Studio {
             other if self.scene_intent(ui, other, args) => {}
             other if self.start_intent(ui, other, args) => {}
             other if self.dialog_intent(other, args) => {}
+            commands::FILE_EDIT => self.edit_file(args),
             other if crate::live::intent(&mut self.shared, other) => {}
             other => {
                 let r = self

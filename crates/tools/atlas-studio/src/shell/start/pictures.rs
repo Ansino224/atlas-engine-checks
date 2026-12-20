@@ -31,6 +31,7 @@ impl Studio {
         if self.shared.project.is_some() {
             // The start screen is not shown: its large pictures are not kept.
             self.start.large.clear();
+            self.take_asset_picture();
         } else {
             self.load_pictures();
         }

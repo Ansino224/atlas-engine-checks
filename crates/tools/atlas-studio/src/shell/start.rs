@@ -33,6 +33,7 @@ use crate::start::view::{
 };
 use crate::start::{Exists, Start, Step, Thumb};
 
+mod asset;
 mod pictures;
 
 /// What the shell keeps for the start screen.
@@ -74,6 +75,8 @@ pub(crate) struct StartShell {
     /// The system temporary folder: a project under it is a scratch copy the list does not
     /// record (`hub.md` section 11.3); `None` leaves only the engine repository's `target/`.
     scratch: Option<PathBuf>,
+    /// The picture of the inspected asset, which the host draws with the same means.
+    asset: asset::Shown,
 }
 
 impl Default for StartShell {
@@ -99,6 +102,7 @@ impl Default for StartShell {
             probe: None,
             shown: false,
             scratch: None,
+            asset: asset::Shown::default(),
         }
     }
 }
@@ -204,6 +208,7 @@ impl Studio {
     /// marks the ones whose picture changed to be painted again, and gives the list the focus
     /// when it comes on screen.
     pub(super) fn start_configure(&mut self, tree: &mut UiTree) {
+        self.asset_configure(tree);
         let before = std::mem::take(&mut self.start.nodes);
         let list = Self::node(tree, &[BODY, LIST]);
         let shown = self.shared.project.is_none() && list.is_some();
@@ -239,7 +244,8 @@ impl Studio {
 
     /// The picture of a picture node.
     pub(super) fn start_image(&self, node: UiNode) -> Option<ImageRef> {
-        let (_, h) = self.start.nodes.iter().find(|(n, _)| *n == node)?;
+        let mut shown = self.start.nodes.iter().chain(&self.start.asset.node);
+        let (_, h) = shown.find(|(n, _)| *n == node)?;
         Some(ImageRef {
             image: ImageHandle(*h),
             uv: [0, 0, 1 << 16, 1 << 16],

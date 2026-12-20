@@ -551,8 +551,10 @@ impl StudioWindow {
         if !self.recovery.may_try(now) {
             return Ok(());
         }
+        self.session.app_mut().set_device(None); // a lost device closes with its last user
         match open(window, mode, self.options.stats, &self.errors) {
             Ok(gfx) => {
+                self.session.app_mut().set_device(Some(&gfx.gpu));
                 self.gfx = Some(gfx);
                 self.recovery.recovered();
                 self.session.app_mut().restore_pixels();
@@ -685,6 +687,8 @@ impl WindowApp for StudioWindow {
         let waker = window.waker();
         let wake = crate::wake::Wake::new(move || waker.wake());
         self.session.app_mut().set_wake(&wake);
+        let gpu = self.gfx.as_ref().map(|g| &g.gpu);
+        self.session.app_mut().set_device(gpu);
         // A dialog of a hidden window would be the only thing a person sees of it.
         if !self.options.hidden {
             if let Some(dialogs) = atlas_platform::system_dialogs(window) {
