@@ -212,6 +212,7 @@ fn controller_jumps_and_lands() {
     let jump = CharacterMove {
         velocity: Vec3::ZERO,
         jump_speed: 5.0,
+        ..CharacterMove::default()
     };
     world.step().unwrap();
     c.step(&world, &mut state, jump, DT, QueryFilter::default())
@@ -253,6 +254,7 @@ fn the_fall_multiplier_pulls_only_on_the_way_down() {
     let jump = CharacterMove {
         velocity: Vec3::ZERO,
         jump_speed: 6.0,
+        ..CharacterMove::default()
     };
     world.step().unwrap();
     c.step(&world, &mut state, jump, DT, QueryFilter::default())
@@ -583,6 +585,7 @@ fn a_jump_into_a_slope_steeper_than_max_slope_does_not_climb_it() {
         let wanted = CharacterMove {
             velocity: Vec3::new(0.0, 0.0, -4.0),
             jump_speed: if tick == 0 { 5.0 } else { 0.0 },
+            ..CharacterMove::default()
         };
         for character in [&mut state, &mut open] {
             c.step(&world, character, wanted, DT, QueryFilter::default())

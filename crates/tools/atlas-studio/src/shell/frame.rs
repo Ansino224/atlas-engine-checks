@@ -53,7 +53,16 @@ impl Studio {
     /// Calls `wake` when a thread has something for the next frame.
     pub fn set_wake(&mut self, wake: &crate::wake::Wake) {
         self.shared.play.set_wake(wake.clone());
+        self.shared.check.set_wake(wake.clone());
         self.shared.wake = Some(wake.clone());
+    }
+
+    /// Launches and checks work on threads of their own from now on, as in the window; a Studio
+    /// over a script waits for them at the frame that asks, so its frames are the same on every
+    /// machine.
+    pub fn set_background(&mut self, on: bool) {
+        self.shared.play.set_background(on);
+        self.shared.check.set_background(on);
     }
 
     /// The panels, to open and close them as their commands do (the window's tests).
@@ -94,6 +103,10 @@ impl Studio {
         self.time_ms = view.time_ms;
         if self.marks.take_due() {
             self.save();
+        }
+        if self.shared.check.poll() {
+            self.shared.changed = true;
+            self.checked();
         }
         atlas_profile::zone!("studio.history", self.history_frame(dt));
         let out = self.shared.play.tick(dt);

@@ -289,22 +289,29 @@ impl Studio {
         self.remember(dir);
     }
 
-    /// After a save: the picture request and the checks of `project.check` in the console,
-    /// through its library entry (`atlas_cli::check_folder` and `problems`, what the command,
-    /// `atlas check` and the MCP server run). The previous checks are replaced, so a fixed
-    /// problem leaves the console.
+    /// After a save: the picture request, and the check of the files it wrote, whose problems the
+    /// console lists when it ends.
     pub(super) fn saved(&mut self) {
         let Some(root) = self.shared.project.as_ref().and_then(|p| p.root()) else {
             return;
         };
-        let root = root.to_path_buf();
-        let result = atlas_cli::check_folder(&root, atlas_cli::Mode::Check);
-        self.start.picture = Some(root.clone());
+        self.start.picture = Some(root.to_path_buf());
         self.start.after_open = None;
+        self.shared.check.saved();
+        self.checked();
+    }
+
+    /// The problems of the check after a save in the console (what the command `project.check`,
+    /// `atlas check` and the MCP server give), in place of the ones before, so a fixed problem
+    /// leaves it.
+    pub(super) fn checked(&mut self) {
+        let Some(checked) = self.shared.check.take_report() else {
+            return;
+        };
         self.shared.diagnostics.retain(|d| d.origin != CHECK_ORIGIN);
-        match result {
-            Ok(summary) => {
-                for p in atlas_cli::problems(&summary) {
+        match checked {
+            Ok(problems) => {
+                for p in problems {
                     self.shared.report(check_line(p));
                 }
             }
