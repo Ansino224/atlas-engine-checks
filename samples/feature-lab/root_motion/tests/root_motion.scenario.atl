@@ -1,0 +1,21 @@
+//! atlas scenario 1
+// Zone root motion: nothing is pressed. The patrol is at each corner of its square after 3
+// seconds and back at its start after 12; the marcher stands at the wall.
+{
+  name: "root_motion",
+  tags: ["feature-lab", "animation"],
+  threads: [1, 4],
+  steps: [
+    { id: "first_side", wait: { ticks: 180 } },
+    { id: "corner_1_x", check: { entity: "ent_patrol1", field: "position.x", equals: -3.0, within: 0.01 } },
+    { id: "corner_1_z", check: { entity: "ent_patrol1", field: "position.z", equals: 1.0, within: 0.01 } },
+    { id: "second_side", wait: { ticks: 180 } },
+    { id: "corner_2_x", check: { entity: "ent_patrol1", field: "position.x", equals: -1.0, within: 0.01 } },
+    { id: "corner_2_z", check: { entity: "ent_patrol1", field: "position.z", equals: 1.0, within: 0.01 } },
+    { id: "at_the_wall", check: { entity: "ent_marcher1", field: "position.z", equals: 0.68, within: 0.02 } },
+    { id: "the_other_sides", wait: { ticks: 360 } },
+    { id: "back_x", check: { entity: "ent_patrol1", field: "position.x", equals: -3.0, within: 0.01 } },
+    { id: "back_z", check: { entity: "ent_patrol1", field: "position.z", equals: -1.0, within: 0.01 } },
+    { id: "replay", golden: { file: "tests/replays/root_motion.atl", ticks: 30, every: 30 } },
+  ],
+}

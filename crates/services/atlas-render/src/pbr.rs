@@ -1,0 +1,553 @@
+//! The GPU side of materials and of the sun's shadow: the pipelines of each material type
+//! (`surface.rs`), one uniform block per material, the bind groups of each (material, base
+//! texture) pair a frame uses, and the shadow map with its depth-only pass.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+use atlas_core::{err, AtlasError, Result};
+use atlas_math::{Real, Vec3};
+use atlas_rhi::{
+    BindGroup, BindLayout, Binding, BlendMode, Buffer, BufferUsage, Compare, CullMode,
+    DepthAttachment, DepthBias, DepthLoad, DepthMode, Frame, Gpu, PassTiming, PipelineDesc,
+    PipelineState, PrimitiveTopology, RenderPassDesc, RenderPipeline, Resource, Sampler, Texture,
+    TextureFormat, TextureUsage,
+};
+
+use crate::contact::UNIFORM_FLOATS;
+use crate::errors::UNKNOWN_MATERIAL;
+use crate::instances::{Facing, Instances, Run, INSTANCE_BYTES};
+use crate::lighting::GLOBALS_FLOATS;
+use crate::lit::{vertex_layouts, Entries, GpuTexture, LitPipelines, Shared};
+use crate::plan::DEPTH_FORMAT;
+use crate::renderer::bytes;
+use crate::shaders::{self, Program};
+use crate::shadow::{cascade_matrix, touches, Cascades, MAX_CASCADES, SHADOW_FLOATS};
+use crate::surface::{Surface, SurfaceMaterial};
+use crate::textures::SamplerCache;
+use crate::Slots;
+
+/// The lit template of the material types.
+pub(crate) const PBR: Entries = Entries {
+    label: "atlas-render pbr",
+    vertex: "vs_pbr",
+    fragment: "fs_pbr",
+    tangents: true,
+};
+
+/// The bindings of the plain lit model: globals, base texture and sampler, shadow map and
+/// comparison sampler, the contact shadows' depth prepass (at 14, after the material's).
+pub(crate) fn lit_bindings() -> Vec<Binding> {
+    vec![
+        Binding::uniform(0),
+        Binding::texture(1),
+        Binding::sampler(2),
+        Binding::depth_texture(3),
+        Binding::comparison_sampler(4),
+        Binding::depth_texture(14),
+    ]
+}
+
+/// What every material of one shader draws with: the bindings and the pipelines.
+struct Kind {
+    key: u64,
+    layout: BindLayout,
+    pipelines: LitPipelines,
+}
+
+impl Kind {
+    fn new(
+        gpu: &Gpu,
+        surface: &Surface,
+        source: &str,
+        target: (TextureFormat, u32),
+    ) -> Result<Arc<Self>> {
+        let mut bindings = lit_bindings();
+        for (at, kind) in surface.material_type().bindings() {
+            bindings.push(match kind {
+                atlas_shader::BindingKind::Uniform => Binding::uniform(at.binding),
+                atlas_shader::BindingKind::Texture => Binding::texture(at.binding),
+                _ => Binding::sampler(at.binding),
+            });
+        }
+        let layout = gpu.create_bind_layout(PBR.label, &bindings)?;
+        let pipelines = LitPipelines::with_entries(gpu, source, PBR, target, &layout)?;
+        Ok(Arc::new(Self {
+            key: surface.key(),
+            layout,
+            pipelines,
+        }))
+    }
+}
+
+/// A material: its uniform block (`None` for a type that declares nothing), the textures it
+/// samples and the slot a draw's texture replaces.
+pub(crate) struct Entry {
+    kind: Arc<Kind>,
+    block: Option<Buffer>,
+    textures: Vec<Option<usize>>,
+    base: Option<usize>,
+}
+
+/// The materials added to a renderer and what draws them.
+pub(crate) struct Materials {
+    /// The colour format and the samples of the scene.
+    target: (TextureFormat, u32),
+    standard: Arc<Surface>,
+    /// The pipelines by the key of their shader: the standard type's always, another's while a
+    /// material uses it.
+    kinds: BTreeMap<u64, Arc<Kind>>,
+    all: Slots<Entry>,
+    groups: BTreeMap<(usize, Option<usize>), BindGroup>,
+}
+
+impl Materials {
+    pub(crate) fn new(gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<Self> {
+        let target = (color_format, samples);
+        let standard = Surface::standard()?;
+        let kind = Kind::new(gpu, &standard, standard.source(), target)?;
+        Ok(Self {
+            target,
+            kinds: BTreeMap::from([(kind.key, kind)]),
+            standard,
+            all: Slots::default(),
+            groups: BTreeMap::new(),
+        })
+    }
+
+    /// The type a [`crate::Material`] is one of.
+    pub(crate) fn standard(&self) -> &Arc<Surface> {
+        &self.standard
+    }
+
+    /// How many shaders there are pipelines of.
+    pub(crate) fn kind_count(&self) -> usize {
+        self.kinds.len()
+    }
+
+    /// Draws the standard type with `source` from now on, a shader with the same bindings.
+    #[cfg(test)]
+    pub(crate) fn draw_standard_with(&mut self, gpu: &Gpu, source: &str) -> Result<()> {
+        let kind = Kind::new(gpu, &self.standard, source, self.target)?;
+        self.kinds.insert(kind.key, kind);
+        Ok(())
+    }
+
+    /// Adds a material already validated and returns its id. The pipelines of a type are made
+    /// with its first material.
+    pub(crate) fn add(&mut self, gpu: &Gpu, material: &SurfaceMaterial) -> Result<usize> {
+        let surface = &material.surface;
+        let kind = if let Some(kind) = self.kinds.get(&surface.key()) {
+            Arc::clone(kind)
+        } else {
+            let kind = Kind::new(gpu, surface, surface.source(), self.target)?;
+            self.kinds.insert(kind.key, Arc::clone(&kind));
+            kind
+        };
+        let block = Some(material.block())
+            .filter(|bytes| !bytes.is_empty())
+            .map(|bytes| gpu.create_buffer_with("material", BufferUsage::UNIFORM, &bytes));
+        Ok(self.all.insert(Entry {
+            kind,
+            block,
+            textures: material.textures.clone(),
+            base: surface.material_type().base_slot(),
+        }))
+    }
+
+    /// Frees `material` with its bind groups, and the pipelines of its type when it was the last
+    /// of it; whether it was there.
+    pub(crate) fn remove(&mut self, material: usize) -> bool {
+        self.groups.retain(|(m, _), _| *m != material);
+        let Some(entry) = self.all.remove(material) else {
+            return false;
+        };
+        let key = entry.kind.key;
+        drop(entry);
+        // Only the table still holds the pipelines of a type without materials.
+        if key != self.standard.key()
+            && self
+                .kinds
+                .get(&key)
+                .is_some_and(|k| Arc::strong_count(k) == 1)
+        {
+            self.kinds.remove(&key);
+        }
+        true
+    }
+
+    /// Frees the bind groups that show `texture` as the base colour of an item.
+    pub(crate) fn forget_texture(&mut self, texture: usize) {
+        self.groups.retain(|(_, t), _| *t != Some(texture));
+    }
+
+    /// A material that samples `texture`, if there is one.
+    pub(crate) fn user_of(&self, texture: usize) -> Option<usize> {
+        let mut all = self.all.iter();
+        all.find(|(_, entry)| entry.textures.contains(&Some(texture)))
+            .map(|(id, _)| id)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.all.len()
+    }
+
+    /// The materials by id.
+    pub(crate) fn all(&self) -> &Slots<Entry> {
+        &self.all
+    }
+
+    /// How many bind groups are held.
+    #[cfg(test)]
+    pub(crate) fn group_count(&self) -> usize {
+        self.groups.len()
+    }
+
+    /// Forgets every bind group (the shadow map they bind was replaced).
+    pub(crate) fn clear_groups(&mut self) {
+        self.groups.clear();
+    }
+
+    /// Whether `material` names the texture id `texture`.
+    pub(crate) fn uses(&self, material: usize, texture: usize) -> bool {
+        let material = self.all.get(material);
+        material.is_some_and(|entry| entry.textures.contains(&Some(texture)))
+    }
+
+    /// Makes the bind group of every (material, base texture) pair of `runs` that has none.
+    ///
+    /// # Errors
+    /// `ATL-RENDER-0015` for an unknown material; the errors of the bind group.
+    pub(crate) fn prepare(
+        &mut self,
+        gpu: &Gpu,
+        runs: &[Run],
+        shared: Shared<'_>,
+        (textures, white, samplers): (&Slots<GpuTexture>, &GpuTexture, &SamplerCache),
+    ) -> Result<()> {
+        for run in runs {
+            let Some(material) = run.material else {
+                continue;
+            };
+            let key = (material, run.texture);
+            if self.groups.contains_key(&key) {
+                continue;
+            }
+            let Some(entry) = self.all.get(material) else {
+                return Err(err!(
+                    UNKNOWN_MATERIAL,
+                    material = material,
+                    count = self.all.len()
+                ));
+            };
+            let pick = |id: Option<usize>| -> Result<(&Texture, &Sampler)> {
+                let t = id.and_then(|i| textures.get(i)).unwrap_or(white);
+                let sampler = samplers.existing(t.sampler).ok_or_else(|| {
+                    atlas_core::AtlasError::Internal("a texture's sampler was not made".into())
+                })?;
+                Ok((&t.texture, sampler))
+            };
+            let own = entry
+                .base
+                .and_then(|slot| entry.textures.get(slot).copied().flatten());
+            let base = pick(run.texture.or(own))?;
+            let mut resources = vec![
+                Resource::Buffer(shared.globals),
+                Resource::Texture(base.0),
+                Resource::Sampler(base.1),
+                Resource::Texture(shared.shadow_map),
+                Resource::Sampler(shared.shadow_sampler),
+                Resource::Texture(shared.contact_depth),
+            ];
+            resources.extend(entry.block.as_ref().map(Resource::Buffer));
+            for (index, slot) in entry.textures.iter().enumerate() {
+                if entry.base == Some(index) {
+                    continue;
+                }
+                let (texture, sampler) = pick(*slot)?;
+                resources.push(Resource::Texture(texture));
+                resources.push(Resource::Sampler(sampler));
+            }
+            let group = gpu.create_bind_group_for(&entry.kind.layout, &resources)?;
+            self.groups.insert(key, group);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn group(&self, material: usize, texture: Option<usize>) -> Option<&BindGroup> {
+        self.groups.get(&(material, texture))
+    }
+
+    /// The pipeline `material` is drawn with, and the key of its set.
+    pub(crate) fn pipeline(
+        &self,
+        material: usize,
+        facing: Facing,
+        blend: bool,
+    ) -> Option<(&RenderPipeline, u64)> {
+        let kind = &self.all.get(material)?.kind;
+        Some((kind.pipelines.get(facing, blend), kind.key))
+    }
+}
+
+/// The instances of one mesh drawn into one cascade: a range of the shadow instance buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CascadeDraw {
+    cascade: usize,
+    mesh: usize,
+    first: u32,
+    count: u32,
+}
+
+/// The sun's shadow atlas, its comparison sampler and the depth-only pass that fills it, with the
+/// slope bias its pipeline was made with; the casters of each cascade (copies of their instances,
+/// one range per cascade and mesh) and the uniform block of each cascade after the first.
+pub(crate) struct ShadowMap {
+    pub(crate) map: Texture,
+    pub(crate) sampler: Sampler,
+    pipeline: RenderPipeline,
+    /// The pass's group over the frame's globals: the first cascade's matrix is the first.
+    group: BindGroup,
+    /// Per later cascade, a block of the globals' size holding its matrix, and its group.
+    blocks: Vec<(Buffer, BindGroup)>,
+    slope_bias: f32,
+    instances: Buffer,
+    capacity: u64,
+    bytes: Vec<u8>,
+    draws: Vec<CascadeDraw>,
+    /// The cascades of the last frame that drew the shadow.
+    pub(crate) last: Option<Cascades>,
+    /// The instances drawn into each cascade in the last frame.
+    pub(crate) counts: [u32; MAX_CASCADES],
+    /// Off only in the flicker test: the cascades follow the camera without the texel snap.
+    pub(crate) snap: bool,
+    /// The warnings of the settings last set, until taken.
+    pub(crate) warnings: Vec<AtlasError>,
+}
+
+/// The depth-only pipeline of the shadow pass, each caster pushed away from the light by
+/// `slope_bias` times its depth slope (reverse-Z: away is smaller).
+fn shadow_pipeline(
+    gpu: &Gpu,
+    globals: &Buffer,
+    slope_bias: f32,
+) -> Result<(RenderPipeline, BindGroup)> {
+    let source = shaders::source(Program::Casters)?;
+    let shader = gpu.create_shader("atlas-render shadow", &source)?;
+    let pipeline = gpu.create_pipeline_with(
+        &PipelineDesc {
+            label: "atlas-render shadow",
+            shader: &shader,
+            vertex_entry: "vs_shadow",
+            fragment_entry: "fs_shadow",
+            vertex_buffers: &vertex_layouts(false),
+            color_format: TextureFormat::Rgba8Unorm,
+            depth_format: Some(DEPTH_FORMAT),
+            topology: PrimitiveTopology::TriangleList,
+            cull: CullMode::None,
+            uniform_buffers: 1,
+            bind_layout: None,
+            blend: BlendMode::Opaque,
+            samples: 1,
+        },
+        &PipelineState {
+            depth: DepthMode::Write.reversed().with_bias(DepthBias {
+                slope_scale: -slope_bias,
+                ..DepthBias::default()
+            }),
+            targets: Some(&[]),
+        },
+    )?;
+    let group = gpu.create_bind_group(&pipeline, &[globals]);
+    Ok((pipeline, group))
+}
+
+fn depth_map(gpu: &Gpu, side: u32) -> Result<Texture> {
+    gpu.create_texture(
+        "sun shadow",
+        side,
+        side,
+        DEPTH_FORMAT,
+        TextureUsage::RENDER_TARGET | TextureUsage::SAMPLED,
+    )
+}
+
+/// The byte offset of the first shadow matrix in the globals block.
+const SHADOW_MATRIX_OFFSET: u64 = ((GLOBALS_FLOATS - SHADOW_FLOATS) * 4) as u64; // fixed: the globals layout, shadow last
+/// The cascade instance buffer's first size, in instances.
+const FIRST_CAPACITY: u64 = 64; // fixed: grows to the next power of two of the frame's casters
+
+/// One uniform block of the globals' size per cascade after the first, and its group.
+fn cascade_blocks(gpu: &Gpu, pipeline: &RenderPipeline) -> Vec<(Buffer, BindGroup)> {
+    (1..MAX_CASCADES)
+        .map(|_| {
+            let block = gpu.create_buffer_with(
+                "shadow cascade",
+                BufferUsage::UNIFORM,
+                &[0; UNIFORM_FLOATS * 4],
+            );
+            let group = gpu.create_bind_group(pipeline, &[&block]);
+            (block, group)
+        })
+        .collect()
+}
+
+fn instance_buffer(gpu: &Gpu, capacity: u64) -> Buffer {
+    let size = usize::try_from(capacity).unwrap_or(0) * INSTANCE_BYTES;
+    gpu.create_buffer_with("shadow instances", BufferUsage::VERTEX, &vec![0; size])
+}
+
+impl ShadowMap {
+    /// A one-texel map (bound while no shadow is drawn) and the pass's pipeline with the default
+    /// slope bias.
+    pub(crate) fn new(gpu: &Gpu, globals: &Buffer) -> Result<Self> {
+        let slope_bias = crate::SunShadow::default().slope_bias;
+        let (pipeline, group) = shadow_pipeline(gpu, globals, slope_bias)?;
+        Ok(Self {
+            map: depth_map(gpu, 1)?,
+            sampler: gpu.create_comparison_sampler(Compare::GreaterEqual),
+            blocks: cascade_blocks(gpu, &pipeline),
+            pipeline,
+            group,
+            slope_bias,
+            instances: instance_buffer(gpu, FIRST_CAPACITY),
+            capacity: FIRST_CAPACITY,
+            bytes: Vec::new(),
+            draws: Vec::new(),
+            last: None,
+            counts: [0; MAX_CASCADES],
+            snap: true,
+            warnings: Vec::new(),
+        })
+    }
+
+    /// Makes the pass's pipeline again when `slope_bias` is not the one it has.
+    pub(crate) fn set_slope_bias(
+        &mut self,
+        gpu: &Gpu,
+        globals: &Buffer,
+        slope_bias: f32,
+    ) -> Result<()> {
+        if self.slope_bias.to_bits() != slope_bias.to_bits() {
+            (self.pipeline, self.group) = shadow_pipeline(gpu, globals, slope_bias)?;
+            self.blocks = cascade_blocks(gpu, &self.pipeline);
+            self.slope_bias = slope_bias;
+        }
+        Ok(())
+    }
+
+    /// Makes the atlas `side` texels wide if it is not; `true` when it was replaced (every bind
+    /// group that samples it must be made again).
+    pub(crate) fn resize(&mut self, gpu: &Gpu, side: u32) -> Result<bool> {
+        if self.map.width() == side {
+            return Ok(false);
+        }
+        self.map = depth_map(gpu, side)?;
+        Ok(true)
+    }
+
+    /// Keeps `cascades` for the frame: writes each later cascade's camera-relative matrix (for a
+    /// camera at `camera`) into its block, and copies into the cascade instance buffer, cascade
+    /// by cascade and run by run, the instances of `batch`'s opaque and masked runs whose
+    /// bounding sphere (`casters`, one per instance in run order) touches the cascade.
+    pub(crate) fn collect(
+        &mut self,
+        gpu: &Gpu,
+        (batch, casters): (&Instances, &[(Vec3, Real)]),
+        cascades: &Cascades,
+        camera: Vec3,
+    ) {
+        for (k, (block, _)) in self.blocks.iter().enumerate() {
+            if k + 1 < cascades.views().len() {
+                let matrix = cascade_matrix(cascades, k + 1, camera);
+                gpu.write_buffer(block, SHADOW_MATRIX_OFFSET, &bytes(&matrix));
+            }
+        }
+        self.bytes.clear();
+        self.draws.clear();
+        self.counts = [0; MAX_CASCADES];
+        let all = batch.bytes();
+        let mut written = 0_u32;
+        for (k, view) in cascades.views().iter().enumerate() {
+            let mut caster = 0;
+            for run in batch.runs().iter().filter(|r| !r.blend) {
+                let first = written;
+                for i in run.first..run.first + run.count {
+                    let touched = casters
+                        .get(caster)
+                        .is_some_and(|(at, r)| touches(view, *at, *r));
+                    caster += 1;
+                    let start = i as usize * INSTANCE_BYTES;
+                    let Some(instance) = all.get(start..start + INSTANCE_BYTES) else {
+                        continue;
+                    };
+                    if touched {
+                        self.bytes.extend_from_slice(instance);
+                        written += 1;
+                    }
+                }
+                if written > first {
+                    self.draws.push(CascadeDraw {
+                        cascade: k,
+                        mesh: run.mesh,
+                        first,
+                        count: written - first,
+                    });
+                    self.counts[k] += written - first;
+                }
+            }
+        }
+        if u64::from(written) > self.capacity {
+            self.capacity = u64::from(written).next_power_of_two();
+            self.instances = instance_buffer(gpu, self.capacity);
+        }
+        if !self.bytes.is_empty() {
+            gpu.write_buffer(&self.instances, 0, &self.bytes);
+        }
+        self.last = Some(*cascades);
+    }
+
+    /// Draws each cascade's casters into its tile of the atlas (cleared to the far end, 0),
+    /// timed into `timing` when given. `draw` binds a mesh and issues its draw for a range of
+    /// the cascade instances.
+    pub(crate) fn render(
+        &self,
+        gpu: &Gpu,
+        frame: &mut Frame,
+        timing: Option<&PassTiming<'_>>,
+        draw: &dyn Fn(&mut atlas_rhi::RenderPass<'_>, usize, Range<u32>),
+    ) -> Result<()> {
+        let desc = RenderPassDesc {
+            colors: &[],
+            depth: Some(DepthAttachment {
+                texture: &self.map,
+                load: DepthLoad::Clear(0.0),
+            }),
+        };
+        let mut pass = match timing {
+            Some(timing) => frame.begin_pass_timed(gpu, &desc, timing)?,
+            None => frame.begin_pass(gpu, &desc)?,
+        };
+        let Some(cascades) = &self.last else {
+            return Ok(());
+        };
+        pass.set_pipeline(&self.pipeline);
+        pass.set_vertex_buffer(1, &self.instances);
+        let tile = cascades.tile();
+        for k in 0..cascades.views().len() {
+            let (x, y) = cascades.tile_origin(k);
+            pass.set_viewport(x, y, tile, tile);
+            let group = match k.checked_sub(1) {
+                Some(later) => self.blocks.get(later).map(|(_, g)| g),
+                None => Some(&self.group),
+            };
+            let Some(group) = group else { continue };
+            pass.set_bind_group(group);
+            for d in self.draws.iter().filter(|d| d.cascade == k) {
+                draw(&mut pass, d.mesh, d.first..d.first + d.count);
+            }
+        }
+        Ok(())
+    }
+}
