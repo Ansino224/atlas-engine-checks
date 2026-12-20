@@ -41,4 +41,6 @@ mod present_tests;
 #[cfg(test)]
 mod script_tests;
 #[cfg(test)]
+mod scroll_tests;
+#[cfg(test)]
 mod walk_tests;

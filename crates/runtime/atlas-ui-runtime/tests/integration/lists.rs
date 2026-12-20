@@ -14,6 +14,7 @@ use atlas_ui_runtime::{
     parse_document, split_row_command, test_text, BoundValue, GameUiView, UiFrame, UiModel, UiNav,
     UiSources, UiState,
 };
+use proptest::prelude::*;
 
 const SIZE: (u32, u32) = (320, 180);
 
@@ -77,6 +78,10 @@ struct Game {
 
 impl Game {
     fn load(text: &str, items: Vec<Item>) -> atlas_core::Result<Self> {
+        Self::load_all(&[("ui/menu.atl", text)], items)
+    }
+
+    fn load_all(docs: &[(&str, &str)], items: Vec<Item>) -> atlas_core::Result<Self> {
         let world = World::new();
         let mut resources = Resources::default();
         resources.insert(Catalog { items, size: 0 });
@@ -84,8 +89,11 @@ impl Game {
         types.register::<Item>().unwrap();
         let mut sources = UiSources::new(Arc::new(types));
         sources.resource::<Catalog>().unwrap();
-        let doc = parse_document("ui/menu.atl", text)?;
-        let model = UiModel::load(vec![("ui/menu.atl".to_owned(), doc)], &sources, &world)?;
+        let docs = docs
+            .iter()
+            .map(|(path, text)| Ok(((*path).to_owned(), parse_document(path, text)?)))
+            .collect::<atlas_core::Result<Vec<_>>>()?;
+        let model = UiModel::load(docs, &sources, &world)?;
         let mut game = Self {
             world,
             resources,
@@ -106,6 +114,12 @@ impl Game {
 
     fn items(&mut self) -> &mut Vec<Item> {
         &mut self.resources.get_mut::<Catalog>().unwrap().items
+    }
+
+    /// The value the second screen of the scroll tests shows.
+    fn tick(&mut self, size: i64) {
+        self.resources.get_mut::<Catalog>().unwrap().size = size;
+        self.sync();
     }
 
     fn state(&self) -> UiState {
@@ -479,4 +493,177 @@ fn list_document_errors_are_atl_uir_0001() {
         "{ kind: \"list\", key: \"inner\", bind: { field: \"name\" }, template: { kind: \"label\", key: \"x\" } }",
     );
     invalid(nested, "elements[0].template.children[0]");
+}
+
+/// A screen over the list: a panel across some of its rows with a label that shows
+/// `Catalog.size`.
+const CLOCK: &str = "//! atlas ui 1\n{ name: \"zclock\", reference: [320, 180], elements: [\n\
+    { kind: \"panel\", key: \"box\", anchor: { left: 150, top: 40 }, width: 50, height: 24, children: [\n\
+      { kind: \"label\", key: \"size\", format: \"T{}\", bind: { resource: \"Catalog\", field: \"size\" } } ] } ] }\n";
+
+fn with_clock(menu: &str, n: usize) -> Game {
+    Game::load_all(&[("ui/menu.atl", menu), ("ui/zclock.atl", CLOCK)], items(n)).unwrap()
+}
+
+#[test]
+fn moved_window_redeclares_only_the_list() {
+    let mut game = with_clock(&menu(BIND, KEYED), 100);
+    let state = game.state();
+    let mut view = GameUiView::new(test_text().unwrap());
+    frame(&mut view, &state, &[]);
+    let (x, y) = centre(&view, &["items"]);
+    frame(&mut view, &state, &[PlatformEvent::MouseMove { x, y }]);
+    let line = [PlatformEvent::Scroll { dx: 0.0, dy: -1.0 }];
+    // The first lines fill the rows kept above the viewport, then every line moves the window.
+    for _ in 0..3 {
+        frame(&mut view, &state, &line);
+    }
+    for _ in 0..5 {
+        let (first, end) = view.list_window("menu", &["items"]).unwrap();
+        let out = frame(&mut view, &state, &line);
+        assert_eq!(
+            view.list_window("menu", &["items"]),
+            Some((first + 2, end + 2)),
+            "a line is two rows"
+        );
+        assert_eq!(out.declared, Vec::<usize>::new(), "no screen is built");
+        assert_eq!(out.rows, 2, "only the rows that came in are built");
+        assert!(!out.damage.is_empty());
+    }
+    let (_, end) = view.list_window("menu", &["items"]).unwrap();
+    let last = format!("i{}", end - 1);
+    assert!(view.text("menu", &["items", &last, "name"]).is_some());
+    assert_eq!(view.text("menu", &["items", "i0", "name"]), None);
+    // The row that came in is laid out and its button names it.
+    assert_eq!(view.rect("menu", &["items", &last]).unwrap().h, 20);
+
+    // A change of the other screen leaves the scrolled list as it is, rows and all.
+    game.tick(7);
+    let out = frame(&mut view, &game.state(), &[]);
+    assert_eq!((out.declared, out.rows), (vec![1], 0));
+    assert!(view.text("menu", &["items", &last, "name"]).is_some());
+}
+
+#[test]
+fn a_list_scrolled_by_focus_shows_its_rows_while_another_screen_changes() {
+    // A clock that ticks every frame: the window of the list follows the scroll all the same.
+    let mut game = with_clock(&menu(BIND, KEYED), 100);
+    let mut view = GameUiView::new(test_text().unwrap());
+    frame(&mut view, &game.state(), &[]);
+    for i in 1..=15 {
+        game.tick(i);
+        view.navigate(&[UiNav::Down]);
+        frame(&mut view, &game.state(), &[]);
+    }
+    assert_eq!(
+        view.focused(),
+        Some(("menu".to_owned(), "items/i14/use".to_owned()))
+    );
+}
+
+/// One step of a person over the list while the game runs.
+#[derive(Clone, Debug)]
+enum Step {
+    Wheel(f64),
+    Count(usize, i64),
+    Rows(usize),
+    Clock(i64),
+    Down,
+    Size(u32),
+}
+
+fn step() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        4 => (-12_i32..12).prop_map(|q| Step::Wheel(f64::from(q) / 4.0)),
+        2 => (0_usize..40, 0_i64..999).prop_map(|(i, n)| Step::Count(i, n)),
+        1 => (3_usize..40).prop_map(Step::Rows),
+        2 => (0_i64..99).prop_map(Step::Clock),
+        1 => Just(Step::Down),
+        1 => (0_u32..3).prop_map(Step::Size),
+    ]
+}
+
+/// Draws every pixel again: a window of another size and back.
+fn repainted(view: &mut GameUiView, state: &UiState, size: (u32, u32)) -> Vec<u8> {
+    for size in [(size.0 + 2, size.1 + 2), size] {
+        assert_eq!(view.frame(state, size, &[]).error, None);
+    }
+    view.surface().data.clone()
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// A list scrolled, changed, resized and covered by another screen draws byte for byte what
+    /// a full repaint draws, in both base themes.
+    #[test]
+    fn scrolled_frames_equal_a_full_repaint(
+        steps in prop::collection::vec(step(), 1..24),
+        light in any::<bool>(),
+    ) {
+        let theme = if light { "], theme: { base: \"light\" } }" } else { "] }" };
+        let document = menu(BIND, KEYED);
+        let document = format!("{}{theme}\n", document.trim_end().strip_suffix("] }").unwrap());
+        let mut game = with_clock(&document, 40);
+        let mut size = SIZE;
+        let mut view = GameUiView::new(test_text().unwrap());
+        frame(&mut view, &game.state(), &[PlatformEvent::MouseMove { x: 60.0, y: 60.0 }]);
+        for s in &steps {
+            let mut events = Vec::new();
+            match s {
+                Step::Wheel(dy) => events.push(PlatformEvent::Scroll { dx: 0.0, dy: *dy }),
+                Step::Count(i, n) => {
+                    if let Some(item) = game.items().get_mut(*i) {
+                        item.count = *n;
+                    }
+                }
+                Step::Rows(n) => *game.items() = items(*n),
+                Step::Clock(n) => game.tick(*n),
+                Step::Down => view.navigate(&[UiNav::Down]),
+                Step::Size(k) => size = (SIZE.0 + k * SIZE.0 / 4, SIZE.1 + k * SIZE.1 / 4),
+            }
+            game.sync();
+            prop_assert_eq!(view.frame(&game.state(), size, &events).error, None);
+        }
+        // A quiet frame: a focus move that scrolled last has its rows declared now.
+        let state = game.state();
+        view.frame(&state, size, &[]);
+        let drawn = view.surface().data.clone();
+        prop_assert!(drawn == repainted(&mut view, &state, size));
+    }
+}
+
+#[test]
+fn two_lists_lay_their_rows_out_each_with_its_own_template() {
+    let list = |key: &str, left: u32, width: u32| {
+        format!(
+            "{{ kind: \"list\", key: \"{key}\", anchor: {{ left: {left}, top: 10 }}, width: 120, height: 100,\n\
+             row_height: 20, bind: {{ {BIND} }}{KEYED},\n\
+             template: {{ kind: \"panel\", key: \"row\", direction: \"row\", gap: 4, children: [\n\
+               {{ kind: \"label\", key: \"name\", width: {width}, bind: {{ field: \"name\" }} }} ] }} }}"
+        )
+    };
+    let text = format!(
+        "//! atlas ui 1\n{{ name: \"menu\", reference: [320, 180], elements: [\n{},\n{} ] }}\n",
+        list("a", 10, 80),
+        list("b", 150, 50)
+    );
+    let game = Game::load(&text, items(100)).unwrap();
+    let mut view = GameUiView::new(test_text().unwrap());
+    frame(&mut view, &game.state(), &[]);
+    let width = |view: &GameUiView, list: &str, row: &str| {
+        view.rect("menu", &[list, row, "name"]).map(|r| r.w)
+    };
+    assert_eq!(width(&view, "a", "i1"), Some(80));
+    assert_eq!(width(&view, "b", "i1"), Some(50));
+    // The rows that come in with a scroll of one of them too.
+    let (x, y) = centre(&view, &["b"]);
+    let wheel = PlatformEvent::Scroll { dx: 0.0, dy: -4.0 };
+    frame(
+        &mut view,
+        &game.state(),
+        &[PlatformEvent::MouseMove { x, y }, wheel],
+    );
+    assert_eq!(width(&view, "a", "i1"), Some(80));
+    assert_eq!(width(&view, "b", "i9"), Some(50));
 }

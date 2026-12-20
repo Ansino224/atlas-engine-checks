@@ -225,6 +225,22 @@ fn closing_the_project_ends_its_tasks() {
     assert_eq!(slow.most.load(Ordering::SeqCst), 1);
 }
 
+/// The list of a project that closed is never the list of the next.
+#[test]
+fn another_project_starts_with_no_list() {
+    let (mut r, slow) = rig("check-first");
+    slow.gate.open();
+    problems(&mut r);
+    until(&mut r, "a problem", |r| row(r).is_some());
+    slow.gate.shut();
+    let other = Folder::project("check-second", SCENE);
+    r.s.app_mut().open(other.path()).unwrap();
+    r.settle();
+    assert_eq!((row(&r), says(&r).as_deref()), (None, Some("Checking")));
+    slow.gate.open();
+    until(&mut r, "its own", |r| row(r).as_deref() == Some("check 2"));
+}
+
 /// A save while the check reads the files writes them: the reader never stands in its way.
 #[test]
 fn a_save_during_a_check_writes_the_files() {

@@ -1,10 +1,13 @@
 //! The shared test device: one device per backend kind for the whole test binary, each handle
 //! with its own error sink (L-rhi-06 follow-up).
 
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::thread;
+use std::time::Duration;
 
+use crate::feature_tests::{draw, target, GREEN};
 use crate::gpu::same_device;
-use crate::{BufferUsage, Gpu};
+use crate::{Binding, BlendMode, BufferUsage, Gpu, Stages};
 
 fn shared(software: bool) -> Option<Gpu> {
     let device = if software {
@@ -88,4 +91,76 @@ fn the_shared_device_is_created_once_per_binary() {
         assert_eq!(crate::gpu::shared_openings(software), 1);
         assert!(again.take_errors().is_empty());
     }
+}
+
+const COMPUTE: &str = "
+@group(0) @binding(0) var<storage, read_write> data: array<u32>;
+@compute @workgroup_size(1) fn main() { data[0] = 1u; }
+";
+
+/// Makes one render and one compute pipeline, telling `made` after each.
+fn make_pipelines(gpu: &Gpu, made: impl Fn(&'static str) + Sync) {
+    let out = target(gpu, 4, 4);
+    let fragment =
+        "@fragment fn fs() -> @location(0) vec4<f32> { return vec4(0.0, 1.0, 0.0, 1.0); }";
+    let layout = gpu
+        .create_bind_layout(
+            "turn",
+            &[Binding::storage(0, false).seen_by(Stages::COMPUTE)],
+        )
+        .unwrap();
+    let shader = gpu.create_shader("turn", COMPUTE).unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let gpu = shared(true).expect("the shared device is open");
+            draw(
+                &gpu,
+                fragment,
+                None,
+                None,
+                &out,
+                [0.0; 4],
+                BlendMode::Opaque,
+            );
+            made("render");
+        });
+        scope.spawn(|| {
+            let gpu = shared(true).expect("the shared device is open");
+            gpu.create_compute_pipeline("turn", &shader, "main", &[&layout])
+                .unwrap();
+            made("compute");
+        });
+    });
+    let seen = gpu.read_texture(&out).unwrap();
+    assert!(seen.chunks(4).all(|p| p == GREEN));
+}
+
+/// Pipelines are made one at a time on a DirectX 12 device, whatever handle asks (L-test-12). The
+/// short wait can only miss a broken turn on a slow machine, never fail a working one.
+#[test]
+fn a_pipeline_of_the_shared_device_waits_for_the_turn_of_another_handle() {
+    let Some(holder) = shared(true) else {
+        return;
+    };
+    // Compiled once before, so the second time both answer from the shader cache at once.
+    make_pipelines(&holder, |_| {});
+    let Some(turn) = holder.pipeline_turn() else {
+        assert_ne!(holder.adapter_info().backend, "Dx12");
+        return;
+    };
+    let (sender, made) = channel();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            let gpu = shared(true).expect("the shared device is open");
+            make_pipelines(&gpu, |kind| sender.send(kind).unwrap());
+        });
+        assert_eq!(
+            made.recv_timeout(Duration::from_millis(500)),
+            Err(RecvTimeoutError::Timeout)
+        );
+        drop(turn);
+        let mut kinds: Vec<_> = made.iter().collect();
+        kinds.sort_unstable();
+        assert_eq!(kinds, ["compute", "render"]);
+    });
 }

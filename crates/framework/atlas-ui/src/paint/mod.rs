@@ -6,6 +6,7 @@
 //! - [`pass`]: [`PaintState`], [`PaintHooks`] and [`crate::UiTree::paint_pass`]: the incremental
 //!   walk that emits the list and the damage.
 //! - [`damage`]: the damage merge rule.
+//! - [`shift`]: [`Shift`], the drawn pixels a scroll moves instead of painting them again.
 //! - [`batch`]: the batching rules, a pure function over a list.
 //! - [`surface`]: [`Surface`], [`UiPainter`], [`GlyphSource`] and [`ImageSource`].
 //! - [`soft`]: [`SoftPainter`], the deterministic software implementation of [`UiPainter`].
@@ -22,6 +23,7 @@ pub mod list;
 pub mod pass;
 pub mod png;
 pub mod profile;
+pub mod shift;
 pub mod soft;
 pub mod surface;
 
@@ -39,6 +41,7 @@ pub use pass::{
     ImageRef, NoHooks, PaintFrame, PaintHooks, PaintPassStats, PaintState, TextPlacement,
 };
 pub use profile::{PaintProfile, Phase, PHASES};
+pub use shift::Shift;
 pub use soft::SoftPainter;
 pub use surface::{
     GlyphBitmap, GlyphSource, ImageSource, ImageView, PaintStats, Surface, UiPainter,
@@ -62,5 +65,7 @@ mod tests_layers;
 mod tests_pass;
 #[cfg(test)]
 mod tests_props;
+#[cfg(test)]
+mod tests_shift;
 #[cfg(test)]
 mod tests_soft;

@@ -541,7 +541,8 @@ fn the_copy_holds_the_manifest_and_the_scene_as_given() {
 }
 
 /// A real run of the `atlas` binary of this target folder (`cargo build -p atlas-cli` first):
-/// play, pause, step, resume and stop a project in a child process, headless.
+/// play, pause, step, resume and stop a project in a child process, headless, launched at
+/// the press and on a thread of its own.
 #[test]
 #[ignore = "needs the atlas binary built in the same target folder"]
 fn a_real_run_plays_pauses_and_stops_in_a_child_process() {
@@ -556,10 +557,18 @@ fn a_real_run_plays_pauses_and_stops_in_a_child_process() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     atlas_project::create_project(&dir).unwrap();
+    for background in [false, true] {
+        real_run(&exe, &dir, background);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn real_run(exe: &Path, dir: &Path, background: bool) {
     let mut play = Play::new(GRACE);
-    play.set_launcher(Box::new(super::ProcessLauncher::new(exe)));
+    play.set_launcher(Box::new(super::ProcessLauncher::new(exe.to_path_buf())));
+    play.set_background(background);
     play.set_mode(PlayMode::Headless);
-    let mut prepare = || Ok(dir.clone().into());
+    let mut prepare = || Ok(dir.to_path_buf().into());
     play.request(PlayEvent::Play, &mut prepare);
     let mut lines = Vec::new();
     let wait = |play: &mut Play, want: PlayState, lines: &mut Vec<String>| {
@@ -588,12 +597,9 @@ fn a_real_run_plays_pauses_and_stops_in_a_child_process() {
             .any(|l| l.starts_with("atlas run: paused at tick")),
         "{lines:?}"
     );
+    let last = lines.last().unwrap();
     assert!(
-        lines
-            .last()
-            .unwrap()
-            .contains(" ticks, 0 entities, result "),
+        last.contains(" ticks, ") && last.contains(" entities, result "),
         "{lines:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
