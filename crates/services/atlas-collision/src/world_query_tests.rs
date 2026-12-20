@@ -547,7 +547,11 @@ fn rays_answer_the_same_with_a_fresh_structure_and_without_one() {
                 fresh.raycast_all(*o, *d, max_t, filter, &mut all);
                 stale.raycast_all(*o, *d, max_t, filter, &mut all_stale);
                 assert_eq!(all, all_stale, "{o:?} {d:?} max_t {max_t}");
-                assert_eq!(all.first().copied(), want, "the first of all is the closest");
+                assert_eq!(
+                    all.first().copied(),
+                    want,
+                    "the first of all is the closest"
+                );
             }
             assert_eq!(*batch, stale.raycast(*o, *d, 20.0, QueryFilter::default()));
             grazing += usize::from(batch.is_some());

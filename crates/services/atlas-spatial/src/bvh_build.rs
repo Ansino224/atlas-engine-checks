@@ -3,11 +3,6 @@
 //! gathers the boxes once at the end. The halves are built on several threads and joined in
 //! order, so the tree does not depend on how many there are.
 
-#![expect(
-    clippy::needless_range_loop,
-    reason = "The loops walk the `D` dimensions of several arrays at once"
-)]
-
 use atlas_jobs::{join, JobSystem};
 use atlas_math::Real;
 
@@ -68,8 +63,16 @@ impl<const D: usize> Extent<D> {
     #[inline]
     fn add(&mut self, lo: &[f32; D], hi: &[f32; D]) {
         for i in 0..D {
-            self.lo[i] = if lo[i] < self.lo[i] { lo[i] } else { self.lo[i] };
-            self.hi[i] = if hi[i] > self.hi[i] { hi[i] } else { self.hi[i] };
+            self.lo[i] = if lo[i] < self.lo[i] {
+                lo[i]
+            } else {
+                self.lo[i]
+            };
+            self.hi[i] = if hi[i] > self.hi[i] {
+                hi[i]
+            } else {
+                self.hi[i]
+            };
         }
     }
 

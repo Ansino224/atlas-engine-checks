@@ -4,11 +4,6 @@
 //! of an extreme length and a tree without an end walk the exact nodes instead; every way gives
 //! the answer of a scan of all the boxes, bit for bit.
 
-#![expect(
-    clippy::needless_range_loop,
-    reason = "The loops walk the dimensions and the lanes of several arrays at once"
-)]
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
