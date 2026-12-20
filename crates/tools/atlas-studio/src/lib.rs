@@ -33,6 +33,7 @@ pub mod fonts;
 #[cfg(feature = "window")]
 mod frame_stats;
 pub mod gate;
+mod gpu_errors;
 pub mod history;
 pub mod layouts;
 pub mod live;
@@ -95,6 +96,8 @@ mod files_select_tests;
 mod files_tests;
 #[cfg(test)]
 mod fonts_tests;
+#[cfg(test)]
+mod gpu_errors_tests;
 #[cfg(test)]
 mod header_tests;
 #[cfg(test)]

@@ -476,7 +476,17 @@ impl Shared {
                 PlayOutput::Line(line) => {
                     self.lines_taken += 1;
                     let code = line_code(&line).unwrap_or_default();
-                    self.report(Diagnostic::run_line(code, line));
+                    let (line, times) = crate::gpu_errors::counted(&code, line);
+                    let line = Diagnostic::run_line(code, line);
+                    let Some(times) = times else {
+                        self.report(line);
+                        continue;
+                    };
+                    // The line says how many in all, so it does not add to the row's count.
+                    self.report(Diagnostic { count: 0, ..line });
+                    if let Some(last) = self.diagnostics.last_mut() {
+                        last.count = last.count.max(times);
+                    }
                 }
                 PlayOutput::Progress(line) => match self.diagnostics.last_mut() {
                     Some(last) if self.progress => last.message = line,

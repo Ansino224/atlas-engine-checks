@@ -51,6 +51,20 @@ impl Reload {
         self.with(|s| s.lines.push(line));
     }
 
+    /// The lines of the GPU errors worth saying now; one atomic read while there is none.
+    #[cfg(feature = "window")]
+    pub(crate) fn say(&self, errors: &atlas_rhi::GpuErrors) {
+        for error in errors.due() {
+            self.warn(crate::gpu_lines::gpu_line(&error));
+        }
+    }
+
+    /// The lines no source took: the run ended.
+    #[cfg(all(feature = "project", feature = "window"))]
+    pub(crate) fn take_lines(&self) -> Vec<String> {
+        self.with(|s| std::mem::take(&mut s.lines))
+    }
+
     /// The source's side, once a frame: hands `uploads()` when the presenter asked, and returns
     /// the warning lines to print.
     pub(crate) fn serve(&self, uploads: impl FnOnce() -> Uploads) -> Vec<String> {

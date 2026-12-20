@@ -74,7 +74,7 @@ fn the_threads_start_with_the_first_large_paint_and_are_kept() {
     assert_eq!(bands.borrow().len(), 2, "only the large paints are split");
     let mut one = Surface::new(SIZE.0, SIZE.1, 1.0);
     SoftPainter::new().paint(&rows(), &mut one, &[all]);
-    assert!(s == one);
+    assert!(s == one, "the pixels differ");
 }
 
 /// Forty labels that change every frame, one under the other.
@@ -114,7 +114,7 @@ fn a_host_draws_the_same_on_one_thread_and_on_four() {
     };
     let (one, reports) = frames(1);
     let (four, split) = frames(4);
-    assert!(one == four);
+    assert!(one == four, "the pixels differ");
     for (a, b) in reports.iter().zip(&split) {
         assert_eq!((&a.error, &a.damage, a.paint), (&None, &b.damage, b.paint));
     }

@@ -96,6 +96,8 @@ const VIEW_FORMAT: atlas_rhi::TextureFormat = atlas_rhi::TextureFormat::Rgba8Uno
 #[cfg(feature = "project")]
 pub(crate) struct GpuFrames {
     gpu: std::sync::Arc<Gpu>,
+    /// The GPU errors of every device of these frames.
+    errors: atlas_rhi::GpuErrors,
     renderer: Renderer,
     /// The renderer's ids of the run's objects.
     objects: GpuObjects,
@@ -155,6 +157,7 @@ impl GpuFrames {
         let changes = run.meshes.follow();
         let (renderer, objects) = look.renderer(&gpu, &run.meshes.all())?;
         Ok(Self {
+            errors: gpu.errors(),
             gpu,
             renderer,
             objects,
@@ -180,10 +183,22 @@ impl GpuFrames {
         self
     }
 
+    /// The GPU errors of these frames.
+    #[cfg(feature = "capture")]
+    pub(crate) fn errors(&self) -> &atlas_rhi::GpuErrors {
+        &self.errors
+    }
+
     /// How many times the device was made again.
     #[cfg(test)]
     pub(crate) fn recoveries(&self) -> u64 {
         self.recovery.as_ref().map_or(0, |(_, g)| g.recoveries())
+    }
+
+    /// The device in use.
+    #[cfg(all(test, feature = "window"))]
+    pub(crate) fn gpu(&self) -> &Gpu {
+        &self.gpu
     }
 
     /// Loses the device on purpose (`Gpu::inject_loss`).
@@ -213,7 +228,8 @@ impl GpuFrames {
             let Some(uploads) = guard.due(now) else {
                 return Ok(Vec::new());
             };
-            let made = open().and_then(|gpu| {
+            let made = open().and_then(|mut gpu| {
+                gpu.send_errors_to(&self.errors);
                 let renderer = self.look.renderer(&gpu, &uploads)?;
                 Ok((gpu, renderer))
             });
@@ -283,7 +299,12 @@ impl GpuFrames {
 #[cfg(feature = "project")]
 impl crate::FrameRenderer for GpuFrames {
     fn render(&mut self, view: &crate::View, size: (u32, u32)) -> Result<Vec<u8>> {
-        self.draw(&view.snapshot, size)
+        let pixels = self.draw(&view.snapshot, size);
+        #[cfg(feature = "window")]
+        if let Some((_, guard)) = &self.recovery {
+            guard.reload().say(&self.errors);
+        }
+        pixels
     }
 
     fn show_views(&mut self, shown: Vec<ViewRect>) {
@@ -291,6 +312,11 @@ impl crate::FrameRenderer for GpuFrames {
     }
 
     fn take_errors(&self) -> Vec<String> {
-        self.gpu.take_errors()
+        let taken = self.errors.take();
+        taken.iter().map(atlas_rhi::GpuError::text).collect()
+    }
+
+    fn check(&self) -> Result<()> {
+        self.errors.check()
     }
 }
