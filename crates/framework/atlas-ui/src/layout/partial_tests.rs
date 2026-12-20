@@ -421,7 +421,7 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
 fn lay(engine: &mut TaffyLayout, h: f32) -> (bool, f32) {
     let mut measure = |_: u32, c: &Constraint| Size {
         w: c.known_w.unwrap_or(10.0),
-        h,
+        h: c.known_h.unwrap_or(h),
     };
     let room = [Avail::Definite(100.0), Avail::Definite(50.0)];
     let ran = engine.compute(0, room, &mut measure).unwrap();
@@ -438,9 +438,8 @@ fn the_answers_of_a_leaf_are_the_ones_its_size_came_from() {
     engine.set_node(0, &spec(&root, &[1])).unwrap();
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert_eq!(lay(&mut engine, 8.0), (true, 8.0));
-    // The style and the text at once, with the same questions (a place in a grid says nothing in
-    // a stack), then the first text again.
-    leaf.column = crate::layout::Place::at(1, 1);
+    // The style and the text at once, with the same questions, then the first text again.
+    leaf.min_height = Len::Px(1.0);
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert_eq!(lay(&mut engine, 9.0), (true, 9.0));
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
@@ -457,10 +456,10 @@ fn the_answers_of_a_leaf_are_the_ones_its_size_came_from() {
         assert!(lay(&mut engine, 8.0).0);
     }
     assert_eq!(engine.answers(1), asked);
-    // A leaf that stops having a text is empty.
+    // A leaf that stops having a text is empty: its least height.
     leaf.measured = false;
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
-    assert_eq!(lay(&mut engine, 8.0), (true, 0.0));
+    assert_eq!(lay(&mut engine, 8.0), (true, 1.0));
 }
 
 /// A child given to another parent leaves the first one, whichever parent is given first.
