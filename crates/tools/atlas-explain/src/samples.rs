@@ -670,6 +670,7 @@ pub const NO_SAMPLE: &[(&str, &str)] = &[
     ("ATL-RHI-0008", DEVICE),
     ("ATL-RHI-0009", DEVICE),
     ("ATL-RHI-0010", "it needs a graphics device that the driver resets or removes while the program runs, which no example can cause on purpose"),
+    ("ATL-RHI-0011", DEVICE),
     ("ATL-RUN-0005", "the message names the path of the runner on this machine"),
     ("ATL-RUN-0006", "its message names the project folder and the cargo command for it, and a folder path differs on every machine and run"),
     ("ATL-SAVE-0008", IO_TEXT),

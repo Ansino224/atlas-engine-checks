@@ -201,6 +201,8 @@ impl Bench {
         shared
             .run(command, args.unwrap_or_else(|| obj(&[])))
             .unwrap();
+        // The shell carries it out in one frame and the view shows it in the next.
+        self.r.s.frame(&[], FRAME);
         self.r.s.frame(&[], FRAME);
     }
 
