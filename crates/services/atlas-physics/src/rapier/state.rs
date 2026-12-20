@@ -2,13 +2,15 @@
 //!
 //! A saved state is a copy of every part of `PhysicsWorld` that carries simulation state:
 //! bodies, colliders, joints, islands (sleep), the broad phase and the narrow phase (contacts
-//! and warm-start impulses), and the CCD solver's cache. The step pipeline holds only scratch
+//! and warm-start impulses), the CCD solver's cache, and our list of the surfaces that are
+//! one-way or move. The step pipeline holds only scratch
 //! buffers (Rapier's own note) and is made anew on restore. The copy is in memory; a byte
 //! format for files and the network is not part of trait v0.
 
 use atlas_math::StateHasher;
 
 use super::rp;
+use super::surfaces::{Surface, SurfaceRow, Surfaces};
 use rp::dynamics::{
     CCDSolver, ImpulseJointSet, IslandManager, MultibodyJointSet, RigidBodySet, SoftBodySet,
 };
@@ -26,9 +28,17 @@ pub(super) struct Saved {
     multibody_joints: MultibodyJointSet,
     soft_bodies: SoftBodySet,
     ccd_solver: CCDSolver,
+    surfaces: Surfaces,
 }
 
-pub(super) fn save(world: &PhysicsWorld) -> Saved {
+impl Saved {
+    /// The colliders whose surface is one-way or moves.
+    pub(super) fn surfaces(&self) -> &Surfaces {
+        &self.surfaces
+    }
+}
+
+pub(super) fn save(world: &PhysicsWorld, surfaces: &Surfaces) -> Saved {
     Saved {
         islands: world.islands.clone(),
         broad_phase: world.broad_phase.clone(),
@@ -39,6 +49,7 @@ pub(super) fn save(world: &PhysicsWorld) -> Saved {
         multibody_joints: world.multibody_joints.clone(),
         soft_bodies: world.soft_bodies.clone(),
         ccd_solver: world.ccd_solver.clone(),
+        surfaces: surfaces.clone(),
     }
 }
 
@@ -64,6 +75,9 @@ pub(super) fn restore(world: &mut PhysicsWorld, saved: &Saved) {
 const MAGIC: [u8; 8] = *b"rapier\0\0"; // fixed: the mark of this backend's bytes
 /// The layout of the bytes after the mark (raised when the order of the parts changes).
 const LAYOUT: u32 = 1; // fixed: the layout below
+/// The layout with the surfaces that are one-way or move after the parts (PH-14). A world with
+/// none is written as layout 1, which every build reads.
+const LAYOUT_SURFACES: u32 = 2; // fixed: the layout below
 /// The Rapier release whose `serde` layout the payload is: bytes of another release are
 /// foreign, never guessed at.
 const RAPIER: &str = "0.36.1"; // fixed: the exact pin of the workspace Cargo.toml
@@ -98,7 +112,8 @@ pub(super) enum Unread {
 /// ```text
 /// 8  the mark `rapier\0\0`      4  layout (u32)       1  precision (32 or 64)
 /// 1  length R of the release    R  Rapier's release   8  tick (u64)
-/// 8  FNV-1a 64 of the payload   .. the payload: the parts of `Parts` in the own encoding
+/// 8  FNV-1a 64 of the payload   .. the payload: the parts of `Parts` in the own encoding,
+///                                  then (layout 2) the list of the surfaces
 /// ```
 ///
 /// # Errors
@@ -114,10 +129,16 @@ pub(super) fn to_bytes(saved: &Saved, tick: u64) -> Result<Vec<u8>, String> {
         &saved.multibody_joints,
         &saved.soft_bodies,
     );
-    let payload = super::bytes::to_bytes(&parts).map_err(|e| e.0)?;
+    let (layout, payload) = if saved.surfaces.is_empty() {
+        (LAYOUT, super::bytes::to_bytes(&parts))
+    } else {
+        let rows: Vec<SurfaceRow> = saved.surfaces.iter().map(|(k, s)| s.row(*k)).collect();
+        (LAYOUT_SURFACES, super::bytes::to_bytes(&(parts, rows)))
+    };
+    let payload = payload.map_err(|e| e.0)?;
     let mut out = Vec::with_capacity(payload.len() + 40);
     out.extend_from_slice(&MAGIC);
-    out.extend_from_slice(&LAYOUT.to_le_bytes());
+    out.extend_from_slice(&layout.to_le_bytes());
     out.push(PRECISION);
     out.push(RAPIER.len() as u8);
     out.extend_from_slice(RAPIER.as_bytes());
@@ -163,7 +184,8 @@ pub(super) fn from_bytes(bytes: &[u8]) -> Result<(Saved, u64), Unread> {
         .and_then(<[u8]>::first)
         .ok_or_else(cut)?;
     let release = split(&mut rest, usize::from(length)).ok_or_else(cut)?;
-    if layout != LAYOUT || precision != PRECISION || release != RAPIER.as_bytes() {
+    let known = layout == LAYOUT || layout == LAYOUT_SURFACES;
+    if !known || precision != PRECISION || release != RAPIER.as_bytes() {
         let release = String::from_utf8_lossy(release);
         let from = format!("rapier {release} f{precision} (layout {layout})");
         return Err(Unread::Foreign(from));
@@ -175,7 +197,12 @@ pub(super) fn from_bytes(bytes: &[u8]) -> Result<(Saved, u64), Unread> {
             "its bytes changed after it was saved".to_owned(),
         ));
     }
-    let parts: Parts = super::bytes::from_bytes(rest).map_err(|e| Unread::Damaged(e.0))?;
+    let (parts, rows): (Parts, Vec<SurfaceRow>) = if layout == LAYOUT {
+        super::bytes::from_bytes(rest).map(|parts| (parts, Vec::new()))
+    } else {
+        super::bytes::from_bytes(rest)
+    }
+    .map_err(|e| Unread::Damaged(e.0))?;
     let (
         islands,
         broad_phase,
@@ -196,6 +223,7 @@ pub(super) fn from_bytes(bytes: &[u8]) -> Result<(Saved, u64), Unread> {
         multibody_joints,
         soft_bodies,
         ccd_solver: CCDSolver::default(),
+        surfaces: rows.into_iter().map(Surface::from_row).collect(),
     };
     Ok((saved, tick))
 }

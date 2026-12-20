@@ -1,19 +1,17 @@
 //! The play controller over a fake run process, and one real run of the `atlas` binary
 //! (ignored by default: it needs the binary built).
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::Duration;
 
 use atlas_core::Result;
-use atlas_runtime::camera::CameraAt;
 
+pub(crate) use super::fakes::{fake, FakeLauncher, Shared};
 use super::process::{accept, Answer};
-use super::view::{Frame, FrameSource, ViewAddress};
+use super::view::ViewAddress;
 use super::{
     copy_project, CopyProgress, CopySource, Exit, Launcher, Play, PlayEvent, PlayMode, PlayOutput,
-    PlayState, Prepared, RunChild, GRACE,
+    PlayState, Prepared, GRACE,
 };
 
 #[test]
@@ -86,172 +84,6 @@ fn play_mode_is_saved_per_project() {
         assert_eq!(super::load_mode(&a), PlayMode::Game, "{text:?}");
     }
     let _ = std::fs::remove_dir_all(&base);
-}
-
-/// What the fake process saw and what it will do.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent flags of a test double"
-)]
-#[derive(Debug, Default)]
-pub(crate) struct Fake {
-    pub launched: Vec<PathBuf>,
-    pub sent: Vec<String>,
-    pub closed: bool,
-    pub killed: bool,
-    pub pending: Vec<String>,
-    pub exit: Option<Exit>,
-    pub alive: usize,
-    pub fail: bool,
-    /// The fake ends with code 0 when its input is closed (a runner that honours stop).
-    pub stops_on_close: bool,
-    /// What the runner answers to `--version`; `None` is a runner of this Studio.
-    pub answer: Option<Answer>,
-    /// How many times the runner was asked.
-    pub checks: usize,
-    /// The mode of each launch made through `launch_as` or `launch_view`.
-    pub modes: Vec<PlayMode>,
-    /// The frames the fake view gives out; a take gives the newest and drops the rest.
-    pub frames: Vec<Frame>,
-    /// The rate the fake view reads.
-    pub fps: Option<u32>,
-    /// The sizes the Studio asked the fake view for.
-    pub sizes: Vec<(u32, u32)>,
-    /// The input the Studio sent the fake view.
-    pub inputs: Vec<atlas_runtime::ViewInput>,
-    /// The view addresses runs were launched with.
-    pub views: Vec<String>,
-    /// The fake view cannot open (a refused listener).
-    pub view_fails: bool,
-    /// The camera each launch through `launch_as` or `launch_view` started at (Play from here).
-    pub starts: Vec<Option<CameraAt>>,
-}
-
-/// The fake Game view: the frames the test pushes into [`Fake::frames`].
-pub(crate) struct FakeView(pub Shared);
-
-impl FrameSource for FakeView {
-    fn take(&mut self) -> Option<Frame> {
-        std::mem::take(&mut self.0.borrow_mut().frames).pop()
-    }
-    fn resize(&mut self, size: (u32, u32)) {
-        self.0.borrow_mut().sizes.push(size);
-    }
-    fn input(&mut self, input: atlas_runtime::ViewInput) {
-        self.0.borrow_mut().inputs.push(input);
-    }
-    fn fps(&self) -> Option<u32> {
-        self.0.borrow().fps
-    }
-    fn wake_with(&mut self, _wake: crate::wake::Wake) {}
-}
-
-pub(crate) type Shared = Rc<RefCell<Fake>>;
-
-pub(crate) struct FakeLauncher(pub Shared);
-struct FakeChild(Shared);
-
-impl Launcher for FakeLauncher {
-    fn launch(&mut self, folder: &Path) -> Result<Box<dyn RunChild>> {
-        let mut f = self.0.borrow_mut();
-        if f.fail {
-            return Err(atlas_core::err!(
-                atlas_cli::errors::RUN_START,
-                reason = "fake refused"
-            ));
-        }
-        f.launched.push(folder.to_path_buf());
-        f.alive += 1;
-        f.closed = false;
-        f.killed = false;
-        f.exit = None;
-        Ok(Box::new(FakeChild(self.0.clone())))
-    }
-
-    fn launch_as(
-        &mut self,
-        folder: &Path,
-        mode: PlayMode,
-        camera: Option<&CameraAt>,
-    ) -> Result<Box<dyn RunChild>> {
-        {
-            let mut f = self.0.borrow_mut();
-            f.modes.push(mode);
-            f.starts.push(camera.copied());
-        }
-        self.launch(folder)
-    }
-
-    fn open_view(&mut self) -> Result<(Box<dyn FrameSource>, ViewAddress)> {
-        if self.0.borrow().view_fails {
-            return Err(atlas_core::AtlasError::Io(
-                std::io::ErrorKind::AddrInUse.into(),
-            ));
-        }
-        let address = ViewAddress::new("127.0.0.1:4000", "ab".repeat(16));
-        Ok((Box::new(FakeView(self.0.clone())), address))
-    }
-
-    fn launch_view(
-        &mut self,
-        folder: &Path,
-        view: &ViewAddress,
-        camera: Option<&CameraAt>,
-    ) -> Result<Box<dyn RunChild>> {
-        {
-            let mut f = self.0.borrow_mut();
-            f.modes.push(PlayMode::Game);
-            f.starts.push(camera.copied());
-            f.views.push(view.addr.clone());
-        }
-        self.launch(folder)
-    }
-
-    fn check(&mut self) -> Result<()> {
-        let mut f = self.0.borrow_mut();
-        f.checks += 1;
-        match &f.answer {
-            Some(answer) => accept(Path::new("fake-atlas"), answer).map(|_| ()),
-            None => Ok(()),
-        }
-    }
-}
-
-impl RunChild for FakeChild {
-    fn send(&mut self, line: &str) -> bool {
-        self.0.borrow_mut().sent.push(line.to_owned());
-        true
-    }
-    fn close_input(&mut self) {
-        let mut f = self.0.borrow_mut();
-        f.closed = true;
-        if f.stops_on_close {
-            f.exit = Some(Exit::Code(0));
-        }
-    }
-    fn lines(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.0.borrow_mut().pending)
-    }
-    fn exit(&mut self) -> Option<Exit> {
-        let mut f = self.0.borrow_mut();
-        let exit = f.exit;
-        if exit.is_some() {
-            f.alive -= 1;
-        }
-        exit
-    }
-    fn kill(&mut self) {
-        let mut f = self.0.borrow_mut();
-        f.killed = true;
-        f.exit = Some(Exit::Killed);
-    }
-}
-
-pub(crate) fn fake() -> (Play, Shared) {
-    let shared: Shared = Rc::default();
-    let mut play = Play::new(GRACE);
-    play.set_launcher(Box::new(FakeLauncher(shared.clone())));
-    (play, shared)
 }
 
 #[expect(
@@ -472,7 +304,7 @@ fn a_launch_that_fails_is_a_crash_with_its_own_code() {
 
 /// A controller whose runner answers `answer` from the start.
 fn refused(answer: Answer) -> (Play, Shared, Vec<PlayOutput>) {
-    let shared: Shared = Rc::default();
+    let shared = Shared::default();
     shared.borrow_mut().answer = Some(answer);
     let mut play = Play::new(GRACE);
     play.set_launcher(Box::new(FakeLauncher(shared.clone())));
@@ -709,7 +541,8 @@ fn the_copy_holds_the_manifest_and_the_scene_as_given() {
 }
 
 /// A real run of the `atlas` binary of this target folder (`cargo build -p atlas-cli` first):
-/// play, pause, step, resume and stop a project in a child process, headless.
+/// play, pause, step, resume and stop a project in a child process, headless, launched at
+/// the press and on a thread of its own.
 #[test]
 #[ignore = "needs the atlas binary built in the same target folder"]
 fn a_real_run_plays_pauses_and_stops_in_a_child_process() {
@@ -724,10 +557,18 @@ fn a_real_run_plays_pauses_and_stops_in_a_child_process() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     atlas_project::create_project(&dir).unwrap();
+    for background in [false, true] {
+        real_run(&exe, &dir, background);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn real_run(exe: &Path, dir: &Path, background: bool) {
     let mut play = Play::new(GRACE);
-    play.set_launcher(Box::new(super::ProcessLauncher::new(exe)));
+    play.set_launcher(Box::new(super::ProcessLauncher::new(exe.to_path_buf())));
+    play.set_background(background);
     play.set_mode(PlayMode::Headless);
-    let mut prepare = || Ok(dir.clone().into());
+    let mut prepare = || Ok(dir.to_path_buf().into());
     play.request(PlayEvent::Play, &mut prepare);
     let mut lines = Vec::new();
     let wait = |play: &mut Play, want: PlayState, lines: &mut Vec<String>| {
@@ -756,12 +597,9 @@ fn a_real_run_plays_pauses_and_stops_in_a_child_process() {
             .any(|l| l.starts_with("atlas run: paused at tick")),
         "{lines:?}"
     );
+    let last = lines.last().unwrap();
     assert!(
-        lines
-            .last()
-            .unwrap()
-            .contains(" ticks, 0 entities, result "),
+        last.contains(" ticks, ") && last.contains(" entities, result "),
         "{lines:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

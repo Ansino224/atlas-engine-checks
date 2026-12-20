@@ -480,6 +480,7 @@ impl Studio {
         self.close(discard);
         self.leaving.refused = None;
         let render = project.render_settings();
+        self.shared.check.set_project(project.root());
         self.shared.project = Some(project);
         self.start_history(dir);
         self.shared.selection.clear();
@@ -564,7 +565,8 @@ impl Studio {
             self.play_control(crate::play::PlayEvent::Stop);
         }
         self.end_history(discard);
-        self.shared.play.drop_copy();
+        self.shared.play.leave_project();
+        self.shared.check.set_project(None);
         self.picture_on_close();
         self.shared.project = None;
         self.start.stale = true;

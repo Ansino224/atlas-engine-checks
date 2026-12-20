@@ -247,6 +247,7 @@ fn the_controller_walks_every_step_the_grid_opens() {
                     let wanted = CharacterMove {
                         velocity: way / left * 2.0_f64.min(left / dt),
                         jump_speed: 0.0,
+                        ..CharacterMove::default()
                     };
                     mover
                         .step(world.backend(), &mut state, wanted, dt, filter)

@@ -27,7 +27,7 @@ pub use fixed_step::{Advance, FixedStep, FrameReport};
 pub use types::{
     Axes, BodyDesc, BodyId, BodyKind, BodyState, BoxPart, BrokenJoint, Capabilities, ColliderDesc,
     CombineRule, ContactEvent, ContactImpulse, ContactPhase, ContactSample, JointDesc, JointId,
-    JointImpulse, JointKind, Limits, Mass, MassProperties, Material, Motor, PhysicsSettings,
-    PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, SolverSettings, StepReport,
-    TeleportVelocity,
+    JointImpulse, JointKind, Limits, Mass, MassProperties, Material, Motor, OneWay, OneWayQuery,
+    PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, SolverSettings,
+    StepReport, TeleportVelocity,
 };

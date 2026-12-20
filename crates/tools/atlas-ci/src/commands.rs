@@ -2,9 +2,9 @@
 
 use crate::{
     api_style, bench, beta, build_time, ci_budget, content_loss, coverage, determinism_flags, docs,
-    doctests, exact_versions, flakes, formats, genericity, hand_mutants, inputs, language, last, layers, locked,
-    loop_times, machine_load, mutants, new_error_code, nightly, quarantine, regen, root_files, run,
-    size, tools, train_host, tunables, Command,
+    doctests, exact_versions, flakes, formats, genericity, hand_mutants, inputs, language, last,
+    layers, locked, loop_times, machine_load, mutants, new_error_code, nightly, quarantine, regen,
+    root_files, run, size, tools, train_host, tunables, Command,
 };
 
 /// Every command; the usage text lists them sorted by name.

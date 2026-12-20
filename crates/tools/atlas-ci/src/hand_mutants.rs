@@ -65,13 +65,19 @@ enum Verdict {
     NoTest,
 }
 
+/// Puts `line` below `text`.
+fn add_line(text: &mut String, line: &str) {
+    text.push('\n');
+    text.push_str(line);
+}
+
 /// Reads a list of mutants.
 ///
 /// # Errors
 /// The line of the list that is wrong and why.
 pub fn parse_list(text: &str) -> Result<Vec<Mutant>, String> {
     let mut mutants: Vec<Mutant> = Vec::new();
-    let (mut test, mut file, mut last) = (Vec::new(), "", "");
+    let (mut command, mut file, mut last) = (Vec::new(), "", "");
     for (number, line) in (1..).zip(text.lines()) {
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
@@ -86,23 +92,23 @@ pub fn parse_list(text: &str) -> Result<Vec<Mutant>, String> {
         }
         match (key, mutants.last_mut()) {
             ("test", _) => {
-                test = value.split_whitespace().map(str::to_string).collect();
-                if !test.starts_with(&["cargo".to_string(), "test".to_string()]) {
+                command = value.split_whitespace().map(str::to_string).collect();
+                if !command.starts_with(&["cargo".to_string(), "test".to_string()]) {
                     return wrong("a test command starts with `cargo test`");
                 }
             }
             ("file", _) => file = value.trim(),
-            ("old", Some(mutant)) if last == "old" => mutant.old += &format!("\n{value}"),
-            ("old", _) if test.is_empty() => return wrong("no `test:` before it"),
+            ("old", Some(mutant)) if last == "old" => add_line(&mut mutant.old, value),
+            ("old", _) if command.is_empty() => return wrong("no `test:` before it"),
             ("old", _) if file.is_empty() => return wrong("no `file:` before it"),
             ("old", _) => mutants.push(Mutant {
                 file: file.to_string(),
                 old: value.to_string(),
                 new: String::new(),
-                test: test.clone(),
+                test: command.clone(),
             }),
             ("new", Some(mutant)) if last == "old" => mutant.new = value.to_string(),
-            ("new", Some(mutant)) if last == "new" => mutant.new += &format!("\n{value}"),
+            ("new", Some(mutant)) if last == "new" => add_line(&mut mutant.new, value),
             ("new", _) => return wrong("no `old:` before it"),
             _ => return wrong("expected `test:`, `file:`, `old:` or `new:`"),
         }
@@ -246,24 +252,20 @@ pub fn run_with(
             Some(kind) => missed[kind] += 1,
         }
         let shown = mutant.new.lines().next().unwrap_or_default().trim();
-        say(
-            out,
-            &format!("{number} {} `{shown}`: {words}", mutant.file),
-        );
+        say(out, &format!("{number} {} `{shown}`: {words}", mutant.file));
     }
-    let mut line = format!("hand mutants: {caught} of {} caught", mutants.len());
-    for (count, what) in missed.iter().zip([
-        "survived",
-        "does not compile",
-        "timed out",
-        "names no test",
-    ]) {
+    let mut counts = vec![format!("{caught} of {} caught", mutants.len())];
+    for (count, what) in
+        missed
+            .iter()
+            .zip(["survived", "does not compile", "timed out", "names no test"])
+    {
         if *count > 0 {
-            line += &format!(", {count} {what}");
+            counts.push(format!("{count} {what}"));
         }
     }
     let mut report = Report::new();
-    report.note(line);
+    report.note(format!("hand mutants: {}", counts.join(", ")));
     if caught < mutants.len() {
         report.fail();
     }

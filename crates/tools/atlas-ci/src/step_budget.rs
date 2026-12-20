@@ -60,7 +60,7 @@ pub struct PastRun {
     pub loaded: bool,
     /// When it started, in seconds since 1970.
     pub started: u64,
-    /// Seconds without the wait for the build lock.
+    /// Seconds of all its steps, so without the wait for the build lock.
     pub work: f64,
     /// The steps that passed.
     pub steps: Vec<PastStep>,

@@ -10,6 +10,9 @@
 //! | of a moving body | a parent whose scale is not uniform | the size at the making: it does not change as the body turns ([`Loss::Turning`]) |
 //! | any | 0 along an axis | refused (`ATL-PHYS-0002`): a body with no size |
 //!
+//! The side of a one-way collider and the way a surface moves are turned and mirrored as they are
+//! drawn; the surface keeps its speed (PH-14).
+//!
 //! With every scale 1 nothing is computed and the colliders are those of the components, bit for
 //! bit. The capsule of a `CharacterController` is not scaled: its sizes are metres of the world,
 //! as its speeds and steps are.
@@ -138,6 +141,10 @@ impl Stretch {
         }
         let even = fit.size.max_element() - smallest <= SAME * fit.size.max_element();
         collider.shape = fit.shape(&collider.shape, even);
+        if let Some(one_way) = &mut collider.one_way {
+            one_way.direction = fit.outward(one_way.direction);
+        }
+        collider.surface_velocity = fit.along(collider.surface_velocity);
         let round = matches!(collider.shape, Shape::Sphere { .. } | Shape::Capsule { .. });
         Ok(if fit.sheared {
             Some(Loss::Sheared)
@@ -227,6 +234,22 @@ impl Fit {
             inner: inner.map(|v| Vec3::new(first.dot(v), second.dot(v), third.dot(v))),
             sheared: !(square(x, y) && square(y, z) && square(z, x)),
         }
+    }
+
+    /// Where the way `out` of a face goes: square to the face as it is drawn.
+    fn outward(&self, out: Vec3) -> Vec3 {
+        let [x, y, z] = self.inner;
+        let mirrored = if x.dot(y.cross(z)) < 0.0 { -1.0 } else { 1.0 };
+        let turned = y.cross(z) * out.x + z.cross(x) * out.y + x.cross(y) * out.z;
+        // A way that is not a number or zero stays so, and the body is refused for it.
+        (turned * mirrored).try_normalize().unwrap_or(out)
+    }
+
+    /// Where a velocity along the collider goes: the way it is drawn, as fast.
+    fn along(&self, velocity: Vec3) -> Vec3 {
+        let way = Stretch::Axes(self.inner).point(velocity);
+        way.try_normalize()
+            .map_or(velocity, |way| way * velocity.length())
     }
 
     /// `shape` with this size; `even` when it is the same along every axis.
