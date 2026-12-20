@@ -1,8 +1,7 @@
 //! Compute pipelines and dispatches.
 
-use atlas_core::{err, Result};
+use atlas_core::Result;
 
-use crate::errors::VALIDATION;
 use crate::{BindGroup, BindLayout, Frame, Gpu, Shader};
 
 /// A compute pipeline.
@@ -20,8 +19,8 @@ impl Gpu {
     /// layouts of groups `0..`.
     ///
     /// # Errors
-    /// `ATL-RHI-0005` if the graphics API rejects the description (a missing entry point, a
-    /// binding that the shader declares and the layouts do not).
+    /// `ATL-RHI-0011` if the device refuses it (a missing entry point, a binding that the shader
+    /// declares and the layouts do not).
     pub fn create_compute_pipeline(
         &self,
         label: &str,
@@ -29,32 +28,30 @@ impl Gpu {
         entry: &str,
         layouts: &[&BindLayout],
     ) -> Result<ComputePipeline> {
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let groups: Vec<Option<&wgpu::BindGroupLayout>> =
-            layouts.iter().map(|l| Some(&l.layout)).collect();
-        let layout = self
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &groups,
-                immediate_size: 0,
-            });
-        let turn = self.pipeline_turn();
-        let pipeline = self
-            .device
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&layout),
-                module: &shader.module,
-                entry_point: Some(entry),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                cache: None,
-            });
-        drop(turn);
-        match pollster::block_on(scope.pop()) {
-            Some(error) => Err(err!(VALIDATION, message = error)),
-            None => Ok(ComputePipeline { pipeline }),
-        }
+        self.pipeline(label, || {
+            let groups: Vec<Option<&wgpu::BindGroupLayout>> =
+                layouts.iter().map(|l| Some(&l.layout)).collect();
+            let layout = self
+                .device
+                .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some(label),
+                    bind_group_layouts: &groups,
+                    immediate_size: 0,
+                });
+            let turn = self.pipeline_turn();
+            let pipeline = self
+                .device
+                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&layout),
+                    module: &shader.module,
+                    entry_point: Some(entry),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    cache: None,
+                });
+            drop(turn);
+            ComputePipeline { pipeline }
+        })
     }
 }
 

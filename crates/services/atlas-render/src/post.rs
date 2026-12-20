@@ -95,7 +95,7 @@ impl PostChain {
     /// samples per pixel beside the scene's depth, the others into one sample without depth.
     ///
     /// # Errors
-    /// `ATL-RHI-0003` or `ATL-RHI-0005` if the shader or a pipeline is rejected.
+    /// `ATL-RHI-0003` or `ATL-RHI-0011` if the shader or a pipeline is rejected.
     pub(crate) fn new(gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<Self> {
         let layout = gpu.create_bind_layout(
             "atlas-render post",

@@ -34,6 +34,10 @@ mod state_tests;
 mod stress_tests;
 mod surface;
 #[cfg(test)]
+mod surface_tests;
+#[cfg(any(test, feature = "test-device"))]
+mod test_window;
+#[cfg(test)]
 mod tests;
 mod texture;
 mod timing;
@@ -60,5 +64,7 @@ pub use state::{
     LoadOp, PipelineState, RenderPassDesc,
 };
 pub use surface::{PresentMode, Surface, SurfaceFrame, SURFACE_LOSSES_IN_A_ROW};
+#[cfg(any(test, feature = "test-device"))]
+pub use test_window::{SurfaceFault, TestWindow};
 pub use texture::{mip_level_count, Texture, TextureFormat, TextureUsage};
 pub use timing::{PassTimer, PassTiming};

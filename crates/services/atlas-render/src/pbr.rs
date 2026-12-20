@@ -213,10 +213,7 @@ impl Materials {
         } else {
             let kind = match surface.take_made(gpu, self.target) {
                 Some(kind) => kind,
-                None => {
-                    println!("open made on the frame");
-                    self.make(gpu, surface)?
-                }
+                None => self.make(gpu, surface)?,
             };
             self.kinds.insert(kind.key, Arc::clone(&kind));
             kind

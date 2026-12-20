@@ -130,6 +130,31 @@ fn build_only(test: &[String]) -> Vec<String> {
     build
 }
 
+/// How often a build is tried while the program it writes is held.
+const HELD_TRIES: usize = 20; // fixed: ten seconds; a scan of one test program takes less
+const HELD_WAIT: Duration = Duration::from_millis(500); // fixed: nothing next to a build
+
+/// Builds the tests of the tree. Windows may hold the test program that just ran (an antivirus
+/// reads it), and the linker then cannot write the next one: that says nothing of the code, so
+/// the build is tried again.
+fn builds(
+    tree: &Path,
+    test: &[String],
+    log: &Path,
+    start: &mut StartFn<'_>,
+) -> Result<bool, String> {
+    for _ in 1..HELD_TRIES {
+        if start(tree, &build_only(test), log, None)? == Some(true) {
+            return Ok(true);
+        }
+        if !read_log(log).contains("LNK1104") {
+            return Ok(false);
+        }
+        std::thread::sleep(HELD_WAIT);
+    }
+    Ok(start(tree, &build_only(test), log, None)? == Some(true))
+}
+
 fn read_log(log: &Path) -> String {
     String::from_utf8_lossy(&fs::read(log).unwrap_or_default()).into_owned()
 }
@@ -154,7 +179,7 @@ fn baseline(
         let (command, log) = (test.join(" "), log.display());
         Err(format!("the baseline {why}: {command} (see {log})"))
     };
-    if start(tree, &build_only(test), log, None)? != Some(true) {
+    if !builds(tree, test, log, start)? {
         return fail("does not build");
     }
     let began = Instant::now();
@@ -176,7 +201,7 @@ fn judge(
     limit: Duration,
     start: &mut StartFn<'_>,
 ) -> Result<Verdict, String> {
-    if start(tree, &build_only(test), log, None)? != Some(true) {
+    if !builds(tree, test, log, start)? {
         let output = read_log(log);
         let error = output.lines().find(|line| line.starts_with("error"));
         return Ok(Verdict::NotCompiled(error.unwrap_or("no error").into()));

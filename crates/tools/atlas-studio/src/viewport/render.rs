@@ -202,10 +202,7 @@ impl ViewportRenderer {
 
     /// Uploads one object; `false` (its error kept under `key`) when the device refused it.
     fn apply_one(&mut self, gpu: &Gpu, key: (Kind, usize), one: &Uploads) -> bool {
-        let t = std::time::Instant::now();
-        let r = self.objects.apply(gpu, &mut self.renderer, one);
-        println!("open apply {key:?} {:?}", t.elapsed());
-        match r {
+        match self.objects.apply(gpu, &mut self.renderer, one) {
             Ok(()) => true,
             Err(error) => {
                 self.refused.insert(key, error);
@@ -378,9 +375,7 @@ impl ViewportRenderer {
                 TextureUsage::RENDER_TARGET | TextureUsage::SAMPLED | TextureUsage::COPY_SRC,
             )?);
         }
-        let t0 = std::time::Instant::now();
         let items = self.view_items(gpu, view);
-        let t1 = t0.elapsed();
         let shown = view.shown_camera();
         if self.lines {
             for line in ground_lines(&shown)
@@ -411,7 +406,6 @@ impl ViewportRenderer {
         atlas_scene_render::apply_lights(&mut self.renderer, lights);
         self.renderer
             .render(gpu, target, &camera, &look.light, &items, CLEAR)?;
-        println!("open pass: items {t1:?} all {:?}", t0.elapsed());
         if let Some(warning) = self.renderer.take_light_warning() {
             self.problems.push((String::new(), warning));
         }

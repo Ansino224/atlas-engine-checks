@@ -241,11 +241,7 @@ pub(crate) fn run_parsed(
             tail.push(LogLine::run_line(now_s(), &line));
         }
     }
-    if started {
-        1
-    } else {
-        2
-    }
+    shown_failure::exit_code(&error, started)
 }
 
 /// The message box of the system; none in a build without a window.
