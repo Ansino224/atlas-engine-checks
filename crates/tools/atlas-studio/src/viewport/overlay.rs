@@ -12,7 +12,7 @@ use atlas_render::Grid;
 use atlas_ui::input::HitMode;
 use atlas_ui::layout::{Align, Container, Edges, Justify, LayoutStyle, Len, Position};
 use atlas_ui::widgets::{
-    button, menu, with_tooltip, Access, ButtonStyle, MenuEntry, MenuItemSpec, Metrics, Role, Widget,
+    menu, with_tooltip, Access, MenuEntry, MenuItemSpec, Metrics, Role, Widget,
 };
 use atlas_ui::{
     Decl, LocalKey, NodeKind, NodeProps, StyleContext, StyleOverrides, UiTree, WidgetKey,
@@ -20,7 +20,7 @@ use atlas_ui::{
 use atlas_ui_style::{resolve, ColorRole, Component, Rgba, State, StudioIcon, Theme};
 
 use super::axes::AXES_SIZE;
-use super::camera::{Projection, ShadingMode};
+use super::camera::{Projection, ShadingMode, ViewportCamera};
 use super::gizmo::Axis;
 use super::labels::MARK;
 use super::state::ViewState;

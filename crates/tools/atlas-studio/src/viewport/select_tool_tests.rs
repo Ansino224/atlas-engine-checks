@@ -18,7 +18,7 @@ use super::composite::fake_view;
 use super::gizmo::{handle_size, project, solids, Axis, GizmoState, Handle, Tool};
 use super::gizmo_panel_tests::{at, camera, local, mouse, on, revision, rig, view_rect};
 use super::overlay::HOVER;
-use super::panel::{ID, MARQUEE};
+use super::panel::MARQUEE;
 use super::pick::bounds_of;
 use crate::history::settings;
 use crate::studio_support::{key, Rig, CTRL};
