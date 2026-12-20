@@ -1,0 +1,9 @@
+atlas-dock 2
+docked px
+  split row 270 656 330
+    stack 0 hierarchy
+    split column 366 220
+      stack 0 viewport game
+      stack 0 console
+    stack 0 inspector
+closed console game
