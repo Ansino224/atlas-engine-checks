@@ -19,7 +19,10 @@ pub(super) fn ball(id: u32, x: Real, y: Real, r: Real) -> Collider<2> {
     Collider::new(id, Shape::ball(r), [x, y])
 }
 
-pub(super) fn world(kind: Broadphase, colliders: &[Collider<2>]) -> CollisionWorld<2> {
+pub(super) fn world<const D: usize>(
+    kind: Broadphase,
+    colliders: &[Collider<D>],
+) -> CollisionWorld<D> {
     let mut w = CollisionWorld::new(kind);
     for c in colliders {
         w.add(*c).unwrap();

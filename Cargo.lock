@@ -914,6 +914,7 @@ name = "atlas-ui-host"
 version = "0.1.0"
 dependencies = [
  "atlas-core",
+ "atlas-jobs",
  "atlas-platform",
  "atlas-profile",
  "atlas-rhi",

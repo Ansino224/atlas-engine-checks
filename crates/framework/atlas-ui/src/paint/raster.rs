@@ -50,10 +50,17 @@ pub(crate) fn scale4(p: [u8; 4], k: u32) -> [u8; 4] {
 
 /// `dst = src + dst * (255 - src_alpha) / 255`.
 pub(crate) fn over(dst: &mut [u8], src: [u8; 4]) {
-    let inv = 255 - u32::from(src[3]);
-    for i in 0..4 {
-        dst[i] = (u32::from(src[i]) + div255(u32::from(dst[i]) * inv)).min(255) as u8;
+    let inv = 255 - u16::from(src[3]);
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d = over_byte(*d, s, inv);
     }
+}
+
+/// One byte of [`over`]: `src + div255(dst * inv)`, at most 255. The sums of [`div255`] stay
+/// below 65536 for a product of two bytes, so 16 bits hold them and more bytes fit a vector.
+pub(crate) fn over_byte(dst: u8, src: u8, inv: u16) -> u8 {
+    let x = u16::from(dst) * inv + 128;
+    (((x + (x >> 8)) >> 8) as u8).saturating_add(src)
 }
 
 /// Coverage (0 to 255) of a pixel whose centre is `d` away from the edge (24.8, negative inside).
@@ -96,9 +103,9 @@ impl RRect {
         }
     }
 
-    /// The signed distance from a point (24.8) to the edge, negative inside.
-    #[must_use]
-    pub(crate) fn dist(&self, px: i64, py: i64) -> i64 {
+    /// How far a point (24.8) is, on each axis, past the centre of the corner of its quarter,
+    /// and the radius of that corner.
+    fn past_corner(&self, px: i64, py: i64) -> (i64, i64, i64) {
         let (cx, cy) = (
             i64::midpoint(self.x0, self.x1),
             i64::midpoint(self.y0, self.y1),
@@ -108,10 +115,17 @@ impl RRect {
         let corner = usize::from(dx >= 0) + if dy >= 0 { 2 } else { 0 };
         // 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right: map to the radii order.
         let r = self.r[[0, 1, 3, 2][corner]];
-        let qx = dx.abs() - (hx - r);
-        let qy = dy.abs() - (hy - r);
-        let (ox, oy) = (qx.max(0), qy.max(0));
-        isqrt(ox * ox + oy * oy) + qx.max(qy).min(0) - r
+        (dx.abs() - (hx - r), dy.abs() - (hy - r), r)
+    }
+
+    /// The signed distance from a point (24.8) to the edge, negative inside.
+    #[must_use]
+    pub(crate) fn dist(&self, px: i64, py: i64) -> i64 {
+        let (qx, qy, r) = self.past_corner(px, py);
+        if qx <= 0 || qy <= 0 {
+            return qx.max(qy) - r;
+        }
+        isqrt(qx * qx + qy * qy) - r
     }
 
     /// The coverage of the pixel `(x, y)`.
@@ -127,13 +141,35 @@ impl RRect {
         if in_x || in_y {
             return 255;
         }
-        coverage_of(self.dist(i64::from(x) * Q + Q / 2, i64::from(y) * Q + Q / 2))
+        let (qx, qy, radius) = self.past_corner(i64::from(x) * Q + Q / 2, i64::from(y) * Q + Q / 2);
+        if qx <= 0 || qy <= 0 {
+            return coverage_of(qx.max(qy) - radius);
+        }
+        // A pixel of the rectangle past the centre of a corner means that corner has a radius, so
+        // `full` is positive. Half a pixel past the arc nothing is covered, half a pixel inside
+        // it everything: only the pixels between pay for the square root.
+        let d2 = qx * qx + qy * qy;
+        let (out, full) = (radius + Q / 2, radius - Q / 2 + 1);
+        if d2 >= out * out {
+            return 0;
+        }
+        if d2 < full * full {
+            return 255;
+        }
+        coverage_of(isqrt(d2) - radius)
+    }
+
+    /// The columns and the rows that cross no corner: in them every pixel of the rectangle is
+    /// fully covered. One of the two is empty (its size not positive) when the corners meet.
+    #[must_use]
+    pub(crate) fn straight(&self) -> PhysRect {
+        geom::grow(self.rect, -self.max_r)
     }
 
     /// The rectangle where coverage is always 255 (the interior away from the corners).
     #[must_use]
     pub(crate) fn solid_core(&self) -> Option<PhysRect> {
-        let core = geom::grow(self.rect, -self.max_r);
+        let core = self.straight();
         (!geom::is_empty(core)).then_some(core)
     }
 }
@@ -225,4 +261,46 @@ pub(crate) fn line_coverage(points: &[[i32; 2]], width: u16, centred: bool, x: i
             .unwrap_or(i64::MAX),
     };
     coverage_of(d - i64::from(width) * Q / 2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The distance as the definition of a rounded rectangle gives it, with no shortcut.
+    fn distance(shape: &RRect, at: [i64; 2]) -> i64 {
+        let (qx, qy, radius) = shape.past_corner(at[0], at[1]);
+        let (ox, oy) = (qx.max(0), qy.max(0));
+        isqrt(ox * ox + oy * oy) + qx.max(qy).min(0) - radius
+    }
+
+    #[test]
+    fn coverage_is_that_of_the_distance_on_every_pixel() {
+        let sizes = [(1, 1), (7, 3), (24, 24), (41, 30), (6, 60)];
+        let all_radii = [
+            [0; 4],
+            [1; 4],
+            [3; 4],
+            [12; 4],
+            [0, 5, 9, 14],
+            [20, 1, 2, 3],
+        ];
+        for (w, h) in sizes {
+            let rect = PhysRect { x: -3, y: 2, w, h };
+            for radii in all_radii {
+                let shape = RRect::new(rect, radii);
+                let straight = shape.straight();
+                for (x, y) in (2..2 + h).flat_map(|y| (-3..w - 3).map(move |x| (x, y))) {
+                    let at = [x, y].map(|v| i64::from(v) * Q + Q / 2);
+                    let want = distance(&shape, at);
+                    assert_eq!(shape.dist(at[0], at[1]), want, "{rect:?} {radii:?} {x} {y}");
+                    // The rows and columns that cross no corner are full, whatever the distance.
+                    let full = (straight.x..straight.x + straight.w).contains(&x)
+                        || (straight.y..straight.y + straight.h).contains(&y);
+                    let want = if full { 255 } else { coverage_of(want) };
+                    assert_eq!(shape.coverage(x, y), want, "{rect:?} {radii:?} {x} {y}");
+                }
+            }
+        }
+    }
 }

@@ -135,9 +135,9 @@ impl<const D: usize> BoxN<D> {
 /// boxes with the same ray.
 #[derive(Clone, Copy, Debug)]
 pub struct Ray<const D: usize> {
-    origin: [Real; D],
-    inv: [Real; D],
-    moving: bool,
+    pub(crate) origin: [Real; D],
+    pub(crate) inv: [Real; D],
+    pub(crate) moving: bool,
 }
 
 /// Inverse used for axes parallel to the ray: huge but finite, so that a `NaN` (0 times
@@ -145,14 +145,14 @@ pub struct Ray<const D: usize> {
 /// in f32 (`precision-f32`), where `1e150` is out of range, `1e20`, so the inverse times any
 /// distance up to `1e18` stays finite.
 // fixed: one value per precision; the f64 one is unchanged since the BVH was written
-pub(crate) const PARALLEL_INVERSE: Real = if Real::MAX_EXP > f32::MAX_EXP {
+const PARALLEL_INVERSE: Real = if Real::MAX_EXP > f32::MAX_EXP {
     1e150_f64 as Real
 } else {
     1e20_f64 as Real
 };
 
 #[inline]
-fn larger(a: Real, b: Real) -> Real {
+pub(crate) fn larger(a: Real, b: Real) -> Real {
     if a > b {
         a
     } else {
@@ -161,7 +161,7 @@ fn larger(a: Real, b: Real) -> Real {
 }
 
 #[inline]
-fn smaller(a: Real, b: Real) -> Real {
+pub(crate) fn smaller(a: Real, b: Real) -> Real {
     if a < b {
         a
     } else {

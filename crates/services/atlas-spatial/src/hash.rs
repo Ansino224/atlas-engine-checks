@@ -10,7 +10,7 @@ use atlas_jobs::JobSystem;
 use atlas_math::Real;
 
 use crate::errors::INVALID_CELL_SIZE;
-use crate::query::{distance_sq, nearest_k, run_batch, QueryBatch};
+use crate::query::{distance_sq, nearest_k, reach, run_batch, QueryBatch};
 use crate::BoxN;
 
 /// Fast (non-cryptographic) hash for cell coordinates.
@@ -170,7 +170,7 @@ impl<const D: usize, T: Copy> SpatialHash<D, T> {
             return;
         }
         let r2 = radius * radius;
-        self.candidates(&BoxN::from_center_half(center, [radius; D]), |i| {
+        self.candidates(&reach(center, radius), |i| {
             let (item, pos) = self.items[i];
             if distance_sq(pos, center) <= r2 {
                 out.push(item);
