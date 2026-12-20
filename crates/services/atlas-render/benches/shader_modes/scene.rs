@@ -52,7 +52,7 @@ fn lights() -> Vec<LocalLight> {
             position: Vec3::new(f64::from(i % 4) * 6.0 - 9.0, 5.0, f64::from(i / 4) * -8.0),
             direction: Vec3::new(0.1, -1.0, -0.2),
             color: [1.0, 0.8, 0.6],
-            intensity: 12.0,
+            intensity: 1.0e6,
             range: 30.0,
         })
         .collect()
@@ -62,7 +62,16 @@ impl Stage {
     /// The scene drawn at `size`, with textures of `detail` texels a side.
     pub fn new(gpu: &Gpu, size: (u32, u32), detail: u32) -> Result<Self> {
         let mut renderer = Renderer::new(gpu, FORMAT)?;
-        renderer.set_lighting(Some(SceneLighting::default()));
+        renderer.set_lighting(Some(SceneLighting {
+            zenith: [0.2, 0.4, 0.8],
+            horizon: [0.7, 0.75, 0.8],
+            ground: [0.4, 0.3, 0.2],
+            sun_color: [1.0, 0.95, 0.9],
+            sun_intensity: 1.2,
+            fog_start: 40.0,
+            fog_end: 120.0,
+            ..SceneLighting::default()
+        }));
         renderer.set_grade(Grade {
             tone_map: ToneMap::Agx,
             ..Grade::default()
