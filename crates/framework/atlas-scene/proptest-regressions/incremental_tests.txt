@@ -1,0 +1,12 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2fbdd6dbf08ce8d40069b89fa00adb3352ea41eda378b642d4dabafcc5e6625f # shrinks to batches = [([Spawn(None, [0, 0, 0], 0, 0)], false), ([SetLocal(0, [0, 0, 0], 1)], false)]
+cc 85b438ca2d41d00bd0663b02e384cf07c03f98c71e19af3644db4d26b6da46fe # shrinks to batches = [([], false), ([SpawnBare, Spawn(Some(0), [0, 0, 0], 0, 0)], false)]
+cc 36751ebfbc17dba97a34a79d0494ac477b42f374ab556d6a9000edaa077b88ed # shrinks to batches = [([Spawn(None, [0, 0, 0], 0, 0), Spawn(None, [0, 0, 0], 0, 0), Spawn(Some(0), [0, 0, 0], 0, 0)], false), ([], true), ([Despawn(0)], false)]
+cc f1c03f3851d17b40ad3b4fd6d8774a168b4f8aab0f0e44140613123beff1ff1f # shrinks to batches = [([Spawn(None, [0, 0, 0], 0, 0), Spawn(Some(0), [0, 0, 0], 0, 0), Spawn(None, [0, 0, 0], 0, 0)], false), ([Spawn(None, [0, 0, 0], 0, 0)], false), ([SetParent(4, 2)], false), ([AddLocal(14, [0, 0, 0], 1)], true), ([Despawn(2), RemoveLocal(11)], false)]
+cc 7652ab759b0499fe8a27b0866046329ae9c04b607ff0cb1f24acfc57ae93a97b # shrinks to batches = [([Spawn(None, [0, 0, 0], 0, 0)], false), ([Spawn(None, [0, 0, 0], 0, 0), Despawn(14), Spawn(Some(8), [0, 0, 0], 0, 0)], false), ([Despawn(2), Spawn(None, [0, 0, 0], 0, 0)], false)]
+cc 2893b35e54dd74f5a9574dbba6b1ea9e8bad7fe84991169d8232d106f1837c2e # shrinks to batches = [([Spawn(None, [0, 0, 0], 0, 0)], false), ([Spawn(Some(0), [0, 0, 0], 0, 0)], false), ([Spawn(None, [0, 0, 0], 0, 0)], false), ([Spawn(None, [0, 0, 0], 0, 0), Despawn(4)], false), ([Spawn(None, [0, 0, 0], 0, 0), Spawn(None, [0, 0, 0], 0, 0)], true), ([], false)]
