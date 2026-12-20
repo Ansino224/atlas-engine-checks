@@ -1,0 +1,17 @@
+//! atlas scenario 1
+// Zone platforms: nothing is pressed. The moving platform goes from x = -6 to x = -12 in three
+// seconds and carries its crate (it lags a little: friction speeds it up); the turntable turns
+// its crate 135 degrees about the turntable's centre in the same time.
+{
+  name: "platforms",
+  tags: ["feature-lab", "physics"],
+  threads: [1, 4],
+  steps: [
+    { id: "ride", wait: { ticks: 180 } },
+    { id: "platform_at_the_end", check: { entity: "ent_platform1", field: "position.x", equals: -12.0, within: 0.001 } },
+    { id: "crate_rode", check: { entity: "ent_crateride", field: "position.x", equals: -12.0, within: 0.6 } },
+    { id: "crate_turned_x", check: { entity: "ent_crateturn", field: "position.x", equals: -9.66, within: 0.05 } },
+    { id: "crate_turned_z", check: { entity: "ent_crateturn", field: "position.z", equals: 10.23, within: 0.05 } },
+    { id: "replay", golden: { file: "tests/replays/platforms.atl", ticks: 30, every: 30 } },
+  ],
+}
