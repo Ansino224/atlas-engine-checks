@@ -299,20 +299,20 @@ fn grid_radius_batch_one_million_queries_by_cell_size(
 }
 
 /// Centers in the order of the cells, the case of elements that look around themselves.
-#[divan::bench]
-fn grid_radius_batch_one_million_queries_coherent(bencher: divan::Bencher<'_, '_>) {
-    const CELL: Real = 12.0;
+#[divan::bench(args = [8, 12])]
+fn grid_radius_batch_one_million_queries_coherent(bencher: divan::Bencher<'_, '_>, cell: usize) {
+    let cell = cell as Real;
     let items: Vec<(u32, [Real; 3])> = (0..N)
         .map(|i| (u32::try_from(i).unwrap_or(u32::MAX), point(i)))
         .collect();
     let (Ok(g), Some(jobs)) = (
-        UniformGrid::build(BoxN::new([0.0; 3], [1000.0; 3]), CELL, &items),
+        UniformGrid::build(BoxN::new([0.0; 3], [1000.0; 3]), cell, &items),
         jobs(),
     ) else {
         return;
     };
     let mut centers: Vec<[Real; 3]> = (0..N).map(|i| point(i + 7)).collect();
-    centers.sort_by_key(|c| c.map(|x| (x / CELL) as usize));
+    centers.sort_by_key(|c| c.map(|x| (x / cell) as usize));
     bencher.bench_local(|| g.query_radius_batch(&jobs, &centers, 4.0));
 }
 
@@ -398,5 +398,43 @@ fn bvh_query_box_of_every_box(bencher: divan::Bencher<'_, '_>, n: usize) {
             bvh.query_box(b, &mut out);
         }
         out.len()
+    });
+}
+
+#[divan::bench(args = [8, 12])]
+fn grid_radius_batch_presort_prototype(bencher: divan::Bencher<'_, '_>, cell: usize) {
+    let cell = cell as Real;
+    let items: Vec<(u32, [Real; 3])> = (0..N)
+        .map(|i| (u32::try_from(i).unwrap_or(u32::MAX), point(i)))
+        .collect();
+    let (Ok(g), Some(jobs)) = (
+        UniformGrid::build(BoxN::new([0.0; 3], [1000.0; 3]), cell, &items),
+        jobs(),
+    ) else {
+        return;
+    };
+    let centers: Vec<[Real; 3]> = (0..N).map(|i| point(i + 7)).collect();
+    let mut keys = vec![0_u64; N];
+    let mut sorted = vec![[0.0; 3]; N];
+    bencher.bench_local(|| {
+        jobs.parallel_map_into(&centers, &mut keys, 4096, |i, c| {
+            let [x, y, z] = c.map(|v| (v / cell) as u64);
+            ((x * 256 + y) * 256 + z) << 32 | i as u64
+        });
+        jobs.parallel_sort_by_key(&mut keys, |k| *k);
+        jobs.parallel_map_into(&keys, &mut sorted, 4096, |_, k| centers[(*k & 0xFFFF_FFFF) as usize]);
+        let batch = g.query_radius_batch(&jobs, &sorted, 4.0);
+        let mut at = vec![0_u32; N];
+        for (rank, k) in keys.iter().enumerate() {
+            at[(*k & 0xFFFF_FFFF) as usize] = rank as u32;
+        }
+        let mut offsets = Vec::with_capacity(N + 1);
+        let mut out = Vec::with_capacity(batch.items.len());
+        offsets.push(0);
+        for rank in at {
+            out.extend_from_slice(batch.results(rank as usize));
+            offsets.push(out.len() as u32);
+        }
+        (offsets, out)
     });
 }
