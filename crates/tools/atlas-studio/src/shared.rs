@@ -317,7 +317,9 @@ impl Shared {
     /// Whether the catalogue has a key.
     #[must_use]
     pub fn has_text(&self, key: &str) -> bool {
-        self.strings.as_ref().is_some_and(|s| s.has(*self.lang, key))
+        self.strings
+            .as_ref()
+            .is_some_and(|s| s.has(*self.lang, key))
     }
 
     /// The shown name of the reflected component `name`: the string `component.<key>` (the key
@@ -572,7 +574,7 @@ impl Shared {
 
     /// Takes the look of the hierarchy the layout of an opened project says.
     pub fn load_look(&mut self, look: HierarchyLook) {
-        self.look.set(look);
+        self.look.assign(look);
     }
 
     /// Sets the order of siblings in the hierarchy and saves it in the person's layout of the

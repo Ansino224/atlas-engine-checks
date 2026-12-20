@@ -36,7 +36,7 @@ impl PartialEq for Mark {
 }
 
 /// A value of a model whose reads and changes are seen. It reads as the value; taking it mutably
-/// counts as a change, whatever is done with it ([`Watched::set`] and [`Watched::change_if`] know
+/// counts as a change, whatever is done with it ([`Watched::assign`] and [`Watched::change_if`] know
 /// better).
 #[derive(Default)]
 pub struct Watched<T> {
@@ -57,7 +57,7 @@ impl<T> Watched<T> {
     }
 
     /// Replaces the value; a change only when the new one differs.
-    pub fn set(&mut self, value: T)
+    pub fn assign(&mut self, value: T)
     where
         T: PartialEq,
     {

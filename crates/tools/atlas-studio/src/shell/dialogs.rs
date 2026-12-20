@@ -56,7 +56,7 @@ impl Studio {
     /// Sets the dialogs (the window gives the system's; a test gives a fake one).
     pub fn set_dialogs(&mut self, dialogs: Dialogs) {
         self.dialogs.system = dialogs;
-        self.shared.dialogs.set(true);
+        self.shared.dialogs.assign(true);
         self.redeclare.dirty = true;
     }
 

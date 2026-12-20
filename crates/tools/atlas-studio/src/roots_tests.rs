@@ -254,7 +254,10 @@ impl Twins {
             if r.tree().is_visible(n) != Some(true) {
                 continue;
             }
-            if r.tree().scrolled_rect(n).is_some_and(|q| q.w > 0.0 && q.h > 0.0) {
+            if r.tree()
+                .scrolled_rect(n)
+                .is_some_and(|q| q.w > 0.0 && q.h > 0.0)
+            {
                 all.push(n);
             }
             stack.extend(r.tree().children(n));

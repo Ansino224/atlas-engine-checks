@@ -204,8 +204,8 @@ fn panes(whole: bool) -> Panes {
         whole,
         ..Panes::default()
     };
-    app.data.title.set("Atlas".to_owned());
-    app.data.rows.set((0..30).collect());
+    app.data.title.assign("Atlas".to_owned());
+    app.data.rows.assign((0..30).collect());
     app
 }
 
@@ -246,7 +246,7 @@ fn unchanged_root_is_not_declared() {
     assert_eq!(after, [before[0], before[1], before[2] + 1, before[3]]);
     // The same value again is no change, and neither is work that says it did nothing.
     frame(&mut host, &mut app, &[]);
-    app.data.title.set("Atlas".to_owned());
+    app.data.title.assign("Atlas".to_owned());
     app.data.rows.change_if(|r| r.len(), |n| *n > 100);
     assert_eq!(frame(&mut host, &mut app, &[]).declared, 0);
 }
@@ -255,13 +255,13 @@ fn unchanged_root_is_not_declared() {
 fn root_key_change_redeclares_that_root() {
     let (mut host, mut app) = rest();
     // An even count does not read the title, an odd one does: the key follows the reads.
-    app.data.title.set("New".to_owned());
+    app.data.title.assign("New".to_owned());
     assert_eq!(declared(&frame(&mut host, &mut app, &[])), ["title"]);
     frame(&mut host, &mut app, &[]);
-    app.data.count.set(1);
+    app.data.count.assign(1);
     assert_eq!(declared(&frame(&mut host, &mut app, &[])), ["counter"]);
     frame(&mut host, &mut app, &[]);
-    app.data.title.set("Newer".to_owned());
+    app.data.title.assign("Newer".to_owned());
     let both = frame(&mut host, &mut app, &[]);
     assert_eq!(declared(&both), ["title", "counter"]);
     // Once more over the layout of the change, then rest.
@@ -281,7 +281,7 @@ fn root_key_change_redeclares_that_root() {
     assert_eq!(declared(&frame(&mut host, &mut app, &wheel)), ["list"]);
     frame(&mut host, &mut app, &[]);
     // Which panes there are is the whole declaration's.
-    app.data.extra.set(true);
+    app.data.extra.assign(true);
     let report = frame(&mut host, &mut app, &[]);
     assert!(report.parts.is_empty() && report.declared > 30);
 }
@@ -340,11 +340,11 @@ fn root_declaration_equals_whole_declaration() {
             let (value, light) = (rng.below(40) as u32, rng.below(2) == 0);
             for (host, app) in [&mut a, &mut b] {
                 match pick {
-                    4 => app.data.title.set("x".repeat(value as usize % 7)),
-                    5 => app.data.count.set(value % 5),
+                    4 => app.data.title.assign("x".repeat(value as usize % 7)),
+                    5 => app.data.count.assign(value % 5),
                     6 => app.data.rows.push(value),
                     7 => app.data.rows.retain(|v| v % 7 != value % 7),
-                    8 if light => app.data.extra.set(value % 2 == 0),
+                    8 if light => app.data.extra.assign(value % 2 == 0),
                     8 => host.set_theme(if value % 2 == 0 {
                         Theme::light()
                     } else {

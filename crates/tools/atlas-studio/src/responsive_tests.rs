@@ -69,10 +69,7 @@ fn hover_declares_only_the_hovered_panel() {
         let next = over_row(&r, id);
         let report = r.s.frame(&next, FRAME);
         let parts = declared_parts(&r, &report);
-        assert!(
-            parts.contains(&(hierarchy::ID, CONTENT)),
-            "{id}: {parts:?}"
-        );
+        assert!(parts.contains(&(hierarchy::ID, CONTENT)), "{id}: {parts:?}");
         let view = (crate::viewport::panel::ID, CONTENT);
         for part in &parts {
             assert!(

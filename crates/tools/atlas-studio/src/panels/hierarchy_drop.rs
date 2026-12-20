@@ -247,7 +247,7 @@ impl Refusal {
         let code = sorted(sort.word()).code().to_string();
         let key = format!("hierarchy.drop.sorted_{}", sort.word());
         let line = shared.text(&key, &[("code", &code)]);
-        shared.notice.set(Some((time_ms, line)));
+        shared.notice.assign(Some((time_ms, line)));
     }
 }
 
@@ -428,7 +428,7 @@ impl Hierarchy {
         if let (Some(at), false) = (position, end) {
             if self.drag.is_none() {
                 if let Some((id, false)) = self.row_at(cx, node) {
-                    cx.shared.notice.set(None);
+                    cx.shared.notice.assign(None);
                     let ids = if cx.shared.selection.contains(&id) {
                         several::selected(cx.shared)
                     } else {

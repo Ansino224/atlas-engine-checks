@@ -497,9 +497,7 @@ impl Panel for Inspector {
             style.density(),
         );
         self.number_pad = f32::from(field.pad_x);
-        let grid_node = view
-            .node
-            .and_then(|n| view.tree.at(n, &[GRID]));
+        let grid_node = view.node.and_then(|n| view.tree.at(n, &[GRID]));
         let (offset, viewport) = grid_node.map_or((0.0, 0.0), |n| {
             (
                 view.tree.scroll_offset(n).map_or(0.0, |o| o[1]),

@@ -158,7 +158,7 @@ impl Studio {
         atlas_profile::zone!("studio.publish", self.publish());
         let old = |at: u64| self.time_ms.saturating_sub(at) >= NOTICE_SHOWN_MS;
         if self.shared.notice.as_ref().is_some_and(|(at, _)| old(*at)) {
-            self.shared.notice.set(None);
+            self.shared.notice.assign(None);
         }
         self.panels.mark_waiting();
         self.redeclare.dirty |= self.marks.changed(&self.save_view());

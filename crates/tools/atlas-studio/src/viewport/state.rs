@@ -233,9 +233,9 @@ impl ViewState {
         let mut gizmo = before;
         change(&mut gizmo);
         if gizmo != before {
-            self.gizmo.set(gizmo);
+            self.gizmo.assign(gizmo);
             let strip = (gizmo.tool, gizmo.space, gizmo.pivot_mode);
-            self.strip.set(strip);
+            self.strip.assign(strip);
             self.touch();
         }
     }
@@ -268,7 +268,7 @@ impl ViewState {
 
     /// Replaces the snap state (the picture does not change; the tool strip shows it).
     pub fn set_snap(&mut self, snap: Snap) {
-        self.snap.set(snap);
+        self.snap.assign(snap);
     }
 
     /// The label shown at the pointer while a handle is dragged.
@@ -279,7 +279,7 @@ impl ViewState {
 
     /// Shows or clears the drag label (the 3D picture is not redrawn: the interface shows it).
     pub fn set_hud(&mut self, hud: Option<Hud>) {
-        self.hud.set(hud);
+        self.hud.assign(hud);
     }
 
     /// Changes the camera; the picture is marked only if it moved.
@@ -288,7 +288,7 @@ impl ViewState {
         let mut next = self.nav.shown(&before);
         change(&mut next);
         if next != self.nav.shown(&before) {
-            self.camera.set(next);
+            self.camera.assign(next);
             self.nav_op(Navigator::end_ease);
             self.touch();
         }
@@ -303,7 +303,7 @@ impl ViewState {
 
     /// Framing on its way ends where the picture is: a press grabs what is seen.
     pub fn land(&mut self) {
-        self.camera.set(self.shown_camera());
+        self.camera.assign(self.shown_camera());
         self.nav_op(Navigator::end_ease);
     }
 
@@ -317,7 +317,7 @@ impl ViewState {
     pub fn nav_op<R>(&mut self, change: impl FnOnce(&mut Navigator) -> R) -> R {
         let mut nav = Navigator::clone(&self.nav);
         let result = change(&mut nav);
-        self.nav.set(nav);
+        self.nav.assign(nav);
         result
     }
 
@@ -346,7 +346,7 @@ impl ViewState {
         let before = *self.camera;
         let mut camera = before;
         let eased = self.nav_op(|n| n.advance(&mut camera, dt));
-        self.camera.set(camera);
+        self.camera.assign(camera);
         let moved = eased || camera != before;
         if moved {
             self.touch();
@@ -370,7 +370,7 @@ impl ViewState {
     /// read.
     pub fn restore_camera(&mut self, camera: ViewportCamera) {
         let scene_radius = self.camera.scene_radius;
-        self.camera.set(ViewportCamera {
+        self.camera.assign(ViewportCamera {
             scene_radius,
             ..camera
         });
@@ -413,7 +413,7 @@ impl ViewState {
     /// they changed.
     pub fn set_project_render(&mut self, render: atlas_project::ProjectRender) {
         if render != *self.project_render {
-            self.project_render.set(render);
+            self.project_render.assign(render);
             self.touch();
         }
     }
@@ -429,7 +429,7 @@ impl ViewState {
     /// changed.
     pub fn set_lights(&mut self, lights: Vec<LocalLight>) {
         if lights != *self.lights {
-            self.lights.set(lights);
+            self.lights.assign(lights);
             self.touch();
         }
     }
@@ -444,7 +444,7 @@ impl ViewState {
             }
         };
         if next != *self.environment {
-            self.environment.set(next);
+            self.environment.assign(next);
             self.touch();
         }
     }
@@ -466,8 +466,7 @@ impl ViewState {
         let mut models = Models::new(&mut self.loader, &mut self.meshes);
         self.draw.preview(scene, &row, &mut models);
         let mut problems = Vec::new();
-        self.lights
-            .set(preview_lights(scene, &row, &mut problems));
+        self.lights.assign(preview_lights(scene, &row, &mut problems));
         if !self.previewed.iter().any(|p| p == entity) {
             self.previewed.push(entity.to_owned());
         }
@@ -484,7 +483,7 @@ impl ViewState {
             self.draw.restore(scene, &entity, &mut models);
         }
         let mut problems = Vec::new();
-        self.lights.set(scene_lights(scene, &mut problems));
+        self.lights.assign(scene_lights(scene, &mut problems));
         self.touch();
     }
 
@@ -507,7 +506,7 @@ impl ViewState {
     /// Sets the primary selected entity (the selection's, after each sync).
     pub fn set_primary(&mut self, primary: Option<&str>) {
         if self.primary.as_deref() != primary {
-            self.primary.set(primary.map(str::to_owned));
+            self.primary.assign(primary.map(str::to_owned));
             self.touch();
         }
     }
@@ -521,7 +520,7 @@ impl ViewState {
     /// Sets the entity under the pointer; the picture is marked only if it changed.
     pub fn set_hovered(&mut self, hovered: Option<&str>) {
         if self.hovered.as_deref() != hovered {
-            self.hovered.set(hovered.map(str::to_owned));
+            self.hovered.assign(hovered.map(str::to_owned));
             self.touch();
         }
     }
@@ -586,9 +585,9 @@ impl ViewState {
         self.nav.stop();
         self.nav.end_ease();
         self.framed = false;
-        self.environment.set(None);
-        self.lights.set(Vec::new());
-        self.hovered.set(None);
+        self.environment.assign(None);
+        self.lights.assign(Vec::new());
+        self.hovered.assign(None);
         self.touch();
     }
 
@@ -668,7 +667,7 @@ impl ViewState {
                         camera.reset(shown.as_ref(), 1.0);
                         self.framed = true;
                     }
-                    self.camera.set(camera);
+                    self.camera.assign(camera);
                 }
             }
         }

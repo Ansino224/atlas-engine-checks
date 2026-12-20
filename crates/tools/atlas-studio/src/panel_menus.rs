@@ -142,7 +142,7 @@ impl PanelHost {
     /// The menu of a header closed: what it lists is read no more.
     pub(crate) fn menu_closed(&mut self) {
         if !self.menu_due {
-            self.menu_for.set(None);
+            self.menu_for.assign(None);
         }
     }
 

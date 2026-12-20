@@ -162,7 +162,7 @@ impl SceneDraw {
         for row in rows.values() {
             self.place(row, world_matrix(&rows, row), models, &mut problems);
         }
-        self.scene.set(scene.path().to_owned());
+        self.scene.assign(scene.path().to_owned());
         self.revision = Some(scene.revision());
         self.mark(scene);
         SyncReport {
@@ -175,7 +175,7 @@ impl SceneDraw {
 
     /// Finds the entities that are not shown and those shown by what is under them.
     fn mark(&mut self, scene: &SceneDoc) {
-        self.unseen.set(unseen(scene, &self.hidden));
+        self.unseen.assign(unseen(scene, &self.hidden));
         let mut shown_by = BTreeSet::new();
         for row in scene.entities() {
             if self.items.get(&row.id).is_none_or(Vec::is_empty) {
@@ -187,7 +187,7 @@ impl SceneDraw {
                 up = scene.entity(p).and_then(|e| e.parent.as_deref());
             }
         }
-        self.shown_by.set(shown_by);
+        self.shown_by.assign(shown_by);
     }
 
     /// Builds what is shown of one entity: its items as `atlas-scene-render` draws them, else its
@@ -332,7 +332,7 @@ impl SceneDraw {
         if ids.is_empty() {
             self.hidden.remove(scene.path());
         }
-        self.unseen.set(unseen(scene, &self.hidden));
+        self.unseen.assign(unseen(scene, &self.hidden));
     }
 
     /// Everything the person hid, by scene path (what the person's file saves).

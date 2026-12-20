@@ -420,7 +420,7 @@ fn status_bar_shows_tool_snap_count_and_fps() {
     let status = at(&r, &[crate::chrome::STATUS]);
     assert!(r.under(status, &["snap"]).is_none());
     // Spanish has its own words.
-    r.s.app_mut().shared_mut().lang.set(Lang::Es);
+    r.s.app_mut().shared_mut().lang.assign(Lang::Es);
     r.s.app_mut().shared_mut().changed = true;
     r.settle();
     assert_eq!(status_text(&r, &["entities", "value"]), "Entidades 4"); // lang-ignore

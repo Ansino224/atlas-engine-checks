@@ -318,7 +318,7 @@ impl PanelHost {
     /// Makes a panel the focused one.
     pub fn focus(&mut self, id: &str) {
         if let Some(i) = self.panels.iter().position(|p| p.id() == id) {
-            self.focused.set(Some(i));
+            self.focused.assign(Some(i));
         }
     }
 
@@ -354,7 +354,7 @@ impl PanelHost {
 
     /// The layout the project gives (reset goes back to it), if any.
     pub fn set_project_layout(&mut self, text: Option<String>) {
-        self.project_layout.set(text);
+        self.project_layout.assign(text);
     }
 
     /// The layouts the person saved under a name.

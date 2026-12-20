@@ -222,11 +222,11 @@ pub fn frame(shared: &mut Shared, now: Duration) {
         if shared.live.is_some() {
             *shared.live = None;
         }
-        shared.disk_changed.set(None);
+        shared.disk_changed.assign(None);
         return;
     };
     if shared.live.as_ref().is_none_or(|l| l.root != root) {
-        shared.disk_changed.set(None);
+        shared.disk_changed.assign(None);
         match LiveFiles::start(&root, shared.wake.clone()) {
             Ok(live) => *shared.live = Some(live),
             Err(e) => {
@@ -289,7 +289,7 @@ fn changed_on_disk(shared: &mut Shared, root: &Path, path: &str) {
             return;
         }
         if scene.is_dirty() {
-            shared.disk_changed.set(Some(path.to_owned()));
+            shared.disk_changed.assign(Some(path.to_owned()));
             shared.changed = true;
         } else if let Err(e) = reload_scene(shared, root) {
             shared.report(Diagnostic::of(&e, None));
@@ -322,7 +322,7 @@ fn reload_scene(shared: &mut Shared, root: &Path) -> Result<()> {
     }
     project.run("scene.close", obj(&[("discard", Value::Bool(true))]))?;
     project.run("scene.open", obj(&[("path", text(&path))]))?;
-    shared.disk_changed.set(None);
+    shared.disk_changed.assign(None);
     shared.view.scene_reread();
     shared.changed = true;
     Ok(())
@@ -352,7 +352,7 @@ pub fn intent(shared: &mut Shared, id: &str) -> bool {
                     return true;
                 }
             }
-            shared.disk_changed.set(None);
+            shared.disk_changed.assign(None);
             shared.changed = true;
         }
         _ => return false,

@@ -146,10 +146,7 @@ impl Studio {
         };
         let mut children = widget.decl.children.iter_mut();
         let body = children.find(|c| c.local == LocalKey::named(BODY));
-        atlas_profile::zone!(
-            "studio.panels",
-            self.panels.declare(&self.shared, body, at)
-        );
+        atlas_profile::zone!("studio.panels", self.panels.declare(&self.shared, body, at));
         self.marks.declared(&self.save_view());
         let decl = take_decl(&mut widget);
         self.built = Some(widget);
@@ -248,8 +245,8 @@ impl Studio {
         }
         let open = self.shared.project.is_some();
         let refused = self.leaving.refused.as_deref();
-        let mut root = Widget::new(Decl::named(STUDIO, NodeKind::Panel))
-            .with_layout(chrome::root_style(open));
+        let mut root =
+            Widget::new(Decl::named(STUDIO, NodeKind::Panel)).with_layout(chrome::root_style(open));
         root = if open {
             let mut body = Widget::new(body).with_layout(chrome::body_style());
             if body.decl.children.is_empty() {

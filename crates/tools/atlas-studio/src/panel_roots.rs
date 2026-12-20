@@ -10,7 +10,7 @@ use atlas_ui::containers::DockTree;
 use atlas_ui::layout::{LayoutStyle, Len};
 use atlas_ui::widgets::{Widget, Widgets};
 use atlas_ui::{Decl, InputRouter, LocalKey, NodeKind, UiNode, UiTree, WidgetKey};
-use atlas_ui_host::{Input, Model, Root, Seen, Watched};
+use atlas_ui_host::{Input, Model, Root, Watched};
 use atlas_ui_style::Theme;
 use atlas_ui_text::{TextBridge, TextFields};
 

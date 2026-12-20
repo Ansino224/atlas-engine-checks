@@ -306,7 +306,8 @@ impl Studio {
         self.play.capture = false;
         self.play.held.clear();
         self.redeclare.dirty = true;
-        self.shared.play_op(|p| p.game_mut().input(ViewInput::Focus(false)));
+        self.shared
+            .play_op(|p| p.game_mut().input(ViewInput::Focus(false)));
     }
 
     /// Gives the input back to the Studio when the game has it.

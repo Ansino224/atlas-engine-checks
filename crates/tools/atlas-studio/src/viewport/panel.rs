@@ -30,7 +30,6 @@ use atlas_ui::widgets::{menu, Metrics, Widget};
 use atlas_ui::{Action, Decl, NodeKind, NodeProps, UiNode, UiTree};
 use atlas_ui_host::WHEEL_LINE_PX;
 
-use super::navigate::Navigator;
 use super::camera::ViewportCamera;
 use super::environment::{add_environment, ENVIRONMENT_ADD};
 use super::gizmo::{pick_handle, Handle, Tool};
@@ -38,6 +37,7 @@ use super::gizmo_drag::{DragKey, GizmoDrag};
 use super::icons;
 pub use super::labels::label_name;
 use super::labels::{hud_label, marquee, name_labels, Box4};
+use super::navigate::Navigator;
 use super::overlay::{self as bar, axis_gizmo, in_overlay, unhover, view_bar};
 use super::pick::{box_pick, click, covered, next_in_level, pick_level};
 use super::snap::{Snap, SNAP_STEP, SNAP_TOGGLE};

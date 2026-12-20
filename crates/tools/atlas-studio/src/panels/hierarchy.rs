@@ -533,9 +533,7 @@ impl Panel for Hierarchy {
         let reveal = self.take_reveal(view.shared);
         self.refresh(view.shared);
         let m = Metrics::default();
-        let list_node = view
-            .node
-            .and_then(|n| view.tree.at(n, &[LIST]));
+        let list_node = view.node.and_then(|n| view.tree.at(n, &[LIST]));
         let (mut offset, viewport) = list_node.map_or((0.0, 0.0), |n| {
             let offset = view.tree.scroll_offset(n).map_or(0.0, |o| o[1]);
             let h = view.tree.layout_rect(n).map_or(0.0, |r| r.h);

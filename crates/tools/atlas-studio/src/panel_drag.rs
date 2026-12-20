@@ -3,7 +3,7 @@
 //! preview of it above everything, and the drop. Nothing moves until the button goes up; `Esc`
 //! ends the drag with nothing done.
 
-use atlas_ui::containers::{DockSide, DockTarget};
+use atlas_ui::containers::{DockTree, DockSide, DockTarget};
 use atlas_ui::input::{EventKind, HitMode};
 use atlas_ui::layout::{Edges, LayoutStyle, Len, Position, Rect};
 use atlas_ui::widgets::Widget;
