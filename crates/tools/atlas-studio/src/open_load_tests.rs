@@ -39,7 +39,7 @@ const SURFACE: &str = "fn surface(input: SurfaceInput) -> SurfaceOutput {\n    v
 const SCENE: &str = "//! atlas scene 1
 {
   entities: [
-    { id: \"ent_box\", transform: { position: [0.0, -1.0, 0.0] }, Look: { r: 0.2, g: 0.4, b: 0.6, sx: 2.0, sy: 1.0, sz: 2.0, shape: \"box\" } },
+    { id: \"ent_crate\", transform: { position: [0.0, -1.0, 0.0] }, Look: { r: 0.2, g: 0.4, b: 0.6, sx: 2.0, sy: 1.0, sz: 2.0, shape: \"box\" } },
     { id: \"ent_rock1\", transform: { position: [1.5, 0.0, 0.0] }, Mesh: { path: \"assets/tri.gltf\", color: [] } },
     { id: \"ent_rock2\", transform: { position: [-1.5, 0.0, 0.0] }, Mesh: { path: \"assets/tri.gltf\", texture: \"assets/rock.png\", color: [] } },
     { id: \"ent_rock3\", transform: { position: [0.0, 1.5, 0.0] }, Mesh: { path: \"assets/tri.gltf\", material: \"materials/stone.atl\", color: [] } },
@@ -200,7 +200,7 @@ fn pixels(gpu: &Gpu, renderer: &mut ViewportRenderer, r: &Rig) -> Vec<u8> {
 fn a_scene_opens_before_its_files_are_read() {
     let held = [MODEL, ROCK_PNG, STONE];
     let mut b = Bench::open("first", SCENE, &held, None);
-    assert_eq!(b.view().draw.of("ent_box").len(), 1, "the box needs no file");
+    assert_eq!(b.view().draw.of("ent_crate").len(), 1, "the box needs no file");
     for rock in ["ent_rock1", "ent_rock2", "ent_rock3"] {
         assert!(b.view().draw.of(rock).is_empty());
         assert_eq!(b.icon(rock), Some(StudioIcon::Spinner), "{rock}");
