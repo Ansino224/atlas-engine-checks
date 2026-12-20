@@ -22,15 +22,6 @@ impl Chunk {
     pub fn touch_all(&mut self, tick: u64) {
         self.changed.fill(tick);
     }
-
-    /// Makes room for `rows` more rows, or for as many as the chunk still takes.
-    pub fn reserve(&mut self, rows: usize) {
-        let rows = rows.min(CHUNK_CAPACITY - self.entities.len());
-        self.entities.reserve(rows);
-        for column in &mut self.columns {
-            column.reserve(rows);
-        }
-    }
 }
 
 /// Set of entities with exactly the same component types.

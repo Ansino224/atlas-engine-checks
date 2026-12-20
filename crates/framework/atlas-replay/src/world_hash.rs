@@ -46,10 +46,11 @@ pub const HASH_VERSION: u32 = 5;
 /// Mixed into the contribution of a disabled component ("disabled" in ASCII).
 const DISABLED: u64 = 0x6469_7361_626C_6564;
 
-/// The bytes ([`hashed_bytes`]) from which the job threads are used. Measured on a hosted machine
-/// (2026-12-19): waking 4 threads costs what hashing 1.2 MB on one thread does (160 us), 12 threads
-/// less; below it the threads only add to the time, at twice the size they take half of it.
-const JOBS_FROM_BYTES: usize = 1280 * 1024;
+/// The bytes ([`hashed_bytes`]) from which the job threads are used. Measured on hosted machines
+/// (2026-12-20): with 4 threads the two ways take the same time between 1.2 and 1.6 MB, because
+/// waking the threads costs what they save; at 3.1 MB the threads take 0.6 of the time, and less
+/// from there on. The limit is above the tie, so that no world loses.
+const JOBS_FROM_BYTES: usize = 2560 * 1024;
 
 /// A job system and the bytes from which a hash uses its threads; `None` is the calling thread.
 type Share<'a> = Option<(&'a JobSystem, usize)>;

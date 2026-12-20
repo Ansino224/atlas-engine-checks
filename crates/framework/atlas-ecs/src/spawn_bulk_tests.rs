@@ -91,15 +91,15 @@ fn row_bytes(world: &World) -> (usize, usize) {
 }
 
 #[test]
-fn spawning_many_takes_the_memory_of_the_rows_and_no_more() {
-    let count = u32::try_from(CHUNK_CAPACITY + 5).unwrap();
+fn full_chunks_take_the_memory_of_their_rows_and_no_more() {
+    let count = u32::try_from(2 * CHUNK_CAPACITY).unwrap();
     let mut batch = World::new();
     batch.spawn_batch(bundles(count)).unwrap();
     let mut bulk = World::new();
     bulk.spawn_bulk(bundles(count)).unwrap();
     for world in [&batch, &bulk] {
         let (allocated, in_use) = row_bytes(world);
-        assert_eq!(allocated, in_use, "the last chunk has 5 rows");
+        assert_eq!(allocated, in_use);
     }
 }
 

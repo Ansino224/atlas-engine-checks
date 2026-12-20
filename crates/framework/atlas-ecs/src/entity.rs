@@ -239,6 +239,17 @@ mod tests {
     }
 
     #[test]
+    fn the_room_left_counts_free_and_unused_slots() {
+        let mut a = EntityAllocator::default();
+        assert_eq!(a.room(), u32::MAX as usize);
+        let first = a.allocate();
+        a.allocate();
+        assert_eq!(a.room(), u32::MAX as usize - 2);
+        a.free(first);
+        assert_eq!(a.room(), u32::MAX as usize - 1);
+    }
+
+    #[test]
     fn double_free_and_stale_free_are_rejected() {
         let mut a = EntityAllocator::default();
         let e = a.allocate();

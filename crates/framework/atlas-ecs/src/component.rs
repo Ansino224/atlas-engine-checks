@@ -16,8 +16,6 @@ pub trait Column: Send + Sync {
     fn move_row_to(&mut self, row: usize, dst: &mut dyn Column) -> bool;
     /// Empty column of the same type.
     fn new_empty(&self) -> Box<dyn Column>;
-    /// Makes room for `rows` more rows.
-    fn reserve(&mut self, rows: usize);
     /// Gives back the allocated room that rows do not use.
     fn release(&mut self);
     /// Name of the stored type.
@@ -54,10 +52,6 @@ impl<T: Component> Column for Vec<T> {
 
     fn new_empty(&self) -> Box<dyn Column> {
         Box::new(Self::new())
-    }
-
-    fn reserve(&mut self, rows: usize) {
-        Vec::reserve(self, rows);
     }
 
     fn release(&mut self) {
