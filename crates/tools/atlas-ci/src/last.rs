@@ -49,7 +49,9 @@ pub fn parse_args(rest: &[String]) -> Result<Options, String> {
             }
             "--history" => {
                 let days = iter.next().ok_or("--history needs a number of days")?;
-                let days = days.parse().map_err(|_| format!("not a number of days: {days}"))?;
+                let days = days
+                    .parse()
+                    .map_err(|_| format!("not a number of days: {days}"))?;
                 options.history = Some(days);
             }
             other => return Err(format!("unknown argument '{other}'")),
@@ -309,7 +311,10 @@ fn tier_summary<'a>(tier: &str, runs: impl Iterator<Item = &'a PastRun>) -> Stri
         "no unloaded run".to_string()
     };
     let s = if count == 1 { "" } else { "s" };
-    format!("{tier}: {count} full run{s}, {} loaded; {judged}", loaded.len())
+    format!(
+        "{tier}: {count} full run{s}, {} loaded; {judged}",
+        loaded.len()
+    )
 }
 
 /// The `last` command.

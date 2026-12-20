@@ -364,6 +364,7 @@ fn past(tier: &str, work: f64, days_ago: u64, loaded: bool) -> RunRecord {
     run.selection = vec!["full: a reason".to_string()];
     run.lock_wait_secs = 100.0;
     run.wall_secs = work + 100.0;
+    run.steps[0].seconds = work;
     run.steps[0].load = Some(StepLoad {
         busy: Some(if loaded { 0.9 } else { 0.3 }),
         others: 0,
@@ -434,7 +435,10 @@ fn history_summary_ignores_partial_runs() {
     nothing.selection.clear();
     let mut lines = summary(&[partial, failed, some_packages, nothing]);
     lines.push(history_summary("not json\n{}\n[]", NOW, 7)[2].clone());
-    assert!(lines.iter().all(|l| l.ends_with(": no full run")), "{lines:?}");
+    assert!(
+        lines.iter().all(|l| l.ends_with(": no full run")),
+        "{lines:?}"
+    );
     assert_eq!(lines.len(), 5);
 }
 
@@ -442,7 +446,12 @@ fn history_summary_ignores_partial_runs() {
 fn the_history_option_takes_days_and_nothing_else() {
     let words = crate::test_support::words;
     assert_eq!(parse_args(&words("--history 7")).unwrap().history, Some(7));
-    for bad in ["--history", "--history week", "--history 7 --head", "--tier t2 --history 7"] {
+    for bad in [
+        "--history",
+        "--history week",
+        "--history 7 --head",
+        "--tier t2 --history 7",
+    ] {
         assert!(parse_args(&words(bad)).is_err(), "{bad}");
     }
 }

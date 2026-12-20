@@ -90,7 +90,6 @@ fn a_list_with_a_gap_is_refused_with_its_line() {
         ("test: cargo test\nfile: a.rs\nnew: b", "line 3"),
         ("test: cargo test\nfile: a.rs\nold: a\nfile: b.rs", "line 4"),
         ("test: cargo test\nfile: a.rs\nold: a", "new:"),
-        ("test: cargo test\nfile: a.rs\nold: a\nnew: a", "line 4"),
         ("test: sh x.sh\n", "line 1"),
         ("wat\n", "line 1"),
         ("", "no mutant"),
@@ -103,8 +102,8 @@ fn a_list_with_a_gap_is_refused_with_its_line() {
 #[test]
 fn only_a_named_failed_test_is_a_catch() {
     let fixture = fixture();
-    let (lines, code) = judge(&fixture, &|file, _| {
-        if file == FILE {
+    let (lines, code) = judge(&fixture, &|file, only_builds| {
+        if file == FILE || only_builds {
             (Some(true), GREEN.to_string())
         } else if file.contains("{ 9 }") {
             (Some(false), red("tests::a_is_one"))
@@ -207,13 +206,23 @@ fn an_old_text_that_is_not_there_exactly_once_stops_before_anything_runs() {
     }
 }
 
+#[test]
+fn a_mutant_that_changes_nothing_is_refused() {
+    let list = "test: cargo test\nfile: a.rs\nold: { 1 }\nnew: { 1 }";
+    let (fixture, mutants) = (fixture(), parse_list(list).unwrap());
+    let mut never = |_: &Path, _: &[String], _: &Path, _: Option<Duration>| panic!("nothing runs");
+    let error = run_with(fixture.root(), &mutants, fixture.root(), &mut never, &mut Vec::new());
+    assert!(error.unwrap_err().contains("is not changed"));
+}
+
 /// The whole command with real programs on a small crate. The mutants live in a copy of the tree,
 /// so stopping the command at any moment leaves the repository as it is: no file of it is written.
 #[test]
 fn real_mutants_are_judged_in_a_copy_and_a_hung_one_is_ended() {
     let lib = "pub fn two() -> u8 {\n    1 + 1\n}\npub fn idle() {}\n\n#[test]\nfn two_is_two() {\n    assert_eq!(two(), 2);\n    idle();\n}\n";
     let list = "test: cargo test --offline\nfile: src/lib.rs\nold: 1 + 1\nnew: 1 + 2\nold: 1 + 1\nnew: 1 + 1 + 0\nold: 1 + 1\nnew: \"two\"\n";
-    let manifest = "[package]\nname = \"small\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n";
+    let manifest =
+        "[package]\nname = \"small\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n[workspace]\n";
     let fixture = Fixture::git_copy(
         "hand-mutants",
         &[
@@ -236,7 +245,11 @@ fn real_mutants_are_judged_in_a_copy_and_a_hung_one_is_ended() {
     assert!(!fixture.root().join("target/mutants/tree").exists());
 
     // The same program start, with a test that never ends.
-    fs::write(&source, lib.replace("idle() {}", "idle() {\n    loop {}\n}")).unwrap();
+    fs::write(
+        &source,
+        lib.replace("idle() {}", "idle() {\n    loop {}\n}"),
+    )
+    .unwrap();
     let log = fixture.root().join("hung.log");
     let built = start(
         fixture.root(),

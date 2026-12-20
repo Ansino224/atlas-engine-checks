@@ -34,6 +34,7 @@ pub(crate) fn walk_filtered(
                 CharacterMove {
                     velocity,
                     jump_speed: 0.0,
+                    ..CharacterMove::default()
                 },
                 DT,
                 filter,
@@ -364,6 +365,7 @@ fn a_box_moving_away_is_pushed_only_by_the_closing_speed() {
         let wanted = CharacterMove {
             velocity: walking,
             jump_speed: 0.0,
+            ..CharacterMove::default()
         };
         c.step(world, state, wanted, DT, QueryFilter::default())
             .unwrap()
