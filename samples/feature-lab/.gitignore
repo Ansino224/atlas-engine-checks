@@ -1,0 +1,5 @@
+# The cache `atlas` writes beside a project; the root .gitignore covers only samples/<name>/.
+/root_motion/.atlas/
+/path_follow/.atlas/
+/camera_stack/.atlas/
+/joints/.atlas/
