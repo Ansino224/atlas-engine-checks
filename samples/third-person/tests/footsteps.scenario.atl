@@ -1,0 +1,30 @@
+//! atlas scenario 1
+// Milestone M8: the feet are heard through one sound asset. The player leaves the platform at
+// full stick, turns right, jumps while walking, lands and stands. Which clip each step and the landing
+// choose is pinned, at one and at four threads, by a test of `atlas-test` that replays these
+// steps (a scenario reads no sounds).
+{
+  name: "footsteps",
+  tags: ["gameplay", "m8"],
+  threads: [1, 4],
+  steps: [
+    { id: "ride", wait: { ticks: 30 } },
+    { id: "full_stick", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "full_stick_y", input: { action: "move_y", value: 1.0 } },
+    { id: "walk", wait: { ticks: 75 } },
+    { id: "right", input: { action: "move", value: [1.0, 0.0] } },
+    { id: "right_x", input: { action: "move_x", value: 1.0 } },
+    { id: "right_y", input: { action: "move_y", value: 0.0 } },
+    { id: "walk_right", wait: { ticks: 150 } },
+    { id: "jump", input: { action: "jump", value: 1.0 } },
+    { id: "jump_held", wait: { ticks: 1 } },
+    { id: "jump_up", input: { action: "jump", value: 0.0 } },
+    { id: "rise", wait: { ticks: 29 } },
+    { id: "in_the_air", check: { entity: "ent_player1", field: "position.y", equals: 2.15, within: 0.1 } },
+    { id: "fall", wait: { ticks: 50 } },
+    { id: "landed", check: { entity: "ent_player1", field: "position.y", equals: 0.92, within: 0.01 } },
+    { id: "let_go", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "let_go_x", input: { action: "move_x", value: 0.0 } },
+    { id: "stand", wait: { ticks: 60 } },
+  ],
+}
