@@ -600,5 +600,8 @@ fn only_a_persons_run_survives_gpu_errors() {
         assert_eq!(seen, Some(a_persons), "{args:?}");
     }
     let own = crate::project::run_project(game.builder.path(), |_| {}).unwrap();
-    assert!(!own.a_persons, "a run of the project's folder is a creator's");
+    assert!(
+        !own.a_persons,
+        "a run of the project's folder is a creator's"
+    );
 }

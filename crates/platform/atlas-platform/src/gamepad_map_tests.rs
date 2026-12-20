@@ -188,7 +188,11 @@ fn a_pad_whose_place_was_taken_gets_the_lowest_free_one() {
     plug(&mut places, 1);
     unplug(&mut places, 0);
     assert_eq!(plug(&mut places, 2), 0, "a new pad fills the gap");
-    assert_eq!(plug(&mut places, 0), 2, "nobody is moved for a pad that returns");
+    assert_eq!(
+        plug(&mut places, 0),
+        2,
+        "nobody is moved for a pad that returns"
+    );
     // Pads that come and go for ever do not use more places.
     for pad in 3..1000 {
         unplug(&mut places, if pad == 3 { 2 } else { pad - 1 });

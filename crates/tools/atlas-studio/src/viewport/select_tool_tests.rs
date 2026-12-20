@@ -18,7 +18,7 @@ use super::composite::fake_view;
 use super::gizmo::{handle_size, project, solids, Axis, GizmoState, Handle, Tool};
 use super::gizmo_panel_tests::{at, camera, local, mouse, on, revision, rig, view_rect};
 use super::overlay::HOVER;
-use super::panel::{view_node, ID, MARQUEE};
+use super::panel::MARQUEE;
 use super::pick::bounds_of;
 use crate::history::settings;
 use crate::studio_support::{key, Rig, CTRL};
@@ -88,10 +88,7 @@ fn box_drag(r: &mut Rig, from: (f64, f64), to: (f64, f64), held: &[PKey]) {
 
 /// The box drawn over the picture, in window pixels.
 fn marquee(r: &Rig) -> Option<Rect> {
-    let content = r.panel(ID)?;
-    let view = view_node(r.tree(), content)?;
-    let node = r.under(view, &[MARQUEE])?;
-    r.tree().layout_abs_rect(node)
+    r.mark(MARQUEE)
 }
 
 fn rgb(c: [f32; 4]) -> [f32; 3] {

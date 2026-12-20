@@ -133,7 +133,7 @@ impl PostChain {
         let Some(shader) = off.optional(Stage::Tonemap.described(), shader)? else {
             return Ok((None, ResolvedAa::OFF));
         };
-        let mut make = |stage: Stage| {
+        let mut pipeline_of = |stage: Stage| {
             let tonemap = stage == Stage::Tonemap;
             let desc = PipelineDesc {
                 label: stage.pass_name(),
@@ -153,24 +153,24 @@ impl PostChain {
             let made = off.optional(stage.described(), reversed(gpu, &desc, DepthMode::Off))?;
             Ok::<_, AtlasError>(made.map(|pipeline| (stage, pipeline)))
         };
-        let Some(tonemap) = make(Stage::Tonemap)? else {
+        let Some(tonemap) = pipeline_of(Stage::Tonemap)? else {
             return Ok((None, ResolvedAa::OFF));
         };
         let mut pipelines = vec![tonemap];
         let mut left = aa;
         if aa.fxaa {
-            let made = make(Stage::Fxaa)?;
+            let made = pipeline_of(Stage::Fxaa)?;
             left.fxaa = made.is_some();
             pipelines.extend(made);
         }
         if aa.sharpen > 0.0 {
-            let made = make(Stage::Sharpen)?;
+            let made = pipeline_of(Stage::Sharpen)?;
             left.sharpen = made.as_ref().map_or(0.0, |_| aa.sharpen);
             pipelines.extend(made);
         }
         // The last of those two brings the picture to its size; a pass of its own without them.
         if aa.scale < 1.0 && pipelines.len() == 1 {
-            let made = make(Stage::Scale)?;
+            let made = pipeline_of(Stage::Scale)?;
             left.scale = made.as_ref().map_or(1.0, |_| aa.scale);
             pipelines.extend(made);
         }

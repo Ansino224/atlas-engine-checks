@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use atlas_ui::containers::{DockNode, DockSide, DockTarget, DockTree, TabStack};
-use atlas_ui::layout::{Avail, Axis, Constraint, MeasureCall};
+use atlas_ui::layout::{Avail, Axis, Constraint, MeasureCall, Size};
 use atlas_ui::widgets::{split_handle, Widgets};
 use atlas_ui::{InputRouter, NodeKind, UiNode, UiTree};
 use atlas_ui_host::Seen;
@@ -254,8 +254,32 @@ pub(crate) fn label_width(
     text: &TextBridge,
     tree: &Seen<'_>,
 ) -> f32 {
+    text_size(component, title, text, tree).0.w
+}
+
+/// The size of `title` as a label of `component`, with the padding of its style.
+pub(crate) fn label_size(
+    component: Component,
+    title: &str,
+    text: &TextBridge,
+    tree: &Seen<'_>,
+) -> Size {
+    let (size, [x, y]) = text_size(component, title, text, tree);
+    Size {
+        w: size.w + 2.0 * x,
+        h: size.h + 2.0 * y,
+    }
+}
+
+/// The size of the text alone, and the padding its style puts round it.
+fn text_size(
+    component: Component,
+    title: &str,
+    text: &TextBridge,
+    tree: &Seen<'_>,
+) -> (Size, [f32; 2]) {
     let Some(node) = tree.root() else {
-        return 0.0;
+        return (Size::default(), [0.0; 2]);
     };
     let ctx = tree.style_context();
     let style = atlas_ui_style::resolve(component, State::Rest, ctx.theme(), ctx.density());
@@ -270,7 +294,8 @@ pub(crate) fn label_width(
             avail_h: Avail::MaxContent,
         },
     };
-    text.clone().measure_node(&call, NodeText::of(&style)).w
+    let size = text.clone().measure_node(&call, NodeText::of(&style));
+    (size, [f32::from(style.pad_x), f32::from(style.pad_y)])
 }
 
 /// The room of a tab around its title: the padding, the icon and the unsaved dot.

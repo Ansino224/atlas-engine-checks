@@ -59,3 +59,12 @@ fn the_runner_links_the_message_box_and_no_file_dialog() {
         "the feature this test looks for"
     );
 }
+
+/// A game reads the controllers of the machine: the exported one, and the one Play starts.
+#[test]
+fn a_game_reads_controllers() {
+    for package in ["atlas-runner", "atlas-cli"] {
+        let features = features(package, "atlas-platform").unwrap();
+        assert!(features.iter().any(|f| f == "gamepad"), "{package}");
+    }
+}

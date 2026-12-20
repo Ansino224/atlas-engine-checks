@@ -116,6 +116,8 @@ anim = ["project", "dep:atlas-anim", "dep:atlas-assets", "dep:atlas-import"]
 # library at all (ADR 0019).
 window = [
     "atlas-platform/window",
+    # The controllers of the machine: a game reads them in its window.
+    "atlas-platform/gamepad",
     # What an exported game says when it does not start.
     "atlas-platform/message",
     "dep:atlas-rhi",

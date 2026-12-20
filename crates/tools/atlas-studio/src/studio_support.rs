@@ -181,6 +181,11 @@ impl Rig {
         crate::panel::path_from(self.tree(), from, &p)
     }
 
+    /// The rectangle of the mark `name` drawn over the view: an icon, a name label, a box.
+    pub fn mark(&self, name: &str) -> Option<atlas_ui::layout::Rect> {
+        self.studio().mark(name).map(|m| m.rect)
+    }
+
     /// The centre of `node` where it is drawn (a row of a scrolled list where the list shows it).
     pub fn centre(&self, node: UiNode) -> (f32, f32) {
         let r = self.tree().scrolled_rect(node).unwrap();

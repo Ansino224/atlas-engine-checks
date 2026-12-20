@@ -44,7 +44,7 @@ impl Studio {
                     button: MouseButton::Right,
                     state: ButtonState::Released,
                 } => {
-                    view.nav_op(Navigator::stop);
+                    view.nav_op(Navigator::release);
                     false
                 }
                 PlatformEvent::FocusLost => {
@@ -69,7 +69,7 @@ impl Studio {
                 self.shared.view.nav_op(Navigator::stop);
             }
         }
-        // The axis marks over the picture turn with it: the view is declared again.
+        // The marks over the picture turn with it.
         self.redeclare.busy |= self.shared.view.advance(dt);
     }
 

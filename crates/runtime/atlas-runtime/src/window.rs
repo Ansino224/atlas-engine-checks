@@ -357,8 +357,7 @@ impl GpuPresenter {
         {
             self.guard.reload().warn(line);
         }
-        crate::frames::warnings_of(&mut g.renderer)
-            .for_each(|line| self.guard.reload().warn(line));
+        crate::frames::warnings_of(&mut g.renderer).for_each(|line| self.guard.reload().warn(line));
         let s = &view.snapshot;
         prepare(&mut g.renderer, &self.objects, s)?;
         let layers = Layers {

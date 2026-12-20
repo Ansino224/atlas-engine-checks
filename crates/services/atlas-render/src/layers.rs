@@ -32,7 +32,12 @@ pub(crate) struct LineDrawer {
 
 impl LineDrawer {
     /// The debug-line pipeline drawing into `color_format` with `samples`, and its first buffer.
-    pub(crate) fn new(gpu: &Gpu, globals: &Buffer, color_format: TextureFormat, samples: u32) -> Result<Self> {
+    pub(crate) fn new(
+        gpu: &Gpu,
+        globals: &Buffer,
+        color_format: TextureFormat,
+        samples: u32,
+    ) -> Result<Self> {
         let shader = gpu.create_shader("atlas-render debug lines", DEBUG_SHADER)?;
         let pipeline = reversed(
             gpu,

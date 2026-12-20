@@ -64,15 +64,8 @@ fn frame(gpu: &Gpu, r: &mut Renderer) -> Vec<u8> {
     })
     .unwrap();
     let camera = camera_at(Vec3::new(0.0, 0.5, 5.0), Vec3::ZERO);
-    r.render(
-        gpu,
-        &target,
-        &camera,
-        &front_light(),
-        &[cube, floor],
-        CLEAR,
-    )
-    .unwrap();
+    r.render(gpu, &target, &camera, &front_light(), &[cube, floor], CLEAR)
+        .unwrap();
     let errors = gpu.take_errors();
     assert!(errors.is_empty(), "{errors:?}");
     gpu.read_texture(&target).unwrap()
@@ -183,10 +176,7 @@ fn a_failing_required_pipeline_is_an_error() {
 fn a_refused_sky_leaves_the_clear_colour() {
     let Some(gpu) = gpu() else { return };
     let corner = |r: &mut Renderer| pixel(&frame(&gpu, r), 1, 1);
-    assert_ne!(
-        corner(&mut renderer(&gpu, ResolvedAa::OFF)),
-        [0, 0, 0, 255]
-    );
+    assert_ne!(corner(&mut renderer(&gpu, ResolvedAa::OFF)), [0, 0, 0, 255]);
     gpu.inject_pipeline_failure_of("atlas-render sky", u32::MAX);
     let mut r = renderer(&gpu, ResolvedAa::OFF);
     assert_eq!(corner(&mut r), [0, 0, 0, 255]);
@@ -279,4 +269,18 @@ fn a_refused_view_layer_shows_no_view_in_the_interface() {
     }
     assert!(gpu.take_errors().is_empty());
     one_warning(&mut r, "the view textures of the interface");
+}
+
+/// A project with a slope bias of its own does not make a refused shadow pass be tried again.
+#[test]
+fn a_refused_shadow_pass_is_not_tried_again_for_another_bias() {
+    let Some(gpu) = gpu() else { return };
+    gpu.inject_pipeline_failure_of("atlas-render shadow", u32::MAX);
+    let mut r = renderer(&gpu, ResolvedAa::OFF);
+    r.set_sun_shadow(Some(SunShadow {
+        slope_bias: 3.0,
+        ..SunShadow::default()
+    }));
+    frame(&gpu, &mut r);
+    one_warning(&mut r, "the sun's shadows");
 }

@@ -283,16 +283,15 @@ impl Views {
             return Ok(());
         }
         let format = target.format();
-        let mut drawer = match self.lay.take().filter(|d| d.format == format) {
-            Some(drawer) => drawer,
-            None => {
-                let made = LayDrawer::new(gpu, format);
-                let Some(drawer) = off.optional("the view textures of the interface", made)? else {
-                    self.refused = true;
-                    return Ok(());
-                };
-                drawer
-            }
+        let mut drawer = if let Some(kept) = self.lay.take().filter(|d| d.format == format) {
+            kept
+        } else {
+            let made = LayDrawer::new(gpu, format);
+            let Some(drawer) = off.optional("the view textures of the interface", made)? else {
+                self.refused = true;
+                return Ok(());
+            };
+            drawer
         };
         let live = &self.live;
         let done = drawer.draw(gpu, target, rects, &|name| {
