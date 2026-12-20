@@ -177,6 +177,12 @@ impl ProjectCheck {
         self.list.as_ref()
     }
 
+    /// Whether the open project has no answer yet.
+    #[must_use]
+    pub fn waits(&self) -> bool {
+        self.root.is_some() && self.list.is_none()
+    }
+
     /// What the check after a save gave, once.
     pub fn take_report(&mut self) -> Option<Checked> {
         self.report.take()

@@ -10,8 +10,8 @@ pub(crate) use super::fakes::{fake, FakeLauncher, Shared};
 use super::process::{accept, Answer};
 use super::view::ViewAddress;
 use super::{
-    copy_project, CopyProgress, CopySource, Exit, Play, PlayEvent, PlayMode, PlayOutput, PlayState,
-    Prepared, GRACE,
+    copy_project, CopyProgress, CopySource, Exit, Launcher, Play, PlayEvent, PlayMode, PlayOutput,
+    PlayState, Prepared, GRACE,
 };
 
 #[test]

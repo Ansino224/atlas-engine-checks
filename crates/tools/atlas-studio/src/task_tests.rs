@@ -11,9 +11,9 @@ use crate::wake::Wake;
 
 /// A wake the test can wait for.
 fn bell() -> (Wake, mpsc::Receiver<()>) {
-    let (ring, rung) = mpsc::channel();
+    let (tell, rung) = mpsc::channel();
     let wake = Wake::new(move || {
-        let _ = ring.send(());
+        let _ = tell.send(());
     });
     (wake, rung)
 }

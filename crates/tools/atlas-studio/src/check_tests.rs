@@ -199,6 +199,7 @@ fn closing_the_project_ends_its_tasks() {
     until(&mut r, "the check runs", |_| slow.asked() == 1);
     let first = slow.asked.lock().unwrap()[0].clone();
     r.s.app_mut().close_project();
+    assert!(!r.studio().shared().check.waits(), "nothing to check");
     r.settle();
     // Another project opens while the check of the first still reads: its list is its own.
     let other = Folder::project("check-other", SCENE);

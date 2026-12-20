@@ -18,8 +18,8 @@
 //! section 6, row 11): the bar is laid over the header from the content, placed with the
 //! header's layout of the frame before. The Problems tab there lists the problems of the project
 //! check (`atlas check`, [`crate::check`]) over the files on disk, checked again when the tab is
-//! chosen and after a save, then the session's errors and warnings (the status bar's count); the tab again goes
-//! back to the log. The problem badge of a hierarchy row opens it with that entity's problems
+//! chosen and after a save, then the session's errors and warnings (the status bar's count); the
+//! tab again goes back to the log. The problem badge of a hierarchy row opens it with that entity's problems
 //! alone and a chip that names the entity (HO-4).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -476,6 +476,9 @@ impl Panel for Console {
             width,
         };
         self.wrap_lines(shared, &ruler, width);
+        // The check's problems name no entity. The last list stays until the next is there.
+        let all = self.view == View::Problems && self.entity.is_none();
+        self.problems = shared.check.list().filter(|_| all).cloned();
         let newest = shared.diagnostics.iter().rev();
         let rows = newest
             .filter(|d| shown.contains(&d.id))
@@ -490,9 +493,6 @@ impl Panel for Console {
             .filter(|_| self.view == View::Problems);
         let only = only.map(|id| only_entity(shared, id, theme));
         let search = self.search_row(shared, Self::fits(shared, at), &mut fields, &m);
-        // The check's problems name no entity. The last list stays until the next is there.
-        let all = self.view == View::Problems && self.entity.is_none();
-        self.problems = shared.check.list().filter(|_| all).cloned();
         let problems = self.problems.as_deref().map_or(&[][..], Vec::as_slice);
         // With no lines the log is blank (the interface rule); no problem is an answer, once
         // there is one.
@@ -505,7 +505,7 @@ impl Panel for Console {
                     .children(rows)
             }
             View::Problems => {
-                let waits = all && self.problems.is_none();
+                let waits = all && shared.check.waits();
                 let key = if waits { "checking" } else { "no_problems" };
                 let none = shared.text(&format!("console.{key}"), &[]);
                 empty_state([Widget::new(
