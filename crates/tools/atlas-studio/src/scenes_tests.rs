@@ -250,7 +250,7 @@ fn the_files_panel_never_walks_on_the_frame_thread() {
     r.s.app_mut().set_wake(&crate::wake::Wake::new(move || {
         flag.store(true, std::sync::atomic::Ordering::SeqCst);
     }));
-    r.s.app_mut().shared_mut().live = None;
+    *r.s.app_mut().shared_mut().live = None;
     let deadline = Instant::now() + HANG;
     let walked = loop {
         r.s.frame(&[], Duration::from_millis(16));

@@ -18,6 +18,7 @@ use atlas_assets::kept_old;
 use atlas_core::{AtlasError, Result};
 use atlas_rhi::Gpu;
 use atlas_scene_render::MaterialJob;
+use atlas_ui_host::{Input, Model, Watched};
 
 use crate::panel::{Diagnostic, Shared};
 use crate::start::thumbnail::Picture;
@@ -172,7 +173,7 @@ pub(crate) struct Step {
 #[derive(Default)]
 pub struct Shaders {
     /// The window's device; without one nothing is drawn and what is made is only checked.
-    gpu: Option<Gpu>,
+    gpu: Watched<Option<Gpu>>,
     /// The opening of the project the work is of.
     of: Option<u64>,
     /// The materials to make again, each with the file that changed.
@@ -184,8 +185,10 @@ pub struct Shaders {
     building: BTreeMap<String, String>,
     /// The files that changed since it started.
     during: BTreeSet<String>,
-    asset: Option<Asset>,
+    asset: Watched<Option<Asset>>,
     shot: Option<Work<Shot>>,
+    /// The files that changed since the running preview started.
+    during_shot: BTreeSet<String>,
     /// What draws the previews, while no thread has it.
     bench: Option<Box<Bench>>,
     /// The number of the last picture.
@@ -194,7 +197,32 @@ pub struct Shaders {
     #[cfg(test)]
     steps: Vec<Step>,
     #[cfg(test)]
-    gate: Option<Arc<std::sync::Mutex<()>>>,
+    gate: Option<Gate>,
+}
+
+/// What holds the builds of a test: each says it came to the lock, then waits for it.
+#[cfg(test)]
+#[derive(Clone)]
+struct Gate {
+    lock: Arc<std::sync::Mutex<()>>,
+    came: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(test)]
+impl Gate {
+    fn pass(gate: Option<&Self>) {
+        if let Some(gate) = gate {
+            gate.came.store(true, std::sync::atomic::Ordering::SeqCst);
+            drop(gate.lock.lock());
+        }
+    }
+}
+
+impl Model for Shaders {
+    fn inputs(&self, each: &mut dyn FnMut(&dyn Input)) {
+        each(&self.gpu);
+        each(&self.asset);
+    }
 }
 
 impl std::fmt::Debug for Shaders {
@@ -234,11 +262,11 @@ impl Shaders {
     /// Draws with `gpu` from now on; without one nothing here holds an object of the device
     /// before, which can then close.
     pub(crate) fn set_gpu(&mut self, gpu: Option<&Gpu>) {
-        self.gpu = gpu.map(Gpu::for_worker);
+        *self.gpu = gpu.map(Gpu::for_worker);
         self.leave();
         // What was on its way is made again for the new device.
         self.waiting.append(&mut self.building);
-        if let Some(asset) = &mut self.asset {
+        if let Some(asset) = &mut *self.asset {
             asset.again = true;
             asset.state = State::Building;
         }
@@ -248,6 +276,7 @@ impl Shaders {
     fn leave(&mut self) {
         self.bench = None;
         self.during.clear();
+        self.during_shot.clear();
         self.leaving.extend(self.build.take().map(Work::leave));
         self.leaving.extend(self.shot.take().map(Work::leave));
     }
@@ -273,7 +302,23 @@ impl Shaders {
     /// Each build from now on waits for `gate` before it gives its result.
     #[cfg(test)]
     pub(crate) fn hold(&mut self, gate: Arc<std::sync::Mutex<()>>) {
-        self.gate = Some(gate);
+        self.gate = Some(Gate {
+            lock: gate,
+            came: Arc::default(),
+        });
+    }
+
+    /// Whether a build did its work and waits at the gate.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> bool {
+        let came = |g: &Gate| g.came.load(std::sync::atomic::Ordering::SeqCst);
+        self.gate.as_ref().is_some_and(came)
+    }
+
+    /// Whether `file` changed since what runs was started.
+    #[cfg(test)]
+    pub(crate) fn saw(&self, file: &str) -> bool {
+        self.during.contains(file) || self.during_shot.contains(file)
     }
 
     /// Whether a thread makes something now.
@@ -296,7 +341,7 @@ impl Shaders {
 
     /// What the previews hold on the GPU.
     #[cfg(test)]
-    pub(crate) fn bench_counts(&self) -> Option<[usize; 4]> {
+    pub(crate) fn bench_counts(&self) -> Option<[usize; 5]> {
         self.bench.as_ref().map(|b| b.counts())
     }
 }
@@ -320,8 +365,7 @@ fn kind_of(shared: &Shared, path: &str) -> Option<Kind> {
 pub fn inspect(shared: &mut Shared, path: Option<&str>) {
     let found = path.and_then(|path| Some((path, kind_of(shared, path)?)));
     let picks = shared.selection.picks();
-    shared.changed = true;
-    let slot = &mut shared.shaders.asset;
+    let slot = &mut *shared.shaders.asset;
     let Some((path, kind)) = found else {
         *slot = None;
         return;
@@ -366,21 +410,23 @@ pub(crate) fn changed(shared: &mut Shared, root: &Path, path: &str) {
     let of_type = kind == Some("material_type");
     let shader = is_shader(path) || of_type || kind == Some("material");
     let s = &mut shared.shaders;
+    // What runs now may read it without anything known to: an import added a moment ago.
     if s.build.is_some() {
         s.during.insert(path.to_owned());
     }
+    if s.shot.is_some() {
+        s.during_shot.insert(path.to_owned());
+    }
     let mut shown = false;
-    if let Some(asset) = &mut s.asset {
+    if let Some(asset) = &mut *s.asset {
         let gone = asset.path == path && !root.join(path).exists();
         shown = !gone && (asset.path == path || asset.reads.contains(path));
         if gone {
-            s.asset = None;
-            shared.changed = true;
+            *s.asset = None;
         } else if shown || of_type {
             asset.again = true;
             asset.tells |= shown && used.is_empty();
             asset.state = State::Building;
-            shared.changed = true;
         }
     }
     if used.is_empty() && shader && !shown {
@@ -403,10 +449,10 @@ pub(crate) fn frame(shared: &mut Shared) {
         s.building.clear();
         s.waiting.clear();
         s.checks.clear();
-        s.asset = None;
+        *s.asset = None;
     }
-    if s.asset.take_if(|a| a.picks != picks).is_some() {
-        shared.changed = true;
+    if s.asset.as_ref().is_some_and(|a| a.picks != picks) {
+        *s.asset = None;
     }
     take_build(shared);
     start_build(shared);
@@ -472,7 +518,7 @@ fn start_build(shared: &mut Shared) {
     let work = move |cancel: &Cancel| {
         let built = build(order, cancel);
         #[cfg(test)]
-        drop(gate.as_ref().map(|g| g.lock()));
+        Gate::pass(gate.as_ref());
         built
     };
     shared.shaders.building = waiting;
@@ -548,7 +594,6 @@ fn take_build(shared: &mut Shared) {
             shared.report(line);
         }
     }
-    shared.changed = true;
 }
 
 /// Starts the preview of the inspected asset when it waits for one. The scene's build goes
@@ -557,7 +602,10 @@ fn start_shot(shared: &mut Shared) {
     if shared.shaders.build.is_some() || shared.shaders.shot.is_some() {
         return;
     }
-    let Some(asset) = shared.shaders.asset.as_mut().filter(|a| a.again) else {
+    if !shared.shaders.asset.as_ref().is_some_and(|a| a.again) {
+        return;
+    }
+    let Some(asset) = shared.shaders.asset.as_mut() else {
         return;
     };
     asset.again = false;
@@ -567,6 +615,7 @@ fn start_shot(shared: &mut Shared) {
         Kind::Shader => type_jobs(shared),
     };
     let s = &mut shared.shaders;
+    s.during_shot.clear();
     let order = ShotOrder {
         path,
         kind,
@@ -579,7 +628,7 @@ fn start_shot(shared: &mut Shared) {
     let work = move |cancel: &Cancel| {
         let shot = order.take(cancel);
         #[cfg(test)]
-        drop(gate.as_ref().map(|g| g.lock()));
+        Gate::pass(gate.as_ref());
         shot
     };
     match Work::start(shared.wake.as_ref(), work) {
@@ -595,6 +644,7 @@ fn take_shot(shared: &mut Shared) {
         return;
     };
     s.shot = None;
+    let during = std::mem::take(&mut s.during_shot);
     let shot = match done {
         Ok(shot) => shot,
         Err(e) => {
@@ -605,13 +655,16 @@ fn take_shot(shared: &mut Shared) {
     s.keep_bench(shot.bench);
     #[cfg(test)]
     s.step("drawn", &shot.path, shot.by);
-    let Some(asset) = s.asset.as_mut().filter(|a| a.path == shot.path && !a.again) else {
+    let mut asset = s.asset.as_mut().filter(|a| a.path == shot.path);
+    if let Some(asset) = &mut asset {
+        asset.again |= !shot.reads.is_disjoint(&during);
+    }
+    let Some(asset) = asset.filter(|a| !a.again) else {
         #[cfg(test)]
         s.step("dropped", &shot.path, shot.by);
         return;
     };
     asset.reads = shot.reads;
-    shared.changed = true;
     let tells = std::mem::take(&mut asset.tells);
     match shot.made {
         Ok((picture, facts)) => {

@@ -9,8 +9,8 @@ use crate::exec::{Cmd, Runner};
 use crate::retry::run_classified;
 use crate::test_support::Fixture;
 use crate::watch::{
-    cannot_start, cargo_args, crash_name, crash_note, find_debugger, finished, hosted_proof,
-    keep_newest, limit, over, unfinished, Times, Watch, FLOOR, KEPT,
+    await_proof, cannot_start, cargo_args, crash_name, crash_note, find_debugger, finished,
+    hosted_proof, keep_newest, limit, over, unfinished, Times, Watch, FLOOR, KEPT,
 };
 
 /// Not a check: the program the tests below start. It ends with the code Windows gives a process
@@ -479,4 +479,34 @@ fn only_a_green_hosted_run_of_the_same_commit_stands_in_for_a_blocked_binary() {
     assert_eq!(proof("atlas_ui-1.exe", Some("ccc")), None, "no run named");
     assert_eq!(proof("atlas_ui-1.exe", None), None, "changed files");
     assert_eq!(proof("atlas_ci-1.exe", Some("aaa")), None, "not run there");
+}
+
+#[test]
+fn a_blocked_binary_waits_for_the_hosted_run_that_still_goes_on() {
+    let dir = Fixture::new();
+    let target = dir.repo().root().join("target");
+    let crashes = target.join("ci/crashes");
+    let (green, waiting) = (target.join("hosted/green"), target.join("hosted/waiting"));
+    fs::create_dir_all(&green).unwrap();
+    fs::create_dir_all(&waiting).unwrap();
+    let tick = Duration::from_millis(5);
+    let ask = |head| await_proof(&crashes, Path::new("atlas_ui-1.exe"), Some(head), tick);
+    assert_eq!(ask("none"), None, "nothing to wait for");
+    let old = fs::File::create(waiting.join("dead")).unwrap();
+    old.set_modified(std::time::SystemTime::now() - Duration::from_mins(6))
+        .unwrap();
+    assert_eq!(ask("dead"), None, "the script that waited is gone");
+    for (head, passes) in [("good", true), ("bad", false)] {
+        fs::write(waiting.join(head), "").unwrap();
+        std::thread::scope(|scope| {
+            let asked = scope.spawn(|| ask(head));
+            std::thread::sleep(Duration::from_millis(50));
+            assert!(!asked.is_finished(), "{head}: the run still goes on");
+            if passes {
+                fs::write(green.join(head), "77").unwrap();
+            }
+            fs::remove_file(waiting.join(head)).unwrap();
+            assert_eq!(asked.join().unwrap().is_some(), passes, "{head}");
+        });
+    }
 }

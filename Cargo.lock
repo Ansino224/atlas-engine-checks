@@ -210,6 +210,7 @@ dependencies = [
  "atlas-ci-core",
  "atlas-core",
  "atlas-history",
+ "atlas-image",
  "atlas-install",
  "atlas-mcp",
 ]
@@ -452,6 +453,7 @@ dependencies = [
  "atlas-format",
  "atlas-history",
  "atlas-image",
+ "atlas-jobs",
  "atlas-platform-glue",
  "atlas-project",
  "atlas-reflect",

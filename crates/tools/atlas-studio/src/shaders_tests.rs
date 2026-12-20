@@ -317,7 +317,7 @@ fn an_editor_that_does_not_start_is_a_line_and_none_shows_the_file() {
     };
     edit(&mut b);
     let shown = b.r.studio().shared().reveal_file.clone();
-    assert_eq!(shown.map(|f| f.1).as_deref(), Some(NOISE), "{FILE_SHOW}");
+    assert_eq!(shown.as_ref().map(|f| &*f.1), Some(NOISE), "{FILE_SHOW}");
     b.r.s.app_mut().shared_mut().editor = Some(Box::new(|_: &Place| {
         Err(std::io::Error::other("no such program").into())
     }));
@@ -354,6 +354,54 @@ fn a_save_during_a_build_replaces_it_and_the_last_save_wins() {
             }
         }
     }
+}
+
+/// A file that only the version being built imports: nothing known reads it yet.
+#[test]
+fn a_new_import_saved_again_during_the_build_is_seen() {
+    const EXTRA: &str = "shaders/extra.wgsl";
+    let extra = |rgb: &str| paint(rgb).replace("grain", "extra");
+    for scene in [SCENE, "//! atlas scene 1\n{ entities: [] }\n"] {
+        let mut b = Bench::of("import", scene, gpu());
+        b.save(EXTRA, &extra("0.0, 1.0, 0.0"));
+        b.listed(EXTRA);
+        b.inspect(FACE);
+        let gate = Arc::new(Mutex::new(()));
+        let held = b.hold(&gate);
+        let before = b.steps("dropped").len();
+        b.save(
+            NOISE,
+            "import project::extra;\nfn grain(p: vec3<f32>) -> vec3<f32> {\n    return extra(p);\n}\n",
+        );
+        b.until("a build has read it", |b| {
+            b.r.studio().shared().shaders.held()
+        });
+        b.save(EXTRA, &extra("0.0, 0.0, 1.0"));
+        b.until("the save is seen", |b| {
+            b.r.studio().shared().shaders.saw(EXTRA)
+        });
+        drop(held);
+        b.until("no build runs", |b| !b.r.studio().shared().shaders.busy());
+        assert!(b.steps("dropped").len() > before);
+        if b.gpu.is_some() {
+            assert!(shows(sums(&picture(&b).rgba), 2));
+        }
+        assert_eq!(b.errors(), [""; 0]);
+    }
+}
+
+/// No entity uses it, so only the preview knows: its error is in the Console too.
+#[test]
+fn the_error_of_an_inspected_shader_no_entity_uses_is_told_once() {
+    let mut b = Bench::of("shown", "//! atlas scene 1\n{ entities: [] }\n", None);
+    b.inspect(FACE);
+    b.save(NOISE, BROKEN);
+    b.until("the error", |b| {
+        b.asset().unwrap().state() == State::Failed && !b.r.studio().shared().shaders.busy()
+    });
+    let errors = b.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("shaders/noise.wgsl:2"), "{errors:?}");
 }
 
 #[test]
@@ -435,7 +483,8 @@ fn repeated_edits_leave_nothing_on_the_gpu() {
     };
     b.inspect(FACE);
     let start = counts(&b, &mut viewport);
-    assert!(start.1.is_some());
+    // The preview draws with the pipelines made for the scene; its own is the standard type's.
+    assert_eq!(start.1.map(|c| c[4]), Some(1));
     for n in 1..=12 {
         let rgb = if n % 2 == 0 { "1.0, 0.0" } else { "0.0, 1.0" };
         b.save(NOISE, &paint(&format!("{rgb}, 0.0{n}")));

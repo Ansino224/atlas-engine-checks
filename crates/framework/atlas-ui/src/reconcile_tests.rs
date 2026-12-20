@@ -419,3 +419,56 @@ fn a_part_reconciles_like_the_whole_tree_and_leaves_the_rest_alone() {
         .unwrap();
     assert_eq!(tree.reconcile_part(key, &part).unwrap(), None);
 }
+
+#[test]
+fn a_part_takes_the_properties_of_its_own_node() {
+    let whole = |text: &str| {
+        Decl::named("root", NodeKind::Panel)
+            .child(Decl::named("side", NodeKind::Label).text(text))
+            .child(label("x"))
+    };
+    let (mut parted, mut entire) = (UiTree::new(), UiTree::new());
+    parted.reconcile(&whole("a")).unwrap();
+    entire.reconcile(&whole("a")).unwrap();
+    let side = at(&parted, &["root", "side"]);
+    let part = Decl::named("side", NodeKind::Label).text("b");
+    let key = parted.key(side).unwrap();
+    let stats = parted.reconcile_part(key, &part).unwrap().unwrap();
+    assert_eq!(stats.updated, 1);
+    entire.reconcile(&whole("b")).unwrap();
+    assert_eq!(snapshot(&parted), snapshot(&entire));
+    assert_eq!(parted.text(side), Some("b"));
+}
+
+#[test]
+fn the_parts_of_a_frame_age_the_view_state_once() {
+    let whole = |rows: &[&str]| {
+        Decl::named("root", NodeKind::Panel)
+            .child(Decl::named("list", NodeKind::List).children(rows.iter().map(|n| label(n))))
+    };
+    let mut tree = UiTree::new();
+    tree.set_grace_frames(2);
+    tree.reconcile(&whole(&["a", "b"])).unwrap();
+    let (list, b) = (
+        at(&tree, &["root", "list"]),
+        at(&tree, &["root", "list", "b"]),
+    );
+    let (key, gone) = (tree.key(list).unwrap(), tree.key(b).unwrap());
+    tree.view_state(b).unwrap().caret = 3;
+    let part = Decl::named("list", NodeKind::List).child(label("a"));
+    tree.advance_frame();
+    for _ in 0..20 {
+        tree.reconcile_part(key, &part).unwrap();
+    }
+    assert!(
+        tree.view_state_by_key(gone).is_some(),
+        "twenty parts are one frame"
+    );
+    for _ in 0..3 {
+        tree.advance_frame();
+    }
+    assert!(
+        tree.view_state_by_key(gone).is_none(),
+        "frames of parts age it too"
+    );
+}

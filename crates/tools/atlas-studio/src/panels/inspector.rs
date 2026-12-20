@@ -327,7 +327,7 @@ impl Inspector {
             self.picking = None;
         }
         let scene = shared.project.as_ref().and_then(|p| p.scene());
-        self.rows = match (scene, &shared.project) {
+        self.rows = match (scene, &*shared.project) {
             (Some(scene), Some(p)) => {
                 let entities: Vec<_> = selected.iter().filter_map(|id| scene.entity(id)).collect();
                 common_rows(&entities, p.components(), &self.folded, self.mode)
@@ -510,9 +510,7 @@ impl Panel for Inspector {
             style.density(),
         );
         self.number_pad = f32::from(field.pad_x);
-        let grid_node = view
-            .node
-            .and_then(|n| crate::panel::path_from(view.tree, n, &[GRID.to_owned()]));
+        let grid_node = view.node.and_then(|n| view.tree.at(n, &[GRID]));
         let (offset, viewport) = grid_node.map_or((0.0, 0.0), |n| {
             (
                 view.tree.scroll_offset(n).map_or(0.0, |o| o[1]),

@@ -417,7 +417,9 @@ impl Watch {
             Ok(child) => child,
             Err(error) => {
                 let run = blocked(&error)
-                    .then(|| hosted_proof(&self.crashes, binary, clean_head().as_deref()))
+                    .then(|| {
+                        await_proof(&self.crashes, binary, clean_head().as_deref(), PROOF_TICK)
+                    })
                     .flatten();
                 let Some(run) = run else {
                     return Err(cannot_start(binary, &error));
@@ -604,6 +606,37 @@ pub(crate) fn hosted_proof(crashes: &Path, binary: &Path, head: Option<&str>) ->
     let green = crashes.ancestors().nth(2)?.join("hosted/green").join(head?);
     let run = fs::read_to_string(green).ok()?.trim().to_owned();
     (!run.is_empty()).then_some(run)
+}
+
+/// How often a hosted run that still goes on is looked at.
+const PROOF_TICK: Duration = Duration::from_secs(5); // fixed: nothing next to a run of minutes
+/// `hosted.py` writes its waiting mark again at every question; an older mark is of a dead script.
+const MARK_LIVES: Duration = Duration::from_mins(5); // fixed: ten of its questions
+
+/// [`hosted_proof`], waiting for a hosted run of `head` that still goes on, so that the run there
+/// and the tier here start together.
+pub(crate) fn await_proof(
+    crashes: &Path,
+    binary: &Path,
+    head: Option<&str>,
+    tick: Duration,
+) -> Option<String> {
+    let mark = crashes
+        .ancestors()
+        .nth(2)?
+        .join("hosted/waiting")
+        .join(head?);
+    loop {
+        // Looked at before the proof: the script writes the proof first and then ends its mark.
+        let goes_on = fs::metadata(&mark)
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|time| time.elapsed().map_or(true, |age| age < MARK_LIVES));
+        let proof = hosted_proof(crashes, binary, head);
+        if proof.is_some() || !goes_on {
+            return proof;
+        }
+        std::thread::sleep(tick);
+    }
 }
 
 /// Why `binary` did not start; a block by an antivirus is named, so that nobody reads it as a

@@ -9,16 +9,19 @@
 //!   writes; the program's output goes to the report. A failure fails the export before anything
 //!   is written and leaves no executable in the cache.
 //! - **Zip.** `package: "zip"` also writes `<name>-<version>-<target>.zip` of the export's files
-//!   with the stored writer of `atlas-install` ([`ZipWriter`]): names in order and a fixed date,
-//!   so two exports of the same files give the same bytes.
+//!   with the writer of `atlas-install` ([`ZipWriter`]): names in order, a fixed date and each file
+//!   deflated, or stored when that is not smaller, so two exports of the same files give the same
+//!   bytes. The pack the game reads keeps its own compression; the zip is only for the way.
 
-use std::io::Cursor;
+use std::fs::File;
+use std::io::BufWriter;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use atlas_core::{err, AtlasError, Result};
 use atlas_install::{RelPath, ZipWriter};
-use atlas_project::Preset;
+use atlas_jobs::JobSystem;
+use atlas_project::{Package, Preset};
 
 use crate::errors::{SIGN_FAILED, SIGN_NO_COMMAND, WRITE_FAILED};
 use crate::identity::DEFAULT_VERSION;
@@ -185,26 +188,69 @@ pub fn zip_name(name: &str, preset: &Preset) -> String {
     format!("{name}-{version}-{}.zip", preset.target.key())
 }
 
-/// Writes the zip `zip` of the files `names` of the folder `out` into it, in name order, and gives
-/// its size.
+/// The files the zip of an export may write, none without one: the zip, then its name while it is
+/// written, which an export that was killed may have left.
+#[must_use]
+pub fn zip_files(name: &str, preset: &Preset) -> Vec<String> {
+    if preset.package != Package::Zip {
+        return Vec::new();
+    }
+    let zip = zip_name(name, preset);
+    vec![zip.clone(), partial_name(&zip)]
+}
+
+/// The name of the zip `zip` while it is written: never the name of a whole one.
+#[must_use]
+pub fn partial_name(zip: &str) -> String {
+    format!(".{zip}.partial")
+}
+
+/// Writes the zip `zip` of the files `names` of the folder `out` into it, in that order, each
+/// compressed on `threads` threads unless that does not make it smaller, and gives its size.
+/// The zip gets its name when it is whole: a failure leaves the one that was there before.
 ///
 /// # Errors
 /// The errors of [`ZipWriter`]; `ATL-EXPORT-0008` when a file cannot be read or the zip written.
-pub fn write_zip(out: &Path, zip: &str, names: &[String]) -> Result<u64> {
-    let mut sorted: Vec<&String> = names.iter().collect();
-    sorted.sort();
-    let path = out.join(zip);
-    let mut writer = ZipWriter::new(zip, Cursor::new(Vec::new()));
-    for name in sorted {
-        let from = out.join(name);
-        let mut data = std::fs::File::open(&from)
-            .map_err(|e| err!(WRITE_FAILED, path = from.display(), reason = e))?;
-        writer.add(&RelPath::parse(zip, name)?, &mut data)?;
+pub fn write_zip(out: &Path, zip: &str, names: &[String], threads: usize) -> Result<u64> {
+    let jobs = JobSystem::new(threads)?;
+    let partial = out.join(partial_name(zip));
+    let written = write_partial(out, zip, names, &jobs, &partial);
+    if written.is_err() {
+        // The first error is the one to tell.
+        let _ = std::fs::remove_file(&partial);
     }
-    let bytes = writer.finish()?.into_inner();
-    atlas_core::fs::write_atomically(&path, &bytes)
-        .map_err(|e| err!(WRITE_FAILED, path = path.display(), reason = e))?;
-    Ok(bytes.len() as u64)
+    written
+}
+
+/// The steps of [`write_zip`]: into the file `partial`, to the disk, then the zip's name.
+fn write_partial(
+    out: &Path,
+    zip: &str,
+    names: &[String],
+    jobs: &JobSystem,
+    partial: &Path,
+) -> Result<u64> {
+    let failed =
+        |path: &Path, e: std::io::Error| err!(WRITE_FAILED, path = path.display(), reason = e);
+    let file = File::create(partial).map_err(|e| failed(partial, e))?;
+    let mut writer = ZipWriter::new(zip, BufWriter::new(file));
+    for name in names {
+        let from = out.join(name);
+        let mut data = File::open(&from).map_err(|e| failed(&from, e))?;
+        writer.add_deflated(&RelPath::parse(zip, name)?, &mut data, jobs)?;
+    }
+    let file = writer.finish()?;
+    let path = out.join(zip);
+    let size = file
+        .into_inner()
+        .map_err(std::io::IntoInnerError::into_error)
+        .and_then(|file| {
+            file.sync_all()?;
+            Ok(file.metadata()?.len())
+        })
+        .map_err(|e| failed(partial, e))?;
+    std::fs::rename(partial, &path).map_err(|e| failed(&path, e))?;
+    Ok(size)
 }
 
 #[cfg(test)]

@@ -85,7 +85,7 @@ pub fn find(
     {
         add(u32::try_from(i).unwrap_or(u32::MAX), h.id);
     }
-    if let Some(p) = &shared.project {
+    if let Some(p) = &*shared.project {
         for (i, h) in p
             .dispatcher()
             .find(&query, Detail::Names, usize::MAX)

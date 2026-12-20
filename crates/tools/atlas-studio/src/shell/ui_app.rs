@@ -9,6 +9,7 @@ use atlas_ui::{Action, Decl, InputEvent, LocalKey, NodeKind, UiNode, UiTree, Wid
 use atlas_ui_host::{Ui, UiApp, View};
 use atlas_ui_style::component::StateFlags;
 
+use super::roots::{light, light_widget};
 use super::{key_of, FieldClipboard, Studio};
 use crate::chrome::{self, BODY, DOCK, OPEN_POPUP, PALETTE_POPUP, PATH, QUERY};
 use crate::commands::{Catalog, REDO, UNDO};
@@ -24,13 +25,19 @@ impl Catalog {
 impl UiApp for Studio {
     fn declare(&mut self, view: &View<'_>) -> Decl {
         self.frame_work(view);
-        self.redeclare.dirty = false;
+        self.redeclare.dirty = true;
+        self.wants_whole(view);
         self.build(view)
     }
 
     fn declare_if_changed(&mut self, view: &View<'_>) -> Option<Decl> {
         self.frame_work(view);
-        self.wants_declare(view).then(|| self.build(view))
+        let parts = !self.wants_whole(view) && self.build_parts(view);
+        (!parts).then(|| self.build(view))
+    }
+
+    fn declare_parts(&mut self, _view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
+        self.roots.take_parts()
     }
 
     fn configure(&mut self, ui: &mut Ui<'_>) {
@@ -43,20 +50,11 @@ impl UiApp for Studio {
                 self.fault = Some(e.to_string());
             }
         }
+        self.bind_status(ui);
         Self::set_focus_fallback(ui);
         let dock_root = Self::node(ui.tree, &[BODY, DOCK]);
-        // The dock fills the body. Its own axis is the root split's (the dock sets it): keep it,
-        // a column here broke the canvas's row of columns on every frame that declared nothing.
-        if let Some(d) = dock_root {
-            let old = ui.tree.layout_style(d).cloned();
-            let mut s = old.clone().unwrap_or_else(chrome::body_style);
-            s.grow = 1.0;
-            s.basis = atlas_ui::layout::Len::Px(0.0);
-            s.min_height = atlas_ui::layout::Len::Px(0.0);
-            s.padding = atlas_ui::layout::Edges::all(atlas_ui::layout::Len::Px(0.0));
-            if old.as_ref() != Some(&s) {
-                let _ = ui.tree.set_layout_style(d, s);
-            }
+        if let Some(dock) = dock_root {
+            Self::fill_body(ui.tree, dock);
         }
         self.panels.configure(
             ui.tree,
@@ -147,8 +145,9 @@ impl UiApp for Studio {
     }
 
     fn on_actions(&mut self, ui: &mut Ui<'_>, actions: &[Action]) {
-        self.redeclare.dirty = true;
         self.redeclare.busy = true;
+        // Without a project the start screen reacts, which is the shell's own.
+        let mut light = self.shared.project.is_some() && actions.iter().all(light);
         for a in actions {
             self.track_focus(ui.tree, a);
             self.palette_key(ui, a);
@@ -171,6 +170,7 @@ impl UiApp for Studio {
         if let Some(e) = clipboard.failed {
             self.shared.report(crate::panel::Diagnostic::of(&e, None));
         }
+        light &= field_events.is_empty() && out.events.iter().all(light_widget);
         for e in &field_events {
             if self.shell_field(ui, e) {
                 continue;
@@ -205,7 +205,8 @@ impl UiApp for Studio {
                 self.requests(ui.tree, Some(r));
             }
         }
-        self.commands(ui, actions);
+        light &= !self.commands(ui, actions);
+        self.redeclare.dirty |= !light;
         ui.out.extend(out.actions);
     }
 
@@ -245,6 +246,20 @@ impl Studio {
         let list = Self::panels_content(ui.tree, crate::panels::hierarchy::ID)
             .and_then(|c| path_from(ui.tree, c, &[crate::panels::hierarchy::LIST.to_owned()]));
         ui.router.set_root_fallback(key_of(ui.tree, list));
+    }
+
+    /// The dock fills the body. Its own axis is the root split's (the dock sets it): keep it, a
+    /// column here broke the canvas's row of columns on every frame that declared nothing.
+    fn fill_body(tree: &mut UiTree, dock: UiNode) {
+        let old = tree.layout_style(dock).cloned();
+        let mut s = old.clone().unwrap_or_else(chrome::body_style);
+        s.grow = 1.0;
+        s.basis = atlas_ui::layout::Len::Px(0.0);
+        s.min_height = atlas_ui::layout::Len::Px(0.0);
+        s.padding = atlas_ui::layout::Edges::all(atlas_ui::layout::Len::Px(0.0));
+        if old.as_ref() != Some(&s) {
+            let _ = tree.set_layout_style(dock, s);
+        }
     }
 
     /// The node of a field of the shell's own by its name.
@@ -338,6 +353,7 @@ impl Studio {
                 }
             }
         }
+        self.roots_wait(ui.tree);
         again
     }
 

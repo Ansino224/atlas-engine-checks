@@ -263,7 +263,7 @@ fn out_of_range_shows_code_link() {
         r.click_node(link, &[]);
         let found = lines(&r);
         assert_eq!(found.len(), 1, "{found:?}");
-        let focus = r.studio().shared().console_focus;
+        let focus = *r.studio().shared().console_focus;
         assert_eq!(focus.map(|(_, i)| i), Some(found[0]));
         r.click_row("ent_other", &[]);
         r.click_row("ent_crate", &[]);

@@ -14,7 +14,7 @@ use atlas_reflect::Value;
 use atlas_ui::input::{EventKind, Key, Modifiers};
 use atlas_ui::paint::{Filter, Fit, ImageHandle, ImageRef};
 use atlas_ui::{Action, LocalKey, UiNode, UiTree};
-use atlas_ui_host::Ui;
+use atlas_ui_host::{Seen, Ui};
 use atlas_ui_style::tokens::CanvasSize;
 use atlas_ui_style::Rgba;
 
@@ -185,7 +185,7 @@ impl Studio {
     /// The start screen widget, when the Studio has one, at the window's size in `tree`.
     pub(super) fn start_widget(
         &self,
-        tree: &UiTree,
+        tree: &Seen<'_>,
         m: &atlas_ui::widgets::Metrics,
     ) -> Option<atlas_ui::widgets::Widget> {
         let s = self.start.screen.as_ref()?;
@@ -264,7 +264,7 @@ impl Studio {
             .as_ref()
             .map(|p| p.name().to_owned())
             .unwrap_or_default();
-        let now = self.shared.clock_s;
+        let now = *self.shared.clock_s;
         let temp = self.start.scratch.as_deref();
         let Some(s) = self.start.screen.as_mut() else {
             return;

@@ -237,22 +237,26 @@ pub fn frame(shared: &mut Shared, now: Duration) {
         .and_then(crate::project::Project::root)
         .map(Path::to_path_buf);
     let Some(root) = root else {
-        shared.live = None;
-        shared.disk_changed = None;
+        if shared.live.is_some() {
+            *shared.live = None;
+        }
+        shared.disk_changed.assign(None);
         crate::shaders::frame(shared);
         return;
     };
     if shared.live.as_ref().is_none_or(|l| l.root != root) {
-        shared.disk_changed = None;
+        shared.disk_changed.assign(None);
         match LiveFiles::start(&root, shared.wake.clone()) {
-            Ok(live) => shared.live = Some(live),
+            Ok(live) => *shared.live = Some(live),
             Err(e) => {
-                shared.live = None;
+                *shared.live = None;
                 shared.report(Diagnostic::of(&e, None));
             }
         }
     }
-    let looks = shared.live.as_mut().map(|l| l.looks(now));
+    // What a look found is taken below.
+    let look = |live: &mut Option<LiveFiles>| live.as_mut().map(|l| l.looks(now));
+    let looks = shared.live.change_if(look, |_| false);
     for look in looks.unwrap_or_default() {
         take(shared, &root, look);
     }
@@ -306,7 +310,7 @@ fn changed_on_disk(shared: &mut Shared, root: &Path, path: &str) {
             return;
         }
         if scene.is_dirty() {
-            shared.disk_changed = Some(path.to_owned());
+            shared.disk_changed.assign(Some(path.to_owned()));
             shared.changed = true;
         } else if let Err(e) = reload_scene(shared, root) {
             shared.report(Diagnostic::of(&e, None));
@@ -339,7 +343,7 @@ fn reload_scene(shared: &mut Shared, root: &Path) -> Result<()> {
     }
     project.run("scene.close", obj(&[("discard", Value::Bool(true))]))?;
     project.run("scene.open", obj(&[("path", text(&path))]))?;
-    shared.disk_changed = None;
+    shared.disk_changed.assign(None);
     shared.view.scene_reread();
     shared.changed = true;
     Ok(())
@@ -369,7 +373,7 @@ pub fn intent(shared: &mut Shared, id: &str) -> bool {
                     return true;
                 }
             }
-            shared.disk_changed = None;
+            shared.disk_changed.assign(None);
             shared.changed = true;
         }
         _ => return false,
