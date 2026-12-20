@@ -5,7 +5,8 @@
 
 use atlas_ui::layout::{Avail, Constraint, Container, LayoutStyle, Len, MeasureCall, Position};
 use atlas_ui::widgets::{menu_button, MenuEntry, Metrics, Widget};
-use atlas_ui::{Decl, LocalKey, NodeKind, UiTree};
+use atlas_ui::{Decl, LocalKey, NodeKind};
+use atlas_ui_host::Seen;
 use atlas_ui_style::{resolve, Component, State, StudioIcon, StyleValues, Theme};
 use atlas_ui_text::{NodeText, TextBridge};
 
@@ -24,7 +25,7 @@ pub struct Ruler<'a> {
     /// The text of the interface.
     pub text: &'a TextBridge,
     /// The tree of the frame before (its theme and density).
-    pub tree: &'a UiTree,
+    pub tree: &'a Seen<'a>,
     /// The width of the window, logical pixels.
     pub width: f32,
 }

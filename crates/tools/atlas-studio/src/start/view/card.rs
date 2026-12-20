@@ -156,7 +156,7 @@ fn project_block(
         shared,
         theme,
     );
-    if shared.dialogs && present {
+    if *shared.dialogs && present {
         let show = (SHOW_IN_FOLDER, path_arg(&e.path));
         folder = folder.child(icon_button(
             SHOW,
@@ -169,7 +169,7 @@ fn project_block(
     out.push(folder);
     let opened = label(
         VALUE,
-        &when(shared, e.opened, shared.clock_s),
+        &when(shared, e.opened, *shared.clock_s),
         ColorRole::Text,
         None,
         theme,
@@ -317,7 +317,7 @@ pub(super) fn more_menu(shared: &Shared, start: &Start, m: &Metrics) -> Widget {
             entries.push(item(ITEM_NO_SCENE, "start.no_scene", START_SCENE));
             let pin = if e.pinned { "start.unpin" } else { "start.pin" };
             entries.push(item(ITEM_PIN, pin, RECENT_PIN));
-            if shared.dialogs {
+            if *shared.dialogs {
                 entries.push(item(ITEM_SHOW, "start.show", SHOW_IN_FOLDER));
             }
         }

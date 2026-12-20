@@ -137,7 +137,7 @@ fn entry(name: &str, title: &str, command: &str, args: Value, checked: Option<bo
 }
 
 fn tool_entries(shared: &Shared) -> Vec<MenuEntry> {
-    let shown = shared.view.gizmo().tool;
+    let shown = shared.view.strip().0;
     TOOL_COMMANDS
         .into_iter()
         .map(|(id, tool, _, title)| {
@@ -149,7 +149,7 @@ fn tool_entries(shared: &Shared) -> Vec<MenuEntry> {
 }
 
 fn space_entries(shared: &Shared) -> Vec<MenuEntry> {
-    let shown = shared.view.gizmo().space;
+    let shown = shared.view.strip().1;
     SPACES
         .into_iter()
         .map(|(name, key, space)| {
@@ -194,7 +194,7 @@ fn search_entry(of: &Menus<'_>) -> MenuEntry {
 
 /// The four tools, the shown one selected; with their names when `named`.
 fn tools(shared: &Shared, named: bool, theme: &Theme) -> Widget {
-    let shown = shared.view.gizmo().tool;
+    let shown = shared.view.strip().0;
     let mut style = LayoutStyle::row();
     style.shrink = 0.0;
     if let Container::Stack(s) = &mut style.container {
@@ -241,7 +241,7 @@ fn space_args(name: &str) -> Value {
 
 /// Global and Local: the shown space is selected; each sets its space (`studio.space.set`).
 fn space(shared: &Shared, theme: &Theme) -> Widget {
-    let shown = shared.view.gizmo().space;
+    let shown = shared.view.strip().1;
     let mut group = bar_group(SPACE, crate::look::GROUP_GAP, theme);
     for (name, key, space) in SPACES {
         let on = space == shown;
@@ -271,7 +271,7 @@ fn space(shared: &Shared, theme: &Theme) -> Widget {
 
 /// The title key of the shown pivot.
 fn pivot_key(shared: &Shared) -> &'static str {
-    match shared.view.gizmo().pivot_mode {
+    match shared.view.strip().2 {
         PivotMode::Pivot => "viewport.pivot.pivot",
         PivotMode::Center => "viewport.pivot.center",
     }

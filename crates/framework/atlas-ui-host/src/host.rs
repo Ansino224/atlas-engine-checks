@@ -83,8 +83,9 @@ pub trait UiApp {
     }
 
     /// New declarations of nodes the tree already has, asked only when
-    /// [`UiApp::declare_if_changed`] gave `None`: each replaces what is under its node and the
-    /// rest of the tree is not visited (a list whose window of rows moved). The default has none.
+    /// [`UiApp::declare_if_changed`] gave `None`: each replaces its node and what is under it,
+    /// and the rest of the tree is not visited (a list whose window of rows moved, a
+    /// [`Root`](crate::Root) whose input changed). The default has none.
     fn declare_parts(&mut self, _view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
         Vec::new()
     }
@@ -141,6 +142,9 @@ pub struct FrameReport {
     pub reconcile: ReconcileStats,
     /// The nodes the app declared this frame (0: it had nothing new and the tree was kept).
     pub declared: u32,
+    /// The parts declared on their own ([`UiApp::declare_parts`]) and the nodes of each; empty
+    /// when the whole tree was declared.
+    pub parts: Vec<(WidgetKey, u32)>,
     /// Nodes the host's own walk visited (text styles and text padding): the nodes whose style
     /// was resolved or whose layout style was set since the last frame.
     pub walked: u32,
@@ -549,7 +553,9 @@ impl UiHost {
         decl: &Decl,
         report: &mut FrameReport,
     ) -> Result<(), String> {
-        report.declared += decl_nodes(decl);
+        let nodes = decl_nodes(decl);
+        report.declared += nodes;
+        report.parts.extend(part.map(|key| (key, nodes)));
         let done = atlas_profile::zone!(
             "ui.reconcile",
             match part {
@@ -616,6 +622,9 @@ impl UiHost {
             time_ms: self.clock_us / 1000,
         };
         let declared = atlas_profile::zone!("ui.declare", declarations(app, &view));
+        if declared.first().is_some_and(|(part, _)| part.is_some()) {
+            self.tree.advance_frame();
+        }
         for (part, decl) in &declared {
             if let Err(message) = self.apply_declaration(app, *part, decl, &mut report) {
                 report.error = Some(message);

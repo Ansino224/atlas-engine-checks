@@ -72,7 +72,7 @@ fn tap(r: &mut Rig, k: PKey) {
 }
 
 fn lang(r: &Rig) -> Lang {
-    r.studio().shared().lang
+    *r.studio().shared().lang
 }
 
 #[test]

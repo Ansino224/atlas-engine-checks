@@ -56,7 +56,7 @@ impl FakeBin {
 fn bin_rig(test: &str) -> (Rig, FakeBin) {
     let mut r = rig(test);
     let bin = FakeBin::default();
-    r.s.app_mut().shared_mut().bin = Some(Box::new(bin.clone()));
+    r.s.app_mut().shared_mut().set_bin(Box::new(bin.clone()));
     for path in [
         "art/a.png",
         "art/b.png",

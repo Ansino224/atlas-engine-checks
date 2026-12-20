@@ -107,12 +107,12 @@ impl Menus<'_> {
     pub fn panels_menu(&self) -> MenuEntry {
         let entries = self
             .panels
-            .panels()
-            .map(|p| {
-                let name = p.id().replace('.', "_");
-                let mut spec = MenuItemSpec::new(&name, &self.shared.text(p.title_key(), &[]));
-                spec.checked = Some(self.panels.is_open(p.id()));
-                spec.command = Some((TOGGLE_PANEL.to_owned(), obj(&[("panel", text(p.id()))])));
+            .titles()
+            .map(|(id, title)| {
+                let name = id.replace('.', "_");
+                let mut spec = MenuItemSpec::new(&name, &self.shared.text(title, &[]));
+                spec.checked = Some(self.panels.is_open(id));
+                spec.command = Some((TOGGLE_PANEL.to_owned(), obj(&[("panel", text(id))])));
                 MenuEntry::Item(spec)
             })
             .collect();

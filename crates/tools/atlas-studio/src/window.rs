@@ -693,7 +693,7 @@ impl WindowApp for StudioWindow {
             // Delete in Files moves files to the system's Recycle Bin; without one it offers none.
             if atlas_platform_glue::has_recycle_bin() {
                 let bin = crate::panels::files::edit::SystemBin;
-                self.session.app_mut().shared_mut().bin = Some(Box::new(bin));
+                self.session.app_mut().shared_mut().set_bin(Box::new(bin));
             }
         }
     }
