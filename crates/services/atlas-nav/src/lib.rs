@@ -21,7 +21,7 @@ mod source;
 pub use astar::{
     find_path, find_paths_batch, resume_path, PathResult, Query, QueryLimits, Resume, Scratch,
 };
-pub use bake::{bake, rebake, BakeSettings};
+pub use bake::{bake, rebake, rebake_reach, BakeSettings};
 pub use grid::{Cell, NavGrid, BLOCKED};
 pub use regions::Regions;
 pub use smooth::smooth_path;

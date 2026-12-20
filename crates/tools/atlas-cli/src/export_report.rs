@@ -91,6 +91,7 @@ fn kind_name(kind: EntryKind) -> &'static str {
         EntryKind::Skeleton => "skeleton",
         EntryKind::Clip => "clip",
         EntryKind::CookedSound => "cooked sound",
+        EntryKind::CookedScene => "cooked scene",
     }
 }
 

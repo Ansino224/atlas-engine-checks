@@ -1,20 +1,21 @@
 //! Physics in a project run (quality plan P4, the ECS bridge; audit 2026-11-16 AS-26, AS-27):
-//! the scene components [`RigidBody`], [`Collider`], [`Colliders`], [`CollisionLayers`] and
-//! [`CharacterController`], registered by every run, and, when the scene has a body or a
-//! character at load, the [`Physics`] resource (the Rapier backend through the
+//! the scene components [`RigidBody`], [`Collider`], [`Colliders`], [`CollisionLayers`],
+//! [`Joint`] and [`CharacterController`], registered by every run, and, when the scene has a
+//! body or a character at load, the [`Physics`] resource (the Rapier backend through the
 //! `PhysicsBackend` trait, its layers the project's `collision.layer_names` and
 //! `collision.response`) and two systems that end each tick before transform propagation:
 //!
 //! 1. [`PHYSICS_SYSTEM`] adds a body for every entity that got a `RigidBody` with a `Collider`
-//!    and/or `Colliders` (or a `CharacterController`: a kinematic capsule) and removes the
-//!    bodies of entities that lost them or were despawned, carries out the teleports the
-//!    tick's scripts asked for (`teleport`, L-runtime-42), moves kinematic bodies to their
-//!    `LocalTransform`, steps the world once (the run's fixed step), keeps the step's contact
-//!    and sensor events by entity ([`Physics::contact_events`], PH-4) and writes the pose of
-//!    every dynamic body back to its `LocalTransform`; a dynamic body whose state is not
-//!    finite after the step is taken out of the world and named once (`ATL-PHYS-0007`), and a
-//!    body entity's non-finite `LocalTransform` is put back on its body and named once
-//!    (`ATL-SCENE-0018`; EP-5);
+//!    and/or `Colliders` (or a `CharacterController`: a kinematic capsule) and removes the bodies
+//!    of entities that lost them or were despawned, makes and removes the joints of the `Joint`
+//!    components (PH-12), carries out the teleports the tick's scripts asked for (`teleport`,
+//!    L-runtime-42), moves kinematic bodies to their `LocalTransform`, steps the world once (the
+//!    run's fixed step), keeps the step's contact and sensor events by entity
+//!    ([`Physics::contact_events`], PH-4) and the joints it broke ([`Physics::joints_broken`],
+//!    PH-13) and writes the pose of every dynamic body back to its `LocalTransform`; a dynamic
+//!    body whose state is not finite after the step is taken out of the world and named once
+//!    (`ATL-PHYS-0007`), and a body entity's non-finite `LocalTransform` is put back on its body
+//!    and named once (`ATL-SCENE-0018`; EP-5);
 //! 2. [`CHARACTER_SYSTEM`] moves every character with the controller of `atlas-physics` from
 //!    the tick's `move` and `jump` actions (`TickInput`): `move` x along the entity's right,
 //!    y along its forward (-z), at `speed`; `jump` pressed jumps at `jump_speed`; its queries
@@ -85,8 +86,10 @@ pub const PHYSICS_SYSTEM: &str = "physics.step"; // fixed: a system name diagnos
 /// The name of the system that moves the characters.
 pub const CHARACTER_SYSTEM: &str = "physics.characters"; // fixed: a system name diagnostics and orders use
 
+pub use crate::physics_joints::JointBroken;
 pub use atlas_scene::{
-    CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers, RigidBody,
+    CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers, Joint,
+    RigidBody,
 };
 
 /// The bit mask of the collision layers `list` names (separated by commas): each a name of
@@ -409,7 +412,7 @@ pub(crate) fn about(entity: Entity, error: &AtlasError) -> AtlasError {
 }
 
 /// The slot spelling of an entity (`3v1`), which a project run shows as its scene id.
-fn slot(entity: Entity) -> String {
+pub(crate) fn slot(entity: Entity) -> String {
     format!("{}v{}", entity.index(), entity.generation())
 }
 
@@ -447,9 +450,11 @@ fn name_quarantined(diagnostics: &Diagnostics, tick: u64, quarantined: &[(Entity
 }
 
 /// Names each entity whose colliders follow its scale only in part (`ATL-PHYS-0018`),
-/// and each entity refused a body after the first one, which is the error of the system.
+/// each entity refused a body after the first one, which is the error of the system, and each
+/// entity refused a joint.
 fn name_made(diagnostics: &Diagnostics, tick: u64, physics: &mut Physics) {
-    for (entity, error) in physics.take_refusals() {
+    let refused = physics.take_refusals();
+    for (entity, error) in refused.into_iter().chain(physics.take_joint_refusals()) {
         diagnostics.report(
             error
                 .to_diagnostic()
@@ -481,13 +486,16 @@ fn step_bodies(ctx: &mut SimContext<'_>) -> Result<()> {
     }
     physics.follow_entities(world)?;
     let wanted = wanted(world, physics)?;
+    let jointed = physics.joint_scan(world)?;
     let made = physics.sync(world, wanted)?;
+    physics.sync_joints(world, jointed)?;
     name_made(diagnostics, tick, physics);
     physics.apply_queued(world)?;
     let (mut refused, mut quarantined) = (Vec::new(), Vec::new());
     physics.push_targets(world, &mut refused)?;
     physics.backend_mut().step()?;
     physics.forward_events();
+    physics.break_joints(world)?;
     physics.write_back(world, &mut refused, &mut quarantined)?;
     name_quarantined(diagnostics, tick, &quarantined);
     name_refused(diagnostics, tick, physics, &refused);

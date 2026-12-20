@@ -140,4 +140,14 @@ pub(super) const ROWS: &[Sample] = &[
         "A loop that spawns more than a tick carries out",
         scene_0027
     ),
+    sample!(
+        "ATL-SCENE-0028",
+        "A cooked scene whose copy stopped halfway",
+        scene_0028
+    ),
+    sample!(
+        "ATL-SCENE-0029",
+        "A cooked scene beside a newer text of its scene",
+        scene_0029
+    ),
 ];

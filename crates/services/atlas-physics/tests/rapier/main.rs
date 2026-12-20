@@ -10,6 +10,7 @@ mod common;
 mod controller;
 mod depenetrate;
 mod dynamics;
+mod joints;
 mod materials;
 mod parallel;
 mod pitfalls;

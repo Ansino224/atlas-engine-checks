@@ -5,13 +5,14 @@ use std::path::PathBuf;
 
 use atlas_reflect::Value;
 use atlas_ui::commands::CommandResult;
-use atlas_ui::widgets::{Output, WidgetEvent};
-use atlas_ui::{Action, UiTree};
+use atlas_ui::input::{Key, KeyEvent, Modifiers};
+use atlas_ui::widgets::{FieldInput, Output, WidgetEvent};
+use atlas_ui::{Action, UiTree, WidgetKey};
 use atlas_ui_host::Ui;
 use atlas_ui_text::FieldEvent;
 
 use super::leaving::{Leave, DIALOG};
-use super::{key_of, Studio};
+use super::{key_of, FieldClipboard, Studio};
 use crate::chrome::{self, BODY, OPEN_POPUP, PALETTE_POPUP, PATH, QUERY};
 use crate::commands::{self, Sink};
 use crate::panel::{arg_text, Diagnostic, PanelEvent, Requests};
@@ -164,16 +165,22 @@ impl Studio {
                 let r = self
                     .panels
                     .command(&mut self.shared, ui.tree, self.time_ms, other, args);
-                self.requests(r);
+                self.requests(ui.tree, r);
             }
         }
     }
 
-    pub(super) fn requests(&mut self, r: Option<Requests>) {
+    pub(super) fn requests(&mut self, tree: &UiTree, r: Option<Requests>) {
         let Some(r) = r else { return };
         let id = self.panels.ids().get(r.panel).map(|s| (*s).to_owned());
         if let Some((path, at)) = r.open_menu {
             self.menu_after = Some((r.panel, path, at));
+        }
+        if let Some((field, text)) = r.set_field {
+            let key = id.as_deref().and_then(|p| self.panels.field_key(p, &field));
+            if let Some(key) = key {
+                self.set_field_text(tree, key, &text);
+            }
         }
         if let Some(field) = r.focus_field {
             self.focus_after = Some((id, field));
@@ -181,6 +188,29 @@ impl Studio {
         if let Some(text) = r.copy {
             self.copy(&text);
         }
+    }
+
+    /// Gives a field `text` as the keyboard would, so an undo in the field takes it back.
+    fn set_field_text(&mut self, tree: &UiTree, node: WidgetKey, text: &str) {
+        let all = KeyEvent {
+            modifiers: Modifiers::CTRL,
+            ..KeyEvent::press(Key::Char('a'))
+        };
+        let typed = if text.is_empty() {
+            FieldInput::Key(KeyEvent::press(Key::Backspace))
+        } else {
+            FieldInput::Text(text.to_owned())
+        };
+        let events = [FieldInput::Key(all), typed];
+        let events = events.map(|input| WidgetEvent::Field { node, input });
+        let mut clipboard = FieldClipboard {
+            inner: self.clipboard.as_mut(),
+            failed: None,
+        };
+        // The panel that asked knows the text: what the field says of it is not sent back.
+        let _ = self
+            .fields
+            .handle(&self.text, tree, &events, self.time_ms, &mut clipboard);
     }
 
     /// A Paste (the inspector's, the hierarchy's) called with no text takes the clipboard's (an
@@ -205,7 +235,7 @@ impl Studio {
             .panels
             .command(&mut self.shared, ui.tree, self.time_ms, id, &args);
         if r.is_some() {
-            self.requests(r);
+            self.requests(ui.tree, r);
             return;
         }
         let Some(person) = &self.person else { return };
@@ -230,7 +260,7 @@ impl Studio {
                     .panels
                     .command(&mut self.shared, ui.tree, self.time_ms, &id, &args);
                 if r.is_some() {
-                    self.requests(r);
+                    self.requests(ui.tree, r);
                     continue;
                 }
             }
@@ -423,7 +453,7 @@ impl Studio {
                 self.time_ms,
                 &PanelEvent::Widget(event),
             );
-            self.requests(Some(r));
+            self.requests(ui.tree, Some(r));
         }
     }
 }

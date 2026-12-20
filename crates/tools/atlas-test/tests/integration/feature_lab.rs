@@ -350,6 +350,14 @@ fn feature_lab_path_follow_walks_round_the_wall_and_says_when_it_cannot() {
     scenario_passes(&scratch, "path_follow", &[]);
 }
 
+/// The zone of PH-12 and PH-13 is a project of its own too (`joints/`): its bodies stay out of
+/// the replays of the other zones.
+#[test]
+fn feature_lab_joints_hold_drive_and_break() {
+    let scratch = own_project("joints");
+    scenario_passes(&scratch, "joints", &[]);
+}
+
 /// The zone of SCP-5 is a project of its own too (`camera_stack/`): a camera layer draws over
 /// the whole window, in every zone of the lab.
 #[test]

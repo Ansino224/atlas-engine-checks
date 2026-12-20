@@ -15,6 +15,7 @@ use atlas_scene::LocalTransform;
 use crate::physics::{about, asks_for_body, PhysicsMaterials, Wanted};
 use crate::physics_desc::{asked_text, made_of, made_text};
 use crate::physics_frame::{depth, local_pose, world_pose};
+use crate::physics_joints::{Joints, Kept};
 use crate::physics_requests::Queued;
 use crate::script_contacts::{entity_events, index, ByEntity, EntityContact, ScriptContact};
 use crate::InterpolationCut;
@@ -116,6 +117,8 @@ pub struct Physics {
     pub(crate) queued: Vec<(Entity, Queued)>,
     /// The transforms the bodies took their places and sizes from.
     watch: watch::Watch,
+    /// The joints of the entities' `Joint` components (PH-12).
+    pub(crate) joints: Joints,
 }
 
 impl std::fmt::Debug for Physics {
@@ -124,13 +127,14 @@ impl std::fmt::Debug for Physics {
             .field("backend", &self.backend.name())
             .field("bodies", &self.bodies.len())
             .field("characters", &self.characters.len())
+            .field("joints", &self.joints())
             .field("static_changes", &self.statics)
             .finish_non_exhaustive()
     }
 }
 
 /// Everything [`Physics::restore`] puts back: the backend's state, the bodies of the entities,
-/// the characters, and the pose of every body entity.
+/// the characters, the joints, and the pose of every body entity.
 #[derive(Debug)]
 pub struct PhysicsSave {
     state: PhysicsState,
@@ -138,6 +142,7 @@ pub struct PhysicsSave {
     characters: BTreeMap<Entity, CharacterState>,
     refused: BTreeMap<Entity, String>,
     poses: BTreeMap<Entity, (Vec3, Quat)>,
+    joints: Kept,
 }
 
 impl PhysicsSave {
@@ -168,6 +173,7 @@ impl Physics {
             disabled: 0,
             queued: Vec::new(),
             watch: watch::Watch::default(),
+            joints: Joints::default(),
         }
     }
 
@@ -615,6 +621,7 @@ impl Physics {
             characters: self.characters.clone(),
             refused: self.refused.clone(),
             poses,
+            joints: self.joints.kept.clone(),
         })
     }
 
@@ -628,6 +635,7 @@ impl Physics {
         self.bodies.clone_from(&save.bodies);
         self.characters.clone_from(&save.characters);
         self.refused.clone_from(&save.refused);
+        self.joints_back(&save.joints, world);
         self.events.clear();
         self.script.clear();
         self.departed.clear();

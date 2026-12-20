@@ -399,8 +399,10 @@ fn a_part_reconciles_like_the_whole_tree_and_leaves_the_rest_alone() {
     );
     assert_eq!(tree.dirty(side), Some(Dirty::NONE));
     check_invariants(&tree);
-    // The whole declaration with the same rows finds nothing to do.
-    let again = tree.reconcile(&whole(&rows, "x")).unwrap();
+    // The whole declaration after it still sees what went, and then finds nothing to do.
+    let next = tree.reconcile(&whole(&rows, "y")).unwrap();
+    assert_eq!((next.created, next.removed), (1, 1));
+    let again = tree.reconcile(&whole(&rows, "y")).unwrap();
     assert_eq!(
         (again.created, again.removed, again.moved, again.updated),
         (0, 0, 0, 0)

@@ -109,6 +109,8 @@ mod physics_desc;
 #[cfg(feature = "physics")]
 mod physics_frame;
 #[cfg(feature = "physics")]
+mod physics_joints;
+#[cfg(feature = "physics")]
 mod physics_requests;
 #[cfg(feature = "physics")]
 mod physics_scale;
@@ -291,6 +293,17 @@ mod physics_contacts_tests;
 mod physics_frame_tests;
 #[cfg(all(test, feature = "physics"))]
 mod physics_gravity_tests;
+#[cfg(all(
+    test,
+    feature = "saves",
+    feature = "physics",
+    feature = "nav",
+    feature = "scripts",
+    feature = "audio",
+    feature = "anim",
+    feature = "game-ui"
+))]
+mod physics_joint_tests;
 #[cfg(all(test, feature = "physics"))]
 mod physics_material_tests;
 #[cfg(all(test, feature = "physics"))]
@@ -429,8 +442,8 @@ pub use pace::{tick_pacer, tick_wait, WAITS_HZ};
 #[cfg(feature = "physics")]
 pub use physics::{
     CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers,
-    EntityContact, OutOfBounds, Physics, PhysicsMaterials, PhysicsSave, RigidBody, ScriptContact,
-    ScriptPhase, CHARACTER_SYSTEM, PHYSICS_SYSTEM,
+    EntityContact, Joint, JointBroken, OutOfBounds, Physics, PhysicsMaterials, PhysicsSave,
+    RigidBody, ScriptContact, ScriptPhase, CHARACTER_SYSTEM, PHYSICS_SYSTEM,
 };
 pub use pipe::{SnapshotPipe, View};
 #[cfg(feature = "project")]

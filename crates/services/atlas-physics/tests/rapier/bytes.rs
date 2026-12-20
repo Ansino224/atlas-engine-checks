@@ -2,7 +2,7 @@
 //! as the world that saved, contacts, sleep, warm starts and joints included; bytes that are cut,
 //! changed or written by another release are refused and change nothing.
 
-use atlas_math::{Pcg32, Vec3};
+use atlas_math::{Pcg32, Quat, Vec3};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{BodyId, JointDesc, JointKind, PhysicsBackend, PhysicsState};
 
@@ -39,6 +39,8 @@ fn a_state_in_bytes_steps_on_bit_for_bit_in_a_new_world() {
                 body_b: bodies[b],
                 anchor_a: Vec3::new(0.0, 0.5, 0.0),
                 anchor_b: Vec3::new(0.0, -0.5, 0.0),
+                rotation: Quat::IDENTITY,
+                contacts: true,
                 kind: JointKind::Spherical,
                 multibody,
             };

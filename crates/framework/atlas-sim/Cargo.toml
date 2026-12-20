@@ -23,6 +23,8 @@ atlas-math.workspace = true
 atlas-profile.workspace = true
 
 [dev-dependencies]
+atlas-scenarios.workspace = true
+atlas-spatial.workspace = true
 divan.workspace = true
 
 [package.metadata.atlas]
