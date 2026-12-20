@@ -21,7 +21,7 @@ const BOUNDS_GRAIN: usize = 4096;
 // fixed: this many boxes are a few microseconds of work
 const REFIT_GRAIN: usize = 512;
 /// Boxes a query tests one by one instead of going down to their leaves.
-// tunable: spatial.bvh.scan (planned)
+// fixed: it changes the time of a query, never its answer
 const SCAN: u32 = 8;
 
 /// The `f32` nearest to a scalar of either precision; with `precision-f32` it is the identity

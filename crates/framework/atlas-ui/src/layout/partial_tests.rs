@@ -371,7 +371,7 @@ fn a_part_of_the_height_of_the_parent_follows_it() {
 fn the_engine_remembers_a_bounded_number_of_answers() {
     let mut engine = TaffyLayout::new();
     let leaf = LayoutStyle::for_kind(NodeKind::Label);
-    let root = |w: f32| LayoutStyle::column().sized(Len::Px(w), Len::Px(50.0));
+    let wide = |w: f32| LayoutStyle::column().sized(Len::Px(w), Len::Px(50.0));
     let compute = |engine: &mut TaffyLayout, w: f32, h: f32| {
         let mut calls = 0;
         let mut measure = |_: u32, c: &Constraint| {
@@ -388,7 +388,7 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     for step in 0..100 {
         let width = 100.0 + step as f32;
-        engine.set_node(0, &spec(&root(width), &[1])).unwrap();
+        engine.set_node(0, &spec(&wide(width), &[1])).unwrap();
         assert!(compute(&mut engine, width, 8.0).0);
         assert!(engine.answers(1) <= 16, "the answers of a leaf are bounded");
     }
@@ -403,7 +403,6 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
     assert!(engine.compute(0, room, &mut measure).unwrap());
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 9f32.to_bits());
     assert_eq!(compute(&mut engine, 199.0, 9.0), (false, 0));
-    assert!(compute(&mut engine, 198.0, 9.0).0, "another room");
     // Few answers, the same ones: nothing to compute. Another one: the leaf is laid out again.
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     let (again, calls) = compute(&mut engine, 199.0, 9.0);
@@ -411,6 +410,7 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert!(compute(&mut engine, 199.0, 12.0).0);
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 12f32.to_bits());
+    assert!(compute(&mut engine, 198.0, 12.0).0, "another room");
     engine.remove_node(1);
     assert_eq!(engine.answers(1), 0);
 }
