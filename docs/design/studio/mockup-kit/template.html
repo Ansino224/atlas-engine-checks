@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- A Studio mockup: copy this file beside the screen's design page (ui-fidelity.md section 6).
+     Rules (section 5.2): link the kit; no :root values, no hex colour and no pixel font size of
+     its own; layout only with the CSS of section 5.3; a data-ui name on every part a test or a
+     person points at ("list/row:sandbox/name"); the page at the size of the screen's golden. -->
+<title>Screen name - mockup (1280 x 800, scale 1)</title>
+<link rel="stylesheet" href="atlas-studio.css">
+<style>
+html,body{width:1280px;height:800px;overflow:hidden}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column}
+.header{height:var(--size-header);display:flex;align-items:center;padding:0 var(--space-md)}
+.body{flex:1;display:flex;gap:var(--size-panel-gap);padding:0 var(--size-panel-gap) var(--size-panel-gap)}
+.panel{flex:1;border-radius:var(--radius-xl);overflow:hidden}
+</style>
+</head>
+<body>
+<div class="screen" data-ui="screen">
+  <div class="header" data-ui="header"><span class="type-body" data-ui="header/title">Atlas</span></div>
+  <div class="body" data-ui="body">
+    <div class="panel ui-dock-panel" data-ui="body/left"></div>
+    <div class="panel ui-dock-panel" data-ui="body/right"></div>
+  </div>
+</div>
+</body>
+</html>
