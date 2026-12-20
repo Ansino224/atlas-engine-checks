@@ -335,17 +335,18 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
     let mut full = None;
     let mut names = Vec::new();
     for round in 0..6 {
+        b.until("the models are read", |b| b.view().draw.len() == 4);
         b.arrive();
         let _ = pixels(&gpu, &mut renderer, &b.r);
         assert_eq!(*full.get_or_insert_with(|| counts(&mut renderer)), counts(&mut renderer));
         names.push(b.view().meshes.model_names().map(str::to_owned).collect::<Vec<_>>());
-        if round % 2 == 0 {
-            // Closed while it loads, too.
-            b.hold(MODEL);
-        }
         b.run(PROJECT_CLOSE, None);
+        // The window makes the project's picture of the view as it was, then it goes.
+        assert_eq!(b.view().draw.len(), 4);
+        assert!(b.r.s.app_mut().take_picture(true).is_some());
         b.r.settle();
         let view = b.view();
+        assert!(view.draw.is_empty());
         assert_eq!(view.meshes.model_names().count(), 0);
         assert_eq!(view.meshes.texture_names().count(), 0);
         assert!(!view.is_loading());
@@ -353,7 +354,14 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
         assert_eq!(counts(&mut renderer), empty, "round {round}");
         b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
         b.r.s.frame(&[], FRAME);
-        b.release(MODEL);
+        if round % 2 == 0 {
+            // Closed and opened again while it loads, too.
+            b.hold(MODEL);
+            b.run(PROJECT_CLOSE, None);
+            assert!(b.view().draw.is_empty() && !b.view().is_loading());
+            b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
+            b.release(MODEL);
+        }
     }
     assert_eq!(names[1], names[3]);
     assert_ne!(names[1], names[2], "never the file of the project before");

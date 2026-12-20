@@ -41,6 +41,11 @@ impl StudioWindow {
         } else {
             let Some(root) = self.queued.take() else {
                 self.queued = self.session.app_mut().take_picture(drawn);
+                // A project that closed is drawn now: the next frame forgets it.
+                let open = self.session.app().shared().project.is_some();
+                if !open && self.queued.is_some() {
+                    self.picture(drawn);
+                }
                 return;
             };
             let view = &self.session.app().shared().view;

@@ -489,6 +489,7 @@ impl Studio {
         self.shared.selection.clear();
         self.shared.changed = true;
         self.shared.view.reset_scene();
+        self.forget_picture();
         let render = render.unwrap_or_else(|e| {
             self.shared.report(Diagnostic::of(&e, None));
             atlas_project::ProjectRender::default()

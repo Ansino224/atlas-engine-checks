@@ -208,6 +208,18 @@ impl Studio {
         }
     }
 
+    /// Whether the window is still to make the picture of a project that closed: the view stays as
+    /// it was until then.
+    pub(in crate::shell) fn picture_waits(&self) -> bool {
+        let shared = &self.shared;
+        shared.wake.is_some() && shared.project.is_none() && self.start.picture.is_some()
+    }
+
+    /// The view is of another project now: no picture is made of the one before.
+    pub(in crate::shell) fn forget_picture(&mut self) {
+        self.start.picture = None;
+    }
+
     /// Before the open project closes: its picture is made from the view as it is now.
     pub(in crate::shell) fn picture_on_close(&mut self) {
         let root = self.shared.project.as_ref().and_then(|p| p.root());

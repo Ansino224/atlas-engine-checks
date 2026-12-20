@@ -168,8 +168,8 @@ impl Clone for Loads {
         copy.threads = self.threads;
         copy.background = self.background;
         copy.files = files.collect();
-        copy.hook = self.hook.clone();
-        copy.kept = self.kept.clone();
+        copy.hook.clone_from(&self.hook);
+        copy.kept.clone_from(&self.kept);
         copy.unused_bytes = self.unused_bytes;
         copy
     }

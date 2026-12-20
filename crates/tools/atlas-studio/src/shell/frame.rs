@@ -147,10 +147,14 @@ impl Studio {
                 .retain(|id| exists.iter().any(|e| e == id));
         }
         let scene = self.shared.project.as_ref().and_then(|p| p.scene());
-        let problems = atlas_profile::zone!(
-            "studio.view_sync",
-            self.shared.view.sync(scene, self.shared.selection.ids())
-        );
+        let problems = if self.picture_waits() {
+            Vec::new()
+        } else {
+            atlas_profile::zone!(
+                "studio.view_sync",
+                self.shared.view.sync(scene, self.shared.selection.ids())
+            )
+        };
         let primary = self.shared.selection.primary().map(str::to_owned);
         self.shared.view.set_primary(primary.as_deref());
         let edge = self.look.color(ColorRole::BorderStrong);
