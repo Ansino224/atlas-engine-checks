@@ -101,8 +101,17 @@ fn replace_once(text: &str, from: &str, to: &str) -> Result<String> {
 }
 
 impl Variant {
+    /// The variant with the same shader text whose `dynamic` options are on: their value is
+    /// the material's, so the two share one build.
+    pub fn program(mut self) -> Self {
+        for (on, mode) in self.on.iter_mut().zip(self.modes) {
+            *on |= mode == Mode::Dynamic;
+        }
+        self
+    }
+
     /// `body` under the option, as its mode says.
-    fn guard(&self, option: usize, body: &str) -> String {
+    fn guard(self, option: usize, body: &str) -> String {
         let name = OPTIONS[option];
         match (self.modes[option], self.on[option]) {
             (Mode::Static, false) => String::new(),
@@ -113,7 +122,7 @@ impl Variant {
     }
 
     /// The standard surface, its four data textures under an option.
-    fn surface_module(&self) -> String {
+    fn surface_module(self) -> String {
         let mut text = "import atlas::surface;\n".to_owned();
         for (option, name) in OPTIONS.iter().enumerate() {
             if self.modes[option] == Mode::Specialize {
@@ -150,7 +159,7 @@ impl Variant {
 
     /// The engine's lit template with the other two options in it, and a branch that is never
     /// taken with `salt` in it (0: without), so that no cache has seen the shader.
-    fn template(&self, text: &str, salt: u32) -> Result<String> {
+    fn template(self, text: &str, salt: u32) -> Result<String> {
         let widened = "filtered_alpha2(clamp(s.roughness, 0.0, 1.0), n);";
         let text = replace_once(
             text,
@@ -199,7 +208,7 @@ impl Variant {
 
     /// The modules of the variant by name: the surface and the template that stands in for the
     /// engine's.
-    fn modules(&self, salt: u32) -> Result<[(String, String, String); 2]> {
+    fn modules(self, salt: u32) -> Result<[(String, String, String); 2]> {
         let engine = shader_modules().iter().find(|m| m.0 == "atlas::pbr");
         let engine = engine.map_or("", |m| m.2);
         Ok([
@@ -210,16 +219,16 @@ impl Variant {
     }
 
     /// The variant composed and ready to draw with `textures`, one per slot of the standard type.
-    pub fn material(&self, salt: u32, textures: [Option<usize>; 5]) -> Result<SurfaceMaterial> {
+    pub fn material(self, salt: u32, textures: [Option<usize>; 5]) -> Result<SurfaceMaterial> {
         Ok(SurfaceMaterial {
-            surface: Surface::compile(material_type()?, &self.modules(salt)?)?,
+            surface: Surface::compile(material_type()?, self.modules(salt)?)?,
             params: self.params(),
             textures: textures.to_vec(),
         })
     }
 
     /// The composed WGSL of [`Variant::material`].
-    pub fn wgsl(&self, salt: u32) -> Result<String> {
+    pub fn wgsl(self, salt: u32) -> Result<String> {
         let mut library = Library::new();
         for (name, file, text) in shader_modules() {
             library.add(name, file, text);
@@ -232,7 +241,7 @@ impl Variant {
     }
 
     /// The values of the variant's material, one per parameter of its type.
-    fn params(&self) -> Vec<[f64; 4]> {
+    fn params(self) -> Vec<[f64; 4]> {
         let number = |v: f32| [f64::from(v), 0.0, 0.0, 0.0];
         let [r, g, b] = EMISSIVE.map(f64::from);
         let mut params = vec![

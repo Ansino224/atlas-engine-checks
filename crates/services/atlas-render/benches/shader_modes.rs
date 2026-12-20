@@ -10,7 +10,8 @@
 //! forwards and backwards, so a change of clock meets all of them. A build is a material type
 //! made by the renderer: a shader module and its six pipelines. Cold is a shader that no cache
 //! has seen (a number of this run is in it); warm is the same one on a new device, the next
-//! start of a game. `ATLAS_TEST_GPU=software` measures the software adapter, smaller and fewer:
+//! start of a game. Variants that differ in the value of a `dynamic` option alone are one build.
+//! `ATLAS_TEST_GPU=software` measures the software adapter, smaller and fewer:
 //! it proves the bench and decides nothing. `cargo test --benches` runs it once over.
 
 #[path = "shader_modes/rule.rs"]
@@ -20,14 +21,14 @@ mod scene;
 #[path = "shader_modes/variants.rs"]
 mod variants;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use atlas_core::{AtlasError, Result};
 use atlas_rhi::{DeviceKind, Gpu};
 use rule::{default_mode, root_ships, Cost, Row};
 use scene::Stage;
-use variants::{cells, rows, Variant, OPTIONS};
+use variants::{cells, rows, Case, Variant, OPTIONS};
 
 /// How much is measured.
 struct Plan {
@@ -111,12 +112,12 @@ fn build(
 }
 
 /// The scene pass of every variant on the card, milliseconds, a sample per round.
-fn frames(gpu: &Gpu, plan: &Plan, variants: &[Variant]) -> Result<BTreeMap<Variant, Cost>> {
+fn frames(gpu: &Gpu, plan: &Plan, variants: &BTreeSet<Variant>) -> Result<BTreeMap<Variant, Cost>> {
     let mut stage = Stage::new(gpu, plan.size, plan.textures)?;
     stage.renderer.set_gpu_timing(gpu, true)?;
     let mut drawn = Vec::new();
     for variant in variants {
-        drawn.push((stage.add(gpu, variant, 0)?, Vec::new()));
+        drawn.push((stage.add(gpu, *variant, 0)?, Vec::new()));
     }
     for round in 0..plan.warm_up + plan.frames {
         for turn in 0..drawn.len() {
@@ -139,9 +140,71 @@ fn frames(gpu: &Gpu, plan: &Plan, variants: &[Variant]) -> Result<BTreeMap<Varia
     Ok(variants.iter().copied().zip(costs).collect())
 }
 
-fn print_table(title: &str, columns: &str, lines: impl Iterator<Item = String>) {
-    println!("\n{title}\noption       value {columns}");
-    lines.for_each(|line| println!("{line}"));
+fn label(case: &Case) -> String {
+    format!(
+        "{:<12} {:<5}",
+        case.name,
+        if case.on { "on" } else { "off" }
+    )
+}
+
+fn print_frames(cases: &[Case], table: &[Row]) {
+    println!("\nscene pass on the adapter, ms, against the faster of the first two");
+    println!("option       value   static           specialize       dynamic          root              spread");
+    for (case, row) in cases.iter().zip(table) {
+        let base = row[0].median.min(row[1].median);
+        let cells: String = row
+            .iter()
+            .map(|cost| {
+                let over = (cost.median / base - 1.0) * 100.0;
+                format!("{:>9.3} {over:>+5.1} %", cost.median)
+            })
+            .collect();
+        let spread = row.iter().map(|cost| cost.spread).fold(0.0, f64::max);
+        println!("{}{cells} {:>6.1} %", label(case), spread * 100.0);
+    }
+}
+
+/// The median build of `variant`: the module alone, then all of it cold and warm.
+fn build_of(builds: &BTreeMap<Variant, Builds>, variant: Variant) -> [f64; 3] {
+    let Builds {
+        module,
+        whole: [cold, warm],
+    } = &builds[&variant.program()];
+    [module, cold, warm].map(|times| Cost::of(times.clone()).median)
+}
+
+fn print_builds(cases: &[Case], builds: &BTreeMap<Variant, Builds>) {
+    println!("\nbuild of a material type (a module and six pipelines), ms, cold and warm");
+    println!(
+        "option       value   static         specialize     dynamic        root         module"
+    );
+    for case in cases {
+        let row = cells(case).map(|variant| build_of(builds, variant));
+        let cells: String = row
+            .iter()
+            .map(|[_, cold, warm]| format!("{cold:>7.1} {warm:>7.1}"))
+            .collect();
+        println!("{}{cells} {:>7.1}", label(case), row[0][0]);
+    }
+}
+
+/// What the rule of D4 makes of the two tables.
+fn print_decisions(cases: &[Case], table: &[Row], builds: &BTreeMap<Variant, Builds>) {
+    let again = "too much spread, measure again on a quiet machine";
+    for (option, name) in OPTIONS.iter().enumerate() {
+        // The on row: a whole text variant against one more set of pipelines of one module.
+        let [text, constant, ..] = cells(&cases[2 * option]);
+        let [_, static_build, _] = build_of(builds, text);
+        let [module, whole, _] = build_of(builds, constant);
+        let rows = &table[2 * option..2 * option + 2];
+        match default_mode(rows, [static_build, whole - module]) {
+            Some(mode) => println!("{name}: {mode:?}"),
+            None => println!("{name}: {again}"),
+        }
+    }
+    let ships = root_ships(table).map_or(again, |ships| if ships { "yes" } else { "no" });
+    println!("D4 item 5, the root ships: {ships}");
 }
 
 fn main() -> Result<()> {
@@ -153,117 +216,53 @@ fn main() -> Result<()> {
             return Ok(());
         }
     };
-    let software = gpu.adapter_info().kind == DeviceKind::Software;
+    let info = gpu.adapter_info().clone();
+    let software = info.kind == DeviceKind::Software;
     let plan = match (asked, software) {
         (false, _) => ONCE,
         (true, true) => SOFTWARE,
         (true, false) => CARD,
     };
     let cases = rows();
-    let mut builds: BTreeMap<Variant, Builds> = BTreeMap::new();
-    for variant in cases.iter().flat_map(cells) {
-        builds.entry(variant).or_default();
-    }
-    let variants: Vec<Variant> = builds.keys().copied().collect();
+    let variants: BTreeSet<Variant> = cases.iter().flat_map(cells).collect();
+    let mut builds: BTreeMap<Variant, Builds> = variants
+        .iter()
+        .map(|variant| (variant.program(), Builds::default()))
+        .collect();
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     // Exact as `f32` in the shader, and another number in every run.
     let first = 1 + now.map_or(0, |t| t.as_millis() % 8_000_000) as u32;
     let salts: Vec<u32> = (first..first + plan.builds).collect();
     // The first pipelines of a device pay for what the library loads once.
-    build(
-        &gpu,
-        &[first + plan.builds],
-        0,
-        &mut BTreeMap::from([(variants[0], Builds::default())]),
-    )?;
+    let first_of_all = cells(&cases[0])[0];
+    let mut unused = BTreeMap::from([(first_of_all, Builds::default())]);
+    build(&gpu, &[first + plan.builds], 0, &mut unused)?;
     build(&gpu, &salts, 0, &mut builds)?;
     let frame = frames(&gpu, &plan, &variants)?;
-    let info = gpu.adapter_info().clone();
     drop(gpu);
-    build(&open()?, &salts, 1, &mut builds)?;
+    let gpu = open()?;
+    build(&gpu, &[first + plan.builds], 1, &mut unused)?;
+    build(&gpu, &salts, 1, &mut builds)?;
 
     let (width, height) = plan.size;
+    let (name, backend, kind) = (&info.name, &info.backend, info.kind);
+    println!("{name} ({backend}, {kind:?}), {width}x{height}");
     println!(
-        "{} ({}, {:?}), {width}x{height}",
-        info.name, info.backend, info.kind
-    );
-    println!(
-        "{} frames and {} builds of each of {} variants, medians",
+        "medians of {} frames of {} variants and {} builds of {} shaders",
         plan.frames,
+        variants.len(),
         plan.builds,
-        variants.len()
+        builds.len()
     );
-    let table: Vec<Row> = cases
-        .iter()
-        .map(|case| cells(case).map(|variant| frame[&variant]))
-        .collect();
-    let label = |at: usize| {
-        format!(
-            "{:<12} {:<5}",
-            cases[at].name,
-            if cases[at].on { "on" } else { "off" }
-        )
-    };
-    print_table(
-        "scene pass on the card, ms, against the faster of the first two",
-        "  static  specialize           dynamic              root          spread",
-        table.iter().enumerate().map(|(at, row)| {
-            let base = row[0].median.min(row[1].median);
-            let cell = |cost: &Cost| {
-                format!(
-                    "{:>9.3} {:>+6.1} %",
-                    cost.median,
-                    (cost.median / base - 1.0) * 100.0
-                )
-            };
-            let spread = row.iter().map(|cost| cost.spread).fold(0.0, f64::max);
-            format!(
-                "{}{} {:>6.1} %",
-                label(at),
-                row.iter().map(cell).collect::<String>(),
-                spread * 100.0
-            )
-        }),
-    );
-    let whole =
-        |variant: &Variant, cache: usize| Cost::of(builds[variant].whole[cache].clone()).median;
-    let module = |variant: &Variant| Cost::of(builds[variant].module.clone()).median;
-    print_table(
-        "build of a material type (module and six pipelines), ms, cold and warm",
-        "    static       specialize        dynamic           root       module",
-        cases.iter().enumerate().map(|(at, case)| {
-            let row = cells(case);
-            let cell = |variant: &Variant| {
-                format!("{:>8.1} {:>6.1}", whole(variant, 0), whole(variant, 1))
-            };
-            format!(
-                "{}{} {:>8.1}",
-                label(at),
-                row.iter().map(cell).collect::<String>(),
-                module(&row[0])
-            )
-        }),
-    );
+    let of = |case| cells(case).map(|variant| frame[&variant]);
+    let table: Vec<Row> = cases.iter().map(of).collect();
+    print_frames(&cases, &table);
+    print_builds(&cases, &builds);
     println!();
     if software || !asked {
         println!("the rule needs a card: nothing is decided");
-        return Ok(());
-    }
-    for (option, name) in OPTIONS.iter().enumerate() {
-        // The on row: the whole text variant against one more set of pipelines of one module.
-        let [text, constant, ..] = cells(&cases[2 * option]);
-        let next = [whole(&text, 0), whole(&constant, 0) - module(&constant)];
-        match default_mode(&table[2 * option..2 * option + 2], next) {
-            Some(mode) => println!("{name}: {mode:?}"),
-            None => println!("{name}: too much spread, measure again on a quiet machine"),
-        }
-    }
-    match root_ships(&table) {
-        Some(ships) => println!(
-            "D4 item 5, the root ships: {}",
-            if ships { "yes" } else { "no" }
-        ),
-        None => println!("D4 item 5: too much spread, measure again on a quiet machine"),
+    } else {
+        print_decisions(&cases, &table, &builds);
     }
     Ok(())
 }

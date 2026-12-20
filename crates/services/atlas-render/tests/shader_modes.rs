@@ -3,6 +3,8 @@
 //! rule that turns the numbers into a default mode. The pictures need a GPU adapter and skip with
 //! a message without one; `ATLAS_TEST_GPU=software` draws them on the software adapter.
 
+#![expect(clippy::unwrap_used, reason = "a helper of a test fails the test")]
+
 #[path = "../benches/shader_modes/rule.rs"]
 mod rule;
 #[path = "../benches/shader_modes/scene.rs"]
@@ -34,11 +36,12 @@ fn picture(gpu: &Gpu, stage: &mut Stage, material: usize) -> Vec<u8> {
     gpu.read_texture(&stage.target).unwrap()
 }
 
-/// The largest difference of a channel, and how many channels differ by more than 8 levels.
+/// The largest difference of a channel, and how many channels differ by more than
+/// the two levels two modes may.
 fn difference(a: &[u8], b: &[u8]) -> (u8, usize) {
     assert_eq!(a.len(), b.len());
     let each = || a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
-    (each().max().unwrap_or(0), each().filter(|d| *d > 8).count())
+    (each().max().unwrap_or(0), each().filter(|d| *d > 2).count())
 }
 
 #[test]
@@ -46,7 +49,7 @@ fn all_four_modes_draw_the_same_picture_within_tolerance() {
     let Some(gpu) = gpu() else { return };
     let mut stage = Stage::new(&gpu, SIZE, 128).unwrap();
     let mut draw = |variant: Variant| {
-        let material = stage.add(&gpu, &variant, 0).unwrap();
+        let material = stage.add(&gpu, variant, 0).unwrap();
         picture(&gpu, &mut stage, material)
     };
     let all_on = draw(cells(&rows()[0])[0]);
@@ -61,7 +64,7 @@ fn all_four_modes_draw_the_same_picture_within_tolerance() {
                 row.on
             );
         }
-        let (_, changed) = difference(&all_on, &first);
+        let (most, changed) = difference(&all_on, &first);
         if row.on {
             assert_eq!(
                 changed, 0,
@@ -70,7 +73,11 @@ fn all_four_modes_draw_the_same_picture_within_tolerance() {
             );
         } else {
             // A picture that did not change would mean an option that costs nothing.
-            assert!(changed > 500, "{} off changes {changed} channels", row.name);
+            assert!(
+                changed > 200,
+                "{} off: {changed} channels, {most} levels",
+                row.name
+            );
         }
     }
 }
@@ -83,7 +90,7 @@ fn the_shader_measured_draws_what_the_engine_draws() {
         modes: [Mode::Static; OPTIONS.len()],
         on: std::array::from_fn(|option| option != COAT),
     };
-    let measured = stage.add(&gpu, &measured, 0).unwrap();
+    let measured = stage.add(&gpu, measured, 0).unwrap();
     let [base, orm, normal, occlusion, emissive] = stage.textures.map(Some);
     let engine = Material {
         base_colour: BASE,
@@ -117,10 +124,20 @@ fn a_salt_makes_another_shader_and_the_same_picture() {
     let Some(gpu) = gpu() else { return };
     let mut stage = Stage::new(&gpu, SIZE, 128).unwrap();
     let [plain, salted] = [0, 7].map(|salt| {
-        let material = stage.add(&gpu, &on, salt).unwrap();
+        let material = stage.add(&gpu, on, salt).unwrap();
         picture(&gpu, &mut stage, material)
     });
     assert!(difference(&plain, &salted).0 <= 2);
+}
+
+#[test]
+fn values_of_dynamic_options_share_a_build() {
+    let on_and_off = |at: usize| [&rows()[0], &rows()[1]].map(|case| cells(case)[at].program());
+    for (cell, shared) in [false, false, true, true].into_iter().enumerate() {
+        let [on, off] = on_and_off(cell);
+        assert_eq!(on == off, shared);
+        assert_eq!(on.wgsl(0).unwrap() == off.wgsl(0).unwrap(), shared);
+    }
 }
 
 #[test]

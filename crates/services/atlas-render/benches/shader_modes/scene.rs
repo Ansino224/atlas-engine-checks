@@ -71,14 +71,14 @@ impl Stage {
         renderer.set_lights(lights());
         let wave = |v: f32| 0.5 + 0.5 * v.sin();
         let bumps = |x: f32, y: f32| [0.5 + 0.2 * x.sin(), 0.5 + 0.2 * y.sin(), 0.95];
-        let mut texture =
+        let mut upload =
             |texels: Vec<u8>, srgb| renderer.add_texture(gpu, side, side, &texels, srgb);
         let textures = [
-            texture(pattern(side, |x, y| [wave(x), wave(y), 0.6]), true)?,
-            texture(pattern(side, |x, y| [1.0, wave(x + y), wave(x)]), false)?,
-            texture(pattern(side, bumps), false)?,
-            texture(pattern(side, |x, y| [wave(x) * wave(y), 1.0, 1.0]), false)?,
-            texture(pattern(side, |x, y| [wave(2.0 * x), wave(y), 0.2]), true)?,
+            upload(pattern(side, |x, y| [wave(x), wave(y), 0.6]), true)?,
+            upload(pattern(side, |x, y| [1.0, wave(x + y), wave(x)]), false)?,
+            upload(pattern(side, bumps), false)?,
+            upload(pattern(side, |x, y| [wave(x) * wave(y), 1.0, 1.0]), false)?,
+            upload(pattern(side, |x, y| [wave(2.0 * x), wave(y), 0.2]), true)?,
         ];
         let tile = renderer.add_mesh(gpu, &MeshData::cuboid([2.0, 0.1, 2.0]))?;
         let sphere = renderer.add_mesh(gpu, &MeshData::uv_sphere(0.8, 24))?;
@@ -106,7 +106,7 @@ impl Stage {
     }
 
     /// Adds a material of `variant` with the scene's textures.
-    pub fn add(&mut self, gpu: &Gpu, variant: &Variant, salt: u32) -> Result<usize> {
+    pub fn add(&mut self, gpu: &Gpu, variant: Variant, salt: u32) -> Result<usize> {
         let material = variant.material(salt, self.textures.map(Some))?;
         self.renderer.add_surface_material(gpu, &material)
     }
