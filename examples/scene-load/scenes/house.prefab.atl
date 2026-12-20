@@ -1,0 +1,31 @@
+//! atlas prefab 1
+// A house: a root (the place and the turn of the house) and seven pieces, each a child of the
+// root with its own offset (metres, from the root). Each piece has a look (colour and size).
+{
+  entities: [
+    { id: "ent_house", transform: { position: [0.0, 0.0, 0.0] }, Spin: { rate: 0.0, angle: 0.0 } },
+    { id: "ent_wallfront", transform: { position: [0.0, 1.5, 2.5] },
+      Look: { r: 0.92, g: 0.88, b: 0.78, sx: 5.0, sy: 3.0, sz: 0.4 } },
+    { id: "ent_wallside", transform: { position: [-2.5, 1.5, 0.0], rotation: [0.0, 0.7071067811865476, 0.0, 0.7071067811865476] },
+      Look: { r: 0.92, g: 0.88, b: 0.78, sx: 5.0, sy: 3.0, sz: 0.4 } },
+    { id: "ent_wallback", transform: { position: [0.0, 1.5, -2.5] },
+      Look: { r: 0.92, g: 0.88, b: 0.78, sx: 5.0, sy: 3.0, sz: 0.4 } },
+    { id: "ent_wallright", transform: { position: [2.5, 1.5, 0.0], rotation: [0.0, 0.7071067811865476, 0.0, 0.7071067811865476] },
+      Look: { r: 0.92, g: 0.88, b: 0.78, sx: 5.0, sy: 3.0, sz: 0.4 } },
+    { id: "ent_rooftop", transform: { position: [0.0, 3.2, 0.0] },
+      Look: { r: 0.62, g: 0.18, b: 0.16, sx: 6.0, sy: 0.5, sz: 6.0 } },
+    { id: "ent_doorway", transform: { position: [0.0, 1.0, 2.7] },
+      Look: { r: 0.42, g: 0.26, b: 0.12, sx: 1.0, sy: 2.0, sz: 0.2 } },
+    { id: "ent_lantern", transform: { position: [1.8, 1.2, 2.9] },
+      Look: { r: 1.0, g: 0.85, b: 0.3, sx: 0.4, sy: 0.8, sz: 0.4 } },
+  ],
+  relations: [
+    { kind: "parent", from: "ent_wallfront", to: "ent_house" },
+    { kind: "parent", from: "ent_wallside", to: "ent_house" },
+    { kind: "parent", from: "ent_wallback", to: "ent_house" },
+    { kind: "parent", from: "ent_wallright", to: "ent_house" },
+    { kind: "parent", from: "ent_rooftop", to: "ent_house" },
+    { kind: "parent", from: "ent_doorway", to: "ent_house" },
+    { kind: "parent", from: "ent_lantern", to: "ent_house" },
+  ],
+}
