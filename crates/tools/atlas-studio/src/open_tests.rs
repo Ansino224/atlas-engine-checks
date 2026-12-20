@@ -1,522 +1,272 @@
-//! Opening a scene and importing a changed model never hold the interface: the files load on
-//! threads of their own, an entity shows a placeholder until its files are there, the final
-//! picture is that of a load that waits, and nothing of a scene left or an old version stays. The
-//! tests assert which thread read what and what was freed, never how fast.
+//! A double-click on an `.atl` file (INS-10): `--open <file>` finds the file's project and starts
+//! its Studio with the file; the Studio's side, `--scene` and `--select`; and the refusals, each a
+//! coded error the Hub shows.
 
-use std::collections::BTreeSet;
-use std::path::Path;
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Condvar, Mutex};
-use std::thread::ThreadId;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use atlas_rhi::Gpu;
-use atlas_scene_render::Step;
-use atlas_ui_style::StudioIcon;
-
-use crate::commands::{PLAY, PROJECT_CLOSE, REDO, SCENE_OPEN, UNDO};
-use crate::project::{obj, text};
-use crate::session::{Session, ThemeChoice};
+use crate::child::{wire, ProjectStarter, StudioProcess};
+use crate::cli::{parse, Command, WindowOptions};
+use crate::files_tests::{codes, rig, row};
+use crate::open::{find, open_file, Show};
+use crate::panels::files;
+use crate::start_tests::{start, State};
 use crate::strings::Lang;
-use crate::studio_support::{components, options, Folder, Rig, FRAME};
-use crate::viewport::render::ViewportRenderer;
+use crate::studio_support::{Folder, Rig, SCENE};
 
-/// How long a test waits for a load before it calls it hung: a guard, never a speed claim.
+/// A guard against a hang only: a condition ends the wait.
 const HANG: Duration = Duration::from_mins(5);
+const SETTINGS: &str = "//! atlas config 1\n{}\n";
 
-const TRI: &[u8] = include_bytes!("../tests/gate-a/tri.gltf");
-const ROCK: &[u8] = include_bytes!("../tests/gate-a/rock.png");
-const MODEL: &str = "assets/tri.gltf";
-const BIG: &str = "assets/big.gltf";
-const ROCK_PNG: &str = "assets/rock.png";
-const STONE: &str = "materials/stone.atl";
-
-const TYPE: &str = "//! atlas material_type 1\n{ id: \"mt_stone0001\", template: \"project::stone\",\n  params: [ { id: \"p_tint\", name: \"tint\", kind: \"vec3\", default: [1, 0, 0] } ] }\n";
-const MATERIAL: &str = "//! atlas material 1\n{ id: \"mat_stone0001\", type: \"materials/stone.material-type.atl\",\n  params: { p_tint: [1, 0, 0] } }\n";
-const SURFACE: &str = "fn surface(input: SurfaceInput) -> SurfaceOutput {\n    var out = surface_defaults(input);\n    out.base_color = params_tint();\n    return out;\n}\n";
-
-/// A scene of a box and three models: plain, with a picture and with a material of the project.
-const SCENE: &str = "//! atlas scene 1
-{
-  entities: [
-    { id: \"ent_box\", transform: { position: [0.0, -1.0, 0.0] }, Look: { r: 0.2, g: 0.4, b: 0.6, sx: 2.0, sy: 1.0, sz: 2.0, shape: \"box\" } },
-    { id: \"ent_rock1\", transform: { position: [1.5, 0.0, 0.0] }, Mesh: { path: \"assets/tri.gltf\", color: [] } },
-    { id: \"ent_rock2\", transform: { position: [-1.5, 0.0, 0.0] }, Mesh: { path: \"assets/tri.gltf\", texture: \"assets/rock.png\", color: [] } },
-    { id: \"ent_rock3\", transform: { position: [0.0, 1.5, 0.0] }, Mesh: { path: \"assets/tri.gltf\", material: \"materials/stone.atl\", color: [] } },
-  ],
-}
-";
-
-/// The files read so far, the thread of each, and those a reader waits at.
+/// What it was asked to start.
 #[derive(Default)]
-struct Reads {
-    log: Vec<(String, ThreadId)>,
-    held: BTreeSet<String>,
+struct Recorder(Vec<(PathBuf, Show)>);
+
+impl ProjectStarter for Recorder {
+    fn start(&mut self, _: &Path, _: bool) -> atlas_core::Result<()> {
+        panic!("a file is opened with what it shows")
+    }
+
+    fn start_showing(&mut self, dir: &Path, show: &Show) -> atlas_core::Result<()> {
+        self.0.push((dir.to_path_buf(), show.clone()));
+        Ok(())
+    }
 }
 
-type Watched = Arc<(Mutex<Reads>, Condvar)>;
-
-struct Bench {
-    r: Rig,
-    woken: Receiver<()>,
-    reads: Watched,
-}
-
-fn write(dir: &Path, file: &str, text: &[u8]) {
-    let path = dir.join(file);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-}
-
-/// A project with the files of [`SCENE`].
-fn project(test: &str, scene: &str) -> Folder {
-    let dir = Folder::project(&format!("open-{test}"), scene);
-    write(dir.path(), MODEL, TRI);
-    write(dir.path(), ROCK_PNG, ROCK);
-    write(dir.path(), "materials/stone.material-type.atl", TYPE.as_bytes());
-    write(dir.path(), STONE, MATERIAL.as_bytes());
-    write(dir.path(), "shaders/stone.wgsl", SURFACE.as_bytes());
+fn project(test: &str) -> Folder {
+    let dir = Folder::project(test, SCENE);
+    std::fs::write(dir.path().join("scenes/second.atl"), SCENE).unwrap();
+    std::fs::create_dir_all(dir.path().join("settings")).unwrap();
+    std::fs::write(dir.path().join("settings/window.atl"), SETTINGS).unwrap();
     dir
 }
 
-fn gpu() -> Option<Gpu> {
-    let gpu = Gpu::shared_headless_software();
-    gpu.map_err(|e| eprintln!("skipping GPU test: {e}")).ok()
-}
-
-impl Bench {
-    /// The project of `scene` open as the window does, after one frame; the reads of `held` wait.
-    fn open(test: &str, scene: &str, held: &[&str], gpu: Option<&Gpu>) -> Self {
-        Self::of(project(test, scene), held, gpu)
-    }
-
-    fn of(dir: Folder, held: &[&str], gpu: Option<&Gpu>) -> Self {
-        let size = options((1600, 1000), Lang::En, ThemeChoice::Dark);
-        let mut s = Session::studio(crate::tests::bridge(), &size);
-        let (tell, woken) = mpsc::channel();
-        let tell = Mutex::new(tell);
-        let wake = crate::wake::Wake::new(move || {
-            let _ = tell.lock().unwrap().send(());
-        });
-        let reads = Watched::default();
-        reads.0.lock().unwrap().held = held.iter().map(|h| (*h).to_owned()).collect();
-        let seen = Arc::clone(&reads);
-        let view = &mut s.app_mut().shared_mut().view;
-        view.watch_loads(Arc::new(move |step: Step<'_>| {
-            if let Step::Read(path) = step {
-                let mut reads = seen.0.lock().unwrap();
-                reads.log.push((path.to_owned(), std::thread::current().id()));
-                while reads.held.contains(path) {
-                    reads = seen.1.wait(reads).unwrap();
-                }
-            }
-        }));
-        s.app_mut().set_wake(&wake);
-        if let Some(gpu) = gpu {
-            s.app_mut().set_device(Some(gpu));
-        }
-        s.app_mut().set_components(components());
-        s.app_mut().open(dir.path()).unwrap();
-        let mut b = Self {
-            r: Rig { s, dir },
-            woken,
-            reads,
-        };
-        b.r.s.frame(&[], FRAME);
-        b
-    }
-
-    fn release(&self, file: &str) {
-        self.reads.0.lock().unwrap().held.remove(file);
-        self.reads.1.notify_all();
-    }
-
-    fn hold(&self, file: &str) {
-        self.reads.0.lock().unwrap().held.insert(file.to_owned());
-    }
-
-    /// How many times `file` was read.
-    fn read(&self, file: &str) -> usize {
-        let reads = self.reads.0.lock().unwrap();
-        reads.log.iter().filter(|(f, _)| f == file).count()
-    }
-
-    /// Frames until `done`, each after something woke the window or a moment passed.
-    #[track_caller]
-    fn until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
-        let start = Instant::now();
-        while !done(self) {
-            assert!(start.elapsed() < HANG, "never: {what}");
-            let _ = self.woken.recv_timeout(FRAME);
-            self.r.s.frame(&[], FRAME);
-        }
-    }
-
-    #[track_caller]
-    fn arrive(&mut self) {
-        self.until("every file arrived", |b| !b.view().is_loading());
-        self.r.settle();
-    }
-
-    /// Frames until the listing of the folder has `file`: a later change of it is seen.
-    fn listed(&mut self, file: &str) {
-        self.until("the folder is listed", |b| {
-            let live = b.r.studio().shared().live.as_ref();
-            live.is_some_and(|l| l.listing().paths().iter().any(|p| p == file))
-        });
-    }
-
-    fn view(&self) -> &crate::viewport::state::ViewState {
-        &self.r.studio().shared().view
-    }
-
-    fn icon(&self, entity: &str) -> Option<StudioIcon> {
-        self.view().draw.icon(entity).map(|(icon, _)| icon)
-    }
-
-    fn run(&mut self, command: &str, path: Option<&str>) {
-        let args = path.map(|p| obj(&[("path", text(p))]));
-        let shared = self.r.s.app_mut().shared_mut();
-        shared.run(command, args.unwrap_or_else(|| obj(&[]))).unwrap();
-        self.r.s.frame(&[], FRAME);
-    }
-
-    fn errors(&self) -> Vec<String> {
-        let lines = &self.r.studio().shared().diagnostics;
-        let errors = lines.iter().filter(|d| d.is_issue());
-        errors.map(|d| format!("{} {}", d.code, d.message)).collect()
+fn window(line: &[&str]) -> WindowOptions {
+    let args: Vec<String> = line.iter().map(|a| (*a).to_owned()).collect();
+    match parse(&args) {
+        Ok(Command::Window(options)) => options,
+        other => panic!("{other:?}"),
     }
 }
 
-/// The picture of the view as the window draws it.
-fn pixels(gpu: &Gpu, renderer: &mut ViewportRenderer, r: &Rig) -> Vec<u8> {
-    let view = &r.studio().shared().view;
-    renderer.draw(gpu, view, (160, 120)).unwrap();
-    assert!(renderer.take_problems().is_empty());
-    renderer.read(gpu).unwrap()
+fn scene_of(r: &Rig) -> String {
+    let project = r.studio().shared().project.as_ref().unwrap();
+    project.scene().unwrap().path().to_owned()
 }
 
 #[test]
-fn a_scene_opens_before_its_files_are_read() {
-    let held = [MODEL, ROCK_PNG, STONE];
-    let mut b = Bench::open("first", SCENE, &held, None);
-    assert_eq!(b.view().draw.of("ent_box").len(), 1, "the box needs no file");
-    for rock in ["ent_rock1", "ent_rock2", "ent_rock3"] {
-        assert!(b.view().draw.of(rock).is_empty());
-        assert_eq!(b.icon(rock), Some(StudioIcon::Spinner), "{rock}");
-    }
-    assert_eq!(b.r.names().len(), 4, "the hierarchy lists every entity");
-    b.r.click_row("ent_rock2", &[]);
-    assert_eq!(b.r.selected(), ["ent_rock2"], "the interface answers");
-    assert!(b.view().selected_bounds().is_some(), "it can be framed");
-    for file in held {
-        b.release(file);
-    }
-    b.arrive();
-    for rock in ["ent_rock1", "ent_rock2", "ent_rock3"] {
-        assert_eq!(b.view().draw.of(rock).len(), 1, "{rock}");
-        assert_eq!(b.icon(rock), None, "{rock}");
-    }
-    assert!(b.errors().is_empty(), "{:?}", b.errors());
-    let here = std::thread::current().id();
-    let reads = b.reads.0.lock().unwrap();
-    assert_eq!(reads.log.len(), 3, "{:?}", reads.log);
-    assert!(reads.log.iter().all(|(_, by)| *by != here));
-}
-
-#[test]
-fn the_same_model_in_many_entities_is_read_once() {
-    let rocks: String = (0..200)
-        .map(|n| format!("{{ id: \"ent_rock{n}\", Mesh: {{ path: \"{MODEL}\", color: [] }} }},\n"))
-        .collect();
-    let scene = format!("//! atlas scene 1\n{{ entities: [\n{rocks}] }}\n");
-    let mut b = Bench::open("once", &scene, &[MODEL], None);
-    assert_eq!(b.view().draw.waiting().len(), 200);
-    b.release(MODEL);
-    b.arrive();
-    assert_eq!(b.view().draw.len(), 200);
-    assert_eq!(b.read(MODEL), 1);
-    assert_eq!(b.view().meshes.model_names().count(), 1);
-}
-
-#[test]
-fn the_final_picture_is_that_of_a_load_that_waits() {
-    let Some(gpu) = gpu() else { return };
-    let mut b = Bench::open("same", SCENE, &[MODEL], Some(&gpu));
-    let mut renderer = ViewportRenderer::new(&gpu).unwrap();
-    let first = pixels(&gpu, &mut renderer, &b.r);
-    b.release(MODEL);
-    b.until("every file arrived", |b| {
-        let _ = pixels(&gpu, &mut renderer, &b.r);
-        let uploaded = renderer.take_uploaded();
-        b.r.s.app_mut().release_pixels(&uploaded);
-        !b.view().is_loading()
-    });
-    let last = pixels(&gpu, &mut renderer, &b.r);
-    assert_ne!(first, last, "the models came");
-    // A script has no window to wake: its first frame has everything, read on its own thread.
-    let size = options((1600, 1000), Lang::En, ThemeChoice::Dark);
-    let mut s = Session::studio(crate::tests::bridge(), &size);
-    s.app_mut().set_device(Some(&gpu));
-    s.app_mut().set_components(components());
-    let dir = project("same-waits", SCENE);
-    s.app_mut().open(dir.path()).unwrap();
-    s.frame(&[], FRAME);
-    let waits = Rig { s, dir };
-    let view = &waits.studio().shared().view;
-    assert!(!view.is_loading() && view.draw.len() == 4);
-    assert_eq!(view.camera(), b.view().camera(), "framed on the same things");
-    let mut other = ViewportRenderer::new(&gpu).unwrap();
-    assert!(pixels(&gpu, &mut other, &waits) == last, "to the pixel");
-    gpu.errors().take();
-}
-
-#[test]
-fn a_camera_moved_while_files_load_stays() {
-    let mut b = Bench::open("camera", SCENE, &[MODEL], None);
-    let shared = b.r.s.app_mut().shared_mut();
-    shared.view.camera_op(|c| c.look(40.0, 10.0));
-    let mut moved = *b.view().camera();
-    b.release(MODEL);
-    b.arrive();
-    moved.scene_radius = b.view().camera().scene_radius;
-    assert_eq!(*b.view().camera(), moved);
-    assert!(moved.scene_radius > 0.0);
-}
-
-#[test]
-fn a_large_model_does_not_hold_the_small_ones() {
-    let scene = format!(
-        "//! atlas scene 1\n{{ entities: [\n{{ id: \"ent_large\", Mesh: {{ path: \"{BIG}\", color: [] }} }},\n{{ id: \"ent_small\", Mesh: {{ path: \"{MODEL}\", color: [] }} }} ] }}\n"
+fn open_a_scene_starts_its_project_with_the_scene() {
+    let dir = project("open-scene");
+    let file = dir.path().join("scenes").join("second.atl");
+    let mut asked = Recorder::default();
+    open_file(&file, &mut asked).unwrap();
+    let show = Show::Scene("scenes/second.atl".to_owned());
+    assert_eq!(asked.0, [(dir.path().to_path_buf(), show.clone())]);
+    assert!(
+        !dir.path().join(".atlas/session.lock").exists(),
+        "the project is free for its Studio"
     );
-    let dir = project("large", &scene);
-    write(dir.path(), BIG, &[TRI, b"  "].concat());
-    let mut b = Bench::of(dir, &[BIG], None);
-    b.until("the small one is drawn", |b| !b.view().draw.of("ent_small").is_empty());
-    assert_eq!(b.icon("ent_large"), Some(StudioIcon::Spinner));
-    b.release(BIG);
-    b.arrive();
-    assert_eq!(b.view().draw.of("ent_large").len(), 1);
+    // The process it starts, and what that process reads.
+    let process = StudioProcess::new(PathBuf::from("atlas-studio"), &window(&[]));
+    let line = process.args_showing(dir.path(), &show);
+    let words = ["--project", "", "--scene", "scenes/second.atl"];
+    let mut words = words.map(OsString::from);
+    words[1] = dir.path().into();
+    assert_eq!(line, words);
+    let line: Vec<&str> = line.iter().map(|a| a.to_str().unwrap()).collect();
+    assert_eq!(window(&line).show, show);
+    // And the Studio opens it, now and the next time.
+    let mut r = rig("open-scene-shown");
+    let (root, before) = (dir.path(), r.dir.path().to_path_buf());
+    assert_eq!(scene_of(&r), "scenes/main.atl");
+    r.s.app_mut().open_showing(root, &show).unwrap();
+    r.settle();
+    assert_eq!(codes(&r), Vec::<String>::new());
+    assert_eq!(scene_of(&r), "scenes/second.atl");
+    r.s.app_mut().open(&before).unwrap();
+    r.s.app_mut().open(root).unwrap();
+    r.settle();
+    assert_eq!(scene_of(&r), "scenes/second.atl");
 }
 
 #[test]
-fn a_scene_left_while_it_loads_leaves_nothing() {
-    let dir = project("left", SCENE);
-    let other = "//! atlas scene 1\n{ entities: [ { id: \"ent_rock9\", Mesh: { path: \"assets/big.gltf\", color: [] } } ] }\n";
-    write(dir.path(), "scenes/other.atl", other.as_bytes());
-    write(dir.path(), BIG, &[TRI, b"  "].concat());
-    let mut b = Bench::of(dir, &[MODEL, ROCK_PNG], None);
-    b.until("both threads read", |b| b.read(MODEL) + b.read(ROCK_PNG) == 2);
-    b.run(SCENE_OPEN, Some("scenes/other.atl"));
-    b.run(SCENE_OPEN, Some("scenes/other.atl"));
-    assert_eq!(b.view().draw.waiting().len(), 1, "the other scene is shown");
-    b.release(MODEL);
-    b.release(ROCK_PNG);
-    b.arrive();
-    assert_eq!(b.view().draw.of("ent_rock9").len(), 1);
-    assert_eq!(b.view().meshes.model_names().count(), 1, "only its model");
-    assert_eq!(b.read(STONE), 0, "what had not started is not done");
-    assert!(b.errors().is_empty(), "{:?}", b.errors());
-}
+fn open_a_settings_file_selects_it_in_files() {
+    let dir = project("open-settings");
+    let file = dir.path().join("settings").join("window.atl");
+    let mut asked = Recorder::default();
+    open_file(&file, &mut asked).unwrap();
+    let show = Show::File("settings/window.atl".to_owned());
+    assert_eq!(asked.0, [(dir.path().to_path_buf(), show.clone())]);
+    let process = StudioProcess::new(PathBuf::from("atlas-studio"), &window(&[]));
+    let line = process.args_showing(Path::new("p"), &show);
+    assert_eq!(line, ["--project", "p", "--select", "settings/window.atl"]);
+    assert_eq!(window(&["--project", "p", "--select", "a.atl"]).show, {
+        Show::File("a.atl".to_owned())
+    });
 
-#[test]
-fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
-    let Some(gpu) = gpu() else { return };
-    let dirs: Vec<Folder> = (0..2).map(|n| project(&format!("close{n}"), SCENE)).collect();
-    // The same path in another project is another file.
-    write(dirs[1].path(), MODEL, &[TRI, b"  "].concat());
-    let mut b = Bench::open("close", SCENE, &[], Some(&gpu));
-    let mut renderer = ViewportRenderer::new(&gpu).unwrap();
-    let counts = |renderer: &mut ViewportRenderer| {
-        let r = renderer.renderer_mut();
-        [r.mesh_count(), r.texture_count(), r.material_count()]
-    };
-    let empty = counts(&mut renderer);
-    let mut full = None;
-    let mut names = Vec::new();
-    for round in 0..6 {
-        b.until("the models are read", |b| b.view().draw.len() == 4);
-        b.arrive();
-        let _ = pixels(&gpu, &mut renderer, &b.r);
-        assert_eq!(*full.get_or_insert_with(|| counts(&mut renderer)), counts(&mut renderer));
-        names.push(b.view().meshes.model_names().map(str::to_owned).collect::<Vec<_>>());
-        b.run(PROJECT_CLOSE, None);
-        // The window makes the project's picture of the view as it was, then it goes.
-        assert_eq!(b.view().draw.len(), 4);
-        assert!(b.r.s.app_mut().take_picture(true).is_some());
-        b.r.settle();
-        let view = b.view();
-        assert!(view.draw.is_empty());
-        assert_eq!(view.meshes.model_names().count(), 0);
-        assert_eq!(view.meshes.texture_names().count(), 0);
-        assert!(!view.is_loading());
-        renderer.release(&gpu, view);
-        assert_eq!(counts(&mut renderer), empty, "round {round}");
-        b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
-        b.r.s.frame(&[], FRAME);
-        if round % 2 == 0 {
-            // Closed and opened again while it loads, too.
-            b.hold(MODEL);
-            b.run(PROJECT_CLOSE, None);
-            assert!(b.view().draw.is_empty() && !b.view().is_loading());
-            b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
-            b.release(MODEL);
-        }
+    // The Studio shows it once Files has listed the project, its folder unfolded.
+    let mut r = rig("open-settings-shown");
+    crate::docking_tests::run(&mut r, "studio.panel.toggle", &[("panel", files::ID)]);
+    // As in the window: the listing comes from a thread, frames after the project opened.
+    r.s.app_mut().set_wake(&crate::wake::Wake::new(|| {}));
+    r.s.app_mut().open_showing(dir.path(), &show).unwrap();
+    r.s.frame(&[], Duration::from_millis(16));
+    assert!(r.studio().panels().is_open(files::ID));
+    let deadline = Instant::now() + HANG;
+    while row(&r, "settings/window.atl").is_none() {
+        assert!(Instant::now() < deadline, "never listed");
+        std::thread::sleep(Duration::from_millis(2));
+        r.s.frame(&[], Duration::from_millis(16));
     }
-    assert_eq!(names[1], names[3]);
-    assert_ne!(names[1], names[2], "never the file of the project before");
-    gpu.errors().take();
+    r.settle();
+    // Its row is the pressed one: a command with no path acts on it.
+    crate::docking_tests::run(&mut r, files::COPY_PATH, &[]);
+    r.settle();
+    assert_eq!(
+        r.s.app_mut().clipboard_for_tests().as_deref(),
+        Some("settings/window.atl")
+    );
+    assert_eq!(scene_of(&r), "scenes/main.atl");
 }
 
 #[test]
-fn a_changed_model_is_imported_off_the_frame() {
-    let mut b = Bench::open("changed", SCENE, &[], None);
-    b.arrive();
-    b.listed(MODEL);
-    let name = |b: &Bench| {
-        let mut names = b.view().meshes.model_names();
-        let name = names.next().unwrap().to_owned();
-        assert!(names.next().is_none(), "one version");
-        name
-    };
-    let mut before = name(&b);
-    for n in 1..=8_usize {
-        b.hold(MODEL);
-        let read = b.read(MODEL);
-        write(b.r.dir.path(), MODEL, &[TRI, &vec![b' '; n]].concat());
-        b.until("the new version is read", |b| b.read(MODEL) > read);
-        assert_eq!(b.view().draw.of("ent_rock1").len(), 1, "the old one is drawn");
-        assert_eq!(b.icon("ent_rock1"), None);
-        assert_eq!(name(&b), before);
-        b.release(MODEL);
-        b.until("the new version is drawn", |b| name(b) != before);
-        b.arrive();
-        before = name(&b);
-    }
-    let here = std::thread::current().id();
-    let reads = b.reads.0.lock().unwrap();
-    assert!(reads.log.iter().all(|(_, by)| *by != here));
-}
-
-#[test]
-fn a_file_changed_broken_or_deleted_while_it_loads_ends_as_it_is_on_disk() {
-    let mut b = Bench::open("midway", SCENE, &[MODEL], None);
-    b.listed(MODEL);
-    let file = b.r.dir.path().join(MODEL);
-    std::fs::remove_file(&file).unwrap();
-    b.release(MODEL);
-    b.until("the marker is drawn", |b| !b.view().draw.of("ent_rock1").is_empty());
-    b.arrive();
-    assert!(b.errors().iter().any(|e| e.contains(MODEL)), "{:?}", b.errors());
-    assert_eq!(b.icon("ent_rock1"), None, "an error is the marker, not a spinner");
-    // A file that comes back broken, then whole, with nothing done in the Studio.
-    write(b.r.dir.path(), MODEL, b"{ not a model");
-    b.until("its error is told", |b| b.errors().iter().any(|e| e.contains("ATL-ASSET-0010")));
-    write(b.r.dir.path(), MODEL, TRI);
-    b.until("the model is drawn", |b| b.view().meshes.model_names().count() == 1);
-    b.arrive();
-    for rock in ["ent_rock1", "ent_rock2", "ent_rock3"] {
-        let item = &b.view().draw.of(rock)[0];
-        assert!(matches!(item.shape, crate::viewport::bridge::Shape::Model { .. }));
+fn open_the_manifest_opens_the_project() {
+    let dir = project("open-manifest");
+    let (root, show) = find(&dir.path().join("project.atl")).unwrap();
+    assert_eq!((root.as_path(), show), (dir.path(), Show::Last));
+    let process = StudioProcess::new(PathBuf::from("atlas-studio"), &window(&[]));
+    assert_eq!(
+        process.args_showing(&root, &Show::Last),
+        process.args(&root)
+    );
+    // A project inside a project: the nearest one. A hidden folder has no row in Files.
+    let inner = dir.path().join("inner");
+    std::fs::create_dir_all(inner.join(".atlas")).unwrap();
+    atlas_project::create_project(&inner).unwrap();
+    std::fs::write(inner.join(".atlas/layout.atl"), SETTINGS).unwrap();
+    let scene = find(&inner.join("scenes/main.atl")).unwrap();
+    assert_eq!(scene.0, inner);
+    std::fs::create_dir_all(inner.join(".notes")).unwrap();
+    std::fs::write(inner.join(".notes/own.atl"), SETTINGS).unwrap();
+    for hidden in [".atlas/layout.atl", ".notes/own.atl"] {
+        let found = find(&inner.join(hidden)).unwrap();
+        assert_eq!(found, (inner.clone(), Show::Last));
     }
 }
 
 #[test]
-fn undo_save_and_play_do_not_wait_for_the_files() {
-    let mut b = Bench::open("edits", SCENE, &[MODEL], None);
-    let fake = crate::play::tests::Shared::default();
-    let launcher = crate::play::tests::FakeLauncher(fake.clone());
-    b.r.s.app_mut().set_launcher(Box::new(launcher));
-    let shared = b.r.s.app_mut().shared_mut();
-    let gone = obj(&[("entity", text("ent_rock1"))]);
-    shared.run("scene.entity.delete", gone).unwrap();
-    b.r.s.frame(&[], FRAME);
-    assert!(!b.view().draw.waiting().contains("ent_rock1"));
-    b.run(UNDO, None);
-    assert!(b.view().draw.waiting().contains("ent_rock1"), "back, and waiting");
-    b.run(REDO, None);
-    b.r.s.app_mut().save();
-    b.r.s.frame(&[], FRAME);
-    let saved = std::fs::read_to_string(b.r.dir.path().join("scenes/main.atl")).unwrap();
-    assert!(!saved.contains("ent_rock1") && saved.contains("ent_rock2"));
-    b.run(PLAY, None);
-    b.until("the run started", |_| fake.read().launched.len() == 1);
-    assert!(b.view().is_loading(), "nothing waited for the model");
-    b.run(UNDO, None);
-    b.release(MODEL);
-    b.arrive();
-    assert_eq!(b.view().draw.len(), 4);
-    assert_eq!(b.read(MODEL), 1);
+fn open_a_file_outside_a_project_is_a_coded_error() {
+    let dir = std::env::temp_dir().join(format!("atlas-studio-open-out-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("loose.atl");
+    std::fs::write(&file, SCENE).unwrap();
+    let mut asked = Recorder::default();
+    for (path, why) in [
+        (&file, "holds an Atlas project"),
+        (&dir.join("gone.atl"), "not there"),
+        (&dir, "not there"),
+    ] {
+        let error = open_file(path, &mut asked).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-STUDIO-0018");
+        assert!(error.to_string().contains(why), "{error}");
+    }
+    assert!(asked.0.is_empty());
+    let error = open_file(&file, &mut asked).unwrap_err();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // The Hub's window opens and says why.
+    let state = State::new("open-out");
+    let mut r = start(&state, Lang::En);
+    let mut options = window(&["--open", "loose.atl"]);
+    assert_eq!(options.open.as_deref(), Some(Path::new("loose.atl")));
+    options.refused = Some(Rc::new(error));
+    wire(r.s.app_mut(), &options);
+    r.settle();
+    let shown = r.studio().shared().diagnostics.iter();
+    assert!(shown.clone().any(|d| d.code == "ATL-STUDIO-0018"));
+    let mut texts = Vec::new();
+    let tree = r.s.host().tree();
+    let mut stack: Vec<_> = tree.root().into_iter().collect();
+    while let Some(node) = stack.pop() {
+        texts.extend(tree.text(node).map(str::to_owned));
+        stack.extend(tree.children(node));
+    }
+    assert!(
+        texts.iter().any(|t| t.contains("ATL-STUDIO-0018")),
+        "{texts:?}"
+    );
+}
+
+/// The new process would end with no window to say it, so the Hub asks first.
+#[test]
+fn a_project_already_open_is_said_by_the_hub() {
+    let dir = project("open-locked");
+    let held = atlas_project::Session::open(dir.path()).unwrap();
+    let mut asked = Recorder::default();
+    let file = dir.path().join("scenes").join("main.atl");
+    let error = open_file(&file, &mut asked).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-PROJECT-0003");
+    assert!(asked.0.is_empty());
+    drop(held);
+    open_file(&file, &mut asked).unwrap();
+    assert_eq!(asked.0.len(), 1);
 }
 
 #[test]
-fn the_project_picture_waits_for_everything() {
-    let mut b = Bench::open("picture", SCENE, &[MODEL], None);
-    b.r.s.app_mut().save();
-    b.r.s.frame(&[], FRAME);
-    assert_eq!(b.r.s.app_mut().take_picture(true), None, "parts are missing");
-    b.release(MODEL);
-    b.arrive();
-    let root = b.r.dir.path().to_owned();
-    assert_eq!(b.r.s.app_mut().take_picture(true), Some(root));
-    // Closed while something loads: the last picture stays.
-    b.hold(MODEL);
-    b.listed(MODEL);
-    let read = b.read(MODEL);
-    write(b.r.dir.path(), MODEL, &[TRI, b"  "].concat());
-    b.until("the new version is read", |b| b.read(MODEL) > read);
-    b.run(PROJECT_CLOSE, None);
-    assert_eq!(b.r.s.app_mut().take_picture(true), None);
-    b.release(MODEL);
+fn a_scene_that_is_gone_is_said_and_the_last_one_opens() {
+    let mut r = rig("open-gone");
+    let root = r.dir.path().to_path_buf();
+    let gone = Show::Scene("scenes/gone.atl".to_owned());
+    r.s.app_mut().open_showing(&root, &gone).unwrap();
+    r.settle();
+    assert_eq!(scene_of(&r), "scenes/main.atl");
+    assert!(codes(&r).contains(&"ATL-STUDIO-0018".to_owned()));
 }
 
 #[test]
-fn a_model_dropped_into_the_view_stands_when_its_file_is_there() {
-    let scene = "//! atlas scene 1\n{ entities: [ { id: \"ent_floor\", Look: { r: 1.0, g: 1.0, b: 1.0, sx: 9.0, sy: 1.0, sz: 9.0, shape: \"box\" } } ] }\n";
-    let place = |r: &mut Rig| {
-        let shared = r.s.app_mut().shared_mut();
-        let made = crate::viewport::place::place(shared, MODEL, [80.0, 60.0], (160.0, 120.0));
-        r.s.frame(&[], FRAME);
-        made
-    };
-    let mut b = Bench::open("drop", scene, &[MODEL], None);
-    let before = b.r.entity_count();
-    assert_eq!(place(&mut b.r), None);
-    assert_eq!(b.r.entity_count(), before, "nothing stands yet");
-    b.release(MODEL);
-    b.until("the model stands", |b| b.r.entity_count() == before + 1);
-    b.r.settle();
-    // The same drop in a Studio that waits.
-    let dir = project("drop-waits", scene);
-    let size = options((1600, 1000), Lang::En, ThemeChoice::Dark);
-    let mut s = Session::studio(crate::tests::bridge(), &size);
-    s.app_mut().set_components(components());
-    s.app_mut().open(dir.path()).unwrap();
-    s.frame(&[], FRAME);
-    let mut waits = Rig { s, dir };
-    assert!(place(&mut waits).is_some());
-    let matrices = |r: &Rig| {
-        let items = r.studio().shared().view.draw.items();
-        items.map(|i| i.matrix).collect::<Vec<_>>()
-    };
-    assert_eq!(matrices(&waits).len(), 2);
-    let (mut here, mut there) = (matrices(&b.r), matrices(&waits));
-    let key = |m: &atlas_math::Mat4| m.to_cols_array().map(f64::to_bits);
-    here.sort_by_key(key);
-    there.sort_by_key(key);
-    assert_eq!(here, there, "in the same place");
+fn open_goes_with_the_window_only() {
+    for bad in [
+        &["--open"][..],
+        &["--open", "a.atl", "--project", "p"],
+        &["--open", "a.atl", "--screenshot", "a.png"],
+        &["--open", "a.atl", "--profile"],
+        &["--open", "a.atl", "--gate-a"],
+        &["--open", "a.atl", "--uninstall"],
+        &["--scene", "a.atl"],
+        &["--select", "a.atl"],
+        &["--project", "p", "--scene", "a.atl", "--select", "b.atl"],
+        &["--project", "p", "--scene", "../a.atl"],
+        &[
+            "--project",
+            "p",
+            "--scene",
+            "a.atl",
+            "--screenshot",
+            "a.png",
+        ],
+    ] {
+        let args: Vec<String> = bad.iter().map(|a| (*a).to_owned()).collect();
+        assert!(parse(&args).is_err(), "{bad:?}");
+    }
+    // A file is named as it is, whatever it holds.
+    let odd = r"C:\My games\a & b\--project.atl";
+    assert_eq!(window(&["--open", odd]).open, Some(PathBuf::from(odd)));
 }
 
+/// The installed Hub has no `atlas` beside it: it names no runner, so the Studio it starts uses
+/// the one of its own release.
 #[test]
-fn a_broken_file_is_told_for_each_entity_that_names_it() {
-    let mut b = Bench::open("broken", SCENE, &[], None);
-    b.arrive();
-    assert!(b.errors().is_empty());
-    let dir = project("broken-scene", SCENE);
-    write(dir.path(), MODEL, b"{ not a model");
-    let mut b = Bench::of(dir, &[], None);
-    b.arrive();
-    let told = b.errors();
-    let told = told.iter().filter(|e| e.contains("ATL-STUDIO-0006"));
-    assert_eq!(told.count(), 3, "{:?}", b.errors());
+fn the_hub_names_no_runner_of_its_own() {
+    let beside = || Some(PathBuf::from("bin/atlas"));
+    let mut hub = window(&[]);
+    hub.default_runner(beside());
+    assert_eq!(hub.runner, None);
+    let mut studio = window(&["--project", "p"]);
+    studio.default_runner(beside());
+    assert_eq!(studio.runner, beside());
+    let mut given = window(&["--runner", "own/atlas"]);
+    given.default_runner(beside());
+    assert_eq!(given.runner, Some(PathBuf::from("own/atlas")));
 }
