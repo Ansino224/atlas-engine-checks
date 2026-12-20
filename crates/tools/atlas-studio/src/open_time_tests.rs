@@ -65,7 +65,6 @@ fn the_frames_of_an_open() {
             if !uploaded.is_empty() {
                 s.app_mut().release_pixels(&uploaded);
             }
-            gpu.errors().take();
         }
         frames.sort();
         passes.sort();

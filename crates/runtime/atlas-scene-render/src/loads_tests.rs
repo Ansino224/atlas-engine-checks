@@ -219,7 +219,7 @@ fn a_scene_left_does_not_do_what_had_not_started() {
 #[test]
 fn what_nothing_draws_goes_oldest_first_past_the_bytes_that_stay() {
     let mut b = Bench::new("loads-unused-bytes", false);
-    let paths: Vec<String> = (0..4_u8).map(|n| format!("pictures/{n}.png")).collect();
+    let paths: Vec<String> = (0..4_u8).map(|n| format!("models/{n}.png")).collect();
     for (n, path) in (0..4_u8).zip(&paths) {
         b.dir.write(path, &png([n, 0, 0, 255]));
         b.request(path, Kind::Picture);
