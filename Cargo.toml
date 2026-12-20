@@ -147,6 +147,20 @@ codegen-units = 1
 panic = "unwind"
 strip = true
 
+# Code that runs when a program starts or a person does something, never per entity or per frame, is
+# built for size: 0.57 MB less in every runner, the start of the renderer unchanged (TG-10). Not here:
+# the script host, the saves and the GPU layers under a draw call.
+[profile.release.package.atlas-project]
+opt-level = "s"
+[profile.release.package.atlas-shader]
+opt-level = "s"
+[profile.release.package.codespan-reporting]
+opt-level = "s"
+[profile.release.package.naga]
+opt-level = "s"
+[profile.release.package.winit]
+opt-level = "s"
+
 [profile.profiling]
 inherits = "release"
 debug = true

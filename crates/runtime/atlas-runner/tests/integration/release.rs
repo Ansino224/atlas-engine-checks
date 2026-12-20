@@ -113,7 +113,7 @@ fn exported_runner_links_no_importer() {
         .filter(|id| has(id))
         .collect();
     assert_eq!(linked, Vec::<String>::new());
-    assert!(has("ATL-PACK-"), "the search finds what is there");
+    assert!(has("the load panicked: "), "the search finds what is there");
 }
 
 /// The ticks the x86 game and the x64 run are compared at.

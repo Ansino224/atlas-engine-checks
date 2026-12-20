@@ -39,6 +39,7 @@ impl Gpu {
                 bind_group_layouts: &groups,
                 immediate_size: 0,
             });
+        let turn = self.pipeline_turn();
         let pipeline = self
             .device
             .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -49,6 +50,7 @@ impl Gpu {
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 cache: None,
             });
+        drop(turn);
         match pollster::block_on(scope.pop()) {
             Some(error) => Err(err!(VALIDATION, message = error)),
             None => Ok(ComputePipeline { pipeline }),

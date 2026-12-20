@@ -67,6 +67,7 @@ fn the_minimal_runner_is_the_runner_of_an_export_without_optional_systems() {
         path.display()
     );
     assert!(path.to_string_lossy().contains("atlas-runner"));
+    assert_ne!(minimal_folder(target), target);
     assert_ne!(
         runner_path(&minimal_folder(target)),
         shipped_path(target),
