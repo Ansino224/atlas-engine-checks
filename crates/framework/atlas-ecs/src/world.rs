@@ -343,20 +343,18 @@ impl World {
     /// # Errors
     /// If the bundle repeats a component type.
     pub fn spawn<B: Bundle>(&mut self, bundle: B) -> Result<Entity> {
-        let ids = self.spawn_batch(std::iter::once(bundle))?;
-        ids.first()
-            .copied()
-            .ok_or_else(|| AtlasError::Internal("spawn produced no entity".into()))
+        let (arch_id, map) = self.home_of::<B>()?;
+        let chunk_id = self.archetypes[arch_id]
+            .chunk_with_space(SimLod::Active)
+            .ok_or_else(no_chunk)?;
+        let mut spawned = Vec::with_capacity(1);
+        let run = std::iter::once(bundle);
+        self.fill_chunk(arch_id, chunk_id, &map, run, &mut spawned)?;
+        Ok(spawned[0])
     }
 
-    /// Creates many entities of the same bundle type.
-    ///
-    /// # Errors
-    /// If the bundle repeats a component type.
-    pub fn spawn_batch<B: Bundle>(
-        &mut self,
-        bundles: impl IntoIterator<Item = B>,
-    ) -> Result<Vec<Entity>> {
+    /// The archetype of the bundle and the column of each of its components.
+    fn home_of<B: Bundle>(&mut self) -> Result<(usize, Vec<usize>)> {
         let ids = B::type_ids();
         if let Some(repeated) = (1..ids.len()).find(|&i| ids[..i].contains(&ids[i])) {
             return Err(err!(
@@ -369,6 +367,19 @@ impl World {
             .iter()
             .filter_map(|id| self.archetypes[arch_id].column_index(*id))
             .collect();
+        Ok((arch_id, map))
+    }
+
+    /// Creates many entities of the same bundle type.
+    ///
+    /// # Errors
+    /// If the bundle repeats a component type, or the identifiers run out (`ATL-ECS-0007`; the
+    /// entities of the full chunks before that stay).
+    pub fn spawn_batch<B: Bundle>(
+        &mut self,
+        bundles: impl IntoIterator<Item = B>,
+    ) -> Result<Vec<Entity>> {
+        let (arch_id, map) = self.home_of::<B>()?;
         let mut bundles = bundles.into_iter().fuse();
         let mut spawned = Vec::with_capacity(bundles.size_hint().0);
         // One chunk at a time goes through a buffer: the code of the iterator has ended before the
@@ -392,25 +403,12 @@ impl World {
     /// [`World::spawn_batch`] with the same bundles.
     ///
     /// # Errors
-    /// If the bundle repeats a component type (nothing is spawned).
+    /// If the bundle repeats a component type or the identifiers do not suffice (`ATL-ECS-0007`);
+    /// nothing is spawned.
     pub fn spawn_bulk<B: Bundle>(&mut self, bundles: Vec<B>) -> Result<Vec<Entity>> {
-        let ids = B::type_ids();
-        if let Some(repeated) = (1..ids.len()).find(|&i| ids[..i].contains(&ids[i])) {
-            return Err(err!(
-                errors::DUPLICATE_COMPONENT,
-                component = B::type_names()[repeated]
-            ));
-        }
-        if bundles.is_empty() {
-            return Ok(Vec::new());
-        }
         let total = bundles.len();
         self.check_room(total)?;
-        let arch_id = self.find_or_create(B::empty_columns());
-        let map: Vec<usize> = ids
-            .iter()
-            .filter_map(|id| self.archetypes[arch_id].column_index(*id))
-            .collect();
+        let (arch_id, map) = self.home_of::<B>()?;
         self.locations
             .reserve(total.saturating_sub(self.entities.reusable()));
         self.entities.reserve(total);

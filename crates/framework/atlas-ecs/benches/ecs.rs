@@ -130,6 +130,23 @@ fn update_plain_arrays(bencher: divan::Bencher<'_, '_>, threads: usize) {
         .bench_local(|| jobs.parallel_for_each_mut(&mut parts, |(p, v)| step(p, v, DT)));
 }
 
+/// `update_plain_arrays` with two arrays of its own for each chunk, as the ECS stores them: what is
+/// over `update_plain_arrays` is the price of chunks, and only what is over this row is the ECS.
+#[divan::bench(args = [1, 12])]
+fn update_plain_chunks(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let jobs = JobSystem::new(threads).unwrap();
+    let mut parts: Vec<(Vec<Pos>, Vec<Vel>)> = (0..N)
+        .step_by(CHUNK_CAPACITY)
+        .map(|first| {
+            let rows = first..N.min(first + CHUNK_CAPACITY);
+            rows.map(|i| (cases::body(i).0, cases::body(i).1)).unzip()
+        })
+        .collect();
+    bencher
+        .counter(BytesCount::new(N * UPDATE_BYTES))
+        .bench_local(|| jobs.parallel_for_each_mut(&mut parts, |(p, v)| step(p, v, DT)));
+}
+
 /// `memcpy` of as many bytes as that update moves (T-70): time and bytes per second.
 #[divan::bench(args = [1, 4, 12])]
 fn copy_bandwidth(bencher: divan::Bencher<'_, '_>, threads: usize) {

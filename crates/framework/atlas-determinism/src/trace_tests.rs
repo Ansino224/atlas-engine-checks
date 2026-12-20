@@ -168,6 +168,34 @@ fn a_trace_equals_hash_world_through_spawns_despawns_and_a_rollback() {
 }
 
 #[test]
+fn a_trace_is_the_same_at_one_and_four_threads() {
+    // Enough counters that the hash uses the threads (`hash_world_on`).
+    let build = |threads| {
+        let mut sim = churning(threads)?;
+        sim.world
+            .spawn_batch((0..100_000).map(|value| (Counter { value },)))?;
+        Ok(sim)
+    };
+    let registry = registry();
+    let points = |threads, granularity| {
+        let quiet = |_: u64, _: &mut Simulation| Ok(());
+        trace(
+            &build,
+            &registry,
+            threads,
+            Perturbation::None,
+            6,
+            &quiet,
+            granularity,
+        )
+        .unwrap()
+    };
+    for granularity in [Granularity::Tick, Granularity::System] {
+        assert_eq!(points(1, granularity), points(4, granularity));
+    }
+}
+
+#[test]
 fn a_change_the_cache_cannot_see_stops_the_check() {
     let registry = registry();
     let build = |threads| {
