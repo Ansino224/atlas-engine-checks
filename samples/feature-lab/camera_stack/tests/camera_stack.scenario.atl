@@ -1,0 +1,12 @@
+//! atlas scenario 1
+// Zone camera stack: the gauge of the layer `hud` is drawn over the world,
+// and the map camera in the picture of the corner.
+{
+  name: "camera_stack",
+  tags: ["feature-lab", "render"],
+  threads: [1, 4],
+  steps: [
+    { id: "settle", wait: { ticks: 4 } },
+    { id: "gauge_over_the_world", capture: { name: "camera_stack", tick: 4, size: [320, 180] } },
+  ],
+}
