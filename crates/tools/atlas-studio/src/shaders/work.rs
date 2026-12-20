@@ -245,6 +245,7 @@ impl Bench {
         self.objects.map(&mut drawn);
         let mut look = preview();
         look.lighting.sky = false;
+        look.shadow = None; // neither shape is in the other's shadow
         apply(&mut self.renderer, Some(&look));
         let camera = Camera {
             fov_y: EYE.1.to_radians(),
