@@ -456,10 +456,10 @@ fn the_answers_of_a_leaf_are_the_ones_its_size_came_from() {
         assert!(lay(&mut engine, 8.0).0);
     }
     assert_eq!(engine.answers(1), asked);
-    // A leaf that stops having a text is empty.
+    // A leaf that stops having a text is empty: its least height.
     leaf.measured = false;
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
-    assert_eq!(lay(&mut engine, 8.0), (true, 0.0));
+    assert_eq!(lay(&mut engine, 8.0), (true, 1.0));
 }
 
 /// A child given to another parent leaves the first one, whichever parent is given first.
