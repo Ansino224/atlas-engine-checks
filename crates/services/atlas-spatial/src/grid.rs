@@ -405,10 +405,13 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                 let mut from = 0;
                 for (&center, &end) in group.iter().zip(&ends) {
                     for run in &mut runs[from..end] {
-                        // Only a run after the last element has no position at its start.
-                        run.first_hit = self.pos.get(run.start).is_some_and(|p| {
-                            (run.start < run.end) & (distance_sq(*p, center) <= r2)
-                        });
+                        // An empty run reads the first element of all, which is in the cache.
+                        let some = run.start < run.end;
+                        let at = run.start * usize::from(some);
+                        run.first_hit = self
+                            .pos
+                            .get(at)
+                            .is_some_and(|p| some & (distance_sq(*p, center) <= r2));
                     }
                     from = end;
                 }
