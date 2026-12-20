@@ -41,13 +41,11 @@ jobs:
             run: cargo fmt --all -- --check
           - name: clippy
             # The runtime with fewer features too, as `atlas-ci` does: a name used only with a feature passes the first command.
-            shell: bash
-            run: |
-              set -e
+            run: >-
               cargo clippy --locked --workspace --all-targets -- -D warnings
-              for features in "" project,window physics; do
-                cargo clippy --locked -p atlas-runtime --no-default-features --features "$features" --all-targets -- -D warnings
-              done
+              && cargo clippy --locked -p atlas-runtime --no-default-features --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features project,window --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features physics --all-targets -- -D warnings
           - name: tests
             run: >-
               cargo test --locked --workspace --no-fail-fast
@@ -72,7 +70,6 @@ jobs:
             ~/.cargo/git
           key: cargo-${{ hashFiles('Cargo.lock') }}
       - run: ${{ matrix.run }}
-        shell: ${{ matrix.shell || 'pwsh' }}
         env:
           CARGO_INCREMENTAL: 0
 
