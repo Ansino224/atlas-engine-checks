@@ -145,10 +145,9 @@ impl StyleContext {
         overrides: Option<StyleOverrides>,
     ) -> StyleValues {
         let mut values = resolve_flags(component, flags, &self.theme, self.density);
-        for over in [variant.and_then(|v| self.variant(v)), overrides] {
-            if let Some(over) = over {
-                over.apply(&mut values);
-            }
+        let variant = variant.and_then(|v| self.variant(v));
+        for over in [variant, overrides].into_iter().flatten() {
+            over.apply(&mut values);
         }
         values
     }

@@ -33,14 +33,14 @@ use atlas_ui::widgets::{menu, Metrics, Widget};
 use atlas_ui::{Action, Decl, NodeKind, NodeProps, UiNode, UiTree};
 use atlas_ui_host::WHEEL_LINE_PX;
 
+use super::axes::{axis_gizmo, turn_axes};
 use super::camera::ViewportCamera;
 use super::environment::{add_environment, ENVIRONMENT_ADD};
 use super::gizmo::{pick_handle, Handle, Tool};
 use super::gizmo_drag::{DragKey, GizmoDrag};
-pub use super::labels::label_name;
 use super::labels::hud_label;
+pub use super::labels::label_name;
 use super::navigate::Navigator;
-use super::axes::{axis_gizmo, turn_axes};
 use super::overlay::{self as bar, in_overlay, unhover, view_bar};
 use super::pivot;
 use super::snap::{Snap, SNAP_STEP, SNAP_TOGGLE};

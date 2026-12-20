@@ -12,15 +12,15 @@ use atlas_render::Grid;
 use atlas_ui::input::HitMode;
 use atlas_ui::layout::{Align, Container, Edges, Justify, LayoutStyle, Len, Position};
 use atlas_ui::widgets::{
-    button, menu, with_tooltip, Access, ButtonStyle, MenuEntry, MenuItemSpec, Metrics, Role, Widget,
+    menu, with_tooltip, Access, MenuEntry, MenuItemSpec, Metrics, Role, Widget,
 };
 use atlas_ui::{
     Decl, LocalKey, NodeKind, NodeProps, StyleContext, StyleOverrides, UiTree, WidgetKey,
 };
 use atlas_ui_style::{resolve, ColorRole, Component, Rgba, State, StudioIcon, Theme};
 
-use super::camera::{Projection, ShadingMode};
 use super::axes::AXES_SIZE;
+use super::camera::{Projection, ShadingMode, ViewportCamera};
 use super::gizmo::Axis;
 use super::labels::MARK;
 use super::state::ViewState;
@@ -415,8 +415,7 @@ pub(super) fn view_fit(shared: &Shared, size: [f32; 2], style: &StyleContext) ->
     let title = |key: &str| words(&shared.text(key, &[])) + label;
     let look = shared.view.look();
     let icons = 3.0 * icon + 2.0 * BUTTON_GAP;
-    let labels =
-        title(projection_look(look.projection).0) + title(shading_look(look.shading).0);
+    let labels = title(projection_look(look.projection).0) + title(shading_look(look.shading).0);
     let [w, h] = size;
     let axes = AXES_SIZE + BUTTON_GAP;
     let fits = |bar: f32, axes: f32| w >= bar + axes + 2.0 * EDGE;

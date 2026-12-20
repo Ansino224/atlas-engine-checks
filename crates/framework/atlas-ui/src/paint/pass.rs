@@ -168,7 +168,9 @@ pub struct PaintPassStats {
 fn differing(old: NodeCmds<'_>, new: NodeCmds<'_>) -> Option<Vec<PhysRect>> {
     let line = |n: &NodeCmds<'_>, first: u32, len: u32| {
         let (from, len) = (first as usize, len as usize);
-        n.points.get(from..from.checked_add(len)?).map(<[_]>::to_vec)
+        n.points
+            .get(from..from.checked_add(len)?)
+            .map(<[_]>::to_vec)
     };
     let mut out = Vec::new();
     for k in 0..old.cmds.len().max(new.cmds.len()) {

@@ -374,10 +374,7 @@ const ENTITIES: [&str; 6] = [
 fn check_labels(r: &Rig, at: &str) -> usize {
     let node = view(r);
     let marks = |name: &dyn Fn(&str) -> String| -> Vec<Rect> {
-        ENTITIES
-            .iter()
-            .filter_map(|e| r.mark(&name(e)))
-            .collect()
+        ENTITIES.iter().filter_map(|e| r.mark(&name(e))).collect()
     };
     let labels = marks(&label_name);
     let mut taken = marks(&icon_name);
@@ -431,9 +428,7 @@ fn no_label_covers_the_views_bar_the_axes_an_icon_a_handle_or_another() {
     let tree = r.tree();
     let keys: Vec<_> = tree.children(view(&r)).map(|n| tree.local_key(n)).collect();
     let place = |name: &str| keys.iter().position(|k| *k == Some(LocalKey::named(name)));
-    assert!(
-        place(BAR) > place("marks") && place("marks").is_some()
-    );
+    assert!(place(BAR) > place("marks") && place("marks").is_some());
 }
 
 fn search(r: &mut Rig, query: &str) -> Vec<String> {
