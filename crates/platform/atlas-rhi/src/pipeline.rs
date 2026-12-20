@@ -218,7 +218,7 @@ impl Gpu {
     /// Creates a render pipeline.
     ///
     /// # Errors
-    /// `ATL-RHI-0005` if the graphics API rejects the description.
+    /// `ATL-RHI-0011` if the device refuses it.
     pub fn create_pipeline(&self, desc: &PipelineDesc<'_>) -> Result<RenderPipeline> {
         self.create_pipeline_depth(desc, DepthMode::Write)
     }
@@ -227,7 +227,7 @@ impl Gpu {
     /// conventional depth (`Less`, cleared to 1.0).
     ///
     /// # Errors
-    /// `ATL-RHI-0005` if the graphics API rejects the description.
+    /// `ATL-RHI-0011` if the device refuses it.
     pub fn create_pipeline_depth(
         &self,
         desc: &PipelineDesc<'_>,
@@ -247,7 +247,7 @@ impl Gpu {
     ///
     /// # Errors
     /// `ATL-RHI-0009` for more colour targets than the device allows, a blend on a format that
-    /// cannot be blended, or a depth format that is not one; `ATL-RHI-0005` if the graphics API
+    /// cannot be blended, or a depth format that is not one; `ATL-RHI-0011` if the device
     /// rejects the description.
     pub fn create_pipeline_with(
         &self,
@@ -260,63 +260,61 @@ impl Gpu {
         }];
         let wanted = state.targets.unwrap_or(&single);
         self.check_state(desc, wanted)?;
-        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let layout = desc
-            .bind_layout
-            .map(|l| l.layout.clone())
-            .or_else(|| self.uniform_layout(desc));
-        let groups: Vec<Option<&wgpu::BindGroupLayout>> = layout.iter().map(Some).collect();
-        let pipeline_layout = self
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(desc.label),
-                bind_group_layouts: &groups,
-                immediate_size: 0,
-            });
-        let attributes = vertex_attributes(desc.vertex_buffers);
-        let buffers = vertex_buffer_layouts(desc.vertex_buffers, &attributes);
-        let targets: Vec<Option<wgpu::ColorTargetState>> = wanted
-            .iter()
-            .map(|t| {
-                Some(wgpu::ColorTargetState {
-                    format: t.format.to_wgpu(),
-                    blend: t.blend.to_wgpu(),
-                    write_mask: wgpu::ColorWrites::ALL,
+        self.pipeline(desc.label, || {
+            let layout = desc
+                .bind_layout
+                .map(|l| l.layout.clone())
+                .or_else(|| self.uniform_layout(desc));
+            let groups: Vec<Option<&wgpu::BindGroupLayout>> = layout.iter().map(Some).collect();
+            let pipeline_layout =
+                self.device
+                    .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(desc.label),
+                        bind_group_layouts: &groups,
+                        immediate_size: 0,
+                    });
+            let attributes = vertex_attributes(desc.vertex_buffers);
+            let buffers = vertex_buffer_layouts(desc.vertex_buffers, &attributes);
+            let targets: Vec<Option<wgpu::ColorTargetState>> = wanted
+                .iter()
+                .map(|t| {
+                    Some(wgpu::ColorTargetState {
+                        format: t.format.to_wgpu(),
+                        blend: t.blend.to_wgpu(),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })
                 })
-            })
-            .collect();
-        let turn = self.pipeline_turn();
-        let pipeline = self
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(desc.label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &desc.shader.module,
-                    entry_point: Some(desc.vertex_entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &buffers,
-                },
-                primitive: primitive_state(desc),
-                depth_stencil: desc.depth_format.map(|f| state.depth.to_wgpu(f)),
-                multisample: wgpu::MultisampleState {
-                    count: desc.samples.max(1),
-                    ..wgpu::MultisampleState::default()
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &desc.shader.module,
-                    entry_point: Some(desc.fragment_entry),
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    targets: &targets,
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-        drop(turn);
-        match pollster::block_on(scope.pop()) {
-            Some(error) => Err(err!(crate::errors::VALIDATION, message = error)),
-            None => Ok(RenderPipeline { pipeline, layout }),
-        }
+                .collect();
+            let turn = self.pipeline_turn();
+            let pipeline = self
+                .device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(desc.label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &desc.shader.module,
+                        entry_point: Some(desc.vertex_entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        buffers: &buffers,
+                    },
+                    primitive: primitive_state(desc),
+                    depth_stencil: desc.depth_format.map(|f| state.depth.to_wgpu(f)),
+                    multisample: wgpu::MultisampleState {
+                        count: desc.samples.max(1),
+                        ..wgpu::MultisampleState::default()
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: &desc.shader.module,
+                        entry_point: Some(desc.fragment_entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        targets: &targets,
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                });
+            drop(turn);
+            RenderPipeline { pipeline, layout }
+        })
     }
 
     /// The checks of [`Gpu::create_pipeline_with`] that the capability record answers.

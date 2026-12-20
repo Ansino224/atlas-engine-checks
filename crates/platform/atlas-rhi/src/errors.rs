@@ -14,6 +14,7 @@ define_errors! {
     BAD_BINDING = "RHI", 8, Usage, Error, "Bad binding for `{what}`: {detail}", "Give one resource of the right kind for each binding of the layout, in order; sampled textures need the SAMPLED usage.";
     UNSUPPORTED = "RHI", 9, Usage, Error, "`{what}` is not supported: {detail}", "Use a supported value; the message names the limit.";
     DEVICE_LOST = "RHI", 10, Environment, Error, "The graphics device was lost: {reason}", "Atlas makes the device again by itself; when the run still ends, update or reinstall the graphics driver.";
+    PIPELINE_FAILED = "RHI", 11, Environment, Error, "The pipeline `{label}` could not be made on this graphics device: {reason}", "Update the graphics driver. For a pipeline of your own, check that its shader, layouts and formats fit together.";
 }
 
 #[cfg(test)]

@@ -14,9 +14,9 @@ use atlas_platform::{
     run_window, App, CursorShape, Flow, FrameContext, IconPicture, InputState, NextFrame,
     PlatformEvent, VsyncMode, Window, WindowApp, WindowConfig, WindowIcon,
 };
-use atlas_rhi::{Gpu, GpuErrors, PresentMode, Surface as WindowSurface};
+use atlas_rhi::{Gpu, GpuErrors, PresentMode};
 use atlas_ui_host::script::frames;
-use atlas_ui_host::{Layer, PresentStats, Presenter};
+use atlas_ui_host::{Layer, PresentStats};
 use atlas_ui_text::TextBridge;
 
 use crate::cli::WindowOptions;
@@ -24,7 +24,10 @@ use crate::frame_stats::{PlayWatch, Stats};
 use crate::session::Session;
 use crate::shell::Studio;
 use crate::viewport::composite::HoledImage;
-use crate::viewport::render::ViewportRenderer;
+
+#[path = "window_gfx.rs"]
+mod gfx;
+use gfx::{open, upload_game, Gfx, Opener};
 
 #[path = "window_picture.rs"]
 mod picture;
@@ -41,60 +44,6 @@ const REST: Duration = Duration::from_millis(100); // fixed: ten looks a second,
 const PACE: Duration = Duration::from_millis(16); // fixed: 60 looks a second
 /// How long after an input the loop keeps [`PACE`].
 const ACTIVE: Duration = Duration::from_secs(1); // fixed: longer than any hover or chord wait
-
-struct Gfx {
-    gpu: Gpu,
-    surface: WindowSurface,
-    presenter: Presenter,
-    viewport: ViewportRenderer,
-    /// The Game panel's last frame on the GPU, and its generation.
-    game: Option<(atlas_rhi::Texture, u64)>,
-}
-
-/// Uploads the run's newest frame for the Game panel's layer when its generation moved; `true`
-/// when it uploaded one (the window presents again).
-fn upload_game(gfx: &mut Gfx, frame: &crate::play::Frame, generation: u64) -> Result<bool> {
-    if gfx.game.as_ref().is_some_and(|(_, g)| *g == generation) {
-        return Ok(false);
-    }
-    let fits = gfx
-        .game
-        .as_ref()
-        .is_some_and(|(t, _)| (t.width(), t.height()) == (frame.width, frame.height));
-    if !fits {
-        let texture = gfx.gpu.create_texture(
-            "game view",
-            frame.width,
-            frame.height,
-            crate::viewport::render::FORMAT,
-            atlas_rhi::TextureUsage::SAMPLED,
-        )?;
-        gfx.game = Some((texture, generation));
-    }
-    if let Some((texture, g)) = gfx.game.as_mut() {
-        gfx.gpu.write_texture(texture, &frame.pixels)?;
-        *g = generation;
-    }
-    Ok(true)
-}
-
-fn open(window: &Window, mode: PresentMode, timing: bool, errors: &GpuErrors) -> Result<Gfx> {
-    let (mut gpu, surface) = Gpu::for_window(window.clone(), window.size(), mode)?;
-    gpu.send_errors_to(errors);
-    let presenter = Presenter::new(&gpu, &surface)?;
-    let mut viewport = ViewportRenderer::new(&gpu)?;
-    if timing {
-        // An adapter without timestamp queries measures nothing; the view still draws.
-        let _ = viewport.renderer_mut().set_gpu_timing(&gpu, true);
-    }
-    Ok(Gfx {
-        gpu,
-        surface,
-        presenter,
-        viewport,
-        game: None,
-    })
-}
 
 /// What the 3D pass of one frame cost.
 #[derive(Default)]
@@ -114,6 +63,8 @@ struct StudioWindow {
     gfx: Option<Gfx>,
     errors: GpuErrors, // of every device the window had
     window: Option<Window>,
+    /// Makes the device and the surface of the window, at the start and after a loss.
+    opener: Option<Opener>,
     script: VecDeque<String>,
     /// When the script's next statement runs (after a `wait`), and when it ended.
     script_at: Option<Instant>,
@@ -166,6 +117,7 @@ impl StudioWindow {
             gfx: None,
             errors: GpuErrors::default(),
             window: None,
+            opener: None,
             script: VecDeque::new(),
             script_at: None,
             script_ended: None,
@@ -371,19 +323,41 @@ impl StudioWindow {
         damage: &[atlas_ui::layout::PhysRect],
         view3d: &mut View3d,
     ) -> Result<(Duration, Duration, u64)> {
-        let mode = self.mode();
-        let Some(window) = self.window.clone() else {
-            return Ok((Duration::ZERO, Duration::ZERO, 0));
-        };
-        // A lost device is made again before anything draws on it (L-rhi-08).
-        if let Some(Err(error)) = self.gfx.as_ref().map(|g| g.gpu.check_device()) {
-            self.gfx = None;
-            self.reopen(&window, mode, Some(error))?;
-            return Ok((Duration::ZERO, Duration::ZERO, 0));
+        let nothing = (Duration::ZERO, Duration::ZERO, 0);
+        if self.opener.is_none() {
+            return Ok(nothing);
         }
         if self.gfx.is_none() && self.lost.is_some() {
-            self.reopen(&window, mode, None)?;
-            return Ok((Duration::ZERO, Duration::ZERO, 0));
+            self.reopen(None)?;
+            return Ok(nothing);
+        }
+        // Whatever the graphics refuse in a frame, they are made again and the work stays: a
+        // device can go between any two calls of it (L-rhi-08).
+        match self.draw(ctx, damage, view3d) {
+            Ok(stats) => {
+                if stats.presented {
+                    self.redraw = false;
+                } else if stats.retry {
+                    self.redraw = true;
+                }
+                Ok((stats.upload, stats.present, stats.uploaded_px))
+            }
+            Err(error) => {
+                self.reopen(Some(error))?;
+                Ok(nothing)
+            }
+        }
+    }
+
+    /// Draws the frame: the viewport's pass, the Game panel's picture and the interface over them.
+    fn draw(
+        &mut self,
+        ctx: &FrameContext<'_>,
+        damage: &[atlas_ui::layout::PhysRect],
+        view3d: &mut View3d,
+    ) -> Result<PresentStats> {
+        if let Some(gfx) = &self.gfx {
+            gfx.gpu.check_device()?;
         }
         let host = self.session.host();
         let app = self.session.app();
@@ -407,7 +381,7 @@ impl StudioWindow {
         let mut uploaded = Vec::new();
         if let Some(gfx) = self.gfx.as_mut() {
             if gfx.surface.size() != ctx.size {
-                gfx.surface.resize(&gfx.gpu, ctx.size.0, ctx.size.1);
+                gfx.surface.resize(ctx.size.0, ctx.size.1);
                 self.redraw = true;
             }
             if let Some(r) = rect {
@@ -460,20 +434,17 @@ impl StudioWindow {
         if !uploaded.is_empty() {
             self.session.app_mut().release_pixels(&uploaded);
         }
-        let stats = match shown {
-            Ok(stats) => stats,
-            Err(error) => {
-                self.gfx = None;
-                self.reopen(&window, mode, Some(error))?;
-                return Ok((Duration::ZERO, Duration::ZERO, 0));
-            }
-        };
-        if stats.presented {
-            self.redraw = false;
-        } else if stats.retry {
-            self.redraw = true;
+        shown
+    }
+
+    /// Makes the graphics with `opener`, now and after every loss; without them the next frame
+    /// ends the Studio with the reason, not with an empty window.
+    fn start_graphics(&mut self, opener: Opener) {
+        match open(&opener, self.mode(), self.options.stats, &self.errors) {
+            Ok(gfx) => self.gfx = Some(gfx),
+            Err(e) => *self.failure.borrow_mut() = Some(e.to_string()),
         }
-        Ok((stats.upload, stats.present, stats.uploaded_px))
+        self.opener = Some(opener);
     }
 
     /// The device or the surface was lost (`error`; `None`: a try again after a failed one):
@@ -483,23 +454,30 @@ impl StudioWindow {
     ///
     /// # Errors
     /// `ATL-RHI-0010` when the device was lost too often or cannot be made again.
-    fn reopen(
-        &mut self,
-        window: &Window,
-        mode: PresentMode,
-        error: Option<atlas_core::AtlasError>,
-    ) -> Result<()> {
-        let now = Instant::now();
+    fn reopen(&mut self, error: Option<atlas_core::AtlasError>) -> Result<()> {
+        self.gfx = None;
+        // Its picture was on the device that is gone: it is drawn again, while its project is
+        // the one shown.
+        let project = self.session.app().shared().project.as_ref();
+        let root = project.and_then(|p| p.root());
+        let shot = self.shot.take().filter(|s| root == Some(s.root.as_path()));
+        if let Some(shot) = shot {
+            self.queued = Some(shot.root);
+        }
+        let (now, mode) = (Instant::now(), self.mode());
         if let Some(error) = error {
             self.recovery.lost(now, &error.to_string())?;
             self.lost = Some(error);
         }
         self.redraw = true;
+        let Some(opener) = &self.opener else {
+            return Ok(());
+        };
         if !self.recovery.may_try(now) {
             return Ok(());
         }
         self.session.app_mut().set_device(None); // a lost device closes with its last user
-        match open(window, mode, self.options.stats, &self.errors) {
+        match open(opener, mode, self.options.stats, &self.errors) {
             Ok(gfx) => {
                 self.session.app_mut().set_device(Some(&gfx.gpu));
                 self.gfx = Some(gfx);
@@ -526,6 +504,9 @@ fn feed_frame_rate(session: &mut Session<Studio>, interval: Duration, work: Dura
 
 impl App for StudioWindow {
     fn frame(&mut self, ctx: &FrameContext<'_>, _input: &InputState) -> Flow {
+        if self.failure.borrow().is_some() {
+            return Flow::Exit;
+        }
         let started = Instant::now();
         let events = self.frame_events(ctx, started);
         // The wall clock names the time of a saved version; nothing else reads it.
@@ -626,11 +607,11 @@ impl WindowApp for StudioWindow {
         if let Some((w, h)) = self.options.size {
             window.request_size(w, h);
         }
-        match open(window, self.mode(), self.options.stats, &self.errors) {
-            Ok(gfx) => self.gfx = Some(gfx),
-            Err(e) => *self.failure.borrow_mut() = Some(e.to_string()),
-        }
         self.window = Some(window.clone());
+        let shown = window.clone();
+        self.start_graphics(Box::new(move |mode| {
+            Gpu::for_window(shown.clone(), shown.size(), mode)
+        }));
         let waker = window.waker();
         let wake = crate::wake::Wake::new(move || waker.wake());
         self.session.app_mut().set_wake(&wake);
@@ -741,6 +722,9 @@ fn window_config(options: &WindowOptions, title: String) -> WindowConfig {
     }
 }
 
+#[cfg(test)]
+#[path = "window_loss_tests.rs"]
+mod loss_tests;
 #[cfg(test)]
 #[path = "window_tests.rs"]
 mod tests;

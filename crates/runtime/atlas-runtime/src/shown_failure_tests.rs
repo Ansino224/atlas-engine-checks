@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 
 use atlas_core::{err, AtlasError, LogLine, Result};
 use atlas_platform::{DialogKind, DialogRequest, Dialogs, FakeDialogs};
-use atlas_rhi::errors::NO_ADAPTER;
+use atlas_rhi::errors::{
+    DEVICE_LOST, DEVICE_REQUEST_FAILED, NO_ADAPTER, PIPELINE_FAILED, SHADER_INVALID,
+    SURFACE_FAILED, VALIDATION,
+};
 use atlas_sim::{FailurePolicy, System};
 
 use crate::content::tests::{manifest, pack_with, Folder, TWO};
@@ -225,22 +228,52 @@ fn a_damaged_and_a_newer_pack_show_their_code() {
     }
 }
 
-#[test]
-fn no_device_shows_a_message() {
-    let game = Game::new("device");
+/// The game of a person whose window ends with `error`: the graphics message and the exit code.
+fn graphics(tag: &str, error: AtlasError) -> u8 {
+    let code = error.code().to_string();
+    let game = Game::new(tag);
     let seen = game.started(
         |_| {},
         |_, args, _| {
             assert!(args.window, "the person's run is a window run");
-            Err(err!(NO_ADAPTER, reason = "none"))
+            Err(error)
         },
     );
-    assert_eq!(seen.code, 1);
     game.assert_message(
         &seen,
         "The game cannot use the graphics of this computer.",
-        "ATL-RHI-0001",
+        &code,
     );
+    seen.code
+}
+
+#[test]
+fn no_adapter_is_exit_code_2_with_the_graphics_message() {
+    assert_eq!(graphics("adapter", err!(NO_ADAPTER, reason = "none")), 2);
+}
+
+#[test]
+fn a_device_below_the_baseline_shows_the_graphics_message() {
+    let below = err!(DEVICE_REQUEST_FAILED, reason = "a limit is too low");
+    assert_eq!(graphics("baseline", below), 2);
+}
+
+#[test]
+fn a_refused_pipeline_shader_or_surface_shows_the_graphics_message() {
+    let pipeline = err!(PIPELINE_FAILED, label = "lit", reason = "refused");
+    let shader = err!(SHADER_INVALID, label = "lit", message = "refused");
+    let surface = err!(SURFACE_FAILED, reason = "no colour format");
+    assert_eq!(graphics("pipeline", pipeline), 2);
+    assert_eq!(graphics("shader", shader), 2);
+    assert_eq!(graphics("surface", surface), 2);
+}
+
+/// A game that drew and lost its card for good had started.
+#[test]
+fn a_device_lost_for_good_shows_the_graphics_message() {
+    assert_eq!(graphics("lost", err!(DEVICE_LOST, reason = "gone")), 1);
+    let wrong = err!(VALIDATION, message = "a bad draw");
+    assert_eq!(graphics("validation", wrong), 1);
 }
 
 #[test]

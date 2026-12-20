@@ -448,3 +448,33 @@ fn skin_stats_are_zero_without_skinned_meshes() {
         .unwrap();
     assert_eq!(renderer.skin_stats(), crate::SkinStats::default());
 }
+
+/// Making the pipeline takes a quarter of a second on a software adapter (open-async,
+/// 2026-12-20): a scene that opens shows its characters at rest without it.
+#[test]
+fn meshes_at_rest_make_no_skinning_pipeline() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(&gpu, TextureFormat::Rgba8UnormSrgb).unwrap();
+    let target = target(&gpu);
+    let mesh = cylinder(5, 8);
+    let ids = [(); 2].map(|()| r.add_mesh(&gpu, &mesh).unwrap());
+    let draw = |r: &mut Renderer, id: usize| {
+        let light = front_light();
+        r.render(&gpu, &target, &camera(), &light, &[item(id, 0.0)], CLEAR)
+            .unwrap();
+        (r.skins.has_pipeline(), r.skin_stats().meshes)
+    };
+    assert_eq!(draw(&mut r, ids[0]), (false, 0));
+    r.remove_mesh(ids[0]).unwrap();
+    assert_eq!(draw(&mut r, ids[1]), (false, 0), "the other one only moved");
+    let rest = r.skinned_vertices(&gpu, ids[1]).unwrap();
+    let mut palette = [IDENTITY; 2];
+    palette[1][12] = 1.0;
+    r.set_skin_palette(ids[1], &palette).unwrap();
+    assert_eq!(draw(&mut r, ids[1]), (true, 1));
+    let bent = r.skinned_vertices(&gpu, ids[1]).unwrap();
+    assert!(bent != rest, "from its new place in the palette");
+    let expected = cpu_reference(&mesh, &palette);
+    let off = bent.iter().zip(&expected).map(|(a, b)| (a - b).abs());
+    assert!(off.fold(0.0, f32::max) < 1e-4);
+}

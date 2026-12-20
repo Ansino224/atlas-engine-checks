@@ -14,7 +14,7 @@ use atlas_rhi::Gpu;
 use atlas_scene_render::Step;
 use atlas_ui_style::StudioIcon;
 
-use crate::commands::{PLAY, PROJECT_CLOSE, REDO, SCENE_OPEN, UNDO};
+use crate::commands::{PROJECT_CLOSE, REDO, SCENE_OPEN, UNDO};
 use crate::project::{obj, text};
 use crate::session::{Session, ThemeChoice};
 use crate::strings::Lang;
@@ -56,7 +56,21 @@ struct Reads {
 
 type Watched = Arc<(Mutex<Reads>, Condvar)>;
 
+/// Lets every reader go when a test ends, also a failed one: closing the session joins them.
+struct LetGo(Watched);
+
+impl Drop for LetGo {
+    fn drop(&mut self) {
+        if let Ok(mut reads) = self.0 .0.lock() {
+            reads.held.clear();
+        }
+        self.0 .1.notify_all();
+    }
+}
+
 struct Bench {
+    /// Before the session, so it goes first.
+    _let_go: LetGo,
     r: Rig,
     woken: Receiver<()>,
     reads: Watched,
@@ -73,7 +87,11 @@ fn project(test: &str, scene: &str) -> Folder {
     let dir = Folder::project(&format!("open-{test}"), scene);
     write(dir.path(), MODEL, TRI);
     write(dir.path(), ROCK_PNG, ROCK);
-    write(dir.path(), "materials/stone.material-type.atl", TYPE.as_bytes());
+    write(
+        dir.path(),
+        "materials/stone.material-type.atl",
+        TYPE.as_bytes(),
+    );
     write(dir.path(), STONE, MATERIAL.as_bytes());
     write(dir.path(), "shaders/stone.wgsl", SURFACE.as_bytes());
     dir
@@ -105,7 +123,9 @@ impl Bench {
         view.watch_loads(Arc::new(move |step: Step<'_>| {
             if let Step::Read(path) = step {
                 let mut reads = seen.0.lock().unwrap();
-                reads.log.push((path.to_owned(), std::thread::current().id()));
+                reads
+                    .log
+                    .push((path.to_owned(), std::thread::current().id()));
                 while reads.held.contains(path) {
                     reads = seen.1.wait(reads).unwrap();
                 }
@@ -118,6 +138,7 @@ impl Bench {
         s.app_mut().set_components(components());
         s.app_mut().open(dir.path()).unwrap();
         let mut b = Self {
+            _let_go: LetGo(Arc::clone(&reads)),
             r: Rig { s, dir },
             woken,
             reads,
@@ -177,14 +198,20 @@ impl Bench {
     fn run(&mut self, command: &str, path: Option<&str>) {
         let args = path.map(|p| obj(&[("path", text(p))]));
         let shared = self.r.s.app_mut().shared_mut();
-        shared.run(command, args.unwrap_or_else(|| obj(&[]))).unwrap();
+        shared
+            .run(command, args.unwrap_or_else(|| obj(&[])))
+            .unwrap();
+        // The shell carries it out in one frame and the view shows it in the next.
+        self.r.s.frame(&[], FRAME);
         self.r.s.frame(&[], FRAME);
     }
 
     fn errors(&self) -> Vec<String> {
         let lines = &self.r.studio().shared().diagnostics;
         let errors = lines.iter().filter(|d| d.is_issue());
-        errors.map(|d| format!("{} {}", d.code, d.message)).collect()
+        errors
+            .map(|d| format!("{} {}", d.code, d.message))
+            .collect()
     }
 }
 
@@ -200,7 +227,11 @@ fn pixels(gpu: &Gpu, renderer: &mut ViewportRenderer, r: &Rig) -> Vec<u8> {
 fn a_scene_opens_before_its_files_are_read() {
     let held = [MODEL, ROCK_PNG, STONE];
     let mut b = Bench::open("first", SCENE, &held, None);
-    assert_eq!(b.view().draw.of("ent_crate").len(), 1, "the box needs no file");
+    assert_eq!(
+        b.view().draw.of("ent_crate").len(),
+        1,
+        "the box needs no file"
+    );
     for rock in ["ent_rock1", "ent_rock2", "ent_rock3"] {
         assert!(b.view().draw.of(rock).is_empty());
         assert_eq!(b.icon(rock), Some(StudioIcon::Spinner), "{rock}");
@@ -265,7 +296,11 @@ fn the_final_picture_is_that_of_a_load_that_waits() {
     let waits = Rig { s, dir };
     let view = &waits.studio().shared().view;
     assert!(!view.is_loading() && view.draw.len() == 4);
-    assert_eq!(view.camera(), b.view().camera(), "framed on the same things");
+    assert_eq!(
+        view.camera(),
+        b.view().camera(),
+        "framed on the same things"
+    );
     let mut other = ViewportRenderer::new(&gpu).unwrap();
     assert!(pixels(&gpu, &mut other, &waits) == last, "to the pixel");
 }
@@ -291,7 +326,9 @@ fn a_large_model_does_not_hold_the_small_ones() {
     let dir = project("large", &scene);
     write(dir.path(), BIG, &[TRI, b"  "].concat());
     let mut b = Bench::of(dir, &[BIG], None);
-    b.until("the small one is drawn", |b| !b.view().draw.of("ent_small").is_empty());
+    b.until("the small one is drawn", |b| {
+        !b.view().draw.of("ent_small").is_empty()
+    });
     assert_eq!(b.icon("ent_large"), Some(StudioIcon::Spinner));
     b.release(BIG);
     b.arrive();
@@ -305,7 +342,9 @@ fn a_scene_left_while_it_loads_leaves_nothing() {
     write(dir.path(), "scenes/other.atl", other.as_bytes());
     write(dir.path(), BIG, &[TRI, b"  "].concat());
     let mut b = Bench::of(dir, &[MODEL, ROCK_PNG], None);
-    b.until("both threads read", |b| b.read(MODEL) + b.read(ROCK_PNG) == 2);
+    b.until("both threads read", |b| {
+        b.read(MODEL) + b.read(ROCK_PNG) == 2
+    });
     b.run(SCENE_OPEN, Some("scenes/other.atl"));
     b.run(SCENE_OPEN, Some("scenes/other.atl"));
     assert_eq!(b.view().draw.waiting().len(), 1, "the other scene is shown");
@@ -321,7 +360,9 @@ fn a_scene_left_while_it_loads_leaves_nothing() {
 #[test]
 fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
     let Some(gpu) = gpu() else { return };
-    let dirs: Vec<Folder> = (0..2).map(|n| project(&format!("close{n}"), SCENE)).collect();
+    let dirs: Vec<Folder> = (0..2)
+        .map(|n| project(&format!("close{n}"), SCENE))
+        .collect();
     // The same path in another project is another file.
     write(dirs[1].path(), MODEL, &[TRI, b"  "].concat());
     let mut b = Bench::open("close", SCENE, &[], Some(&gpu));
@@ -337,12 +378,21 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
         b.until("the models are read", |b| b.view().draw.len() == 4);
         b.arrive();
         let _ = pixels(&gpu, &mut renderer, &b.r);
-        assert_eq!(*full.get_or_insert_with(|| counts(&mut renderer)), counts(&mut renderer));
-        names.push(b.view().meshes.model_names().map(str::to_owned).collect::<Vec<_>>());
+        assert_eq!(
+            *full.get_or_insert_with(|| counts(&mut renderer)),
+            counts(&mut renderer)
+        );
+        names.push(
+            b.view()
+                .meshes
+                .model_names()
+                .map(str::to_owned)
+                .collect::<Vec<_>>(),
+        );
         b.run(PROJECT_CLOSE, None);
         // The window makes the project's picture of the view as it was, then it goes.
-        assert_eq!(b.view().draw.len(), 4);
-        assert!(b.r.s.app_mut().take_picture(true).is_some());
+        assert_eq!(b.view().draw.len(), 4, "round {round}");
+        assert!(b.r.s.app_mut().take_picture(true).is_some(), "round {round}");
         b.r.settle();
         let view = b.view();
         assert!(view.draw.is_empty());
@@ -351,11 +401,13 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
         assert!(!view.is_loading());
         renderer.release(&gpu, view);
         assert_eq!(counts(&mut renderer), empty, "round {round}");
+        // Closed and opened again while it loads, too.
+        if round % 2 == 0 {
+            b.hold(MODEL);
+        }
         b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
         b.r.s.frame(&[], FRAME);
         if round % 2 == 0 {
-            // Closed and opened again while it loads, too.
-            b.hold(MODEL);
             b.run(PROJECT_CLOSE, None);
             assert!(b.view().draw.is_empty() && !b.view().is_loading());
             b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
@@ -383,7 +435,11 @@ fn a_changed_model_is_imported_off_the_frame() {
         let read = b.read(MODEL);
         write(b.r.dir.path(), MODEL, &[TRI, &vec![b' '; n]].concat());
         b.until("the new version is read", |b| b.read(MODEL) > read);
-        assert_eq!(b.view().draw.of("ent_rock1").len(), 1, "the old one is drawn");
+        assert_eq!(
+            b.view().draw.of("ent_rock1").len(),
+            1,
+            "the old one is drawn"
+        );
         assert_eq!(b.icon("ent_rock1"), None);
         assert_eq!(name(&b), before);
         b.release(MODEL);
@@ -403,19 +459,36 @@ fn a_file_changed_broken_or_deleted_while_it_loads_ends_as_it_is_on_disk() {
     let file = b.r.dir.path().join(MODEL);
     std::fs::remove_file(&file).unwrap();
     b.release(MODEL);
-    b.until("the marker is drawn", |b| !b.view().draw.of("ent_rock1").is_empty());
+    b.until("the marker is drawn", |b| {
+        !b.view().draw.of("ent_rock1").is_empty()
+    });
     b.arrive();
-    assert!(b.errors().iter().any(|e| e.contains(MODEL)), "{:?}", b.errors());
-    assert_eq!(b.icon("ent_rock1"), None, "an error is the marker, not a spinner");
+    assert!(
+        b.errors().iter().any(|e| e.contains(MODEL)),
+        "{:?}",
+        b.errors()
+    );
+    assert_eq!(
+        b.icon("ent_rock1"),
+        None,
+        "an error is the marker, not a spinner"
+    );
     // A file that comes back broken, then whole, with nothing done in the Studio.
     write(b.r.dir.path(), MODEL, b"{ not a model");
-    b.until("its error is told", |b| b.errors().iter().any(|e| e.contains("ATL-ASSET-0010")));
+    b.until("its error is told", |b| {
+        b.errors().iter().any(|e| e.contains("ATL-ASSET-0010"))
+    });
     write(b.r.dir.path(), MODEL, TRI);
-    b.until("the model is drawn", |b| b.view().meshes.model_names().count() == 1);
+    b.until("the model is drawn", |b| {
+        b.view().meshes.model_names().count() == 1
+    });
     b.arrive();
     for rock in ["ent_rock1", "ent_rock2", "ent_rock3"] {
         let item = &b.view().draw.of(rock)[0];
-        assert!(matches!(item.shape, crate::viewport::bridge::Shape::Model { .. }));
+        assert!(matches!(
+            item.shape,
+            crate::viewport::bridge::Shape::Model { .. }
+        ));
     }
 }
 
@@ -426,18 +499,21 @@ fn undo_save_and_play_do_not_wait_for_the_files() {
     let launcher = crate::play::tests::FakeLauncher(fake.clone());
     b.r.s.app_mut().set_launcher(Box::new(launcher));
     let shared = b.r.s.app_mut().shared_mut();
-    let gone = obj(&[("entity", text("ent_rock1"))]);
+    let gone = obj(&[("id", text("ent_rock1"))]);
     shared.run("scene.entity.delete", gone).unwrap();
     b.r.s.frame(&[], FRAME);
     assert!(!b.view().draw.waiting().contains("ent_rock1"));
     b.run(UNDO, None);
-    assert!(b.view().draw.waiting().contains("ent_rock1"), "back, and waiting");
+    assert!(
+        b.view().draw.waiting().contains("ent_rock1"),
+        "back, and waiting"
+    );
     b.run(REDO, None);
     b.r.s.app_mut().save();
     b.r.s.frame(&[], FRAME);
     let saved = std::fs::read_to_string(b.r.dir.path().join("scenes/main.atl")).unwrap();
     assert!(!saved.contains("ent_rock1") && saved.contains("ent_rock2"));
-    b.run(PLAY, None);
+    b.r.key(atlas_platform::Key::F(5), &[]);
     b.until("the run started", |_| fake.borrow().launched.len() == 1);
     assert!(b.view().is_loading(), "nothing waited for the model");
     b.run(UNDO, None);
@@ -452,7 +528,11 @@ fn the_project_picture_waits_for_everything() {
     let mut b = Bench::open("picture", SCENE, &[MODEL], None);
     b.r.s.app_mut().save();
     b.r.s.frame(&[], FRAME);
-    assert_eq!(b.r.s.app_mut().take_picture(true), None, "parts are missing");
+    assert_eq!(
+        b.r.s.app_mut().take_picture(true),
+        None,
+        "parts are missing"
+    );
     b.release(MODEL);
     b.arrive();
     let root = b.r.dir.path().to_owned();
