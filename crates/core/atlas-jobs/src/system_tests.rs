@@ -173,3 +173,29 @@ fn parallel_reduce_of_empty_returns_identity() {
 fn run_returns_the_closure_result() {
     assert_eq!(JobSystem::new(2).unwrap().run(|| 7), 7);
 }
+
+#[test]
+fn parallel_map_returns_every_result_in_order() {
+    let src: Vec<u32> = (0..10_007).collect();
+    let want: Vec<(usize, u32)> = src.iter().map(|x| (*x as usize, x * 3)).collect();
+    for threads in [1, 2, 7] {
+        for perturbation in [
+            crate::Perturbation::None,
+            crate::Perturbation::Reverse,
+            crate::Perturbation::Delays(5),
+        ] {
+            let jobs = JobSystem::with_perturbation(threads, perturbation).unwrap();
+            for grain in [0, 1000, 20_000] {
+                if grain == 0 && perturbation == crate::Perturbation::Delays(5) {
+                    continue;
+                }
+                let got = jobs.parallel_map(&src, grain, |i, x| (i, x * 3));
+                assert_eq!(
+                    got, want,
+                    "{threads} threads, {perturbation:?}, grain {grain}"
+                );
+            }
+            assert!(jobs.parallel_map(&[] as &[u32], 8, |_, x| *x).is_empty());
+        }
+    }
+}
