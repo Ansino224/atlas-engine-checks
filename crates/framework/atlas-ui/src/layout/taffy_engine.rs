@@ -133,19 +133,13 @@ impl TaffyLayout {
         Ok(new)
     }
 
-    /// Marks a node and every ancestor for layout. Taffy stops marking at the first node whose
-    /// cache is already empty, and a node it never cached (hidden, out of flow) looks empty
-    /// although its ancestors are valid: mark every ancestor by hand so a change is never missed.
+    /// Marks a node and its ancestors for layout. Taffy stops at the first node it holds nothing
+    /// of: one whose ancestors are marked already, or one below a hidden node.
     fn mark(&mut self, id: NodeId) -> Result<()> {
         self.changed = true;
-        let mut at = Some(id);
-        while let Some(node) = at {
-            self.tree
-                .mark_dirty(node)
-                .map_err(|_| refused("the layout engine refused a node"))?;
-            at = self.tree.parent(node);
-        }
-        Ok(())
+        self.tree
+            .mark_dirty(id)
+            .map_err(|_| refused("the layout engine refused a node"))
     }
 
     /// Taffy keeps the measured sizes of a node without the height of its parent in the key: a
@@ -226,12 +220,6 @@ impl LayoutEngine for TaffyLayout {
             .set_node_context(id, spec.style.measured.then_some(slot))
             .map_err(fail)?;
         if !same_children {
-            // A child that comes from another parent leaves it: that one is laid out again too.
-            for child in &children {
-                if let Some(from) = self.tree.parent(*child).filter(|p| *p != id) {
-                    self.mark(from)?;
-                }
-            }
             // `set_children` unlinks the old children from this parent; one that another parent
             // already adopted in this pass must be linked to it again afterwards.
             let old = self.tree.children(id).map_err(fail)?;

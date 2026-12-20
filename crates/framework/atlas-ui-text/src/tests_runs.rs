@@ -54,6 +54,41 @@ fn a_text_no_surface_draws_is_dropped() {
     assert!(b.clone().bitmap(title, 1.0).is_some());
 }
 
+/// A run asked for since the last sweep stays until its surface can say that it draws it, the
+/// second time it is asked for too.
+#[test]
+fn a_run_just_asked_for_is_kept() {
+    let b = bridge();
+    let screen = b.surface_runs();
+    let again = b.run_node("again", PLAIN);
+    let fill = |name: &str| {
+        for i in 0..=RUN_TEXTS {
+            b.run_node(&format!("{name} {i}"), PLAIN);
+        }
+    };
+    fill("a");
+    b.keep_runs(&screen, []);
+    let soon = b.run_node("soon", PLAIN);
+    b.run_node("again", PLAIN);
+    b.keep_runs(&screen, []);
+    assert_eq!(b.run_count(), 2, "what nobody asked for is gone");
+    let mut painter = b.clone();
+    assert!(painter.bitmap(soon, 1.0).is_some());
+    assert!(painter.bitmap(again, 1.0).is_some());
+}
+
+/// Surfaces that come and go leave nothing behind.
+#[test]
+fn a_closed_surface_is_forgotten() {
+    let b = bridge();
+    let kept = b.surface_runs();
+    for _ in 0..100 {
+        drop(b.surface_runs());
+    }
+    assert!(b.lock().runs.surfaces() <= 2);
+    drop(kept);
+}
+
 /// A surface that draws more texts than the bound keeps them all.
 #[test]
 fn every_drawn_text_is_kept_however_many() {
@@ -112,6 +147,12 @@ fn a_run_id_names_its_text_and_style() {
             seen.push(run);
             assert_eq!(b.run_node(text, t), run, "the second time");
         }
+    }
+    // More styles than the bridge interns: the ids still say the style.
+    for size in 100..500 {
+        let t = NodeText { size, ..PLAIN };
+        let full = source_hash(format!("a\0{:?}", b.node_style(t)).as_bytes());
+        assert_eq!(b.run_node("a", t).0, full, "size {size}");
     }
     // Another monospace family is another style of the same node values.
     let mono = NodeText {

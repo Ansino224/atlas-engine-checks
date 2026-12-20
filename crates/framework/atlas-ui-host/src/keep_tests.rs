@@ -92,7 +92,7 @@ impl Hud {
     fn add(&mut self, rng: &mut Rng) {
         self.panels.push(Panel {
             id: self.next,
-            labels: (0..1 + rng.below(3)).map(|_| Self::label(rng)).collect(),
+            labels: (0..=rng.below(3)).map(|_| Self::label(rng)).collect(),
             wide: 40.0 + rng.below(60) as f32,
             part: rng.below(5) as f32 / 4.0,
             end: rng.below(2) == 0,
@@ -252,5 +252,6 @@ fn a_text_that_changes_every_frame_does_not_grow_the_kept_runs() {
     let mut new = self::host(&bridge());
     new.set_theme(Theme::light());
     new.frame(&mut Clock(frames), &[], Duration::ZERO);
-    assert!(host.surface() == new.surface());
+    let same = host.surface() == new.surface();
+    assert!(same, "the title is missing");
 }
