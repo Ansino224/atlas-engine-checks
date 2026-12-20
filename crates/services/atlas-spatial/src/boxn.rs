@@ -161,7 +161,7 @@ pub(crate) fn larger(a: Real, b: Real) -> Real {
 }
 
 #[inline]
-fn smaller(a: Real, b: Real) -> Real {
+pub(crate) fn smaller(a: Real, b: Real) -> Real {
     if a < b {
         a
     } else {

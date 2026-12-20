@@ -8,7 +8,7 @@ mod rays;
 use atlas_jobs::{join, JobSystem};
 use atlas_math::Real;
 
-use crate::BoxN;
+use crate::boxn::{larger, smaller, BoxN};
 use rays::{RayCache, Tree};
 
 /// Rays per range in batches.
@@ -17,6 +17,12 @@ const RAY_GRAIN: usize = 1024;
 /// Nodes from which the two halves are updated on different threads.
 // fixed: a range this size is tens of microseconds of work
 const BOUNDS_GRAIN: usize = 4096;
+/// Boxes from which a refit uses several threads: for fewer, waking them costs more.
+// fixed: this many boxes are a few microseconds of work
+const REFIT_GRAIN: usize = 512;
+/// Boxes a query tests one by one instead of going down to their leaves.
+// tunable: spatial.bvh.scan (planned)
+const SCAN: u32 = 8;
 
 /// The `f32` nearest to a scalar of either precision; with `precision-f32` it is the identity
 /// (a cast there would be an `unnecessary_cast`).
@@ -38,23 +44,21 @@ impl Single for f64 {
     }
 }
 
+/// A node: the boxes `first..first + count` of the box list, whichever its kind. The left child of
+/// an inner node is the next node and the right one is `right` nodes further on; in a leaf
+/// `right` is 0.
 #[derive(Clone, Debug, PartialEq)]
-enum Node<const D: usize> {
-    /// Inner node: the left child is the next node and the right one is `right` nodes further on.
-    Inner { bounds: BoxN<D>, right: u32 },
-    /// Leaf: `count` boxes starting at `first` in the box list.
-    Leaf {
-        bounds: BoxN<D>,
-        first: u32,
-        count: u32,
-    },
+struct Node<const D: usize> {
+    bounds: BoxN<D>,
+    first: u32,
+    count: u32,
+    right: u32,
 }
 
 impl<const D: usize> Node<D> {
-    fn bounds(&self) -> &BoxN<D> {
-        match self {
-            Self::Inner { bounds, .. } | Self::Leaf { bounds, .. } => bounds,
-        }
+    /// The boxes of the node, out of the whole list.
+    fn boxes<'a>(&self, items: &'a [(BoxN<D>, u32)]) -> &'a [(BoxN<D>, u32)] {
+        &items[self.first as usize..(self.first + self.count) as usize]
     }
 }
 
@@ -79,11 +83,21 @@ pub struct Bvh<const D: usize> {
     rays: RayCache<D>,
 }
 
+/// Grows `all` to hold `b`. Neither has a `NaN`, so a comparison does (one instruction per side).
+#[inline]
+fn include<const D: usize>(all: &mut BoxN<D>, b: &BoxN<D>) {
+    for i in 0..D {
+        all.min[i] = smaller(all.min[i], b.min[i]);
+        all.max[i] = larger(all.max[i], b.max[i]);
+    }
+}
+
 fn union_all<const D: usize>(items: &[(BoxN<D>, u32)]) -> BoxN<D> {
-    items
-        .iter()
-        .skip(1)
-        .fold(items[0].0, |acc, (b, _)| acc.union(b))
+    let mut all = items[0].0;
+    for (b, _) in &items[1..] {
+        include(&mut all, b);
+    }
+    all
 }
 
 fn is_a_number<const D: usize>(b: &BoxN<D>) -> bool {
@@ -101,28 +115,27 @@ fn replace<const D: usize>(item: &mut (BoxN<D>, u32), new_box: impl Fn(u32) -> B
 /// come after their parent).
 fn recompute<const D: usize>(nodes: &mut [Node<D>], items: &[(BoxN<D>, u32)], parallel: bool) {
     if parallel && nodes.len() > BOUNDS_GRAIN {
-        if let Some((Node::Inner { bounds, right }, below)) = nodes.split_first_mut() {
-            let (left, right) = below.split_at_mut(*right as usize - 1);
+        if let Some((node, below)) = nodes.split_first_mut() {
+            let (left, right) = below.split_at_mut(node.right as usize - 1);
             join(
                 || recompute(left, items, true),
                 || recompute(right, items, true),
             );
-            *bounds = left[0].bounds().union(right[0].bounds());
+            node.bounds = left[0].bounds;
+            include(&mut node.bounds, &right[0].bounds);
         }
         return;
     }
     for index in (0..nodes.len()).rev() {
-        let merged = match &nodes[index] {
-            Node::Leaf { first, count, .. } => {
-                union_all(&items[*first as usize..(first + count) as usize])
-            }
-            Node::Inner { right, .. } => nodes[index + 1]
-                .bounds()
-                .union(nodes[index + *right as usize].bounds()),
+        let node = &nodes[index];
+        let merged = if node.right == 0 {
+            union_all(node.boxes(items))
+        } else {
+            let mut both = nodes[index + 1].bounds;
+            include(&mut both, &nodes[index + node.right as usize].bounds);
+            both
         };
-        match &mut nodes[index] {
-            Node::Leaf { bounds, .. } | Node::Inner { bounds, .. } => *bounds = merged,
-        }
+        nodes[index].bounds = merged;
     }
 }
 
@@ -164,8 +177,10 @@ impl<const D: usize> Bvh<D> {
         self.rays.boxes_changed();
         let (nodes, items) = (&mut self.nodes, &self.items);
         match jobs {
-            Some(jobs) => jobs.run(|| recompute(nodes, items, true)),
-            None => recompute(nodes, items, false),
+            Some(jobs) if nodes.len() > BOUNDS_GRAIN => {
+                jobs.run(|| recompute(nodes, items, true));
+            }
+            _ => recompute(nodes, items, false),
         }
     }
 
@@ -184,7 +199,7 @@ impl<const D: usize> Bvh<D> {
     /// Returns the box that contains all of them.
     #[must_use]
     pub fn bounds(&self) -> Option<BoxN<D>> {
-        self.nodes.first().map(|n| *n.bounds())
+        self.nodes.first().map(|n| n.bounds)
     }
 
     /// Returns the depth of the tree (a lone leaf has depth 1).
@@ -198,9 +213,10 @@ impl<const D: usize> Bvh<D> {
         };
         while let Some((index, depth)) = stack.pop() {
             deepest = deepest.max(depth);
-            if let Node::Inner { right, .. } = &self.nodes[index] {
+            let right = self.nodes[index].right as usize;
+            if right > 0 {
                 stack.push((index + 1, depth + 1));
-                stack.push((index + *right as usize, depth + 1));
+                stack.push((index + right, depth + 1));
             }
         }
         deepest
@@ -221,114 +237,52 @@ impl<const D: usize> Bvh<D> {
     /// tree is in spatial order and the data the closure reads is usually not, so most of the
     /// time goes to cache misses that threads can overlap). The result is the same tree.
     pub fn refit_parallel(&mut self, jobs: &JobSystem, new_box: impl Fn(u32) -> BoxN<D> + Sync) {
+        if self.items.len() < REFIT_GRAIN {
+            return self.refit(new_box);
+        }
         jobs.parallel_for_each_mut(&mut self.items, |item| replace(item, &new_box));
         self.recompute_bounds(Some(jobs));
-    }
-
-    fn leaf_items(&self, first: u32, count: u32) -> &[(BoxN<D>, u32)] {
-        &self.items[first as usize..(first + count) as usize]
     }
 
     /// Appends to `out` the identifiers of the boxes that overlap `query` (tree order).
     ///
     /// A node whose box lies entirely inside the query adds its whole subtree without testing a
-    /// single box (the `fully_within` shortcut of the Godot BVH); the leaves of a subtree are
-    /// contiguous in the box list, so the order is the same as without the shortcut.
+    /// single box (the `fully_within` shortcut of the Godot BVH); the boxes of a subtree are
+    /// together in the list, so the order is the same as without the shortcut.
     pub fn query_box(&self, query: &BoxN<D>, out: &mut Vec<u32>) {
-        if self.nodes.is_empty() {
-            return;
-        }
-        let mut stack = vec![0_u32];
-        while let Some(index) = stack.pop() {
-            match &self.nodes[index as usize] {
-                Node::Inner { bounds, right } => {
-                    if query.contains_box(bounds) {
-                        out.extend(self.subtree_items(index).iter().map(|(_, id)| *id));
-                    } else if bounds.intersects(query) {
-                        stack.push(index + right);
-                        stack.push(index + 1);
-                    }
-                }
-                Node::Leaf {
-                    bounds,
-                    first,
-                    count,
-                } => {
-                    let items = self.leaf_items(*first, *count);
-                    if query.contains_box(bounds) {
-                        out.extend(items.iter().map(|(_, id)| *id));
-                    } else if bounds.intersects(query) {
-                        out.extend(
-                            items
-                                .iter()
-                                .filter(|(b, _)| b.intersects(query))
-                                .map(|(_, id)| *id),
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    /// The boxes under the node at `index`: from the first box of its leftmost leaf to the end
-    /// of its rightmost leaf (nodes are stored depth first, left child next, so the leaves of a
-    /// subtree are consecutive).
-    fn subtree_items(&self, index: u32) -> &[(BoxN<D>, u32)] {
-        let mut left = index;
-        let first = loop {
-            match &self.nodes[left as usize] {
-                Node::Inner { .. } => left += 1,
-                Node::Leaf { first, .. } => break *first,
-            }
-        };
-        let mut right = index;
-        let end = loop {
-            match &self.nodes[right as usize] {
-                Node::Inner { right: r, .. } => right += r,
-                Node::Leaf { first, count, .. } => break first + count,
-            }
-        };
-        &self.items[first as usize..end as usize]
+        self.visit(|b| query.contains_box(b), |b| b.intersects(query), out);
     }
 
     /// Appends to `out` the identifiers of the boxes that contain the point.
     pub fn query_point(&self, p: [Real; D], out: &mut Vec<u32>) {
-        self.visit(|b| b.contains_point(p), |b| b.contains_point(p), out);
+        self.visit(|_| false, |b| b.contains_point(p), out);
     }
 
+    /// Appends the boxes that pass `test`, which a box passes whenever one inside it does; all
+    /// the boxes inside one that passes `whole` pass.
     fn visit(
         &self,
-        node_test: impl Fn(&BoxN<D>) -> bool,
-        item_test: impl Fn(&BoxN<D>) -> bool,
+        whole: impl Fn(&BoxN<D>) -> bool,
+        test: impl Fn(&BoxN<D>) -> bool,
         out: &mut Vec<u32>,
     ) {
-        if self.nodes.is_empty() {
-            return;
-        }
-        let mut stack = vec![0_u32];
-        while let Some(index) = stack.pop() {
-            match &self.nodes[index as usize] {
-                Node::Inner { bounds, right } => {
-                    if node_test(bounds) {
-                        stack.push(index + right);
-                        stack.push(index + 1);
-                    }
-                }
-                Node::Leaf {
-                    bounds,
-                    first,
-                    count,
-                } => {
-                    if node_test(bounds) {
-                        out.extend(
-                            self.leaf_items(*first, *count)
-                                .iter()
-                                .filter(|(b, _)| item_test(b))
-                                .map(|(_, id)| *id),
-                        );
-                    }
+        let mut stack = Vec::new();
+        let mut next = (!self.nodes.is_empty()).then_some(0);
+        while let Some(index) = next {
+            let node = &self.nodes[index];
+            next = None;
+            if test(&node.bounds) {
+                let boxes = node.boxes(&self.items);
+                if whole(&node.bounds) {
+                    out.extend(boxes.iter().map(|(_, id)| *id));
+                } else if node.count <= SCAN || node.right == 0 {
+                    out.extend(boxes.iter().filter(|(b, _)| test(b)).map(|(_, id)| *id));
+                } else {
+                    stack.push(index + node.right as usize);
+                    next = Some(index + 1);
                 }
             }
+            next = next.or_else(|| stack.pop());
         }
     }
 
@@ -383,11 +337,9 @@ impl<const D: usize> Bvh<D> {
         max_t: Real,
     ) -> Vec<Option<RayHit>> {
         self.prepare_rays(jobs, rays.len());
-        let mut hits = vec![None; rays.len()];
-        jobs.parallel_map_into(rays, &mut hits, RAY_GRAIN, |_, (origin, dir)| {
+        jobs.parallel_map(rays, RAY_GRAIN, |_, (origin, dir)| {
             self.raycast(*origin, *dir, max_t)
-        });
-        hits
+        })
     }
 }
 

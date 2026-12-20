@@ -247,9 +247,16 @@ impl<const D: usize> CollisionWorld<D> {
         max_t: Real,
         filter: QueryFilter,
     ) -> Vec<Option<RayHit>> {
-        let mut hits = Vec::new();
-        self.raycast_batch_into(jobs, rays, max_t, filter, &mut hits);
-        hits
+        self.prepare_rays(jobs, rays.len());
+        jobs.parallel_map(rays, QUERY_GRAIN, |_, (origin, dir)| {
+            self.raycast(*origin, *dir, max_t, filter)
+        })
+    }
+
+    fn prepare_rays(&self, jobs: &JobSystem, rays: usize) {
+        if let Some(bvh) = self.fresh_accel() {
+            bvh.prepare_rays(jobs, rays);
+        }
     }
 
     /// [`CollisionWorld::raycast_batch`] into a list that is kept from one call to the next:
@@ -262,9 +269,7 @@ impl<const D: usize> CollisionWorld<D> {
         filter: QueryFilter,
         out: &mut Vec<Option<RayHit>>,
     ) {
-        if let Some(bvh) = self.fresh_accel() {
-            bvh.prepare_rays(jobs, rays.len());
-        }
+        self.prepare_rays(jobs, rays.len());
         out.resize(rays.len(), None);
         jobs.parallel_map_into(rays, out, QUERY_GRAIN, |_, (origin, dir)| {
             self.raycast(*origin, *dir, max_t, filter)
