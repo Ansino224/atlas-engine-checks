@@ -399,11 +399,13 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
         assert!(!view.is_loading());
         renderer.release(&gpu, view);
         assert_eq!(counts(&mut renderer), empty, "round {round}");
+        // Closed and opened again while it loads, too.
+        if round % 2 == 0 {
+            b.hold(MODEL);
+        }
         b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
         b.r.s.frame(&[], FRAME);
         if round % 2 == 0 {
-            // Closed and opened again while it loads, too.
-            b.hold(MODEL);
             b.run(PROJECT_CLOSE, None);
             assert!(b.view().draw.is_empty() && !b.view().is_loading());
             b.r.s.app_mut().open(dirs[round % 2].path()).unwrap();
@@ -495,7 +497,7 @@ fn undo_save_and_play_do_not_wait_for_the_files() {
     let launcher = crate::play::tests::FakeLauncher(fake.clone());
     b.r.s.app_mut().set_launcher(Box::new(launcher));
     let shared = b.r.s.app_mut().shared_mut();
-    let gone = obj(&[("entity", text("ent_rock1"))]);
+    let gone = obj(&[("id", text("ent_rock1"))]);
     shared.run("scene.entity.delete", gone).unwrap();
     b.r.s.frame(&[], FRAME);
     assert!(!b.view().draw.waiting().contains("ent_rock1"));
