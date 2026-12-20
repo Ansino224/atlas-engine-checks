@@ -180,14 +180,12 @@ impl Skins {
     /// The skinned side of `mesh` (validated) on the GPU, for [`Skins::add`]; `None` without a
     /// skin.
     pub(crate) fn make(
-        &mut self,
+        &self,
         gpu: &Gpu,
         mesh: &MeshData,
         bounds: (Vec3, Real),
-    ) -> Result<Option<SkinnedMesh>> {
-        let Some(skin) = &mesh.skin else {
-            return Ok(None);
-        };
+    ) -> Option<SkinnedMesh> {
+        let skin = mesh.skin.as_ref()?;
         let offset = self.palette.len() / MATRIX_FLOATS;
         let influences: Vec<u8> = skin
             .joints
@@ -201,7 +199,7 @@ impl Skins {
             .collect();
         let count = u32::try_from(mesh.positions.len()).unwrap_or(u32::MAX);
         let params = params(offset, count);
-        Ok(Some(SkinnedMesh {
+        Some(SkinnedMesh {
             positions: mesh.positions.clone(),
             normals: mesh.normals.clone(),
             tangents: mesh.tangents.clone(),
@@ -225,7 +223,7 @@ impl Skins {
             bounds,
             dirty: false,
             moved: false,
-        }))
+        })
     }
 
     /// Keeps `mesh` as the skinned mesh `id`, in the bind pose until a palette is set.
