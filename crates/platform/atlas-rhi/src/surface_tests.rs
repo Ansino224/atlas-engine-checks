@@ -125,13 +125,13 @@ fn a_window_of_no_size_waits_whatever_its_surface_does() {
     assert!(frame(&mut surface, &gpu));
     window.always(Some(SurfaceFault::Lost));
     assert!(!frame(&mut surface, &gpu));
-    surface.resize(0, 0);
-    for _ in 0..100 {
-        assert!(!frame(&mut surface, &gpu), "minimised: no loss is counted");
+    for (width, height) in [(0, 0), (SIZE.0, 0), (0, SIZE.1)] {
+        surface.resize(width, height);
+        for _ in 0..100 {
+            assert!(!frame(&mut surface, &gpu), "minimised: no loss is counted");
+        }
     }
     window.always(None);
-    assert!(!frame(&mut surface, &gpu));
-    surface.resize(SIZE.0, 0);
     assert!(!frame(&mut surface, &gpu));
     surface.resize(SIZE.0, SIZE.1);
     assert!(frame(&mut surface, &gpu));
