@@ -43,7 +43,7 @@ fn a_value_that_changed_touches_its_label_alone() {
     for now in 2..5 {
         resources.get_mut::<Score>().unwrap().now = now;
         model.sync(&sources, &world, &resources);
-        view.app.state = model.state();
+        view.app.take(model.state());
         let report = view.host.frame(&mut view.app, &[], Duration::ZERO);
         assert_eq!(report.error, None);
         assert_eq!(report.walked, 1, "the label of the value and no other");

@@ -46,6 +46,13 @@ impl Renderer {
         self.materials.kind_count()
     }
 
+    /// How many sets of pipelines this renderer made on the thread that draws: the standard
+    /// type's, and each type's whose pipelines were not made ahead ([`crate::Surface::prepare`]).
+    #[must_use]
+    pub fn surfaces_made(&self) -> usize {
+        self.materials.made()
+    }
+
     /// Draws the standard materials added from now on with `source`.
     #[cfg(test)]
     pub(crate) fn draw_standard_with(&mut self, gpu: &Gpu, source: &str) -> Result<()> {

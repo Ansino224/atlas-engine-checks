@@ -24,6 +24,7 @@ define_errors! {
     NO_ENGINE = "STUDIO", 17, Environment, Error, "The installed Atlas has no engine to open the project with ({wanted}): {reason}", "Install the engine release the project names, or any release when it names none, with the Atlas setup; the Hub stays open and the project was not changed.";
     OPEN_FILE = "STUDIO", 18, Usage, Error, "The file `{file}` cannot be opened: {reason}", "An Atlas file opens inside its project: keep it in the project's folder (the one that holds project.atl) or in a folder below it, or open the project itself.";
     DROP_SORTED = "STUDIO", 19, Usage, Error, "Nothing can be dropped between two rows while the Hierarchy is sorted by {order}", "Choose Sort by Scene Order in the Hierarchy's menu and drop again, or drop onto a row to put it under that one; the scene was not changed.";
+    EDITOR_START = "STUDIO", 20, Environment, Error, "The code editor `{program}` cannot be started: {reason}", "Write the command of your editor in the `editor` field of your Studio preferences, for example `code -g {{file}}:{{line}}:{{column}}`; the file was not changed.";
 }
 
 #[cfg(test)]

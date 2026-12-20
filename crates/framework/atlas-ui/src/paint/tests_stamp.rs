@@ -235,7 +235,7 @@ fn every_stamp_of_a_list_keeps_its_own_lines() {
         lines(&list)
     };
     let (a, b) = (stamp(0.0), stamp(40.0));
-    let alone = [draw(&[a.clone()]), draw(&[b.clone()])];
+    let alone = [&a, &b].map(|s| draw(std::slice::from_ref(s)));
     assert!(!alone[0].is_empty() && alone[0] != alone[1]);
     assert_eq!(draw(&[a.clone(), b.clone()]), alone.concat());
     // And one inside another.

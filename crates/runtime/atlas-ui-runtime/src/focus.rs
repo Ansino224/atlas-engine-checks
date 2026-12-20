@@ -20,7 +20,8 @@ use atlas_ui_host::Ui;
 
 use crate::document::{Element, UiDocument};
 use crate::model::UiState;
-use crate::view::{node_kind, root_key};
+use crate::screens::screen_key;
+use crate::view::node_kind;
 
 /// One focus move or press of the game interface, from the actions of a tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,14 +66,9 @@ impl UiNav {
     }
 }
 
-/// The node of the screen of `doc`.
-fn screen_key(doc: &UiDocument) -> WidgetKey {
-    root_key().child(LocalKey::named(&doc.name), atlas_ui::NodeKind::Container)
-}
-
 /// The node of the element at the joined key path `path` of `doc`.
 fn key_of(doc: &UiDocument, path: &str) -> Option<WidgetKey> {
-    let mut key = screen_key(doc);
+    let mut key = screen_key(&doc.name);
     let mut list = &doc.elements;
     for name in path.split('/') {
         let e = list.iter().find(|e| e.key == name)?;
@@ -105,7 +101,7 @@ fn find(state: &UiState, key: WidgetKey) -> Option<(&UiDocument, Vec<&Element>)>
         .enumerate()
         .filter(|(i, _)| state.visible_at(*i))
         .find_map(|(_, s)| {
-            let found = chain(&s.document.elements, screen_key(&s.document), key)?;
+            let found = chain(&s.document.elements, screen_key(&s.document.name), key)?;
             Some((&s.document, found))
         })
 }
@@ -126,7 +122,7 @@ pub(crate) fn sync_modals(open: &mut Vec<WidgetKey>, state: &UiState, ui: &mut U
     let Some(top) = state.top_modal() else {
         return;
     };
-    let key = screen_key(&top.document);
+    let key = screen_key(&top.document.name);
     if open.contains(&key) || ui.tree.find(key).is_none() {
         return;
     }

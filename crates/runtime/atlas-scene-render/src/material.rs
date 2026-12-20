@@ -14,7 +14,7 @@ use atlas_render::{Mips, Surface};
 use atlas_shader::{bad_material_reference, imports_of, project_module_file};
 
 use crate::background::mips_of;
-use crate::loader::{LoadCodes, Loaded, Origin};
+use crate::loader::{LoadCodes, Loaded, ModelLoader, Origin};
 use crate::meshes::{MeshLibrary, SurfaceData, TextureData};
 
 /// The surfaces in use by the hash of what they were made from, so the materials of one type
@@ -100,6 +100,163 @@ impl ReadMaterial {
     }
 }
 
+/// The reading of one material or type, to run on any thread ([`crate::ModelLoader::material_job`]
+/// and [`crate::ModelLoader::type_job`]).
+pub struct MaterialJob {
+    pub(crate) from: Origin,
+    pub(crate) source: ProjectPath,
+    pub(crate) codes: LoadCodes,
+    pub(crate) surfaces: Surfaces,
+    /// The file is a type, shown with its own defaults.
+    pub(crate) bare: bool,
+}
+
+impl std::fmt::Debug for MaterialJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MaterialJob")
+            .field("source", &self.source)
+            .field("bare", &self.bare)
+            .finish_non_exhaustive()
+    }
+}
+
+impl MaterialJob {
+    /// The files it reads, without composing the surface or decoding a picture.
+    #[must_use]
+    pub fn reads(&self) -> BTreeSet<String> {
+        let mut reader = Reader::of(&self.from);
+        let file = self.source.as_str();
+        let name = if self.bare {
+            Some(file.to_owned())
+        } else {
+            let text = reader.text(&self.source).ok();
+            let document = text.and_then(|text| material_of(file, &text).ok());
+            document.map(|d| d.type_name().to_owned())
+        };
+        let path = name.and_then(|name| ProjectPath::new(&name).ok());
+        if let Some(path) = path.filter(|p| p.as_str() != STANDARD) {
+            let text = reader.text(&path).ok();
+            if let Some(ty) = text.and_then(|t| material_type_of(path.as_str(), &t).ok()) {
+                let _ = reader.modules(ty.template());
+            }
+        }
+        reader.reads
+    }
+
+    /// Reads it whole: the documents, the surface composed and checked, the pictures with their
+    /// mips. A fault is in the result.
+    #[must_use]
+    pub fn run(self) -> MaterialRead {
+        let read = if self.bare {
+            read_type(&self.from, &self.source, &self.surfaces)
+        } else {
+            read_material(&self.from, &self.source, &self.codes, &self.surfaces)
+        };
+        MaterialRead {
+            path: self.source.as_str().to_owned(),
+            read: read.and_then(ReadMaterial::with_mips),
+        }
+    }
+}
+
+/// What a [`MaterialJob`] read, for [`crate::ModelLoader::take_material`].
+pub struct MaterialRead {
+    pub(crate) path: String,
+    pub(crate) read: std::result::Result<ReadMaterial, Broken>,
+}
+
+impl std::fmt::Debug for MaterialRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MaterialRead")
+            .field("path", &self.path)
+            .field("error", &self.error())
+            .finish_non_exhaustive()
+    }
+}
+
+impl MaterialRead {
+    /// The file of the job.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The surface, when it could be made.
+    #[must_use]
+    pub fn surface(&self) -> Option<&Arc<Surface>> {
+        self.read.as_ref().ok().map(|r| &r.data.surface)
+    }
+
+    /// Why it could not be made.
+    #[must_use]
+    pub fn error(&self) -> Option<&AtlasError> {
+        self.read.as_ref().err().map(|b| &b.error)
+    }
+
+    /// Why it could not be made, to keep.
+    #[must_use]
+    pub fn into_error(self) -> Option<AtlasError> {
+        self.read.err().map(|b| b.error)
+    }
+
+    /// The project file of its surface function; none for a surface of the engine's own.
+    #[must_use]
+    pub fn shader(&self) -> Option<String> {
+        project_module_file(self.surface()?.material_type().template())
+    }
+
+    /// The files it read, also those that were not there.
+    #[must_use]
+    pub fn reads(&self) -> &BTreeSet<String> {
+        match &self.read {
+            Ok(read) => &read.loaded.reads,
+            Err(broken) => &broken.reads,
+        }
+    }
+}
+
+impl ModelLoader {
+    /// The reading of the material at `path`, to run on another thread while this loader is used;
+    /// [`ModelLoader::take_material`] takes what it read.
+    ///
+    /// # Errors
+    /// `ATL-ASSET-0003` for a path that is not inside the project.
+    pub fn material_job(&self, path: &str) -> Result<MaterialJob> {
+        Ok(MaterialJob {
+            from: self.origin()?,
+            source: ProjectPath::new(path)?,
+            codes: self.codes,
+            surfaces: self.surfaces.clone(),
+            bare: false,
+        })
+    }
+
+    /// As [`ModelLoader::material_job`] for the `material_type` document at `path`: a material
+    /// of that type with none of its values said.
+    ///
+    /// # Errors
+    /// As [`ModelLoader::material_job`].
+    pub fn type_job(&self, path: &str) -> Result<MaterialJob> {
+        let job = self.material_job(path)?;
+        Ok(MaterialJob { bare: true, ..job })
+    }
+
+    /// Brings what a job read into `library` and returns its name there. On a fault the library
+    /// is as before, and a change to any file the job read makes it again
+    /// ([`ModelLoader::dependents`]).
+    ///
+    /// # Errors
+    /// The fault of the reading, as [`ModelLoader::material`].
+    pub fn take_material(
+        &mut self,
+        library: &mut MeshLibrary,
+        read: MaterialRead,
+    ) -> Result<String> {
+        let material = self.accept_material(&read.path, read.read)?;
+        Ok(material.add(library, false))
+    }
+}
+
 /// What one material reads: the paths, and the text its name is the hash of.
 struct Reader<'a> {
     from: &'a Origin,
@@ -107,7 +264,15 @@ struct Reader<'a> {
     key: String,
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    fn of(from: &'a Origin) -> Self {
+        Self {
+            from,
+            reads: BTreeSet::new(),
+            key: String::new(),
+        }
+    }
+
     /// The text at `path`, recorded also when it is not there: a file added later makes the
     /// material again.
     fn text(&mut self, path: &ProjectPath) -> Result<String> {
@@ -165,15 +330,44 @@ pub(crate) fn read_material(
     codes: &LoadCodes,
     surfaces: &Surfaces,
 ) -> std::result::Result<ReadMaterial, Broken> {
-    let mut reader = Reader {
-        from,
-        reads: BTreeSet::new(),
-        key: String::new(),
-    };
+    let mut reader = Reader::of(from);
     read_whole(&mut reader, source, codes, surfaces).map_err(|error| Broken {
         reads: reader.reads,
         error,
     })
+}
+
+/// Reads the type at `source` as a material that says none of its values.
+fn read_type(
+    from: &Origin,
+    source: &ProjectPath,
+    surfaces: &Surfaces,
+) -> std::result::Result<ReadMaterial, Broken> {
+    let mut reader = Reader::of(from);
+    let file = source.as_str();
+    match reader.surface(file, file, surfaces) {
+        Ok(surface) => {
+            let ty = surface.material_type();
+            let bytes = Hash::of(reader.key.as_bytes());
+            Ok(ReadMaterial {
+                data: SurfaceData {
+                    params: ty.params().iter().map(|p| p.default).collect(),
+                    textures: vec![None; ty.textures().len()],
+                    surface,
+                },
+                textures: Vec::new(),
+                loaded: Loaded {
+                    name: format!("material/{bytes}"),
+                    bytes,
+                    reads: reader.reads,
+                },
+            })
+        }
+        Err(error) => Err(Broken {
+            reads: reader.reads,
+            error,
+        }),
+    }
 }
 
 fn read_whole(

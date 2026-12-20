@@ -6,6 +6,8 @@
 //! A state is three shared parts (the screens, the binding index, the live values), so taking
 //! one is three reference counts; a tick that changed nothing keeps the same parts, and a frame
 //! tells an unchanged state by identity ([`UiState::shares`]) instead of comparing documents.
+//! The live values are shared per screen: a change while a frame holds the state copies the values
+//! of its screen and no other, and the same identity tells the frame which screens changed.
 //! Values sit in a `Vec` by binding index; a label's text is formatted into a kept buffer and
 //! stored only when it differs, so an unchanged tick allocates nothing.
 
@@ -41,25 +43,71 @@ pub struct Screen {
     pub document: UiDocument,
 }
 
-/// Where the bound elements of each screen are: the joined key path to the binding index.
+/// Where the bound elements of a screen are: the joined key path to the place of the value.
 #[derive(Debug, Default, PartialEq)]
-struct BindIndex {
-    by_path: Vec<BTreeMap<String, usize>>,
-    /// The lists of each screen.
+pub(crate) struct BindIndex {
+    by_path: BTreeMap<String, usize>,
     lists: ListIndex,
+}
+
+impl BindIndex {
+    /// What the element at the joined key path `path` shows.
+    pub(crate) fn value<'a>(&self, live: &'a ScreenLive, path: &str) -> Option<&'a BoundValue> {
+        live.values.get(*self.by_path.get(path)?)?.as_ref()
+    }
+
+    /// The rows of the list at the joined key path `path`.
+    pub(crate) fn list<'a>(&'a self, live: &'a ScreenLive, path: &str) -> Option<ListRows<'a>> {
+        self.lists.rows(&live.lists, path)
+    }
+}
+
+/// What a load or a reload gives: the documents and where their bound elements are.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Loaded {
+    pub(crate) screens: Arc<Vec<Screen>>,
+    /// By screen.
+    pub(crate) index: Arc<Vec<BindIndex>>,
+}
+
+/// The same load, told by identity.
+impl PartialEq for Loaded {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.screens, &other.screens)
+    }
+}
+
+/// The values of one screen.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ScreenLive {
+    /// The rows of each list.
+    pub(crate) lists: Vec<ListLive>,
+    /// By binding; `None` until read, or when the binding cannot be read.
+    values: Vec<Option<BoundValue>>,
 }
 
 /// What changes from tick to tick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Live {
-    /// The rows of each list, by list index.
-    pub(crate) lists: Vec<ListLive>,
-    visible: Vec<bool>,
-    /// By binding index; `None` until read, or when the binding cannot be read.
-    values: Vec<Option<BoundValue>>,
-    /// Per screen, the version at which one of its values last changed (a view rebuilds a
-    /// shown screen whose stamp moved; a screen shown again is rebuilt anyway).
-    stamps: Vec<u64>,
+    pub(crate) visible: Vec<bool>,
+    pub(crate) screens: Vec<Arc<ScreenLive>>,
+}
+
+/// The values of one screen in a state, copied by the first change when the state is shared.
+pub(crate) struct LiveMut<'a> {
+    live: &'a mut Arc<Live>,
+    screen: usize,
+}
+
+impl LiveMut<'_> {
+    pub(crate) fn get(&self) -> Option<&ScreenLive> {
+        self.live.screens.get(self.screen).map(|s| &**s)
+    }
+
+    pub(crate) fn change(&mut self) -> Option<&mut ScreenLive> {
+        let screens = &mut Arc::make_mut(self.live).screens;
+        screens.get_mut(self.screen).map(Arc::make_mut)
+    }
 }
 
 /// The interface as a frame draws it: the screens, which are shown and the bound values.
@@ -68,16 +116,15 @@ pub(crate) struct Live {
 pub struct UiState {
     /// Grows each time a shown screen or a bound value changes (the view rebuilds only then).
     pub version: u64,
-    screens: Arc<Vec<Screen>>,
-    index: Arc<BindIndex>,
-    live: Arc<Live>,
+    pub(crate) loaded: Loaded,
+    pub(crate) live: Arc<Live>,
 }
 
 impl PartialEq for UiState {
     /// The same version, screens and values (two runs of the same ticks give equal states).
     fn eq(&self, other: &Self) -> bool {
         self.version == other.version
-            && (Arc::ptr_eq(&self.screens, &other.screens) || self.screens == other.screens)
+            && (self.loaded == other.loaded || self.screens() == other.screens())
             && (Arc::ptr_eq(&self.live, &other.live) || self.live == other.live)
     }
 }
@@ -86,7 +133,7 @@ impl UiState {
     /// The screens in path order.
     #[must_use]
     pub fn screens(&self) -> &[Screen] {
-        &self.screens
+        &self.loaded.screens
     }
 
     /// Whether `other` is this very state: the same version of the same model, sharing its
@@ -95,12 +142,7 @@ impl UiState {
     pub fn shares(&self, other: &UiState) -> bool {
         // The version grows with every change of one model's values or visibility, so the
         // same screens at the same version are the same storage.
-        self.version == other.version && Arc::ptr_eq(&self.screens, &other.screens)
-    }
-
-    /// Whether `other` comes from the same model (the same loaded screens).
-    pub(crate) fn same_screens(&self, other: &UiState) -> bool {
-        Arc::ptr_eq(&self.screens, &other.screens)
+        self.version == other.version && self.loaded == other.loaded
     }
 
     /// Whether the screen called `name` is shown.
@@ -119,17 +161,12 @@ impl UiState {
     /// whose document is `modal`. Focus stays inside it; the action `ui_back` hides it.
     #[must_use]
     pub fn top_modal(&self) -> Option<&Screen> {
-        self.screens
+        self.screens()
             .iter()
             .enumerate()
             .rev()
             .find(|(i, s)| s.document.modal && self.visible_at(*i))
             .map(|(_, s)| s)
-    }
-
-    /// The version at which a value of the screen at `index` last changed.
-    pub(crate) fn stamp(&self, index: usize) -> u64 {
-        self.live.stamps.get(index).copied().unwrap_or(0)
     }
 
     /// What the element at the key path `path` of the screen `name` shows now.
@@ -141,8 +178,8 @@ impl UiState {
     /// The value of the element at the joined key path `path` of the screen at `index`.
     #[must_use]
     pub fn value_at(&self, index: usize, path: &str) -> Option<&BoundValue> {
-        let i = *self.index.by_path.get(index)?.get(path)?;
-        self.live.values.get(i)?.as_ref()
+        let live = self.live.screens.get(index)?;
+        self.loaded.index.get(index)?.value(live, path)
     }
 
     /// The rows of the list at the key path `path` of the screen `name`.
@@ -154,11 +191,12 @@ impl UiState {
     /// The rows of the list at the joined key path `path` of the screen at `index`.
     #[must_use]
     pub fn list_at(&self, index: usize, path: &str) -> Option<ListRows<'_>> {
-        self.index.lists.rows(&self.live.lists, index, path)
+        let live = self.live.screens.get(index)?;
+        self.loaded.index.get(index)?.list(live, path)
     }
 
     fn index(&self, name: &str) -> Option<usize> {
-        self.screens.iter().position(|s| s.document.name == name)
+        self.screens().iter().position(|s| s.document.name == name)
     }
 }
 
@@ -166,6 +204,8 @@ impl UiState {
 #[derive(Debug)]
 struct Bound {
     screen: usize,
+    /// The place of its value in the screen.
+    at: usize,
     kind: ElementKind,
     /// The label's format split at each `{}` (the value goes between the parts).
     format: Option<Vec<String>>,
@@ -347,16 +387,22 @@ impl UiModel {
         }
         let mut bound = Vec::new();
         let mut lists = Vec::new();
-        let mut index = BindIndex::default();
+        let mut index = Vec::with_capacity(screens.len());
+        let mut live = Live {
+            visible: vec![true; screens.len()],
+            screens: Vec::with_capacity(screens.len()),
+        };
         for (screen, (path, doc)) in screens.iter().enumerate() {
             let mut elements = Vec::new();
             collect(&doc.elements, "", &mut elements);
             let mut by_path = BTreeMap::new();
             for (key_path, element) in elements {
                 let Some(spec) = &element.bind else { continue };
-                by_path.insert(key_path, bound.len());
+                let at = by_path.len();
+                by_path.insert(key_path, at);
                 bound.push(Bound {
                     screen,
+                    at,
                     kind: element.kind,
                     format: element
                         .format
@@ -365,7 +411,7 @@ impl UiModel {
                     resolved: Resolved::new(spec, path, sources, world)?,
                 });
             }
-            index.by_path.push(by_path);
+            let mut lists_index = ListIndex::default();
             list::load(
                 screen,
                 path,
@@ -374,8 +420,16 @@ impl UiModel {
                 sources,
                 world,
                 &mut lists,
-                &mut index.lists,
+                &mut lists_index,
             )?;
+            live.screens.push(Arc::new(ScreenLive {
+                lists: vec![ListLive::default(); lists_index.len()],
+                values: vec![None; by_path.len()],
+            }));
+            index.push(BindIndex {
+                by_path,
+                lists: lists_index,
+            });
         }
         let screens: Vec<Screen> = screens
             .into_iter()
@@ -389,18 +443,14 @@ impl UiModel {
                 Some((entity, i))
             })
             .collect();
-        let live = Live {
-            lists: vec![ListLive::default(); lists.len()],
-            visible: vec![true; screens.len()],
-            values: vec![None; bound.len()],
-            stamps: vec![0; screens.len()],
-        };
         Ok(Self {
             shown_by,
             state: UiState {
                 version: 0,
-                screens: Arc::new(screens),
-                index: Arc::new(index),
+                loaded: Loaded {
+                    screens: Arc::new(screens),
+                    index: Arc::new(index),
+                },
                 live: Arc::new(live),
             },
             bound,
@@ -430,7 +480,7 @@ impl UiModel {
                 changed = true;
             }
         }
-        for (i, b) in self.bound.iter().enumerate() {
+        for b in &self.bound {
             let value;
             let read = if b.resolved.is_value() {
                 value = b.resolved.game_value(sources, resources);
@@ -439,29 +489,27 @@ impl UiModel {
                 b.resolved.read(sources, world, resources)
             };
             let shown = show(b.kind, b.format.as_deref(), read, &mut self.scratch);
-            let stored = self.state.live.values.get(i).and_then(Option::as_ref);
+            let mut live = LiveMut {
+                live: &mut self.state.live,
+                screen: b.screen,
+            };
+            let stored = live.get().and_then(|l| l.values.get(b.at)?.as_ref());
             if unchanged(stored, shown, &self.scratch.text) {
                 continue;
             }
-            let live = Arc::make_mut(&mut self.state.live);
-            if let Some(slot) = live.values.get_mut(i) {
+            if let Some(slot) = live.change().and_then(|l| l.values.get_mut(b.at)) {
                 self.text_writes += u64::from(store(slot, shown, &self.scratch.text));
-            }
-            if let Some(s) = live.stamps.get_mut(b.screen) {
-                *s = next;
             }
             changed = true;
         }
-        for (l, list) in self.lists.iter().enumerate() {
-            let live = &mut self.state.live;
+        for list in &self.lists {
+            let mut live = LiveMut {
+                live: &mut self.state.live,
+                screen: list.screen,
+            };
             let scratch = &mut self.scratch;
             let texts = &mut self.text_writes;
-            if list.sync(l, sources, world, resources, live, next, scratch, texts) {
-                if let Some(s) = Arc::make_mut(live).stamps.get_mut(list.screen) {
-                    *s = next;
-                }
-                changed = true;
-            }
+            changed |= list.sync(sources, world, resources, &mut live, next, scratch, texts);
         }
         if changed {
             self.state.version = next;
@@ -484,7 +532,7 @@ impl UiModel {
         sources: &UiSources,
         world: &World,
     ) -> Result<Self> {
-        if !self.state.screens.iter().any(|s| s.path == path) {
+        if !self.state.screens().iter().any(|s| s.path == path) {
             return Err(err!(
                 SCREEN_CONFLICT,
                 first = path,
@@ -495,7 +543,7 @@ impl UiModel {
         let mut document = Some(document);
         let screens = self
             .state
-            .screens
+            .screens()
             .iter()
             .map(|s| {
                 let doc = match document.take_if(|_| s.path == path) {
@@ -507,10 +555,10 @@ impl UiModel {
             .collect();
         let mut next = Self::load(screens, sources, world)?;
         let live = Arc::make_mut(&mut next.state.live);
-        for (i, screen) in next.state.screens.iter().enumerate() {
+        for (i, screen) in next.state.loaded.screens.iter().enumerate() {
             let before = self
                 .state
-                .screens
+                .screens()
                 .iter()
                 .position(|s| s.path == screen.path);
             if let (Some(v), Some(b)) = (live.visible.get_mut(i), before) {
@@ -541,7 +589,7 @@ impl UiModel {
     #[must_use]
     pub fn path_of(&self, name: &str) -> Option<&str> {
         let i = self.state.index(name)?;
-        Some(&self.state.screens[i].path)
+        Some(&self.state.screens()[i].path)
     }
 
     /// The state a frame draws (it shares its storage with the model: no copy).

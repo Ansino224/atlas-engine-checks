@@ -22,6 +22,8 @@ use super::navigate::Navigator;
 use super::pick::bounds_of;
 use super::snap::Snap;
 
+#[path = "state_files.rs"]
+mod files;
 #[path = "state_model.rs"]
 mod model;
 pub use model::ViewLook;
@@ -536,53 +538,6 @@ impl ViewState {
     pub fn scene_reread(&mut self) {
         self.draw.clear();
         self.touch();
-    }
-
-    /// Live reload of the file at `path` (one a `Mesh` of `scene` reads): the models and
-    /// materials that read it are read again and the picture too, then the entities
-    /// that use them are drawn again. A file that does not import keeps the old picture and
-    /// gives `ATL-ASSET-0010`; a file the scene does not read gives nothing.
-    pub fn reload_file(&mut self, scene: &SceneDoc, path: &str) -> Option<AtlasError> {
-        let uses = |e: &atlas_project::EntityRow, file: &str| {
-            let mesh = atlas_scene_render::field(&e.fields, atlas_scene_render::MESH);
-            let files = mesh.map(atlas_scene_render::mesh_files);
-            files.unwrap_or_default().iter().any(|(p, _)| *p == file)
-        };
-        let mut changed = self.loader.dependents(path);
-        if scene.entities().iter().any(|e| uses(e, path)) && !changed.iter().any(|c| c == path) {
-            changed.push(path.to_owned());
-        }
-        if changed.is_empty() {
-            return None;
-        }
-        for file in &changed {
-            if let Err(e) = self.loader.reload(&mut self.meshes, file) {
-                return Some(atlas_assets::kept_old(path, None, &e));
-            }
-        }
-        let ids: Vec<String> = scene
-            .entities()
-            .iter()
-            .filter(|e| changed.iter().any(|c| uses(e, c)))
-            .map(|e| e.id.clone())
-            .collect();
-        let mut models = Models::new(&mut self.loader, &mut self.meshes);
-        for id in &ids {
-            self.draw.restore(scene, id, &mut models);
-        }
-        // The versions this reload replaced go when no item draws them (L-scene-render-09).
-        let mut drawn = std::collections::BTreeSet::new();
-        for item in self.draw.items() {
-            if let atlas_scene_render::Shape::Model { model, .. } = &item.shape {
-                drawn.insert(model.clone());
-            }
-            drawn.extend(item.texture.clone());
-            drawn.extend(item.material.clone());
-        }
-        let drawn = |name: &str| drawn.contains(name);
-        self.loader.forget_replaced(&mut self.meshes, &drawn);
-        self.touch();
-        None
     }
 
     /// Forgets the scene (another project): the next sync reads it whole and frames it.

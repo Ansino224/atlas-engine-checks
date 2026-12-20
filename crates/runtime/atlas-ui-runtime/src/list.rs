@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::Arc;
 
 use atlas_core::{Resources, Result};
 use atlas_ecs::World;
@@ -17,7 +16,7 @@ use atlas_reflect::{Reflect, TypeInfo, Value};
 
 use crate::binding::{field_type, path, unresolved, walk, Resolved, UiSources};
 use crate::document::{Element, ElementKind, Reader};
-use crate::model::{show, store, unchanged, write_text, BoundValue, Live, Scratch};
+use crate::model::{show, store, unchanged, write_text, BoundValue, LiveMut, Scratch};
 
 impl Reader<'_> {
     /// Reads `template`, `row_key` or `row_height` of the list `e`.
@@ -81,6 +80,8 @@ struct Cell {
 pub(crate) struct ListBinding {
     /// The index of its screen.
     pub(crate) screen: usize,
+    /// The place of its rows in the screen.
+    at: usize,
     resolved: Resolved,
     /// The key field of an item, `None` for the index.
     key: Option<Vec<String>>,
@@ -96,11 +97,11 @@ pub(crate) struct ListLive {
     stamps: Vec<u64>,
 }
 
-/// Where the lists of each screen are, and the cells of each list's template.
+/// Where the lists of a screen are, and the cells of each list's template.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct ListIndex {
-    /// Per screen, the joined key path of a list to its index.
-    by_path: Vec<BTreeMap<String, usize>>,
+    /// The joined key path of a list to its index.
+    by_path: BTreeMap<String, usize>,
     /// Per list, the key path of a bound template element inside the row (`""` for the
     /// template itself) to its cell.
     cells: Vec<BTreeMap<String, usize>>,
@@ -132,6 +133,14 @@ impl<'a> ListRows<'a> {
         self.live.keys.get(index).map(String::as_str)
     }
 
+    /// Where the row `key` is now; `last` is where it was.
+    pub(crate) fn find(&self, key: &str, last: usize) -> Option<usize> {
+        if self.key(last) == Some(key) {
+            return Some(last);
+        }
+        self.live.keys.iter().position(|k| k == key)
+    }
+
     /// What the template element at the key path `path` (inside the row; `[]` for the template
     /// itself) shows in the row `index`.
     #[must_use]
@@ -153,14 +162,14 @@ impl<'a> ListRows<'a> {
 }
 
 impl ListIndex {
-    /// The rows of the list at the joined key path `path` of the screen at `screen`.
-    pub(crate) fn rows<'a>(
-        &'a self,
-        lists: &'a [ListLive],
-        screen: usize,
-        path: &str,
-    ) -> Option<ListRows<'a>> {
-        let l = *self.by_path.get(screen)?.get(path)?;
+    /// How many lists the screen has.
+    pub(crate) fn len(&self) -> usize {
+        self.cells.len()
+    }
+
+    /// The rows of the list at the joined key path `path`.
+    pub(crate) fn rows<'a>(&'a self, lists: &'a [ListLive], path: &str) -> Option<ListRows<'a>> {
+        let l = *self.by_path.get(path)?;
         Some(ListRows {
             live: lists.get(l)?,
             cells: self.cells.get(l)?,
@@ -203,9 +212,6 @@ pub(crate) fn load(
     out: &mut Vec<ListBinding>,
     index: &mut ListIndex,
 ) -> Result<()> {
-    if index.by_path.len() <= screen {
-        index.by_path.resize_with(screen + 1, BTreeMap::new);
-    }
     for e in elements {
         let key_path = if prefix.is_empty() {
             e.key.clone()
@@ -241,10 +247,12 @@ pub(crate) fn load(
                     resolved: Resolved::in_row(spec, file, sources, item)?,
                 });
             }
-            index.by_path[screen].insert(key_path.clone(), out.len());
+            let at = index.len();
+            index.by_path.insert(key_path.clone(), at);
             index.cells.push(paths);
             out.push(ListBinding {
                 screen,
+                at,
                 resolved,
                 key,
                 cells,
@@ -277,7 +285,7 @@ fn row_field(
 }
 
 impl ListBinding {
-    /// Reads the rows of the list at `l` into `live`, stamping the rows that changed with
+    /// Reads the rows of the list into `live`, stamping the rows that changed with
     /// `next`. Returns whether anything changed, and adds the label texts stored to `texts`.
     #[expect(
         clippy::too_many_arguments,
@@ -285,11 +293,10 @@ impl ListBinding {
     )]
     pub(crate) fn sync(
         &self,
-        l: usize,
         sources: &UiSources,
         world: &World,
         resources: &Resources,
-        live: &mut Arc<Live>,
+        live: &mut LiveMut<'_>,
         next: u64,
         scratch: &mut Scratch,
         texts: &mut u64,
@@ -303,11 +310,11 @@ impl ListBinding {
         let mut changed = false;
         let mut i = 0;
         while let Some(row) = items.and_then(|items| items.index(i)) {
-            changed |= self.sync_row(l, i, row, live, next, scratch, texts);
+            changed |= self.sync_row(i, row, live, next, scratch, texts);
             i += 1;
         }
-        if live.lists.get(l).is_some_and(|list| list.keys.len() > i) {
-            if let Some(list) = Arc::make_mut(live).lists.get_mut(l) {
+        if self.rows(live).is_some_and(|list| list.keys.len() > i) {
+            if let Some(list) = self.rows_mut(live) {
                 list.keys.truncate(i);
                 list.values.truncate(i * n);
                 list.stamps.truncate(i);
@@ -317,16 +324,19 @@ impl ListBinding {
         changed
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the row, its place and the kept buffers"
-    )]
+    fn rows<'a>(&self, live: &'a LiveMut<'_>) -> Option<&'a ListLive> {
+        live.get()?.lists.get(self.at)
+    }
+
+    fn rows_mut<'a>(&self, live: &'a mut LiveMut<'_>) -> Option<&'a mut ListLive> {
+        live.change()?.lists.get_mut(self.at)
+    }
+
     fn sync_row(
         &self,
-        l: usize,
         i: usize,
         row: &dyn Reflect,
-        live: &mut Arc<Live>,
+        live: &mut LiveMut<'_>,
         next: u64,
         scratch: &mut Scratch,
         texts: &mut u64,
@@ -344,10 +354,10 @@ impl ListBinding {
                 let _ = write!(scratch.key, "{i}");
             }
         }
-        let stored = live.lists.get(l).and_then(|list| list.keys.get(i));
+        let stored = self.rows(live).and_then(|list| list.keys.get(i));
         let mut changed = stored.map(String::as_str) != Some(scratch.key.as_str());
         if changed {
-            if let Some(list) = Arc::make_mut(live).lists.get_mut(l) {
+            if let Some(list) = self.rows_mut(live) {
                 if let Some(key) = list.keys.get_mut(i) {
                     key.clone_from(&scratch.key);
                 } else {
@@ -357,6 +367,8 @@ impl ListBinding {
                 }
             }
         }
+        // Looked up again only after a write: a list is cells by the ten thousand.
+        let mut list = self.rows(live);
         for (c, cell) in self.cells.iter().enumerate() {
             let shown = show(
                 cell.kind,
@@ -365,22 +377,19 @@ impl ListBinding {
                 scratch,
             );
             let at = i * n + c;
-            let stored = live
-                .lists
-                .get(l)
-                .and_then(|list| list.values.get(at))
-                .and_then(Option::as_ref);
+            let stored = list.and_then(|list| list.values.get(at)?.as_ref());
             if unchanged(stored, shown, &scratch.text) {
                 continue;
             }
-            let list = Arc::make_mut(live).lists.get_mut(l);
-            if let Some(slot) = list.and_then(|list| list.values.get_mut(at)) {
+            let written = self.rows_mut(live);
+            if let Some(slot) = written.and_then(|list| list.values.get_mut(at)) {
                 *texts += u64::from(store(slot, shown, &scratch.text));
             }
+            list = self.rows(live);
             changed = true;
         }
         if changed {
-            let list = Arc::make_mut(live).lists.get_mut(l);
+            let list = self.rows_mut(live);
             if let Some(stamp) = list.and_then(|list| list.stamps.get_mut(i)) {
                 *stamp = next;
             }

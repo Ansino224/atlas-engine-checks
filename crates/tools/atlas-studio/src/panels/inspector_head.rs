@@ -35,8 +35,8 @@ pub const SIMPLE: &str = "simple";
 /// The name of the Complete button of the mode switch.
 pub const COMPLETE: &str = "complete";
 
-const TILE_SIDE: f32 = 36.0; // fixed: the icon tile of the approved canvas
-const TILE_ICON: f32 = 20.0; // fixed: the icon in the tile of the approved canvas
+pub(super) const TILE_SIDE: f32 = 36.0; // fixed: the icon tile of the approved canvas
+pub(super) const TILE_ICON: f32 = 20.0; // fixed: the icon in the tile of the approved canvas
 const NAME_H: f32 = 24.0; // fixed: the name line of the approved canvas
 const ID_H: f32 = 16.0; // fixed: the id line of the approved canvas
 const FILTER_H: f32 = 28.0; // fixed: a field of the approved canvas
@@ -92,7 +92,7 @@ const SEGMENT_PAD: f32 = 26.0; // fixed: the button's padding and edge
 /// The padding of the header at both sides.
 const HEAD_PAD: f32 = 24.0; // fixed: the header's padding, twice 12
 
-fn centred(width: f32, height: f32) -> LayoutStyle {
+pub(super) fn centred(width: f32, height: f32) -> LayoutStyle {
     let mut s = LayoutStyle::row();
     s.width = Len::Px(width);
     s.height = Len::Px(height);

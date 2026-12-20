@@ -221,6 +221,17 @@ pub(super) fn studio_0019() -> AtlasError {
     atlas_studio::panels::hierarchy_drop::sorted("name")
 }
 
+pub(super) fn studio_0020() -> AtlasError {
+    // The editor of the preferences names a program that is not there.
+    let place = atlas_studio::editor::Place {
+        path: "scripts/mover.as".into(),
+        line: 3,
+        column: None,
+    };
+    let command = ["no-such-editor", "{file}:{line}"].map(str::to_owned);
+    atlas_studio::editor::start(&command, &place).map_or_else(|e| e, |_| unexpected())
+}
+
 pub(super) fn draw_0001() -> AtlasError {
     // A loader with no project folder: the model of the Mesh cannot be read.
     use atlas_scene_render::{MeshLibrary, ModelLoader, ModelSource, Models};

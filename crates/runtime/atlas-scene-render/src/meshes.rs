@@ -252,6 +252,14 @@ impl MeshLibrary {
         self.surfaces.get(name)
     }
 
+    /// Lets go of the pipelines made ahead for its surfaces ([`atlas_render::Surface::prepare`]):
+    /// a lost device closes only when nothing holds an object of it.
+    pub fn forget_pipelines(&self) {
+        for data in self.surfaces.values() {
+            data.surface.forget_made();
+        }
+    }
+
     /// The textures the material `name` samples, of either sort; `None` when there is none of
     /// that name.
     #[must_use]

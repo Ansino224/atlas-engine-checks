@@ -49,7 +49,7 @@ pub use caps::{Capabilities, Features, FormatCaps, Limits};
 pub use compute::{ComputePass, ComputePipeline};
 pub use error_sink::{as_error, GpuError, GpuErrors, GPU_ERRORS_KEPT};
 pub use frame::{Frame, PassDesc, RenderPass};
-pub use gpu::{AdapterInfo, DeviceKind, Gpu, TEXTURE_SIDE_CAP};
+pub use gpu::{AdapterInfo, DeviceId, DeviceKind, Gpu, TEXTURE_SIDE_CAP};
 pub use pipeline::{
     BindGroup, BlendMode, CullMode, DepthMode, PipelineDesc, PrimitiveTopology, RenderPipeline,
     Shader, StepMode, VertexAttribute, VertexFormat, VertexLayout,

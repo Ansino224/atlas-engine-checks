@@ -218,6 +218,11 @@ pub struct Shared {
     pub clock_s: Watched<u64>,
     /// The watcher of the open project's folder (live reload).
     pub live: Watched<Option<crate::live::LiveFiles>>,
+    /// The builds of the project's shaders and the preview of the inspected one (SH-7).
+    pub shaders: crate::shaders::Shaders,
+    /// Opens a file of the project at a line in the person's code editor; none (a script, a test)
+    /// shows the file in Files.
+    pub editor: Option<crate::editor::Editor>,
     /// Wakes the window from a thread; without one (a script) the folder is walked on the frame.
     pub wake: Option<crate::wake::Wake>,
     /// The open scene changed on disk under unsaved edits: the bar asks Reload or Keep mine.
@@ -284,6 +289,8 @@ impl Shared {
             armed_restore: Watched::default(),
             clock_s: Watched::default(),
             live: Watched::default(),
+            shaders: crate::shaders::Shaders::default(),
+            editor: None,
             wake: None,
             disk_changed: Watched::default(),
             reveal: Watched::default(),

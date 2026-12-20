@@ -9,7 +9,8 @@
 //!   does not read as a scene keeps the open one, with `ATL-ASSET-0010` in the console.
 //! - **What the viewport draws.** A model or picture a `Mesh` reads is imported again and the
 //!   entities that use it are drawn again ([`crate::viewport::state::ViewState::reload_file`]);
-//!   a file that does not import keeps the old picture, with `ATL-ASSET-0010`.
+//!   a file that does not import keeps the old picture, with `ATL-ASSET-0010`. A material, its
+//!   type and its shaders are made again off the frame ([`crate::shaders`]).
 //! - **A live run.** The file is mirrored into the run's copy, where the runner reloads it.
 
 use std::path::{Path, PathBuf};
@@ -33,7 +34,11 @@ pub const DISK_KEEP: &str = "studio.disk.keep"; // fixed: a command id of the re
 pub const DISK_CHANGED: &str = "disk.changed"; // fixed: a context key of the `when` clauses
 
 /// How often the thread asks the watcher, which looks at the disk when its own interval passed.
-const LOOK: Duration = Duration::from_millis(50); // fixed: a settled file shows within a moment
+const LOOK: Duration = Duration::from_millis(25); // fixed: half the quiet time a saved file waits
+/// The shortest and the longest time between two listings of the thread.
+const LISTINGS: [Duration; 2] = [Duration::from_millis(50), Duration::from_millis(250)]; // fixed: a save shows at once; the longest is the watcher's own default
+/// A listing is followed by this many times its own time without one.
+const LISTING_REST: u32 = 20; // fixed: the thread lists a twentieth of the time at most
 
 /// The watcher of the open project's folder: it looks on the frame when a script runs, and in the
 /// window on a thread of its own, which walks the folder and wakes the window.
@@ -90,6 +95,12 @@ impl Worker {
         })
     }
 
+    /// Lists a folder that lists fast more often, so a save shows sooner.
+    fn pace(&mut self, look: Duration) {
+        let interval = (look * LISTING_REST).clamp(LISTINGS[0], LISTINGS[1]);
+        self.watcher.set_interval(interval);
+    }
+
     /// Looks at the folder at `now`: what the watcher saw change, and the folder walked again when
     /// something did (and at the first look); a failure is told once. `None` when there is nothing to
     /// tell.
@@ -136,7 +147,14 @@ fn looks(root: &Path, wake: &Wake, tell: &mpsc::Sender<Look>, stop: &mpsc::Recei
                     by: std::thread::current().id(),
                 }),
             },
-            Some(worker) => worker.look(start.elapsed()),
+            Some(worker) => {
+                let (now, listed) = (start.elapsed(), worker.watcher.listings());
+                let look = worker.look(now);
+                if worker.watcher.listings() != listed {
+                    worker.pace(start.elapsed().saturating_sub(now));
+                }
+                look
+            }
         };
         if let Some(look) = look {
             if tell.send(look).is_err() {
@@ -223,6 +241,7 @@ pub fn frame(shared: &mut Shared, now: Duration) {
             *shared.live = None;
         }
         shared.disk_changed.assign(None);
+        crate::shaders::frame(shared);
         return;
     };
     if shared.live.as_ref().is_none_or(|l| l.root != root) {
@@ -241,6 +260,7 @@ pub fn frame(shared: &mut Shared, now: Duration) {
     for look in looks.unwrap_or_default() {
         take(shared, &root, look);
     }
+    crate::shaders::frame(shared);
 }
 
 /// Takes in what a look found.
@@ -279,6 +299,7 @@ fn mirror_to_run(shared: &mut Shared, root: &Path, path: &str) {
 
 /// Takes in one file that changed on disk.
 fn changed_on_disk(shared: &mut Shared, root: &Path, path: &str) {
+    crate::shaders::changed(shared, root, path);
     let Some(scene) = shared.project.as_ref().and_then(|p| p.scene()) else {
         return;
     };
