@@ -77,6 +77,10 @@ mod game_ui_tests;
 mod game_ui_view_tests;
 #[cfg(all(feature = "window", feature = "game-ui"))]
 mod game_ui_window;
+#[cfg(all(test, feature = "window", feature = "project"))]
+mod gpu_errors_tests;
+#[cfg(any(feature = "window", feature = "capture"))]
+mod gpu_lines;
 #[cfg(feature = "sim-host")]
 mod host;
 #[cfg(feature = "live-reload")]
@@ -314,6 +318,17 @@ mod physics_push_tests;
 mod physics_save_tests;
 #[cfg(all(test, feature = "physics"))]
 mod physics_scale_tests;
+#[cfg(all(
+    test,
+    feature = "saves",
+    feature = "physics",
+    feature = "nav",
+    feature = "scripts",
+    feature = "audio",
+    feature = "anim",
+    feature = "game-ui"
+))]
+mod physics_surface_tests;
 #[cfg(all(test, feature = "physics"))]
 mod physics_sync_tests;
 #[cfg(all(test, feature = "physics"))]

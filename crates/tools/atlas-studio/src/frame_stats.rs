@@ -9,6 +9,9 @@ use std::time::Duration;
 /// A frame is late when its interval passes the display period by this factor.
 const LATE: f64 = 1.5; // fixed: one missed refresh, not the jitter of a timer
 
+/// The work of a frame holds the interface above this (studio-responsiveness section 2, T-167).
+const HELD: Duration = Duration::from_millis(50); // fixed: the budget of a task on the interface thread
+
 /// Durations of one kind, kept whole (a run has thousands of frames, not millions).
 #[derive(Clone, Debug, Default)]
 pub struct Series(Vec<Duration>);
@@ -154,11 +157,14 @@ impl Stats {
         }
     }
 
-    /// The spread line of `--stats`: percentiles and the frames that missed a 60 Hz refresh.
+    /// The spread line of `--stats`: percentiles, the frames whose work passed [`HELD`] and those
+    /// that missed a 60 Hz refresh.
     pub(crate) fn spread(&self, period: Duration) -> String {
         format!(
-            "{}; {}, late {}; {}; {}",
+            "{}, over {} ms {}; {}, late {}; {}; {}",
             self.work.line("work"),
+            HELD.as_millis(),
+            self.work.over(HELD),
             self.interval.line("interval"),
             late(&self.interval, period),
             self.latency.line("input latency"),

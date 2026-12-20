@@ -22,6 +22,7 @@
 //! System fonts are loaded by the binary only, as fallback faces for scripts the bundled faces
 //! lack; the library and the tests take a text system.
 
+pub mod check;
 pub mod child;
 pub mod chrome;
 pub mod cli;
@@ -32,6 +33,7 @@ pub mod fonts;
 #[cfg(feature = "window")]
 mod frame_stats;
 pub mod gate;
+mod gpu_errors;
 pub mod history;
 pub mod layouts;
 pub mod live;
@@ -50,6 +52,7 @@ pub mod shared;
 pub mod shell;
 pub mod start;
 pub mod strings;
+pub mod task;
 pub mod viewport;
 pub mod wake;
 #[cfg(feature = "window")]
@@ -93,6 +96,8 @@ mod files_select_tests;
 mod files_tests;
 #[cfg(test)]
 mod fonts_tests;
+#[cfg(test)]
+mod gpu_errors_tests;
 #[cfg(test)]
 mod header_tests;
 #[cfg(test)]

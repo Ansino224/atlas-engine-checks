@@ -113,6 +113,12 @@ atlas_reflect::reflect!(ColliderBox {
 /// another shape uses are ignored. A `material` (a `physics_material` document, PX-2) gives the
 /// surface and density, and the collider's own `friction`, `restitution` and `density` are then
 /// ignored.
+///
+/// `one_way` makes it a platform that is passed from below (or from any side but the one
+/// `one_way_direction` points to) and stood on; a character goes down through it with the action
+/// `drop`. `surface_velocity` moves what rests on it like a conveyor, by friction, while the
+/// body stays where it is; it turns with the body, and a scale changes its way but not its
+/// speed. Both were added on 2026-12-20 (PH-14); their defaults are a plain collider.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Collider {
     /// `box`, `sphere`, `capsule` or `boxes`.
@@ -134,6 +140,14 @@ pub struct Collider {
     pub restitution: Real,
     /// Density in kg/m3 (the mass is the shape's volume times it).
     pub density: Real,
+    /// It holds from one side only: what comes another way goes through.
+    pub one_way: bool,
+    /// The way out of the side that holds, in the frame of the collider.
+    pub one_way_direction: Vec3,
+    /// How far what meets it may lean from that direction and still be held (degrees).
+    pub one_way_angle: Real,
+    /// How its surface moves under what touches it (m/s, in the frame of the collider).
+    pub surface_velocity: Vec3,
 }
 
 impl Default for Collider {
@@ -149,6 +163,10 @@ impl Default for Collider {
             friction: 0.5,
             restitution: 0.0,
             density: 1000.0,
+            one_way: false,
+            one_way_direction: Vec3::Y,
+            one_way_angle: 45.0,
+            surface_velocity: Vec3::ZERO,
         }
     }
 }
@@ -161,7 +179,11 @@ atlas_reflect::reflect!(Collider: Persisted {
     material: String [default(String::new())],
     friction: Real [range(0.0, 10.0), default(0.5)],
     restitution: Real [range(0.0, 1.0), default(0.0)],
-    density: Real [range(0.0, 1.0e6), step(1.0), unit("kg/m3"), default(1000.0)]
+    density: Real [range(0.0, 1.0e6), step(1.0), unit("kg/m3"), default(1000.0)],
+    one_way: bool [default(false)],
+    one_way_direction: Vec3 [default(Vec3::Y)],
+    one_way_angle: Real [range(0.0, 89.0), step(1.0), unit("deg"), default(45.0)],
+    surface_velocity: Vec3 [unit("m/s"), default(Vec3::ZERO)]
 });
 
 /// One collider of a [`Colliders`] list: a `box` (`half_extents`), `sphere` (`radius`) or
@@ -199,6 +221,14 @@ pub struct ColliderPart {
     pub layers: String,
     /// The layers it meets, separated by commas (empty: every layer).
     pub mask: String,
+    /// It holds from one side only: what comes another way goes through.
+    pub one_way: bool,
+    /// The way out of the side that holds, in the frame of the collider.
+    pub one_way_direction: Vec3,
+    /// How far what meets it may lean from that direction and still be held (degrees).
+    pub one_way_angle: Real,
+    /// How its surface moves under what touches it (m/s, in the frame of the collider).
+    pub surface_velocity: Vec3,
 }
 
 impl Default for ColliderPart {
@@ -218,6 +248,10 @@ impl Default for ColliderPart {
             sensor: false,
             layers: String::new(),
             mask: String::new(),
+            one_way: false,
+            one_way_direction: Vec3::Y,
+            one_way_angle: 45.0,
+            surface_velocity: Vec3::ZERO,
         }
     }
 }
@@ -234,7 +268,11 @@ atlas_reflect::reflect!(ColliderPart {
     density: Real [range(0.0, 1.0e6), step(1.0), unit("kg/m3"), default(1000.0)],
     sensor: bool,
     layers: String,
-    mask: String
+    mask: String,
+    one_way: bool [default(false)],
+    one_way_direction: Vec3 [default(Vec3::Y)],
+    one_way_angle: Real [range(0.0, 89.0), step(1.0), unit("deg"), default(45.0)],
+    surface_velocity: Vec3 [unit("m/s"), default(Vec3::ZERO)]
 });
 
 /// More colliders of a body (several shapes, offsets, sensors and layers): a body entity has a

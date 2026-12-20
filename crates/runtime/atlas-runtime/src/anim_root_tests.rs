@@ -191,7 +191,8 @@ fn a_data_only_project_runs_root_motion() {
     assert!(run.diagnostic_lines().unwrap().is_empty());
 }
 
-/// The hash was recorded before the component was in the engine's list.
+/// The hash was recorded before the component was in the engine's list, and again when the
+/// colliders gained their surface (PH-14).
 #[test]
 fn a_scene_without_root_motion_keeps_its_world_hash() {
     let mut text = floor();
@@ -201,7 +202,7 @@ fn a_scene_without_root_motion_keeps_its_world_hash() {
     let folder = Folder::new(&text);
     let mut run = folder.run(1);
     forward(&mut run, 60);
-    assert_eq!(run.world_hash().unwrap(), 3_328_106_738_918_269_701);
+    assert_eq!(run.world_hash().unwrap(), 5_052_298_417_301_597_170);
 }
 
 #[test]

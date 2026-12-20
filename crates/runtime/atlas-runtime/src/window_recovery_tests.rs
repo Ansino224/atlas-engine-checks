@@ -126,6 +126,50 @@ fn device_loss_rebuilds_and_the_picture_matches() {
     assert!(lines[0].starts_with("atlas run: warning:"), "{lines:?}");
 }
 
+/// The GPU errors of a run go on with their counts on the device made again.
+#[cfg(feature = "window")]
+#[test]
+fn a_device_made_again_keeps_the_counts_of_the_gpu_errors() {
+    let gpu = match Gpu::headless_software() {
+        Ok(gpu) => Arc::new(gpu),
+        Err(e) => {
+            eprintln!("skipping the GPU test: {e}"); // api-style: allow(print) a skipped test says so
+            return;
+        }
+    };
+    let folder = Folder::new();
+    let run = run_project(folder.path(), |_| {}).unwrap();
+    let reload = Reload::default();
+    let mut frames = GpuFrames::of(&run, Arc::clone(&gpu))
+        .unwrap()
+        .recovering(Gpu::headless_software, reload.clone());
+    let mut source = ProjectSource::new(run).unwrap();
+    let buffer = gpu.create_buffer_with("probe", atlas_rhi::BufferUsage::UNIFORM, &[0; 16]);
+    for _ in 0..3 {
+        gpu.write_buffer(&buffer, 2, &[1, 2, 3, 4]);
+    }
+    frames.inject_loss().unwrap();
+    drop((buffer, gpu));
+    // Said although the frame is the one of the loss and the device is gone.
+    assert!(frame(&mut frames, &mut source).is_empty());
+    reload.serve_run(source.run_mut());
+    let said = |source: &ProjectSource| {
+        let lines = source.run().pending.iter();
+        lines.filter(|l| l.contains("ATL-RHI-0005")).count()
+    };
+    assert_eq!(said(&source), 1, "{:?}", source.run().pending);
+    assert!(!frame(&mut frames, &mut source).is_empty());
+    assert_eq!(frames.recoveries(), 1);
+    let again = frames.gpu();
+    let buffer = again.create_buffer_with("probe", atlas_rhi::BufferUsage::UNIFORM, &[0; 16]);
+    again.write_buffer(&buffer, 2, &[1, 2, 3, 4]);
+    let taken = frames.take_errors();
+    assert!(
+        taken.iter().any(|e| e.ends_with("(4 times)")),
+        "one count for both devices: {taken:?}"
+    );
+}
+
 #[test]
 fn a_device_that_cannot_be_made_again_ends_with_the_code() {
     let reload = Reload::default();

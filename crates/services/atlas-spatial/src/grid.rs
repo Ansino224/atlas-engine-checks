@@ -24,7 +24,7 @@ const MAX_CELLS: usize = 1 << 26;
 // fixed: measured best of 1, 8, 16, 32 and 128 (35.8, 33.1, 32.5, 34.0, 36.6 ms)
 const PHASE_GROUP: usize = 16;
 
-/// A run of stored positions a query has to look at; it is not empty.
+/// A run of stored positions a query has to look at.
 #[derive(Clone, Copy)]
 struct Run {
     start: usize,
@@ -401,12 +401,22 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                     self.radius_runs(center, radius, &mut runs);
                     ends.push(runs.len());
                 }
-                let mut from = 0;
-                for (&center, &end) in group.iter().zip(&ends) {
-                    for run in &mut runs[from..end] {
-                        run.first_hit = distance_sq(self.pos[run.start], center) <= r2;
+                // Nothing can predict which runs are empty, so they leave the list without a
+                // branch (and read the first element of all, which is in the cache).
+                let (mut from, mut kept) = (0, 0);
+                for (&center, end) in group.iter().zip(&mut ends) {
+                    for i in from..*end {
+                        let Run { start, end, .. } = runs[i];
+                        let some = start < end;
+                        let first = self.pos.get(start * usize::from(some));
+                        runs[kept] = Run {
+                            start,
+                            end,
+                            first_hit: first.is_some_and(|p| distance_sq(*p, center) <= r2),
+                        };
+                        kept += usize::from(some);
                     }
-                    from = end;
+                    from = std::mem::replace(end, kept);
                 }
                 let mut from = 0;
                 for (&center, &end) in group.iter().zip(&ends) {
@@ -441,8 +451,6 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                 end: range.end,
                 first_hit: false,
             });
-            // An empty run goes out again, without a branch: which ones are cannot be predicted.
-            runs.truncate(runs.len() - usize::from(range.is_empty()));
         });
     }
 

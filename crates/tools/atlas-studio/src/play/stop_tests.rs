@@ -511,7 +511,7 @@ fn a_game_that_quits_stops_play_without_a_crash() {
 }
 
 /// A process the system does not end.
-struct Immortal(std::rc::Rc<std::cell::Cell<bool>>);
+struct Immortal(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
 impl RunChild for Immortal {
     fn send(&mut self, _line: &str) -> bool {
@@ -525,7 +525,7 @@ impl RunChild for Immortal {
         None
     }
     fn kill(&mut self) {
-        self.0.set(true);
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -537,18 +537,19 @@ impl Launcher for Immortal {
 
 #[test]
 fn a_killed_run_the_system_does_not_end_is_let_go() {
-    let killed = std::rc::Rc::default();
+    let killed = std::sync::Arc::<std::sync::atomic::AtomicBool>::default();
+    let dead = || killed.load(std::sync::atomic::Ordering::SeqCst);
     let mut play = super::Play::new(GRACE);
-    play.set_launcher(Box::new(Immortal(std::rc::Rc::clone(&killed))));
+    play.set_launcher(Box::new(Immortal(std::sync::Arc::clone(&killed))));
     play.set_mode(super::PlayMode::Headless);
     let mut copy = || Ok(std::path::PathBuf::from("copy").into());
     play.request(super::PlayEvent::Play, &mut copy);
     play.request(super::PlayEvent::Stop, &mut copy);
     let ms = Duration::from_millis;
     play.tick(GRACE.saturating_sub(ms(1)));
-    assert!(!killed.get(), "asked first");
+    assert!(!dead(), "asked first");
     play.tick(ms(1));
-    assert!(killed.get());
+    assert!(dead());
     play.tick(GRACE.saturating_sub(ms(1)));
     assert_eq!(play.state(), PlayState::Stopping);
     play.tick(ms(1));

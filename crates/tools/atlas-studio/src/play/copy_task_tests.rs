@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use atlas_platform::Key as PKey;
 
+use super::copy_task::Late;
 use super::tests::{FakeLauncher, Shared as FakeState};
-use super::{copy_project, CopyProgress, CopySource, CopyTask, PlayState};
+use super::{copy_project, CopyProgress, CopySource, PlayState};
 use crate::chrome::{STATUS, STATUS_H};
 use crate::project::{obj, text};
 use crate::studio_support::{Rig, FRAME, SCENE, SHIFT};
@@ -143,9 +144,9 @@ fn stop_cancels_the_copy_and_play_starts_again() {
     r.key(PKey::F(5), &[]);
     assert_eq!(state(&r), PlayState::Starting);
     r.s.app_mut().close_project();
-    assert_eq!(state(&r), PlayState::Stopped);
     let dir = r.dir.path().to_path_buf();
     r.s.app_mut().open(&dir).unwrap();
+    until(&mut r, "stopped", |r| state(r) == PlayState::Stopped);
     hold.store(false, Ordering::Relaxed);
     r.settle();
     r.key(PKey::F(5), &[]);
@@ -184,10 +185,11 @@ fn a_cancelled_copy_stops_inside_a_file_and_is_made_whole_next_time() {
         ..CopySource::default()
     };
     let held = Arc::new(AtomicBool::new(true));
-    let task = CopyTask::start(source.clone(), CopyTask::held(&held)).unwrap();
-    assert!(!task.ended());
-    task.cancel();
-    assert_eq!(task.finish().unwrap(), None);
+    let progress = Arc::new(CopyProgress::held(&held));
+    let (of, shared) = (source.clone(), Arc::clone(&progress));
+    let copy = std::thread::spawn(move || copy_project(&of, &shared).unwrap());
+    progress.cancel();
+    assert_eq!(copy.join().unwrap(), None);
     let progress = CopyProgress::default();
     let folder = copy_project(&source, &progress).unwrap().unwrap();
     assert_eq!(
@@ -222,32 +224,23 @@ fn a_file_that_changes_behind_the_copy_is_in_the_run() {
     for name in ["a.txt", "b.txt"] {
         std::fs::write(root.join(name), "before").unwrap();
     }
-    let (mut play, fake) = super::tests::fake();
-    play.set_background(true);
     let source = CopySource {
         root: root.clone(),
         ..CopySource::default()
     };
-    let mut prepare = || Ok(super::Prepared::Copy(source.clone()));
-    assert!(play
-        .request(super::PlayEvent::Play, &mut prepare)
-        .is_empty());
-    let deadline = Instant::now() + HANG;
-    while !play.copy.as_ref().is_some_and(CopyTask::ended) {
-        assert!(Instant::now() < deadline, "the copy never ended");
-        std::thread::yield_now();
-    }
+    let made = copy_project(&source, &CopyProgress::default()).unwrap();
+    let folder = made.unwrap();
     for name in ["a.txt", "b.txt"] {
         std::fs::write(root.join(name), "after, longer").unwrap();
     }
-    play.file_changed(&root, "a.txt").unwrap();
-    play.file_changed(&root, "a.txt").unwrap();
-    // A file of another project is not this copy's.
-    play.file_changed(&root.join("other"), "b.txt").unwrap();
-    assert!(fake.borrow().launched.is_empty());
-    assert!(play.tick(FRAME).is_empty());
-    let folder = fake.borrow().launched[0].clone();
+    let late = Late::default();
+    assert!(late.copying());
+    assert!(late.changed("a.txt") && late.changed("a.txt"));
+    late.settle(&root).unwrap();
     let copied = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
     assert_eq!(copied("a.txt"), "after, longer");
     assert_eq!(copied("b.txt"), "before");
+    // The copy is whole: who sees a change now copies the file itself.
+    assert!(!late.copying());
+    assert!(!late.changed("b.txt"));
 }
