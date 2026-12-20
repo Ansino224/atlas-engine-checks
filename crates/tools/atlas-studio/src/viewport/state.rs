@@ -16,14 +16,14 @@ use super::bridge::{
 use super::camera::ViewportCamera;
 use super::environment::{preview, view_shading};
 use super::gizmo::{GizmoState, Handle, Hud, PivotMode, Space, Tool};
-use super::loader::{ModelLoader, Models};
+use super::loader::ModelLoader;
 use super::meshes::MeshLibrary;
 use super::navigate::Navigator;
 use super::pick::bounds_of;
 use super::snap::Snap;
 
 #[path = "state_files.rs"]
-mod files;
+pub(crate) mod files;
 #[path = "state_model.rs"]
 mod model;
 
@@ -88,6 +88,8 @@ pub struct ViewState {
     pub meshes: Watched<MeshLibrary>,
     /// Reads the model files the scene names, cached by content hash.
     pub loader: ModelLoader,
+    /// The files of the scene as they load.
+    files: files::SceneFiles,
     camera: Watched<ViewportCamera>,
     nav: Watched<Navigator>,
     gizmo: Watched<GizmoState>,
@@ -139,34 +141,6 @@ impl ViewState {
             let gone = self.meshes.change_if(|m| m.release_pixels(name), |_| false);
             self.released |= gone;
         }
-    }
-
-    /// Reads the files of the `Mesh` components of `scene` again, so the textures whose pixels
-    /// were released have them back for a new renderer (a lost device); the problems by
-    /// entity. Nothing is read when no pixels were released.
-    pub fn restore_pixels(&mut self, scene: &SceneDoc) -> Vec<(String, AtlasError)> {
-        let mut problems = Vec::new();
-        if !std::mem::take(&mut self.released) {
-            return problems;
-        }
-        let mut paths: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();
-        for e in scene.entities() {
-            let Some(mesh) = atlas_scene_render::field(&e.fields, atlas_scene_render::MESH) else {
-                continue;
-            };
-            for (path, _) in atlas_scene_render::mesh_files(mesh) {
-                paths.entry(path).or_insert(e.id.as_str());
-            }
-        }
-        for (path, entity) in paths {
-            if let Err(e) = self.loader.restore(&mut self.meshes, path) {
-                problems.push((
-                    entity.to_owned(),
-                    super::loader::model_load(entity, path, &e),
-                ));
-            }
-        }
-        problems
     }
 
     /// Marks the picture as changed.
@@ -429,7 +403,10 @@ impl ViewState {
         let Some(row) = changed_row(scene, entity, path, value) else {
             return;
         };
-        let mut models = Models::new(&mut self.loader, &mut self.meshes);
+        let budget = self.files.budget();
+        let mut models = self
+            .files
+            .models(&mut self.loader, &mut self.meshes, budget);
         self.draw.preview(scene, &row, &mut models);
         let mut problems = Vec::new();
         self.lights
@@ -445,7 +422,10 @@ impl ViewState {
         if self.previewed.is_empty() {
             return;
         }
-        let mut models = Models::new(&mut self.loader, &mut self.meshes);
+        let budget = self.files.budget();
+        let mut models = self
+            .files
+            .models(&mut self.loader, &mut self.meshes, budget);
         for entity in std::mem::take(&mut self.previewed) {
             self.draw.restore(scene, &entity, &mut models);
         }
@@ -540,6 +520,7 @@ impl ViewState {
     /// Forgets the scene (another project): the next sync reads it whole and frames it.
     pub fn reset_scene(&mut self) {
         self.draw.clear();
+        self.files.leave_scene(&mut self.loader);
         self.nav.stop();
         self.nav.end_ease();
         self.framed = false;
@@ -620,32 +601,21 @@ impl ViewState {
                 if !self.draw.is_empty() {
                     self.reset_scene();
                 }
+                self.forget_files();
             }
             Some(scene) => {
-                let (draw, loader) = (&mut self.draw, &mut self.loader);
-                let read = |m: &mut MeshLibrary| {
-                    let mut models = Models::new(loader, m);
-                    draw.sync_with(scene, &mut models)
-                };
-                // Every frame looks; only an entity drawn again reads a model.
-                let report = self.meshes.change_if(read, |r| r.full || r.updated > 0);
-                problems = report.problems;
-                if report.full || report.updated > 0 || report.removed > 0 {
+                problems = self.take_files(scene);
+                let report = self.draw_files(scene);
+                problems.extend(report.problems);
+                let changed = report.full || report.updated > 0 || report.removed > 0;
+                if changed {
                     self.sync_environment(scene, &mut problems);
                     let lights = scene_lights(scene, &mut problems);
                     self.set_lights(lights);
                     self.touch();
-                    let bounds = self.bounds();
-                    let radius = bounds.map_or(0.0, |b| b.half_extents().length());
-                    let mut camera = *self.camera;
-                    camera.scene_radius = radius;
-                    if !self.framed {
-                        let shown = self.content_bounds().map(padded);
-                        camera.reset(shown.as_ref(), 1.0);
-                        self.framed = true;
-                    }
-                    self.camera.assign(camera);
+                    self.frame_content();
                 }
+                self.settle_files(scene, changed);
             }
         }
         if *self.selected != selection {
@@ -680,6 +650,25 @@ impl ViewState {
             }
         }
         problems
+    }
+
+    /// The camera after what is drawn changed: the first scene read is framed, and framed once
+    /// more when its last file arrived, unless the person moved the camera meanwhile.
+    fn frame_content(&mut self) {
+        let radius = self.bounds().map_or(0.0, |b| b.half_extents().length());
+        let mut camera = *self.camera;
+        camera.scene_radius = radius;
+        let waits = !self.draw.waiting().is_empty();
+        let first = self.files.first_view.take() == Some(*self.camera);
+        if !self.framed || (first && !waits) {
+            let shown = self.content_bounds().map(padded);
+            camera.reset(shown.as_ref(), 1.0);
+        }
+        if waits && (!self.framed || first) {
+            self.files.first_view = Some(camera);
+        }
+        self.framed = true;
+        self.camera.assign(camera);
     }
 
     /// Where the gizmo of the selection stands and how it is turned: the last selected entity's

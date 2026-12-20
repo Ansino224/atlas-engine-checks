@@ -32,6 +32,15 @@ impl Studio {
             self.shared.view.meshes.forget_pipelines();
         }
         self.shared.shaders.set_gpu(gpu);
+        self.load_behind();
+    }
+
+    /// The view loads its files on threads once the window can be woken, and makes their
+    /// pipelines there on its device.
+    pub(in crate::shell) fn load_behind(&mut self) {
+        let shared = &mut self.shared;
+        let gpu = shared.shaders.gpu();
+        shared.view.load_behind(shared.wake.as_ref(), gpu);
     }
 
     /// Gives the host the picture of the inspected asset when it is another one.

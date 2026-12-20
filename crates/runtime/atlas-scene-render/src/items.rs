@@ -62,6 +62,13 @@ pub trait ModelSource {
     /// # Errors
     /// A coded error naming the entity, the path and the cause.
     fn items(&mut self, entity: &str, mesh: &Value, world: Mat4) -> Result<Vec<ViewItem>>;
+
+    /// Whether the files of the `Mesh` value are there (or known to be bad), so
+    /// [`ModelSource::items`] says what is drawn; while they load the host draws its placeholder.
+    fn ready(&mut self, mesh: &Value) -> bool {
+        let _ = mesh;
+        true
+    }
 }
 
 /// A field of an entity by name.
@@ -173,7 +180,8 @@ pub fn look_items(entity: &str, look: &Value, world: Mat4) -> Vec<ViewItem> {
 }
 
 /// Whether a `Mesh` value names no file: a component added and not filled in yet.
-fn names_nothing(mesh: &Value) -> bool {
+#[must_use]
+pub fn names_nothing(mesh: &Value) -> bool {
     matches!(mesh.field("path"), Some(Value::Str(p)) if p.is_empty())
 }
 

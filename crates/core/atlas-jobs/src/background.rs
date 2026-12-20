@@ -166,13 +166,27 @@ impl Background {
         priority: Priority,
         task: impl FnOnce() -> T + Send + 'static,
     ) -> Ticket<T> {
+        self.submit_then(priority, task, || {})
+    }
+
+    /// [`Background::submit_with_priority`], and a worker calls `then` once the result is there
+    /// ([`Ticket::is_done`]), also when the task panicked: what wakes who does not wait for it.
+    pub fn submit_then<T: Send + 'static>(
+        &self,
+        priority: Priority,
+        task: impl FnOnce() -> T + Send + 'static,
+        then: impl FnOnce() + Send + 'static,
+    ) -> Ticket<T> {
         let slot = Arc::new(Slot {
             state: Mutex::new(State::Queued(Box::new(task))),
             ready: Condvar::new(),
         });
         let queued = Arc::clone(&slot);
         lock(&self.shared.queue).jobs[priority.rank()]
-            .push_back(Box::new(move || queued.run_if_queued()));
+            .push_back(Box::new(move || {
+                queued.run_if_queued();
+                let _ = catch_unwind(AssertUnwindSafe(then));
+            }));
         self.shared.wake.notify_one();
         Ticket { slot }
     }

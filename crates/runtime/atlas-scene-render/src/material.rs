@@ -13,7 +13,7 @@ use atlas_history::Hash;
 use atlas_render::{Mips, Surface};
 use atlas_shader::{bad_material_reference, imports_of, project_module_file};
 
-use crate::background::mips_of;
+use crate::work::mips_of;
 use crate::loader::{LoadCodes, Loaded, ModelLoader, Origin};
 use crate::meshes::{MeshLibrary, SurfaceData, TextureData};
 
@@ -56,6 +56,11 @@ pub(crate) struct Broken {
 }
 
 impl ReadMaterial {
+    /// Its surface.
+    pub(crate) fn surface(&self) -> &Arc<Surface> {
+        &self.data.surface
+    }
+
     /// The same with the mips of its pictures made here.
     pub(crate) fn with_mips(mut self) -> std::result::Result<Self, Broken> {
         for (_, data, mips) in &mut self.textures {

@@ -8,11 +8,12 @@ use std::sync::Arc;
 use atlas_math::Mat4;
 use atlas_render::{Material, MeshData, Mips, SamplerDesc};
 
-use crate::background::{stage, Budget, Kind, Loads, Status};
+use crate::background::{Kind, Loads, Status};
 use crate::items::{Shape, ViewItem};
 use crate::loader::ModelLoader;
 use crate::loader_tests::{gltf, png, Dir};
 use crate::meshes::{MaterialData, MeshLibrary, ModelPart, TextureData};
+use crate::staging::{stage, Budget};
 use crate::table::{DrawTable, Ids, Uploads};
 
 /// A loader over `dir` whose loads go to the worker.

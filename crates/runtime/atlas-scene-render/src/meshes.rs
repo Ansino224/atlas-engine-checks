@@ -168,6 +168,18 @@ pub fn mesh_bounds(mesh: &MeshData) -> Aabb {
     })
 }
 
+/// A part and the box around its mesh.
+pub(crate) type Bounded = (ModelPart, Aabb);
+
+/// `parts` with the box around each mesh.
+pub(crate) fn bounded(parts: Vec<ModelPart>) -> Vec<Bounded> {
+    let boxed = parts.into_iter().map(|p| {
+        let b = mesh_bounds(&p.mesh);
+        (p, b)
+    });
+    boxed.collect()
+}
+
 impl MeshLibrary {
     /// The mesh of a shape.
     #[must_use]
@@ -190,14 +202,33 @@ impl MeshLibrary {
 
     /// Adds (or replaces) a model's parts.
     pub fn add_model(&mut self, name: &str, parts: Vec<ModelPart>) {
-        let parts = parts
-            .into_iter()
-            .map(|p| {
-                let b = mesh_bounds(&p.mesh);
-                (p, b)
-            })
-            .collect();
+        self.add_bounded(name, bounded(parts));
+    }
+
+    /// Adds (or replaces) a model's parts with their boxes, which a worker found.
+    pub(crate) fn add_bounded(&mut self, name: &str, parts: Vec<Bounded>) {
         self.models.insert(name.to_owned(), parts);
+    }
+
+    /// Forgets everything that was added.
+    pub fn clear(&mut self) {
+        *self = Self {
+            removals: self.removals + 1,
+            ..Self::default()
+        };
+    }
+
+    /// The bytes the model, material or picture `name` takes, its own pictures counted at their
+    /// size on the graphics card (also the ones whose pixels were released).
+    #[must_use]
+    pub fn bytes_of(&self, name: &str) -> usize {
+        let own = format!("{name}/");
+        let pictures = self.textures.iter();
+        let pictures = pictures.filter(|(t, _)| *t == name || t.starts_with(&own));
+        let texels = pictures.map(|(_, t)| t.width as usize * t.height as usize);
+        let meshes = self.model(name).map(|p| crate::table::mesh_bytes(&p.mesh));
+        // Four bytes a texel and a third more of mips.
+        meshes.chain(texels.map(|t| t * 16 / 3)).sum()
     }
 
     /// Whether a model of this name was added.
@@ -315,6 +346,15 @@ impl MeshLibrary {
         self.mips.retain(|t, _| !t.starts_with(&own));
         self.materials.retain(|m, _| !m.starts_with(&own));
         self.removals += 1;
+    }
+
+    /// Forgets the model, the material or the picture `name`.
+    pub(crate) fn remove(&mut self, name: &str) {
+        if self.textures.contains_key(name) {
+            self.remove_texture(name);
+        } else {
+            self.remove_model(name);
+        }
     }
 
     /// Forgets a texture.

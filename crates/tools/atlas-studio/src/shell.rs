@@ -489,13 +489,14 @@ impl Studio {
         self.shared.selection.clear();
         self.shared.changed = true;
         self.shared.view.reset_scene();
+        self.forget_picture();
         let render = render.unwrap_or_else(|e| {
             self.shared.report(Diagnostic::of(&e, None));
             atlas_project::ProjectRender::default()
         });
         self.shared.view.set_project_render(render);
         self.shared.load_hidden(dir);
-        self.shared.view.loader.set_root(dir);
+        self.shared.view.set_folder(dir);
         self.shared
             .view
             .set_snap(crate::history::settings::load_snap(dir));

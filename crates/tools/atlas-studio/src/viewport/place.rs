@@ -3,12 +3,11 @@
 //! is there, or at the distance of the view's focus when the pointer is above the horizon. One
 //! `scene.entity.create`, so one undo step.
 
-use atlas_math::{Mat4, Quat, Transform, Vec3};
+use atlas_math::{Mat4, Quat, Ray, Transform, Vec3};
 use atlas_reflect::{Reflect, Value};
 use atlas_scene::Mesh;
 
 use super::bridge::ModelSource;
-use super::loader::Models;
 use super::pick::pick_surface;
 use super::surface::{corners, rest, Placement};
 use crate::panels::add;
@@ -17,20 +16,62 @@ use crate::shared::Shared;
 /// The command that puts a model file in the view (`{path, at}`: `at` is view pixels `[x, y]`).
 pub const PLACE: &str = "viewport.place"; // fixed: a command id
 
-/// Puts the model at `path` under the point `at` of a view of `size`; the new entity's id.
+/// A model dropped into the view: where the pointer was.
+#[derive(Clone, Debug)]
+pub(crate) struct Dropped {
+    path: String,
+    ray: Ray,
+    /// How far the view's focus was.
+    far: f64,
+}
+
+impl Dropped {
+    fn mesh(&self) -> Value {
+        let mesh = Mesh {
+            path: self.path.clone(),
+            ..Mesh::default()
+        };
+        mesh.to_value()
+    }
+}
+
+/// Puts the model at `path` under the point `at` of a view of `size`; the new entity's id. A
+/// model that is not loaded yet stands there when it is ([`frame`]).
 pub fn place(shared: &mut Shared, path: &str, at: [f64; 2], size: (f64, f64)) -> Option<String> {
-    let mesh = Mesh {
+    let camera = shared.view.camera();
+    let ray = camera.ray(at[0], at[1], size.0, size.1);
+    let drop = Dropped {
         path: path.to_owned(),
-        ..Mesh::default()
+        ray,
+        far: (camera.target - ray.origin).length(),
     };
+    if shared.view.models().ready(&drop.mesh()) {
+        return stand(shared, &drop);
+    }
+    shared.view.drops().push(drop);
+    None
+}
+
+/// The dropped models whose file arrived stand in the scene.
+pub(crate) fn frame(shared: &mut Shared) {
+    if shared.view.drops().is_empty() {
+        return;
+    }
+    for drop in std::mem::take(shared.view.drops()) {
+        if shared.view.models().ready(&drop.mesh()) {
+            stand(shared, &drop);
+        } else {
+            shared.view.drops().push(drop);
+        }
+    }
+}
+
+fn stand(shared: &mut Shared, drop: &Dropped) -> Option<String> {
     let view = &mut shared.view;
-    let mut models = Models::new(&mut view.loader, &mut view.meshes);
     // A model that does not load is placed too, as a marker, and reported by the scene's sync.
-    let items = models
-        .items("", &mesh.to_value(), Mat4::IDENTITY)
-        .unwrap_or_default();
-    let box_corners = corners(&items, &view.meshes);
-    let ray = view.camera().ray(at[0], at[1], size.0, size.1);
+    let items = view.models().items("", &drop.mesh(), Mat4::IDENTITY);
+    let box_corners = corners(&items.unwrap_or_default(), &view.meshes);
+    let ray = drop.ray;
     let hit = pick_surface(&ray, view.draw.items(), &view.meshes, false)
         .map(|h| (h.point, h.normal))
         .or_else(|| {
@@ -41,17 +82,14 @@ pub fn place(shared: &mut Shared, path: &str, at: [f64; 2], size: (f64, f64)) ->
     let placement = match hit {
         Some((point, _)) if box_corners.is_empty() => Placement::by(point),
         Some((point, normal)) => rest(&box_corners, point, normal, up),
-        None => {
-            let far = (view.camera().target - ray.origin).length();
-            Placement::by(ray.origin + ray.dir * far)
-        }
+        None => Placement::by(ray.origin + ray.dir * drop.far),
     };
     let stands = Transform {
         translation: placement.apply(Vec3::ZERO),
         rotation: placement.turn * Quat::IDENTITY,
         ..Transform::default()
     };
-    add::model(shared, path, stands, None, None)
+    add::model(shared, &drop.path, stands, None, None)
 }
 
 /// The text and the point of a drop's arguments.

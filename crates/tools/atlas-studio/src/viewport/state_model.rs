@@ -25,6 +25,7 @@ impl Model for ViewState {
             project_render,
             lights,
             // The 3D pass's own marks, and what finds the values above.
+            files: _,
             loader: _,
             generation: _,
             framed: _,

@@ -96,6 +96,8 @@ pub struct SceneDraw {
     groups: Watched<Groups>,
     /// The entities something under them is drawn for: they need no icon.
     shown_by: Watched<BTreeSet<String>>,
+    /// The entities whose files are still loading ([`ModelSource::ready`]).
+    waiting: Watched<BTreeSet<String>>,
 }
 
 impl Model for SceneDraw {
@@ -111,11 +113,12 @@ impl Model for SceneDraw {
             held,
             groups,
             shown_by,
+            waiting,
             // Which changes are still to read.
             revision: _,
         } = self;
-        let cells: [&dyn Input; 10] = [
-            scene, items, icons, shapes, hidden, unseen, locked, held, groups, shown_by,
+        let cells: [&dyn Input; 11] = [
+            scene, items, icons, shapes, hidden, unseen, locked, held, groups, shown_by, waiting,
         ];
         for cell in cells {
             each(cell);
@@ -153,6 +156,7 @@ impl SceneDraw {
             }
             self.icons.remove(id);
             self.shapes.remove(id);
+            self.waiting.remove(id);
         }
         let rows = rows_by_id(scene);
         for id in dirty {
@@ -172,6 +176,7 @@ impl SceneDraw {
         self.items.clear();
         self.icons.clear();
         self.shapes.clear();
+        self.waiting.clear();
         for row in rows.values() {
             self.place(row, world_matrix(&rows, row), models, &mut problems);
         }
@@ -191,9 +196,14 @@ impl SceneDraw {
         self.unseen.assign(with_parts(scene, &self.hidden));
         self.held.assign(with_parts(scene, &self.locked));
         self.groups.assign(Groups::of(scene));
+        self.mark_shown(scene);
+    }
+
+    fn mark_shown(&mut self, scene: &SceneDoc) {
         let mut shown_by = BTreeSet::new();
         for row in scene.entities() {
-            if self.items.get(&row.id).is_none_or(Vec::is_empty) {
+            let nothing = self.items.get(&row.id).is_none_or(Vec::is_empty);
+            if nothing && !self.waiting.contains(&row.id) {
                 continue;
             }
             let mut up = row.parent.as_deref();
@@ -205,8 +215,70 @@ impl SceneDraw {
         self.shown_by.assign(shown_by);
     }
 
+    /// Builds the waiting entities whose files arrived, whole, with the files they had no need of
+    /// asked for; the others stay as they are.
+    pub fn arrived(&mut self, scene: &SceneDoc, models: &mut dyn ModelSource) -> SyncReport {
+        let mut report = SyncReport::default();
+        if self.waiting.is_empty() {
+            return report;
+        }
+        let rows = rows_by_id(scene);
+        for id in self.waiting.iter().cloned().collect::<Vec<_>>() {
+            let Some(row) = rows.get(id.as_str()) else {
+                self.waiting.remove(&id);
+                continue;
+            };
+            if row_field(row, MESH).is_none_or(|mesh| models.ready(mesh)) {
+                self.place(row, world_matrix(&rows, row), models, &mut report.problems);
+                report.updated += 1;
+            }
+        }
+        if report.updated > 0 {
+            self.mark_shown(scene);
+        }
+        report
+    }
+
+    /// Builds the entities `ids` again from new versions of their files. One whose new version is
+    /// not ready keeps the items it has until [`SceneDraw::arrived`] finds it is.
+    pub fn renew(&mut self, scene: &SceneDoc, ids: &[String], models: &mut dyn ModelSource) {
+        let rows = rows_by_id(scene);
+        let mut problems = Vec::new();
+        for id in ids {
+            let Some(row) = rows.get(id.as_str()) else {
+                continue;
+            };
+            if row_field(row, MESH).is_none_or(|mesh| models.ready(mesh)) {
+                self.place(row, world_matrix(&rows, row), models, &mut problems);
+            } else {
+                self.waiting.insert(id.clone());
+            }
+        }
+    }
+
+    /// The entities whose files are still loading.
+    #[must_use]
+    pub fn waiting(&self) -> &BTreeSet<String> {
+        &self.waiting
+    }
+
+    /// The library names the items use, the ones of hidden entities too.
+    #[must_use]
+    pub fn names(&self) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        for item in self.items.values().flatten() {
+            if let Shape::Model { model, .. } = &item.shape {
+                names.insert(model.clone());
+            }
+            names.extend(item.texture.clone());
+            names.extend(item.material.clone());
+        }
+        names
+    }
+
     /// Builds what is shown of one entity: its items as `atlas-scene-render` draws them, else its
-    /// icon when it has a transform, and the shape of a light or a camera.
+    /// icon when it has a transform, and the shape of a light or a camera. While its files load it
+    /// draws nothing and its icon is a spinner, which no error looks like.
     fn place(
         &mut self,
         row: &EntityRow,
@@ -214,14 +286,25 @@ impl SceneDraw {
         models: &mut dyn ModelSource,
         problems: &mut Vec<(String, AtlasError)>,
     ) {
-        let items = atlas_scene_render::entity_items(&row.id, &row.fields, world, models, problems);
-        if items.is_empty() && row_field(row, TRANSFORM).is_some() {
-            let at = world.w_axis.truncate();
-            self.icons
-                .insert(row.id.clone(), (icon_of(&row.fields), at));
+        let ready = row_field(row, MESH).is_none_or(|mesh| models.ready(mesh));
+        let items = if ready {
+            atlas_scene_render::entity_items(&row.id, &row.fields, world, models, problems)
         } else {
-            self.icons.remove(&row.id);
-        }
+            Vec::new()
+        };
+        let at = world.w_axis.truncate();
+        let stands = || row_field(row, TRANSFORM).is_some();
+        let icon = if ready {
+            self.waiting.remove(&row.id);
+            (items.is_empty() && stands()).then(|| icon_of(&row.fields))
+        } else {
+            self.waiting.insert(row.id.clone());
+            Some(StudioIcon::Spinner)
+        };
+        match icon {
+            Some(icon) => self.icons.insert(row.id.clone(), (icon, at)),
+            None => self.icons.remove(&row.id),
+        };
         self.shapes.insert(row.id.clone(), shape_lines(row, &world));
         self.items.insert(row.id.clone(), items);
     }

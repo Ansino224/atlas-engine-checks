@@ -329,6 +329,15 @@ impl DrawTable {
             .retain(|_, id| used.materials.contains(id) || materials.remove(*id).is_none());
     }
 
+    /// Whether something of the model, material or picture `name` of a library has an id.
+    #[must_use]
+    pub fn holds(&self, name: &str) -> bool {
+        let model = |(shape, _): &Drawn| matches!(shape, Shape::Model { model, .. } if model == name);
+        self.texture_ids.contains_key(name)
+            || self.material_ids.contains_key(name)
+            || self.shape_ids.keys().any(model)
+    }
+
     /// The ids in use.
     #[must_use]
     pub fn ids(&self) -> Ids {
