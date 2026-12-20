@@ -1,0 +1,4 @@
+//! atlas spawn_state 1
+{
+  counter: 15000,
+}
