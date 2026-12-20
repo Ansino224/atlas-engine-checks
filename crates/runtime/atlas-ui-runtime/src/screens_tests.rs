@@ -469,10 +469,18 @@ fn a_refused_declaration_is_made_again() {
         game.sync();
     };
     reload(&mut game, twice);
-    for _ in 0..2 {
-        let out = view.frame(&game.model.state(), SIZE, &[]);
-        assert!(out.error.is_some(), "two elements with one key");
-    }
+    let refused = |view: &mut GameUiView, game: &Game| {
+        for _ in 0..2 {
+            let out = view.frame(&game.model.state(), SIZE, &[]);
+            assert!(out.error.is_some(), "two elements with one key");
+        }
+    };
+    refused(&mut view, &game);
+    // The same when the screen is not in the tree yet.
+    assert!(game.model.set_visible("hud", false));
+    assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
+    assert!(game.model.set_visible("hud", true));
+    refused(&mut view, &game);
     let good = parse_document("ui/hud.atl", &hud("Go", "dark")).unwrap();
     reload(&mut game, good);
     assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
