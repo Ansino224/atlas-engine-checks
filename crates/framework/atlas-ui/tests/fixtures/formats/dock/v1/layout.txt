@@ -1,0 +1,9 @@
+atlas-dock 1
+docked
+  split row 1 3
+    stack 0 tree
+    split column 2 1
+      stack 1 scene game
+      stack 0 console
+float 10 20 300 200
+  stack 0 inspector
