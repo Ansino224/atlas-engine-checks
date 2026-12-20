@@ -93,7 +93,13 @@ fn two_threads_lose_no_count() {
     let mut counts = counts(&errors);
     counts.sort();
     let one = |w| (format!("of binding {w}"), each);
-    let all = [one(0), one(1), one(2), one(3), ("shared".to_owned(), 4 * each)];
+    let all = [
+        one(0),
+        one(1),
+        one(2),
+        one(3),
+        ("shared".to_owned(), 4 * each),
+    ];
     assert_eq!(counts, all);
 }
 
@@ -142,7 +148,10 @@ fn errors_that_differ_only_in_an_address_or_an_id_are_one() {
         ("VkBuffer 0x55d0a1 is lost", "VkBuffer 0x7FF09C is lost"),
         ("buffer id 7 is gone", "buffer id 12 is gone"),
         ("buffer id: 7 is gone", "buffer id: 12 is gone"),
-        ("BufferId(0,3,Vulkan) is gone", "BufferId(11,4,Vulkan) is gone"),
+        (
+            "BufferId(0,3,Vulkan) is gone",
+            "BufferId(11,4,Vulkan) is gone",
+        ),
     ] {
         let errors = GpuErrors::default();
         errors.0.add(a);
@@ -177,7 +186,10 @@ fn the_errors_as_one_coded_error_name_the_first_few() {
     errors.check().unwrap();
     let many: Vec<String> = (0..20).map(|i| format!("<{i}>")).collect();
     let text = as_error(&many).map(|e| e.to_string()).unwrap_or_default();
-    assert!(text.contains("<7>; and 12 more") && !text.contains("<8>"), "{text}");
+    assert!(
+        text.contains("<7>; and 12 more") && !text.contains("<8>"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -189,7 +201,6 @@ fn take_errors_still_gives_every_message_to_a_test() {
     for _ in 0..1000 {
         misaligned_write(&gpu);
     }
-    gpu.create_buffer_with("other", BufferUsage::UNIFORM, &[0; 16]);
     let long = gpu.create_buffer_with("short", BufferUsage::UNIFORM, &[0; 16]);
     gpu.write_buffer(&long, 12, &[0; 16]);
     let errors = gpu.take_errors();
@@ -220,7 +231,10 @@ fn a_device_made_again_goes_on_with_the_same_list() {
     for _ in 0..9 {
         misaligned_write(&again);
     }
-    assert_eq!(counts(&errors).iter().map(|e| e.1).collect::<Vec<_>>(), [10]);
+    assert_eq!(
+        counts(&errors).iter().map(|e| e.1).collect::<Vec<_>>(),
+        [10]
+    );
     assert!(again.take_errors().is_empty(), "one list, taken once");
 }
 

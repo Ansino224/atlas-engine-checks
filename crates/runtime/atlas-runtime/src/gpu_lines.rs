@@ -33,7 +33,11 @@ impl RunLog {
 
     /// The run ended: the lines its presenter handed after the source's last frame and the GPU
     /// errors not said yet go where the run's lines went.
-    pub(crate) fn end(&self, reload: &crate::window_recovery::Reload, errors: &atlas_rhi::GpuErrors) {
+    pub(crate) fn end(
+        &self,
+        reload: &crate::window_recovery::Reload,
+        errors: &atlas_rhi::GpuErrors,
+    ) {
         let mut lines = reload.take_lines();
         lines.extend(errors.unsaid().iter().map(gpu_line));
         for line in self.pause.offer(lines) {

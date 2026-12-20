@@ -35,7 +35,9 @@ pub(crate) fn counted(code: &str, line: String) -> (String, Option<u32>) {
     if code != CODE || !line.starts_with("atlas run: ") {
         return (line, None);
     }
-    let split = line.strip_suffix(" times)").and_then(|l| l.rsplit_once(" ("));
+    let split = line
+        .strip_suffix(" times)")
+        .and_then(|l| l.rsplit_once(" ("));
     match split.map(|(text, n)| (text.to_owned(), n.parse::<u32>())) {
         Some((text, Ok(count))) => (text, Some(count)),
         _ => (line, None),

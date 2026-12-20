@@ -107,14 +107,13 @@ impl Kept {
                 self.entries.len() - 1
             })
         });
-        let entry = match index.and_then(|i| self.entries.get_mut(i)) {
-            Some(entry) => entry,
-            None => {
-                if self.others.message.is_empty() {
-                    OTHERS.clone_into(&mut self.others.message);
-                }
-                &mut self.others
+        let entry = if let Some(entry) = index.and_then(|i| self.entries.get_mut(i)) {
+            entry
+        } else {
+            if self.others.message.is_empty() {
+                OTHERS.clone_into(&mut self.others.message);
             }
+            &mut self.others
         };
         entry.count = entry.count.saturating_add(n);
         entry

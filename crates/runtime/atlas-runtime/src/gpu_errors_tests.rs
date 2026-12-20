@@ -163,7 +163,11 @@ fn a_window_says_a_gpu_error_while_it_runs() {
         let lines = tail.last(100);
         said.push(lines.iter().filter(|l| l.code == "ATL-RHI-0005").count());
     }
-    assert_eq!((said[0], said[1]), (0, 1), "on the frame after it: {said:?}");
+    assert_eq!(
+        (said[0], said[1]),
+        (0, 1),
+        "on the frame after it: {said:?}"
+    );
     assert_eq!(said.last(), Some(&2), "and at the tenth: {said:?}");
     let left = looped.presenter().take_gpu_errors();
     assert_eq!(left.len(), 1, "{left:?}");

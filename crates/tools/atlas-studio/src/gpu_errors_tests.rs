@@ -22,8 +22,8 @@ fn gpu() -> Option<Gpu> {
 }
 
 /// A call the graphics library refuses: an offset that is not a multiple of 4.
-fn bad_call(gpu: &Gpu, label: &str) {
-    let buffer = gpu.create_buffer_with(label, BufferUsage::UNIFORM, &[0; 16]);
+fn bad_call(gpu: &Gpu) {
+    let buffer = gpu.create_buffer_with("probe", BufferUsage::UNIFORM, &[0; 16]);
     gpu.write_buffer(&buffer, 2, &[1, 2, 3, 4]);
 }
 
@@ -46,14 +46,17 @@ fn the_studio_console_shows_a_gpu_error_once() {
     let mut r = rig("gpu-errors-once", Lang::En);
     let errors = gpu.errors();
     for _ in 0..1000 {
-        bad_call(&gpu, "probe");
+        bad_call(&gpu);
         report(r.s.app_mut().shared_mut(), &mut Vec::new(), &errors);
     }
     frame(&mut r, &errors);
     assert_eq!(rows(&r), 1);
     let kept = &r.studio().shared().diagnostics;
     assert_eq!(kept.len(), 1, "{kept:?}");
-    assert_eq!((kept[0].code.as_str(), kept[0].count), ("ATL-RHI-0005", 1000));
+    assert_eq!(
+        (kept[0].code.as_str(), kept[0].count),
+        ("ATL-RHI-0005", 1000)
+    );
     assert_eq!(kept[0].level, Severity::Error);
     assert!(!kept[0].message.contains("times)"), "{kept:?}");
     assert!(kept[0].fix.is_some());
@@ -78,8 +81,10 @@ fn the_errors_past_the_kept_ones_are_one_row_in_the_persons_language() {
     ] {
         let mut r = rig("gpu-errors-others", lang);
         let errors = gpu.errors();
-        for i in 0..GPU_ERRORS_KEPT + 7 {
-            bad_call(&gpu, &format!("probe {i}"));
+        let buffer = gpu.create_buffer_with("probe", BufferUsage::UNIFORM, &[0; 16]);
+        for i in 0..GPU_ERRORS_KEPT as u64 + 7 {
+            // Each past the end at a place of its own, which its text names.
+            gpu.write_buffer(&buffer, 16 + 4 * i, &[0; 4]);
         }
         frame(&mut r, &errors);
         let kept = &r.studio().shared().diagnostics;
