@@ -27,6 +27,8 @@ struct Known {
     id: NodeId,
     /// The slot was given with [`LayoutEngine::set_node`], not only named as a child.
     given: bool,
+    /// Its least or greatest height is a part of its parent's.
+    part_of_parent: bool,
     /// What the measure hook answered since the engine last forgot this leaf: every size the
     /// engine's caches hold of it is one of these.
     answers: Vec<(Constraint, Size)>,
@@ -105,6 +107,7 @@ impl TaffyLayout {
         self.slots[at] = Some(Known {
             id,
             given: false,
+            part_of_parent: false,
             answers: Vec::new(),
         });
         Ok(id)
@@ -141,6 +144,18 @@ impl TaffyLayout {
                 .mark_dirty(node)
                 .map_err(|_| refused("the layout engine refused a node"))?;
             at = self.tree.parent(node);
+        }
+        Ok(())
+    }
+
+    /// Taffy keeps the measured sizes of a node without the height of its parent in the key: a
+    /// node whose least or greatest height is a part of that height would keep the size it had
+    /// under the old one. Such nodes are measured again whenever anything is.
+    fn forget_parts(&mut self) -> Result<()> {
+        for at in 0..self.slots.len() {
+            if let Some(known) = self.slots[at].as_ref().filter(|k| k.part_of_parent) {
+                self.mark(known.id)?;
+            }
         }
         Ok(())
     }
@@ -201,6 +216,9 @@ impl LayoutEngine for TaffyLayout {
         }
         if let Some(Some(known)) = self.slots.get_mut(slot as usize) {
             known.given = true;
+            known.part_of_parent = [spec.style.min_height, spec.style.max_height]
+                .iter()
+                .any(|l| matches!(l, Len::Pct(_)));
             known.answers.clear();
         }
         self.tree.set_style(id, style).map_err(fail)?;
@@ -257,6 +275,7 @@ impl LayoutEngine for TaffyLayout {
         if !self.changed && self.last == Some((root, available)) {
             return Ok(false);
         }
+        self.forget_parts()?;
         let id = self
             .id_of(root)
             .ok_or_else(|| refused("the layout root is not known to the engine"))?;

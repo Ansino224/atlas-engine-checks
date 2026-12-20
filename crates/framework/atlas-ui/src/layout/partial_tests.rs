@@ -6,7 +6,8 @@ use atlas_ui_style::tokens::Density;
 use crate::layout::fuzz_tests::{bits, pick, preorder, random_style, small, surface};
 use crate::layout::test_support::{abs, at, boxed, set, text, tree_in, FakeText};
 use crate::layout::{
-    Anchor, Edges, LayoutStats, LayoutStyle, LayoutSurface, Len, Position, TaffyLayout, Track,
+    Align, Anchor, Edges, LayoutStats, LayoutStyle, LayoutSurface, Len, Position, TaffyLayout,
+    Track,
 };
 use crate::layout::{Avail, Constraint, LayoutEngine, NodeSpec, Size};
 use crate::test_support::Rng;
@@ -45,7 +46,10 @@ fn style(rng: &mut Rng) -> LayoutStyle {
         (s.min_width, s.max_width) = (part(rng), Len::Auto);
     }
     if rng.below(6) == 0 {
-        (s.min_height, s.max_height) = (Len::Auto, part(rng));
+        (s.min_height, s.max_height) = match rng.below(2) {
+            0 => (Len::Auto, part(rng)),
+            _ => (part(rng), Len::Auto),
+        };
     }
     if rng.below(4) == 0 {
         let side = |rng: &mut Rng| match rng.below(3) {
@@ -315,7 +319,8 @@ fn a_node_that_stops_being_a_grid_places_an_absolute_child_by_its_box() {
     free.column = crate::layout::Place::at(2, 1);
     set(&mut tree, &["root", "free"], free);
     tree.layout_pass(&mut FakeText::default()).unwrap();
-    assert_eq!(abs(&tree, &["root", "free"]).w.to_bits(), 50f32.to_bits());
+    // From the second line of the grid to the edge.
+    assert_eq!(abs(&tree, &["root", "free"]).w, 295.0);
     set(&mut tree, &["root"], LayoutStyle::row());
     tree.layout_pass(&mut FakeText::default()).unwrap();
     let free = abs(&tree, &["root", "free"]);
@@ -328,6 +333,35 @@ fn spec<'a>(style: &'a LayoutStyle, children: &'a [u32]) -> NodeSpec<'a> {
         shift: 0,
         children,
         hidden: false,
+    }
+}
+
+/// A greatest height that is a part of the parent's follows a parent whose height changed, in the
+/// flow and out of it (the engine's cache has no height of the parent in its key).
+#[test]
+fn a_part_of_the_height_of_the_parent_follows_it() {
+    for free in [false, true] {
+        let decl = boxed("root").child(
+            boxed("panel")
+                .child(boxed("part").child(text("t", "hello")))
+                .child(text("grows", "hello")),
+        );
+        let mut tree = tree_in(&decl, 400.0, 300.0);
+        let mut part = LayoutStyle::column();
+        part.max_height = Len::Pct(0.5);
+        if free {
+            part.position = Position::Absolute(Edges::ZERO);
+            part.align_self = Some(Align::Start);
+        }
+        set(&mut tree, &["root", "panel", "part"], part);
+        let mut panel = LayoutStyle::row().sized(Len::Auto, Len::Px(20.0));
+        set(&mut tree, &["root", "panel"], panel.clone());
+        tree.layout_pass(&mut FakeText::default()).unwrap();
+        assert_eq!(abs(&tree, &["root", "panel", "part"]).h, 10.0);
+        panel.height = Len::Px(28.0);
+        set(&mut tree, &["root", "panel"], panel);
+        tree.layout_pass(&mut FakeText::default()).unwrap();
+        assert_eq!(abs(&tree, &["root", "panel", "part"]).h, 14.0);
     }
 }
 
@@ -363,8 +397,8 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 9f32.to_bits());
     // Few answers, the same ones: nothing to compute. Another one: the leaf is laid out again.
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
-    let (computed, calls) = compute(&mut engine, 199.0, 9.0);
-    assert!(!computed && calls > 0);
+    let (again, calls) = compute(&mut engine, 199.0, 9.0);
+    assert!(!again && calls > 0);
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert!(compute(&mut engine, 199.0, 12.0).0);
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 12f32.to_bits());
