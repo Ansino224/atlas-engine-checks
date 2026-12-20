@@ -36,9 +36,9 @@ use super::state::{needs_draw, Drawn, ViewState};
 /// The colour format of the viewport texture (sRGB, like the software surface).
 pub const FORMAT: TextureFormat = TextureFormat::Rgba8UnormSrgb; // fixed: the surface holds sRGB bytes
 /// Samples per pixel of the 3D pass.
-const SAMPLES: u32 = 4; // fixed: smooth edges at editor sizes
+pub(crate) const SAMPLES: u32 = 4; // fixed: smooth edges at editor sizes
 /// The clear colour, linear; the sky of the scene's look covers it.
-const CLEAR: [f64; 4] = [0.014, 0.015, 0.018, 1.0]; // fixed: a dark neutral behind the scene
+pub(crate) const CLEAR: [f64; 4] = [0.014, 0.015, 0.018, 1.0]; // fixed: a dark neutral behind the scene
 /// The length of the origin axes, metres.
 const AXES: f64 = 1.0; // fixed: one metre
 

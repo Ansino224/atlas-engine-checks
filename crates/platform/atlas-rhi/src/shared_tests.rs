@@ -183,7 +183,7 @@ fn a_value_for_another_thread_is_the_same_device_and_outlives_the_first() {
     let worker = worker.join().unwrap();
     assert_eq!(gpu.take_errors().len(), 1);
     drop(gpu);
-    worker.create_buffer_with("after", BufferUsage::UNIFORM, &[0; 16]);
+    let _ = worker.create_buffer_with("after", BufferUsage::UNIFORM, &[0; 16]);
     assert!(worker.lost().is_none() && worker.take_errors().is_empty());
     let Ok(other) = Gpu::headless_software() else {
         return;

@@ -193,6 +193,18 @@ impl MaterialRead {
         self.read.as_ref().err().map(|b| &b.error)
     }
 
+    /// Why it could not be made, to keep.
+    #[must_use]
+    pub fn into_error(self) -> Option<AtlasError> {
+        self.read.err().map(|b| b.error)
+    }
+
+    /// The project file of its surface function; none for a surface of the engine's own.
+    #[must_use]
+    pub fn shader(&self) -> Option<String> {
+        project_module_file(self.surface()?.material_type().template())
+    }
+
     /// The files it read, also those that were not there.
     #[must_use]
     pub fn reads(&self) -> &BTreeSet<String> {

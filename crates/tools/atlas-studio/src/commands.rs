@@ -111,6 +111,8 @@ pub const ENTITY_SHOW: &str = "studio.entity.show";
 pub const ENTITY_RESULT: &str = "entity:";
 /// Shows a file of the project (`{path}`) in the Files panel.
 pub const FILE_SHOW: &str = "studio.file.show";
+/// Opens the project file `{path}` in the person's code editor at `{line}` and `{column}`.
+pub const FILE_EDIT: &str = "studio.file.edit";
 /// Opens the menu of layouts under the layout button.
 pub const LAYOUT_MENU: &str = "studio.layout.menu";
 /// Opens the Keyboard Shortcuts list (Help > Keyboard Shortcuts): every registered key.

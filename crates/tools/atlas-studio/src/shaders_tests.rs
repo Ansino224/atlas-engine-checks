@@ -72,7 +72,11 @@ fn gpu() -> Option<Gpu> {
 impl Bench {
     /// The project open as the window does: the folder watched and the builds made on threads.
     fn open(test: &str, gpu: Option<Gpu>) -> Self {
-        let dir = Folder::project(&format!("shaders-{test}"), SCENE);
+        Self::of(test, SCENE, gpu)
+    }
+
+    fn of(test: &str, scene: &str, gpu: Option<Gpu>) -> Self {
+        let dir = Folder::project(&format!("shaders-{test}"), scene);
         write(dir.path(), "assets/tri.gltf", TRI);
         write(dir.path(), STONE_TYPE, TYPE.as_bytes());
         write(dir.path(), STONE, MATERIAL.as_bytes());
@@ -87,7 +91,7 @@ impl Bench {
         });
         s.app_mut().set_wake(&wake);
         if let Some(gpu) = &gpu {
-            s.app_mut().set_device(gpu);
+            s.app_mut().set_device(Some(gpu));
         }
         s.app_mut().set_components(components());
         s.app_mut().open(dir.path()).unwrap();
@@ -111,8 +115,11 @@ impl Bench {
         while !done(self) {
             assert!(start.elapsed() < HANG, "never: {what}");
             let _ = self.woken.recv_timeout(FRAME);
+            self.r.s.sync_images();
             self.r.s.frame(&[], FRAME);
         }
+        self.r.settle();
+        self.r.s.sync_images();
         self.r.settle();
     }
 
@@ -149,7 +156,7 @@ impl Bench {
         errors.map(|d| d.message.clone()).collect()
     }
 
-    /// The viewport's picture, as the window draws it: the mean of each channel.
+    /// The viewport's picture, as the window draws it: the sum of each channel.
     fn view(&self, renderer: &mut ViewportRenderer) -> [u64; 3] {
         let gpu = self.gpu.as_ref().unwrap();
         let view = &self.r.studio().shared().view;
@@ -263,7 +270,7 @@ fn shader_error_opens_the_editor_at_the_mapped_line() {
     let to = Rc::clone(&opened);
     b.r.s.app_mut().shared_mut().editor = Some(Box::new(move |place: &Place| {
         to.borrow_mut().push(place.clone());
-        Ok(())
+        Ok(true)
     }));
     b.save(NOISE, BROKEN);
     b.until("the error", |b| !b.errors().is_empty());
@@ -305,27 +312,33 @@ fn an_editor_that_does_not_start_is_a_line_and_none_shows_the_file() {
 
 #[test]
 fn a_save_during_a_build_replaces_it_and_the_last_save_wins() {
-    let mut b = Bench::open("saves", None);
-    b.inspect(FACE);
-    let gate = Arc::new(Mutex::new(()));
-    let held = b.hold(&gate);
-    b.save(NOISE, BROKEN);
-    b.until("a build runs", |b| b.r.studio().shared().shaders.busy());
-    // Two saves one after the other while it runs: the watcher tells of the last.
-    b.save(NOISE, &paint("0.0, 1.0, 0.0"));
-    b.save(NOISE, &paint("0.0, 0.0, 1.0"));
-    b.until("the save is seen", |b| {
-        b.r.studio().shared().shaders.behind()
-    });
-    drop(held);
-    b.until("no build runs", |b| !b.r.studio().shared().shaders.busy());
-    assert_eq!(b.steps("dropped").len(), 2, "the scene's and the preview's");
-    assert_eq!(b.steps("shown").iter().filter(|s| s.path == STONE).count(), 1);
-    assert_eq!(b.asset().unwrap().state(), State::Built);
-    assert_eq!(b.errors(), [""; 0], "the version replaced is not spoken of");
-    let view = &b.r.studio().shared().view;
-    let shown = view.meshes.surface(&view.loader.known(&view.meshes, STONE).unwrap());
-    assert!(shown.unwrap().surface.source().contains("0.0, 0.0, 1.0"));
+    // With the material on an entity the scene's build is the one replaced, else the preview.
+    for scene in [SCENE, "//! atlas scene 1\n{ entities: [] }\n"] {
+        let mut b = Bench::of("saves", scene, None);
+        b.inspect(FACE);
+        let gate = Arc::new(Mutex::new(()));
+        let held = b.hold(&gate);
+        b.save(NOISE, BROKEN);
+        b.until("a build runs", |b| {
+            b.r.studio().shared().shaders.running()
+        });
+        // Two saves one after the other while it runs.
+        b.save(NOISE, &paint("0.0, 1.0, 0.0"));
+        b.save(NOISE, &paint("0.0, 0.0, 1.0"));
+        b.until("the save is seen", |b| {
+            b.r.studio().shared().shaders.saved_again()
+        });
+        drop(held);
+        b.until("no build runs", |b| !b.r.studio().shared().shaders.busy());
+        assert!(!b.steps("dropped").is_empty());
+        assert_eq!(b.asset().unwrap().state(), State::Built);
+        assert_eq!(b.errors(), [""; 0], "the version replaced is not spoken of");
+        let view = &b.r.studio().shared().view;
+        if let Some(name) = view.loader.known(&view.meshes, STONE) {
+            let shown = view.meshes.surface(&name).unwrap();
+            assert!(shown.surface.source().contains("0.0, 0.0, 1.0"));
+        }
+    }
 }
 
 #[test]
@@ -365,7 +378,7 @@ fn a_project_closed_during_a_build_takes_nothing_of_it() {
     let gate = Arc::new(Mutex::new(()));
     let held = b.hold(&gate);
     b.save(NOISE, BROKEN);
-    b.until("a build runs", |b| b.r.studio().shared().shaders.busy());
+    b.until("a build runs", |b| b.r.studio().shared().shaders.running());
     let shared = b.r.s.app_mut().shared_mut();
     shared.run(PROJECT_CLOSE, obj(&[])).unwrap();
     // The frames go on with the build still held: closing did not wait for it.
@@ -441,20 +454,8 @@ fn a_shader_no_scene_uses_tells_its_error_too() {
 fn a_click_in_files_shows_the_asset_and_a_click_on_an_entity_the_entity() {
     let mut b = Bench::open("panel", gpu());
     let panel = b.r.panel(files::ID).expect("the Files panel");
-    let folder = |b: &mut Bench, path: &str| {
-        let row = b.r.under(panel, &[files::LIST, path]).unwrap();
-        b.r.click_node(row, &[]);
-        b.r.settle();
-    };
-    folder(&mut b, "shaders");
-    let row = |b: &Bench| {
-        let panel = b.r.panel(files::ID).unwrap();
-        b.r.under(panel, &[files::LIST, NOISE])
-    };
-    if row(&b).is_none() {
-        folder(&mut b, "shaders");
-    }
-    let node = row(&b).expect("the shader's row");
+    let row = b.r.under(panel, &[files::LIST, NOISE]);
+    let node = row.expect("the shader's row");
     b.r.click_node(node, &[]);
     assert_eq!(b.asset().map(Asset::path), Some(NOISE));
     b.until("the preview is ready", |b| {

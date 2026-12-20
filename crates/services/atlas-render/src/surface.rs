@@ -106,12 +106,13 @@ impl Surface {
         Ok(())
     }
 
+    /// Lets go of the pipelines made ahead that no renderer took.
+    pub fn forget_made(&self) {
+        *self.made() = None;
+    }
+
     /// The pipelines for this device and target, made ahead or by another renderer.
-    pub(crate) fn take_made(
-        &self,
-        gpu: &Gpu,
-        target: (TextureFormat, u32),
-    ) -> Option<Arc<Kind>> {
+    pub(crate) fn take_made(&self, gpu: &Gpu, target: (TextureFormat, u32)) -> Option<Arc<Kind>> {
         self.made().as_mut()?.take(gpu, target)
     }
 
