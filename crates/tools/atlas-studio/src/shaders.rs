@@ -187,6 +187,8 @@ pub struct Shaders {
     during: BTreeSet<String>,
     asset: Watched<Option<Asset>>,
     shot: Option<Work<Shot>>,
+    /// The files that changed since the running preview started.
+    during_shot: BTreeSet<String>,
     /// What draws the previews, while no thread has it.
     bench: Option<Box<Bench>>,
     /// The number of the last picture.
@@ -195,7 +197,25 @@ pub struct Shaders {
     #[cfg(test)]
     steps: Vec<Step>,
     #[cfg(test)]
-    gate: Option<Arc<std::sync::Mutex<()>>>,
+    gate: Option<Gate>,
+}
+
+/// What holds the builds of a test: each says it came to the lock, then waits for it.
+#[cfg(test)]
+#[derive(Clone)]
+struct Gate {
+    lock: Arc<std::sync::Mutex<()>>,
+    came: Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(test)]
+impl Gate {
+    fn pass(gate: Option<&Self>) {
+        if let Some(gate) = gate {
+            gate.came.store(true, std::sync::atomic::Ordering::SeqCst);
+            drop(gate.lock.lock());
+        }
+    }
 }
 
 impl Model for Shaders {
@@ -256,6 +276,7 @@ impl Shaders {
     fn leave(&mut self) {
         self.bench = None;
         self.during.clear();
+        self.during_shot.clear();
         self.leaving.extend(self.build.take().map(Work::leave));
         self.leaving.extend(self.shot.take().map(Work::leave));
     }
@@ -281,7 +302,23 @@ impl Shaders {
     /// Each build from now on waits for `gate` before it gives its result.
     #[cfg(test)]
     pub(crate) fn hold(&mut self, gate: Arc<std::sync::Mutex<()>>) {
-        self.gate = Some(gate);
+        self.gate = Some(Gate {
+            lock: gate,
+            came: Arc::default(),
+        });
+    }
+
+    /// Whether a build did its work and waits at the gate.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> bool {
+        let came = |g: &Gate| g.came.load(std::sync::atomic::Ordering::SeqCst);
+        self.gate.as_ref().is_some_and(came)
+    }
+
+    /// Whether `file` changed since what runs was started.
+    #[cfg(test)]
+    pub(crate) fn saw(&self, file: &str) -> bool {
+        self.during.contains(file) || self.during_shot.contains(file)
     }
 
     /// Whether a thread makes something now.
@@ -373,8 +410,12 @@ pub(crate) fn changed(shared: &mut Shared, root: &Path, path: &str) {
     let of_type = kind == Some("material_type");
     let shader = is_shader(path) || of_type || kind == Some("material");
     let s = &mut shared.shaders;
+    // What runs now may read it without anything known to: an import added a moment ago.
     if s.build.is_some() {
         s.during.insert(path.to_owned());
+    }
+    if s.shot.is_some() {
+        s.during_shot.insert(path.to_owned());
     }
     let mut shown = false;
     if let Some(asset) = &mut *s.asset {
@@ -477,7 +518,7 @@ fn start_build(shared: &mut Shared) {
     let work = move |cancel: &Cancel| {
         let built = build(order, cancel);
         #[cfg(test)]
-        drop(gate.as_ref().map(|g| g.lock()));
+        Gate::pass(gate.as_ref());
         built
     };
     shared.shaders.building = waiting;
@@ -574,6 +615,7 @@ fn start_shot(shared: &mut Shared) {
         Kind::Shader => type_jobs(shared),
     };
     let s = &mut shared.shaders;
+    s.during_shot.clear();
     let order = ShotOrder {
         path,
         kind,
@@ -586,7 +628,7 @@ fn start_shot(shared: &mut Shared) {
     let work = move |cancel: &Cancel| {
         let shot = order.take(cancel);
         #[cfg(test)]
-        drop(gate.as_ref().map(|g| g.lock()));
+        Gate::pass(gate.as_ref());
         shot
     };
     match Work::start(shared.wake.as_ref(), work) {
@@ -602,6 +644,7 @@ fn take_shot(shared: &mut Shared) {
         return;
     };
     s.shot = None;
+    let during = std::mem::take(&mut s.during_shot);
     let shot = match done {
         Ok(shot) => shot,
         Err(e) => {
@@ -612,7 +655,11 @@ fn take_shot(shared: &mut Shared) {
     s.keep_bench(shot.bench);
     #[cfg(test)]
     s.step("drawn", &shot.path, shot.by);
-    let Some(asset) = s.asset.as_mut().filter(|a| a.path == shot.path && !a.again) else {
+    let mut asset = s.asset.as_mut().filter(|a| a.path == shot.path);
+    if let Some(asset) = &mut asset {
+        asset.again |= !shot.reads.is_disjoint(&during);
+    }
+    let Some(asset) = asset.filter(|a| !a.again) else {
         #[cfg(test)]
         s.step("dropped", &shot.path, shot.by);
         return;
