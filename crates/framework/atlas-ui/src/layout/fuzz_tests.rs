@@ -14,11 +14,11 @@ use crate::{Decl, LocalKey, NodeKind, UiNode, UiTree};
 const SEEDS: u64 = 250; // tunable: random trees per run of the fuzz-lite test
 const MAX_NODES: u64 = 40; // fixed: the size of the biggest random tree
 
-fn pick<T: Copy>(rng: &mut Rng, items: &[T]) -> T {
+pub(super) fn pick<T: Copy>(rng: &mut Rng, items: &[T]) -> T {
     items[rng.below(items.len() as u64) as usize]
 }
 
-fn small(rng: &mut Rng) -> f32 {
+pub(super) fn small(rng: &mut Rng) -> f32 {
     rng.below(81) as f32 / 4.0
 }
 
@@ -66,7 +66,7 @@ fn place(rng: &mut Rng) -> Place {
     }
 }
 
-fn random_style(rng: &mut Rng) -> LayoutStyle {
+pub(super) fn random_style(rng: &mut Rng) -> LayoutStyle {
     let mut style = match rng.below(10) {
         0..=3 => LayoutStyle::row(),
         4..=6 => LayoutStyle::column(),
@@ -158,7 +158,7 @@ fn for_node(mut style: LayoutStyle, index: usize) -> LayoutStyle {
     style
 }
 
-fn preorder(tree: &UiTree) -> Vec<UiNode> {
+pub(super) fn preorder(tree: &UiTree) -> Vec<UiNode> {
     let mut out = Vec::new();
     let mut stack: Vec<UiNode> = tree.root().into_iter().collect();
     while let Some(node) = stack.pop() {
@@ -170,7 +170,7 @@ fn preorder(tree: &UiTree) -> Vec<UiNode> {
     out
 }
 
-fn surface(rng: &mut Rng) -> LayoutSurface {
+pub(super) fn surface(rng: &mut Rng) -> LayoutSurface {
     LayoutSurface {
         width: rng.below(600) as f32,
         height: rng.below(400) as f32,
@@ -196,7 +196,7 @@ fn check_finite(tree: &UiTree) {
     }
 }
 
-fn bits(tree: &UiTree) -> Vec<([u32; 4], [u32; 4])> {
+pub(super) fn bits(tree: &UiTree) -> Vec<([u32; 4], [u32; 4])> {
     preorder(tree)
         .into_iter()
         .map(|n| {

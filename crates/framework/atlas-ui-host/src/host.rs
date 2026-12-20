@@ -16,7 +16,7 @@ use atlas_ui::paint::{
 use atlas_ui::{Action, Decl, InputEvent, NodeKind, ReconcileStats, UiNode, UiTree, WidgetKey};
 use atlas_ui_style::component::StyleValues;
 use atlas_ui_style::Theme;
-use atlas_ui_text::{NodeText, TextBridge, TextProfile};
+use atlas_ui_text::{KeptRuns, NodeText, TextBridge, TextProfile};
 
 use crate::events::{EventMapper, Mapped};
 use crate::threads::PaintThreads;
@@ -223,6 +223,7 @@ pub struct UiHost {
     surface: Surface,
     painter: SoftPainter,
     text: TextBridge,
+    runs: KeptRuns,
     node_text: BTreeMap<UiNode, NodeText>,
     /// The nodes the tree listed as touched this frame (kept to reuse its memory).
     touched: Vec<UiNode>,
@@ -289,6 +290,7 @@ impl UiHost {
             frame: PaintFrame::default(),
             surface: Surface::new(config.size.0, config.size.1, scale),
             painter,
+            runs: text.surface_runs(),
             text,
             node_text: BTreeMap::new(),
             touched: Vec::new(),
@@ -671,6 +673,9 @@ impl UiHost {
             self.tree
                 .paint_pass(&mut self.paint, &mut hooks, &mut self.frame)
         );
+        if self.frame.stats.emitted > 0 {
+            self.text.keep_runs(&self.runs, self.frame.list.runs());
+        }
         report.pass_time = painting.elapsed();
         if !self.frame.damage.is_empty() {
             report.paint = atlas_profile::zone!("ui.software_paint", {
