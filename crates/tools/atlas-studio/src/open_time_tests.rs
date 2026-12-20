@@ -65,16 +65,12 @@ fn the_frames_of_an_open() {
             if !uploaded.is_empty() {
                 s.app_mut().release_pixels(&uploaded);
             }
-            gpu.errors().take();
         }
         frames.sort();
-        passes.sort();
         let items = s.app().shared().view.draw.len();
         println!(
-            "open {sample}: open {open:?}, longest frames {:?}, longest passes {:?}, last change drawn at {last:?}, {items} items, {} passes",
+            "open {sample}: open {open:?}, longest frames {:?}, passes {passes:?}, last change drawn at {last:?}, {items} items",
             &frames[frames.len().saturating_sub(3)..],
-            &passes[passes.len().saturating_sub(3)..],
-            passes.len(),
         );
         drop(s);
         let _ = std::fs::remove_dir_all(&dir);

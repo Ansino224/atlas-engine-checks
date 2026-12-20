@@ -106,7 +106,10 @@ fn a_load_that_ended_can_be_joined_when_the_host_is_told() {
     b.done.recv().unwrap();
     let arrived = b.join();
     assert_eq!(arrived.len(), 1, "never a wake with nothing to take");
-    assert_eq!((arrived[0].path.as_str(), &arrived[0].cause), (THING, &None));
+    assert_eq!(
+        (arrived[0].path.as_str(), &arrived[0].cause),
+        (THING, &None)
+    );
     assert_ne!(b.reads.recv().unwrap().1, std::thread::current().id());
     assert!(!b.loads.busy());
     assert!(b.join().is_empty());
@@ -146,7 +149,10 @@ fn a_changed_file_keeps_its_last_version_until_the_next_is_there() {
     b.dir.write(PAINT, &png([0, 255, 0, 255]));
     b.changed(PAINT, true);
     assert_eq!(b.name(THING).as_deref(), Some(first.as_str()));
-    assert!(b.request(THING, Kind::Model), "settled: the last one is drawn");
+    assert!(
+        b.request(THING, Kind::Model),
+        "settled: the last one is drawn"
+    );
     b.done.recv().unwrap();
     let arrived = b.join();
     assert_eq!(arrived[0].cause.as_deref(), Some(PAINT));
@@ -211,15 +217,23 @@ fn a_scene_left_does_not_do_what_had_not_started() {
     b.request(PAINT, Kind::Picture);
     b.loads.finish(&mut b.loader, &mut b.library);
     let read: Vec<String> = b.reads.try_iter().map(|(path, _)| path).collect();
-    assert_eq!(read, [PAINT], "neither the second model nor the picture twice");
-    assert_eq!(b.library.model_names().count(), 0, "nor what was on its way");
+    assert_eq!(
+        read,
+        [PAINT],
+        "neither the second model nor the picture twice"
+    );
+    assert_eq!(
+        b.library.model_names().count(),
+        0,
+        "nor what was on its way"
+    );
     assert_eq!(b.library.texture_names().count(), 1);
 }
 
 #[test]
 fn what_nothing_draws_goes_oldest_first_past_the_bytes_that_stay() {
     let mut b = Bench::new("loads-unused-bytes", false);
-    let paths: Vec<String> = (0..4_u8).map(|n| format!("pictures/{n}.png")).collect();
+    let paths: Vec<String> = (0..4_u8).map(|n| format!("models/{n}.png")).collect();
     for (n, path) in (0..4_u8).zip(&paths) {
         b.dir.write(path, &png([n, 0, 0, 255]));
         b.request(path, Kind::Picture);
@@ -232,17 +246,27 @@ fn what_nothing_draws_goes_oldest_first_past_the_bytes_that_stay() {
     b.loads.keep(&paths[3]);
     let forget = |b: &mut Bench, drawn: &[usize]| {
         let drawn = |name: &str| drawn.iter().any(|d| names[*d] == name);
-        b.loads
-            .forget_unused(&mut b.loader, &mut b.library, &drawn)
+        b.loads.forget_unused(&mut b.loader, &mut b.library, &drawn)
     };
     assert!(!forget(&mut b, &[0, 1, 2]));
     assert!(!forget(&mut b, &[0, 2]), "one stays loaded");
     assert!(forget(&mut b, &[2]));
     let held = |b: &Bench| names.iter().map(|n| b.library.holds(n)).collect::<Vec<_>>();
-    assert_eq!(held(&b), [true, false, true, true], "the one left first went");
+    assert_eq!(
+        held(&b),
+        [true, false, true, true],
+        "the one left first went"
+    );
     forget(&mut b, &[]);
-    assert_eq!(held(&b), [false, false, true, true], "a kept one counts for nothing");
-    assert!(!b.request(&paths[1], Kind::Picture), "read again when asked for");
+    assert_eq!(
+        held(&b),
+        [false, false, true, true],
+        "a kept one counts for nothing"
+    );
+    assert!(
+        !b.request(&paths[1], Kind::Picture),
+        "read again when asked for"
+    );
 }
 
 #[test]

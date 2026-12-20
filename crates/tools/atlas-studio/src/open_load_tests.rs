@@ -39,7 +39,7 @@ const SURFACE: &str = "fn surface(input: SurfaceInput) -> SurfaceOutput {\n    v
 const SCENE: &str = "//! atlas scene 1
 {
   entities: [
-    { id: \"ent_box\", transform: { position: [0.0, -1.0, 0.0] }, Look: { r: 0.2, g: 0.4, b: 0.6, sx: 2.0, sy: 1.0, sz: 2.0, shape: \"box\" } },
+    { id: \"ent_crate\", transform: { position: [0.0, -1.0, 0.0] }, Look: { r: 0.2, g: 0.4, b: 0.6, sx: 2.0, sy: 1.0, sz: 2.0, shape: \"box\" } },
     { id: \"ent_rock1\", transform: { position: [1.5, 0.0, 0.0] }, Mesh: { path: \"assets/tri.gltf\", color: [] } },
     { id: \"ent_rock2\", transform: { position: [-1.5, 0.0, 0.0] }, Mesh: { path: \"assets/tri.gltf\", texture: \"assets/rock.png\", color: [] } },
     { id: \"ent_rock3\", transform: { position: [0.0, 1.5, 0.0] }, Mesh: { path: \"assets/tri.gltf\", material: \"materials/stone.atl\", color: [] } },
@@ -200,7 +200,7 @@ fn pixels(gpu: &Gpu, renderer: &mut ViewportRenderer, r: &Rig) -> Vec<u8> {
 fn a_scene_opens_before_its_files_are_read() {
     let held = [MODEL, ROCK_PNG, STONE];
     let mut b = Bench::open("first", SCENE, &held, None);
-    assert_eq!(b.view().draw.of("ent_box").len(), 1, "the box needs no file");
+    assert_eq!(b.view().draw.of("ent_crate").len(), 1, "the box needs no file");
     for rock in ["ent_rock1", "ent_rock2", "ent_rock3"] {
         assert!(b.view().draw.of(rock).is_empty());
         assert_eq!(b.icon(rock), Some(StudioIcon::Spinner), "{rock}");
@@ -226,9 +226,9 @@ fn a_scene_opens_before_its_files_are_read() {
 
 #[test]
 fn the_same_model_in_many_entities_is_read_once() {
-    let rocks: String = (0..200)
-        .map(|n| format!("{{ id: \"ent_rock{n}\", Mesh: {{ path: \"{MODEL}\", color: [] }} }},\n"))
-        .collect();
+    let rock = |n| format!("{{ id: \"ent_rock{n}\", Mesh: {{ path: \"{MODEL}\", color: [] }} }},");
+    let rocks: Vec<String> = (0..200).map(rock).collect();
+    let rocks = rocks.join("\n");
     let scene = format!("//! atlas scene 1\n{{ entities: [\n{rocks}] }}\n");
     let mut b = Bench::open("once", &scene, &[MODEL], None);
     assert_eq!(b.view().draw.waiting().len(), 200);
@@ -268,7 +268,6 @@ fn the_final_picture_is_that_of_a_load_that_waits() {
     assert_eq!(view.camera(), b.view().camera(), "framed on the same things");
     let mut other = ViewportRenderer::new(&gpu).unwrap();
     assert!(pixels(&gpu, &mut other, &waits) == last, "to the pixel");
-    gpu.errors().take();
 }
 
 #[test]
@@ -365,7 +364,6 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
     }
     assert_eq!(names[1], names[3]);
     assert_ne!(names[1], names[2], "never the file of the project before");
-    gpu.errors().take();
 }
 
 #[test]

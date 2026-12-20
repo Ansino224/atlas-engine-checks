@@ -216,9 +216,7 @@ impl ViewState {
             report
         };
         // Every frame looks; only an entity drawn again reads a model.
-        let report = self
-            .meshes
-            .change_if(read, |r| r.full || r.updated > 0);
+        let report = self.meshes.change_if(read, |r| r.full || r.updated > 0);
         if full {
             self.files.look = true;
             // What was given is uploaded by a pass, and the next frame gives more.
@@ -248,7 +246,8 @@ impl ViewState {
         // What arrived for an entity that waits for more.
         for id in self.draw.waiting() {
             let fields = scene.entity(id).map(|e| e.fields.as_slice());
-            let mesh = atlas_scene_render::field(fields.unwrap_or_default(), atlas_scene_render::MESH);
+            let mesh =
+                atlas_scene_render::field(fields.unwrap_or_default(), atlas_scene_render::MESH);
             for (path, _) in mesh.map(atlas_scene_render::mesh_files).unwrap_or_default() {
                 used.extend(self.files.loads.name(path).map(str::to_owned));
             }
