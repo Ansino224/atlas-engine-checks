@@ -57,7 +57,7 @@ pub(crate) struct Kind {
 }
 
 impl Kind {
-    fn new(
+    pub(crate) fn new(
         gpu: &Gpu,
         surface: &Surface,
         source: &str,

@@ -487,7 +487,12 @@ impl Panel for Inspector {
     }
 
     fn declare(&mut self, view: &PanelView<'_>) -> PanelDecl {
-        if let Some(asset) = view.shared.shaders.asset().filter(|_| self.locked.is_none()) {
+        if let Some(asset) = view
+            .shared
+            .shaders
+            .asset()
+            .filter(|_| self.locked.is_none())
+        {
             self.names.clear();
             return super::asset::declare(asset, view);
         }

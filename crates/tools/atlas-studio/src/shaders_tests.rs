@@ -193,7 +193,11 @@ fn surface_edit_reaches_the_preview_under_budget() {
     assert!(shows(b.view(&mut viewport), 0));
     b.inspect(FACE);
     assert_eq!(b.asset().unwrap().state(), State::Built);
-    assert_eq!(b.asset().unwrap().users(), Some(1), "the types drawn with it");
+    assert_eq!(
+        b.asset().unwrap().users(),
+        Some(1),
+        "the types drawn with it"
+    );
     assert!(shows(sums(&picture(&b).rgba), 0));
     let made = viewport.renderer_mut().surfaces_made();
     let before = b.r.studio().shared().shaders.steps().len();
@@ -224,7 +228,10 @@ fn broken_surface_keeps_the_last_good_variant() {
     b.inspect(STONE);
     let (good, seen) = (picture(&b), b.view(&mut viewport));
     // The half of a file, as an editor that writes in two steps leaves it.
-    for text in [BROKEN, "fn grain(p: vec3<f32>) -> vec3<f32> {\n    return vec"] {
+    for text in [
+        BROKEN,
+        "fn grain(p: vec3<f32>) -> vec3<f32> {\n    return vec",
+    ] {
         b.save(NOISE, text);
         b.until("the error", |b| {
             b.asset().unwrap().state() == State::Failed && !b.r.studio().shared().shaders.busy()
@@ -297,7 +304,9 @@ fn an_editor_that_does_not_start_is_a_line_and_none_shows_the_file() {
     ]);
     let edit = |b: &mut Bench| {
         let shared = b.r.s.app_mut().shared_mut();
-        shared.run(crate::commands::FILE_EDIT, place.clone()).unwrap();
+        shared
+            .run(crate::commands::FILE_EDIT, place.clone())
+            .unwrap();
         b.r.settle();
     };
     edit(&mut b);
@@ -319,9 +328,7 @@ fn a_save_during_a_build_replaces_it_and_the_last_save_wins() {
         let gate = Arc::new(Mutex::new(()));
         let held = b.hold(&gate);
         b.save(NOISE, BROKEN);
-        b.until("a build runs", |b| {
-            b.r.studio().shared().shaders.running()
-        });
+        b.until("a build runs", |b| b.r.studio().shared().shaders.running());
         // Two saves one after the other while it runs.
         b.save(NOISE, &paint("0.0, 1.0, 0.0"));
         b.save(NOISE, &paint("0.0, 0.0, 1.0"));
@@ -443,11 +450,18 @@ fn a_shader_no_scene_uses_tells_its_error_too() {
     );
     b.until("the files are listed", |b| {
         let live = b.r.studio().shared().live.as_ref().unwrap();
-        live.listing().paths().iter().any(|p| p == "shaders/lone.wgsl")
+        live.listing()
+            .paths()
+            .iter()
+            .any(|p| p == "shaders/lone.wgsl")
     });
     b.save("shaders/lone.wgsl", &SURFACE.replace("grain(", "gravel("));
     b.until("the error", |b| !b.errors().is_empty());
-    assert!(b.errors()[0].contains("shaders/lone.wgsl:5"), "{:?}", b.errors());
+    assert!(
+        b.errors()[0].contains("shaders/lone.wgsl:5"),
+        "{:?}",
+        b.errors()
+    );
 }
 
 #[test]

@@ -184,7 +184,12 @@ fn error_row(error: &atlas_core::AtlasError, shared: &Shared, theme: &Theme) -> 
     let mut whole = LayoutStyle::for_kind(NodeKind::Label);
     whole.shrink = 0.0;
     code = code.with_layout(whole);
-    let mut message = label("message", Component::Text, &line.message, StyleOverrides::NONE);
+    let mut message = label(
+        "message",
+        Component::Text,
+        &line.message,
+        StyleOverrides::NONE,
+    );
     let mut rest = LayoutStyle::for_kind(NodeKind::Label);
     rest.grow = 1.0;
     rest.basis = Len::Px(0.0);
@@ -231,9 +236,12 @@ fn facts(asset: &Asset, shared: &Shared) -> Vec<Widget> {
     };
     let title = shared.text("asset.section.facts", &[]);
     let band = Decl::named("facts", NodeKind::Panel).component(Component::GroupHeader);
-    let band = Widget::new(band)
-        .with_layout(line())
-        .child(label("label", Component::FieldLabel, &title, StyleOverrides::NONE));
+    let band = Widget::new(band).with_layout(line()).child(label(
+        "label",
+        Component::FieldLabel,
+        &title,
+        StyleOverrides::NONE,
+    ));
     let rows = rows.into_iter().filter_map(|(name, value)| {
         let shown = shared.text(&format!("asset.fact.{name}"), &[]);
         let key = Decl::named("label", NodeKind::Label).component(Component::FieldLabel);

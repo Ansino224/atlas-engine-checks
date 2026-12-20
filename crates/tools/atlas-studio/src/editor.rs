@@ -128,9 +128,16 @@ fn plain_text() -> Option<Vec<String>> {
     if cfg!(windows) {
         let root = std::env::var_os("SystemRoot")?;
         let notepad = Path::new(&root).join("System32").join("notepad.exe");
-        return Some(vec![notepad.to_string_lossy().into_owned(), "{file}".into()]);
+        return Some(vec![
+            notepad.to_string_lossy().into_owned(),
+            "{file}".into(),
+        ]);
     }
-    let open = || ["/usr/bin/open", "-t", "{file}"].map(str::to_owned).to_vec();
+    let open = || {
+        ["/usr/bin/open", "-t", "{file}"]
+            .map(str::to_owned)
+            .to_vec()
+    };
     cfg!(target_os = "macos").then(open)
 }
 

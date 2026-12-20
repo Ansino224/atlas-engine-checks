@@ -127,7 +127,10 @@ enum Work<T> {
 }
 
 impl<T: Send + 'static> Work<T> {
-    fn start(wake: Option<&Wake>, work: impl FnOnce(&Cancel) -> T + Send + 'static) -> Result<Self> {
+    fn start(
+        wake: Option<&Wake>,
+        work: impl FnOnce(&Cancel) -> T + Send + 'static,
+    ) -> Result<Self> {
         let cancel = Cancel::default();
         let Some(wake) = wake else {
             return Ok(Self::Done(Some(work(&cancel))));
@@ -351,7 +354,10 @@ pub(crate) fn changed(shared: &mut Shared, root: &Path, path: &str) {
     let scene = shared.project.as_ref().and_then(|p| p.scene());
     let mut used = scene.map_or_else(Vec::new, |s| shared.view.made_from(s, path));
     used.retain(|file| atlas_scene_render::is_document(file));
-    let kind = shared.live.as_ref().and_then(|l| l.listing().document_type(path));
+    let kind = shared
+        .live
+        .as_ref()
+        .and_then(|l| l.listing().document_type(path));
     let of_type = kind == Some("material_type");
     let shader = path.ends_with(".wgsl") || of_type || kind == Some("material");
     let s = &mut shared.shaders;
@@ -416,8 +422,13 @@ fn type_jobs(shared: &Shared) -> Vec<MaterialJob> {
         return Vec::new();
     };
     let listing = live.listing();
-    let types = listing.paths().iter().filter(|p| listing.document_type(p) == Some("material_type"));
-    types.filter_map(|p| shared.view.loader.type_job(p).ok()).collect()
+    let types = listing
+        .paths()
+        .iter()
+        .filter(|p| listing.document_type(p) == Some("material_type"));
+    types
+        .filter_map(|p| shared.view.loader.type_job(p).ok())
+        .collect()
 }
 
 /// Starts a build of what waits, when none runs.
@@ -426,7 +437,10 @@ fn start_build(shared: &mut Shared) {
     if s.build.is_some() || (s.waiting.is_empty() && s.checks.is_empty()) {
         return;
     }
-    let (waiting, checks) = (std::mem::take(&mut s.waiting), std::mem::take(&mut s.checks));
+    let (waiting, checks) = (
+        std::mem::take(&mut s.waiting),
+        std::mem::take(&mut s.checks),
+    );
     s.during.clear();
     let loader = &shared.view.loader;
     let materials = waiting.iter().filter_map(|(path, file)| {
@@ -483,7 +497,13 @@ fn take_build(shared: &mut Shared) {
     for one in built {
         let s = &mut shared.shaders;
         match one {
-            Built::Material { read, file, refused, #[cfg(test)] by } => {
+            Built::Material {
+                read,
+                file,
+                refused,
+                #[cfg(test)]
+                by,
+            } => {
                 let path = read.path().to_owned();
                 #[cfg(test)]
                 s.step("made", &path, by);

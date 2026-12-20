@@ -50,8 +50,14 @@ fn an_editor_on_the_path_is_found_whole_and_the_persons_goes_first() {
     let command = command_for(None, &folders).unwrap();
     assert_eq!(command[0], file.to_string_lossy());
     assert_eq!(command[1..], ["{file}:{line}:{column}"]);
-    assert_eq!(command_for(Some("zed {file}"), &folders).unwrap()[0], file.to_string_lossy());
-    assert_eq!(command_for(Some("other {file}"), &folders).unwrap()[0], "other");
+    assert_eq!(
+        command_for(Some("zed {file}"), &folders).unwrap()[0],
+        file.to_string_lossy()
+    );
+    assert_eq!(
+        command_for(Some("other {file}"), &folders).unwrap()[0],
+        "other"
+    );
     assert!(find("sub/zed", &folders).is_none());
     assert!(find("code", &folders).is_none());
 }

@@ -156,7 +156,9 @@ impl ShotOrder {
         };
         if self.kind == Kind::Material {
             facts.shader = read.shader();
-            facts.textures = read.surface().map_or(0, |s| s.material_type().textures().len());
+            facts.textures = read
+                .surface()
+                .map_or(0, |s| s.material_type().textures().len());
         }
         let Some(gpu) = self.gpu.take() else {
             return Ok((None, facts));
