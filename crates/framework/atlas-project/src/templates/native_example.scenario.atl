@@ -1,0 +1,15 @@
+//! atlas scenario 1
+// An example test of the template's game: `atlas test` runs `cargo test`, whose test in
+// src/main.rs runs every tests/*.scenario.atl file with the project's own setup.
+{
+  name: "walker_moves",
+  steps: [
+    { id: "forward", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "walk", wait: { ticks: 30 } },
+    { id: "moved", check: { entity: "ent_player1", field: "position.z", equals: -1.0, within: 0.001 } },
+    { id: "jump", input: { action: "jump", value: 1.0 } },
+    { id: "lift", wait: { ticks: 1 } },
+    { id: "up", check: { entity: "ent_player1", field: "position.y", equals: 1.0, within: 0.001 } },
+    { id: "done", log: { text: "the walker walked one metre and jumped" } },
+  ],
+}
