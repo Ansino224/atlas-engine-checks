@@ -24,8 +24,7 @@ const MAX_CELLS: usize = 1 << 26;
 // fixed: measured best of 1, 8, 16, 32 and 128 (35.8, 33.1, 32.5, 34.0, 36.6 ms)
 const PHASE_GROUP: usize = 16;
 
-/// A run of stored positions a query has to look at. It may be empty: which ones are cannot be
-/// predicted, so nothing asks.
+/// A run of stored positions a query has to look at; it is not empty.
 #[derive(Clone, Copy)]
 struct Run {
     start: usize,
@@ -405,13 +404,7 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                 let mut from = 0;
                 for (&center, &end) in group.iter().zip(&ends) {
                     for run in &mut runs[from..end] {
-                        // An empty run reads the first element of all, which is in the cache.
-                        let some = run.start < run.end;
-                        let at = run.start * usize::from(some);
-                        run.first_hit = self
-                            .pos
-                            .get(at)
-                            .is_some_and(|p| some & (distance_sq(*p, center) <= r2));
+                        run.first_hit = distance_sq(self.pos[run.start], center) <= r2;
                     }
                     from = end;
                 }
@@ -448,6 +441,8 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                 end: range.end,
                 first_hit: false,
             });
+            // An empty run goes out again, without a branch: which ones are cannot be predicted.
+            runs.truncate(runs.len() - usize::from(range.is_empty()));
         });
     }
 
