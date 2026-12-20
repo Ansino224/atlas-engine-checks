@@ -1,0 +1,7 @@
+//! atlas scene 1
+{
+  entities: [
+    { id: "ent_player1", transform: { position: [0.0, 0.0, 0.0] } },
+    { id: "ent_marker1", transform: { position: [5.0, 0.0, 0.0] } },
+  ],
+}
