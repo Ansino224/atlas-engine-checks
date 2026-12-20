@@ -102,7 +102,7 @@ impl Surface {
             return Ok(());
         }
         let kind = Kind::new(gpu, self, &self.source, target)?;
-        *self.made() = Some(Made::ahead(gpu, target, kind));
+        *self.made() = Some(Made::ahead(gpu, target, &kind));
         Ok(())
     }
 

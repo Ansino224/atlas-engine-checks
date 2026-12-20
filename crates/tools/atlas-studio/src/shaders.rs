@@ -301,10 +301,15 @@ impl Shaders {
     }
 }
 
+/// Whether `path` is named as a shader module.
+fn is_shader(path: &str) -> bool {
+    Path::new(path).extension() == Some("wgsl".as_ref())
+}
+
 /// What `path` is of the kinds the inspector shows.
 fn kind_of(shared: &Shared, path: &str) -> Option<Kind> {
     let listing = shared.live.as_ref()?.listing();
-    if path.ends_with(".wgsl") && listing.paths().iter().any(|p| p == path) {
+    if is_shader(path) && listing.paths().iter().any(|p| p == path) {
         return Some(Kind::Shader);
     }
     (listing.document_type(path) == Some("material")).then_some(Kind::Material)
@@ -359,7 +364,7 @@ pub(crate) fn changed(shared: &mut Shared, root: &Path, path: &str) {
         .as_ref()
         .and_then(|l| l.listing().document_type(path));
     let of_type = kind == Some("material_type");
-    let shader = path.ends_with(".wgsl") || of_type || kind == Some("material");
+    let shader = is_shader(path) || of_type || kind == Some("material");
     let s = &mut shared.shaders;
     if s.build.is_some() {
         s.during.insert(path.to_owned());
