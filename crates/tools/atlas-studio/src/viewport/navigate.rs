@@ -32,14 +32,14 @@ const REST: f64 = 1e-3; // fixed: far below a pixel each frame
 const KEYS: [char; 6] = ['W', 'S', 'A', 'D', 'E', 'Q']; // fixed: studio-ux section 8
 
 /// Framing on its way: the camera is at its goal already, the picture moves there from here.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Ease {
     from: (Vec3, f64),
     passed: Duration,
 }
 
 /// The movement of the view's camera.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Navigator {
     held: [bool; 6],
     /// Pressed since the last step: a tap shorter than a frame still moves.

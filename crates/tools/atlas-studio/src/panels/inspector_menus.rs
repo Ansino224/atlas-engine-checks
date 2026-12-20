@@ -22,7 +22,7 @@ impl Inspector {
     /// The component types the add menu offers for `query`: registered, not enum types, not on
     /// every selected entity, whose shown or reflected name contains the query (any case).
     fn add_choices(&self, shared: &Shared, query: &str) -> Vec<(String, String)> {
-        let Some(p) = &shared.project else {
+        let Some(p) = &*shared.project else {
             return Vec::new();
         };
         let present: BTreeSet<&str> = self

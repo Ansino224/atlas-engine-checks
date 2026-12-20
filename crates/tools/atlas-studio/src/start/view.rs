@@ -480,7 +480,7 @@ fn project_row(
     let tertiary = ColorRole::TextTertiary;
     let time = label(
         TIME,
-        &when(shared, e.opened, shared.clock_s),
+        &when(shared, e.opened, *shared.clock_s),
         tertiary,
         caption,
         theme,
@@ -526,7 +526,7 @@ fn group_label(name: &str, key: &str, shared: &Shared, theme: &Theme) -> Widget 
 
 /// The Open folder button: the system's picker when there is one, else the open field.
 fn open_folder(shared: &Shared, theme: &Theme) -> Widget {
-    let command = if shared.dialogs {
+    let command = if *shared.dialogs {
         (FOLDER_CHOOSE, obj(&[("for", text("open"))]))
     } else {
         (OPEN_FIELD, obj(&[]))

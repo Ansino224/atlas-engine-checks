@@ -141,6 +141,8 @@ mod property_tests;
 #[cfg(test)]
 mod responsive_tests;
 #[cfg(test)]
+mod roots_tests;
+#[cfg(test)]
 mod run_end_tests;
 #[cfg(test)]
 mod safe_close_tests;

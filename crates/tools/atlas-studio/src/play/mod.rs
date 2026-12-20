@@ -15,6 +15,7 @@
 
 pub mod copy;
 pub mod copy_task;
+mod face;
 pub mod launch;
 pub mod meter;
 pub mod mode;

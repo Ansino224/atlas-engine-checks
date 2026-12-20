@@ -21,7 +21,7 @@ use crate::session::ThemeChoice;
 use crate::strings::Lang;
 use crate::studio_support::{key, Rig, CTRL};
 
-pub(super) fn rig(test: &str) -> Rig {
+pub(crate) fn rig(test: &str) -> Rig {
     let mut r = Rig::with(test, SCENE, (1280, 720), Lang::En, ThemeChoice::Dark);
     // Selecting by a click in the view also focuses it, which the tool keys need.
     let p = screen(&r, Vec3::new(2.0, 1.0, 0.0));
@@ -30,28 +30,28 @@ pub(super) fn rig(test: &str) -> Rig {
     r
 }
 
-pub(super) fn view_rect(r: &Rig) -> Rect {
+pub(crate) fn view_rect(r: &Rig) -> Rect {
     let content = r.panel(ID).expect("viewport shown");
     let node = view_node(r.tree(), content).expect("view node");
     r.tree().layout_abs_rect(node).expect("laid out")
 }
 
-pub(super) fn camera(r: &Rig) -> ViewportCamera {
+pub(crate) fn camera(r: &Rig) -> ViewportCamera {
     *r.studio().shared().view.camera()
 }
 
 /// Where a world point appears in the window, in logical pixels.
-pub(super) fn screen(r: &Rig, p: Vec3) -> (f64, f64) {
+pub(crate) fn screen(r: &Rig, p: Vec3) -> (f64, f64) {
     let rect = view_rect(r);
     let l = project(&camera(r), p, f64::from(rect.w), f64::from(rect.h)).unwrap();
     (f64::from(rect.x) + l[0], f64::from(rect.y) + l[1])
 }
 
-pub(super) fn mouse(pressed: bool) -> PlatformEvent {
+pub(crate) fn mouse(pressed: bool) -> PlatformEvent {
     button(MouseButton::Left, pressed)
 }
 
-pub(super) fn button(button: MouseButton, pressed: bool) -> PlatformEvent {
+pub(crate) fn button(button: MouseButton, pressed: bool) -> PlatformEvent {
     PlatformEvent::MouseButton {
         button,
         state: if pressed {
@@ -62,20 +62,20 @@ pub(super) fn button(button: MouseButton, pressed: bool) -> PlatformEvent {
     }
 }
 
-pub(super) fn at(x: f64, y: f64) -> PlatformEvent {
+pub(crate) fn at(x: f64, y: f64) -> PlatformEvent {
     PlatformEvent::MouseMove { x, y }
 }
 
-pub(super) fn pivot(r: &Rig) -> Vec3 {
+pub(crate) fn pivot(r: &Rig) -> Vec3 {
     r.studio().shared().view.gizmo().pivot.expect("a pivot")
 }
 
-pub(super) fn size(r: &Rig) -> f64 {
+pub(crate) fn size(r: &Rig) -> f64 {
     handle_size(&camera(r), pivot(r))
 }
 
 /// The point `t` of a handle length along `axis` from the pivot, in the window.
-pub(super) fn on(r: &Rig, axis: Axis, t: f64) -> (f64, f64) {
+pub(crate) fn on(r: &Rig, axis: Axis, t: f64) -> (f64, f64) {
     screen(r, pivot(r) + axis.dir() * (size(r) * t))
 }
 
@@ -96,7 +96,7 @@ fn drag(r: &mut Rig, from: (f64, f64), to: (f64, f64), held: &[PKey]) {
     r.events(&ev);
 }
 
-pub(super) fn local(r: &Rig, id: &str) -> Transform {
+pub(crate) fn local(r: &Rig, id: &str) -> Transform {
     let p = r.studio().shared().project.as_ref().unwrap();
     let row = p.scene().unwrap().entity(id).unwrap();
     local_transform(
@@ -107,7 +107,7 @@ pub(super) fn local(r: &Rig, id: &str) -> Transform {
     )
 }
 
-pub(super) fn revision(r: &Rig) -> u64 {
+pub(crate) fn revision(r: &Rig) -> u64 {
     let p = r.studio().shared().project.as_ref().unwrap();
     p.scene().unwrap().revision()
 }
@@ -434,7 +434,7 @@ const TRIO: &str = "//! atlas scene 1
 pub(super) const TURNED_X: Vec3 = Vec3::new(0.0, 0.0, -1.0);
 
 /// A rig on `TRIO` with the turned box selected by a click in the view (which focuses it).
-pub(super) fn trio(test: &str) -> Rig {
+pub(crate) fn trio(test: &str) -> Rig {
     let mut r = Rig::with(test, TRIO, (1280, 720), Lang::En, ThemeChoice::Dark);
     let p = screen(&r, Vec3::new(0.0, 0.5, 0.0));
     r.events(&[at(p.0, p.1), mouse(true), mouse(false)]);

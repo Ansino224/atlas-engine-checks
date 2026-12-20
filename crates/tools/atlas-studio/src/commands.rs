@@ -557,7 +557,7 @@ impl Catalog {
     pub fn new(studio: &Dispatcher<Intents>, actor: &Actor, shared: &Shared) -> Self {
         let mut c = Self::default();
         snapshot(studio, actor, &mut c);
-        if let Some(p) = &shared.project {
+        if let Some(p) = &*shared.project {
             c.project = snapshot(p.dispatcher(), p.actor(), &mut c);
             c.project_open = true;
         }

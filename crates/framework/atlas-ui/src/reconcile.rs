@@ -37,8 +37,8 @@ impl UiTree {
     /// the tree is unchanged.
     pub fn reconcile(&mut self, declared: &Decl) -> Result<ReconcileStats> {
         self.validate(declared)?;
-        self.frame += 1;
-        self.store.sweep(self.frame);
+        self.advance_frame();
+        self.stamp += 1;
         let mut stats = ReconcileStats::default();
 
         let key = WidgetKey::root(declared.local, declared.kind);
@@ -48,12 +48,12 @@ impl UiTree {
         if self.root == NONE {
             let i = self.create_node(key, declared);
             self.root = i as u32;
-            self.seen[i] = self.frame;
+            self.seen[i] = self.stamp;
             self.mark(i, Dirty::OWN);
             stats.created += 1;
         } else {
             let root = self.root as usize;
-            self.seen[root] = self.frame;
+            self.seen[root] = self.stamp;
             self.update_props(root, declared, &mut stats);
         }
 
@@ -61,10 +61,18 @@ impl UiTree {
         Ok(stats)
     }
 
-    /// Makes the children of the node `key` equal to those of `declared`, as [`Self::reconcile`]
+    /// Counts a frame and drops the view state whose grace period ended. [`Self::reconcile`] does
+    /// it; a frame that only reconciles parts does it once, whatever their number.
+    pub fn advance_frame(&mut self) {
+        self.frame += 1;
+        self.store.sweep(self.frame);
+    }
+
+    /// Makes the node `key` and what is under it equal to `declared`, as [`Self::reconcile`]
     /// does for the whole tree, and leaves every other node alone; `None` when no node has that
-    /// key. The node keeps its key: the local key and the kind of `declared` are not read. An
-    /// anchored node it declares moves here from wherever it was.
+    /// key. The node keeps its key and its place: the local key and the kind of `declared` are not
+    /// read. An anchored node it declares moves here from wherever it was. It counts no frame
+    /// ([`Self::advance_frame`]).
     ///
     /// # Errors
     /// `ATL-UI-0003` as for [`Self::reconcile`]; the tree is unchanged.
@@ -77,9 +85,9 @@ impl UiTree {
             return Ok(None);
         };
         self.validate(declared)?;
-        self.frame += 1;
-        self.store.sweep(self.frame);
+        self.stamp += 1;
         let mut stats = ReconcileStats::default();
+        self.update_props(node as usize, declared, &mut stats);
         self.reconcile_under(node, declared, &mut stats);
         Ok(Some(stats))
     }
@@ -158,7 +166,7 @@ impl UiTree {
                 stats.created += 1;
                 self.create_node(key, child)
             };
-            self.seen[node] = self.frame;
+            self.seen[node] = self.stamp;
             order.push(node as u32);
             stack.push((child, node as u32));
         }
@@ -168,7 +176,7 @@ impl UiTree {
         let mut at = self.first_child[p];
         while at != NONE {
             let next = self.next[at as usize];
-            if self.seen[at as usize] != self.frame {
+            if self.seen[at as usize] != self.stamp {
                 if self.claimed(at as usize) {
                     self.unlink(at as usize);
                 } else {

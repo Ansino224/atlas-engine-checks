@@ -236,7 +236,7 @@ impl Studio {
     /// while unsaved, the project, the product; `Atlas Hub` for the Hub.
     #[must_use]
     pub fn window_title(&self) -> String {
-        let Some(p) = &self.shared.project else {
+        let Some(p) = &*self.shared.project else {
             let name = self.mode().row().window_title;
             return name.unwrap_or(crate::chrome::PRODUCT).to_owned();
         };

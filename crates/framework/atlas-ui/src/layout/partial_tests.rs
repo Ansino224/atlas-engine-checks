@@ -438,8 +438,9 @@ fn the_answers_of_a_leaf_are_the_ones_its_size_came_from() {
     engine.set_node(0, &spec(&root, &[1])).unwrap();
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert_eq!(lay(&mut engine, 8.0), (true, 8.0));
-    // The style and the text at once, with the same questions, then the first text again.
-    leaf.min_height = Len::Px(1.0);
+    // The style and the text at once, with the same questions (a place in a grid says nothing in
+    // a stack), then the first text again.
+    leaf.column = crate::layout::Place::at(1, 1);
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert_eq!(lay(&mut engine, 9.0), (true, 9.0));
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
@@ -456,10 +457,10 @@ fn the_answers_of_a_leaf_are_the_ones_its_size_came_from() {
         assert!(lay(&mut engine, 8.0).0);
     }
     assert_eq!(engine.answers(1), asked);
-    // A leaf that stops having a text is empty: its least height.
+    // A leaf that stops having a text is empty.
     leaf.measured = false;
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
-    assert_eq!(lay(&mut engine, 8.0), (true, 1.0));
+    assert_eq!(lay(&mut engine, 8.0), (true, 0.0));
 }
 
 /// A child given to another parent leaves the first one, whichever parent is given first.
