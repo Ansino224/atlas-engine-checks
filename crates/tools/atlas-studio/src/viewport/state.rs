@@ -26,6 +26,7 @@ use super::snap::Snap;
 mod files;
 #[path = "state_model.rs"]
 mod model;
+pub use model::ViewLook;
 
 /// What the last 3D pass drew: the generation and the target size in physical pixels.
 pub type Drawn = (u64, u32, u32);
@@ -89,6 +90,8 @@ pub struct ViewState {
     /// Reads the model files the scene names, cached by content hash.
     pub loader: ModelLoader,
     camera: Watched<ViewportCamera>,
+    /// What the interface shows of the camera.
+    look: Watched<ViewLook>,
     nav: Watched<Navigator>,
     gizmo: Watched<GizmoState>,
     /// The tool, the space and the pivot of [`ViewState::gizmo`]: what the bar shows of it, which
@@ -254,7 +257,7 @@ impl ViewState {
         let mut next = self.nav.shown(&before);
         change(&mut next);
         if next != self.nav.shown(&before) {
-            self.camera.assign(next);
+            self.put_camera(next);
             self.nav_op(Navigator::end_ease);
             self.touch();
         }
@@ -269,7 +272,7 @@ impl ViewState {
 
     /// Framing on its way ends where the picture is: a press grabs what is seen.
     pub fn land(&mut self) {
-        self.camera.assign(self.shown_camera());
+        self.put_camera(self.shown_camera());
         self.nav_op(Navigator::end_ease);
     }
 
@@ -312,7 +315,7 @@ impl ViewState {
         let before = *self.camera;
         let mut camera = before;
         let eased = self.nav_op(|n| n.advance(&mut camera, dt));
-        self.camera.assign(camera);
+        self.put_camera(camera);
         let moved = eased || camera != before;
         if moved {
             self.touch();
@@ -336,7 +339,7 @@ impl ViewState {
     /// read.
     pub fn restore_camera(&mut self, camera: ViewportCamera) {
         let scene_radius = self.camera.scene_radius;
-        self.camera.assign(ViewportCamera {
+        self.put_camera(ViewportCamera {
             scene_radius,
             ..camera
         });
@@ -644,7 +647,7 @@ impl ViewState {
                         camera.reset(shown.as_ref(), 1.0);
                         self.framed = true;
                     }
-                    self.camera.assign(camera);
+                    self.put_camera(camera);
                 }
             }
         }

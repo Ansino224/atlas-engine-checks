@@ -38,6 +38,16 @@ struct Ease {
     passed: Duration,
 }
 
+/// The look with the right button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    /// None, or the last one was given up.
+    Off,
+    Held,
+    /// The last one ended with the release of its button.
+    Released,
+}
+
 /// The movement of the view's camera.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Navigator {
@@ -45,7 +55,7 @@ pub struct Navigator {
     /// Pressed since the last step: a tap shorter than a frame still moves.
     tapped: [bool; 6],
     fast: bool,
-    looking: bool,
+    look: Look,
     /// The platform holds the pointer while looking: its raw motion turns the view.
     pointer_held: bool,
     /// What the wheel made of the scene's speed.
@@ -62,7 +72,7 @@ impl Default for Navigator {
             held: [false; 6],
             tapped: [false; 6],
             fast: false,
-            looking: false,
+            look: Look::Off,
             pointer_held: false,
             factor: 1.0,
             base: BASE_RANGE.0,
@@ -87,7 +97,7 @@ impl Navigator {
         let Key::Char(c) = key else { return };
         if let Some(i) = KEYS.iter().position(|k| *k == c) {
             self.held[i] = down;
-            self.tapped[i] |= down && self.looking;
+            self.tapped[i] |= down && self.looking();
         }
     }
 
@@ -95,15 +105,31 @@ impl Navigator {
     pub fn look(&mut self, content: Option<&Aabb>) {
         let radius = content.map_or(0.0, |b| b.half_extents().length());
         self.base = (radius * RADIUS_SHARE).clamp(BASE_RANGE.0, BASE_RANGE.1);
-        self.looking = true;
+        self.look = Look::Held;
     }
 
     /// Looking ends, and with it the fly, at once.
     pub fn stop(&mut self) {
-        self.looking = false;
+        self.look = Look::Off;
         self.pointer_held = false;
         self.velocity = Vec3::ZERO;
         self.tapped = [false; 6];
+    }
+
+    /// The button of the look was released: looking ends.
+    pub fn release(&mut self) {
+        let was = self.look;
+        self.stop();
+        if was != Look::Off {
+            self.look = Look::Released;
+        }
+    }
+
+    /// Whether the last look ended with its release: a give-up (`Escape`, the focus, a menu) is
+    /// no click.
+    #[must_use]
+    pub fn released(&self) -> bool {
+        self.look == Look::Released
     }
 
     /// The window lost the keys: none is held.
@@ -116,13 +142,13 @@ impl Navigator {
     /// Whether the right button holds the look.
     #[must_use]
     pub fn looking(&self) -> bool {
-        self.looking
+        self.look == Look::Held
     }
 
     /// Whether the platform holds the pointer, so its raw motion turns the view.
     #[must_use]
     pub fn pointer_held(&self) -> bool {
-        self.looking && self.pointer_held
+        self.looking() && self.pointer_held
     }
 
     /// The platform holds the pointer, or could not.
@@ -186,7 +212,7 @@ impl Navigator {
     }
 
     fn fly_step(&mut self, camera: &mut ViewportCamera, dt: f64) {
-        if !self.looking || dt <= 0.0 {
+        if !self.looking() || dt <= 0.0 {
             return;
         }
         let tapped = std::mem::take(&mut self.tapped);

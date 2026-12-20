@@ -374,11 +374,7 @@ const ENTITIES: [&str; 6] = [
 fn check_labels(r: &Rig, at: &str) -> usize {
     let node = view(r);
     let marks = |name: &dyn Fn(&str) -> String| -> Vec<Rect> {
-        ENTITIES
-            .iter()
-            .filter_map(|e| part(r, node, &name(e)))
-            .map(|n| rect(r, n))
-            .collect()
+        ENTITIES.iter().filter_map(|e| r.mark(&name(e))).collect()
     };
     let labels = marks(&label_name);
     let mut taken = marks(&icon_name);
@@ -428,13 +424,11 @@ fn no_label_covers_the_views_bar_the_axes_an_icon_a_handle_or_another() {
         }
     }
     assert!(seen > 60, "labels were shown: {seen}");
-    // The bar is drawn over the marks of the scene.
+    // The bar is drawn over the marks of the scene, which are in one canvas.
     let tree = r.tree();
     let keys: Vec<_> = tree.children(view(&r)).map(|n| tree.local_key(n)).collect();
     let place = |name: &str| keys.iter().position(|k| *k == Some(LocalKey::named(name)));
-    assert!(
-        place(BAR) > place(&icon_name("ent_zone1")) && place(&icon_name("ent_zone1")).is_some()
-    );
+    assert!(place(BAR) > place("marks") && place("marks").is_some());
 }
 
 fn search(r: &mut Rig, query: &str) -> Vec<String> {

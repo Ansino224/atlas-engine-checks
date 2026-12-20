@@ -270,3 +270,17 @@ fn a_refused_view_layer_shows_no_view_in_the_interface() {
     assert!(gpu.take_errors().is_empty());
     one_warning(&mut r, "the view textures of the interface");
 }
+
+/// A project with a slope bias of its own does not make a refused shadow pass be tried again.
+#[test]
+fn a_refused_shadow_pass_is_not_tried_again_for_another_bias() {
+    let Some(gpu) = gpu() else { return };
+    gpu.inject_pipeline_failure_of("atlas-render shadow", u32::MAX);
+    let mut r = renderer(&gpu, ResolvedAa::OFF);
+    r.set_sun_shadow(Some(SunShadow {
+        slope_bias: 3.0,
+        ..SunShadow::default()
+    }));
+    frame(&gpu, &mut r);
+    one_warning(&mut r, "the sun's shadows");
+}
