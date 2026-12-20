@@ -12,7 +12,7 @@ use atlas_rhi::{
     VertexAttribute, VertexFormat, VertexLayout,
 };
 
-use crate::aa::{resolve_aa, RenderSettings, ResolvedAa, ShadowFilter, SCENE_FORMAT};
+use crate::aa::{resolve_aa, RenderSettings, ResolvedAa, ShadowFilter};
 use crate::contact::{contact_floats, ContactShadow, DepthPrepass, UNIFORM_FLOATS};
 use crate::cull::Frustum;
 use crate::instances::{Instances, MeshInfo, View, INSTANCE_BYTES};
@@ -286,11 +286,7 @@ impl Renderer {
     /// `ATL-RHI-0003` or `ATL-RHI-0005` if the built-in shader or pipeline is rejected.
     pub fn with_aa(gpu: &Gpu, color_format: TextureFormat, aa: ResolvedAa) -> Result<Self> {
         let samples = aa.samples;
-        let scene_format = if aa.post_chain() {
-            SCENE_FORMAT
-        } else {
-            color_format
-        };
+        let scene_format = aa.scene_format(color_format);
         let caps = gpu.capabilities();
         let formats = [scene_format, color_format, DEPTH_FORMAT];
         if !formats

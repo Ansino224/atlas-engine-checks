@@ -296,7 +296,7 @@ impl Shaders {
 
     /// What the previews hold on the GPU.
     #[cfg(test)]
-    pub(crate) fn bench_counts(&self) -> Option<[usize; 4]> {
+    pub(crate) fn bench_counts(&self) -> Option<[usize; 5]> {
         self.bench.as_ref().map(|b| b.counts())
     }
 }

@@ -245,6 +245,7 @@ impl Bench {
         self.objects.map(&mut drawn);
         let mut look = preview();
         look.lighting.sky = false;
+        look.shadow = None; // neither shape is in the other's shadow
         apply(&mut self.renderer, Some(&look));
         let camera = Camera {
             fov_y: EYE.1.to_radians(),
@@ -260,15 +261,16 @@ impl Bench {
         })
     }
 
-    /// The meshes, materials, shaders and textures it holds.
+    /// The meshes, materials, shaders and textures it holds, and the pipelines it made itself.
     #[cfg(test)]
-    pub(super) fn counts(&self) -> [usize; 4] {
+    pub(super) fn counts(&self) -> [usize; 5] {
         let r = &self.renderer;
         [
             r.mesh_count(),
             r.material_count(),
             r.surface_count(),
             r.texture_count(),
+            r.surfaces_made(),
         ]
     }
 }
