@@ -251,6 +251,9 @@ fn the_marks_of_a_canvas_are_drawn_at_the_scale_of_the_host() {
         assert_ne!(shot(&host), first, "scale {scale}: it moved");
         app.marks.clear();
         frame(&mut host, &mut app, &[]);
-        assert!(shot(&host) == empty, "scale {scale}: it left nothing behind");
+        assert!(
+            shot(&host) == empty,
+            "scale {scale}: it left nothing behind"
+        );
     }
 }

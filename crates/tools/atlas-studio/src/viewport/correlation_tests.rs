@@ -224,7 +224,10 @@ fn name_label_on_hover_and_selection_only() {
     point(&mut r, ball);
     assert_eq!(labels(&r), ["ent_sphere"]);
     let label = r.studio().mark(&label_name("ent_sphere")).unwrap();
-    assert_eq!((label.inside.len(), label.inside[0].text.as_str()), (1, "Ball"));
+    assert_eq!(
+        (label.inside.len(), label.inside[0].text.as_str()),
+        (1, "Ball")
+    );
     // The label stands above the entity, inside the view.
     let placed = label.rect;
     assert!(

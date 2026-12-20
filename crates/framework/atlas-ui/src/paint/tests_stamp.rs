@@ -174,7 +174,11 @@ fn a_moved_stamp_damages_where_it_was_and_is_alone() {
     tree.paint_pass(&mut state, &mut hooks, &mut frame);
     tree.mark_paint(node).unwrap();
     tree.paint_pass(&mut state, &mut hooks, &mut frame);
-    assert!(frame.damage.is_empty(), "the same marks: {:?}", frame.damage);
+    assert!(
+        frame.damage.is_empty(),
+        "the same marks: {:?}",
+        frame.damage
+    );
     // The first one stays, the second one leaves the view by its clip.
     hooks.0 = dots(&tree, &[0.0, 77.0]);
     tree.mark_paint(node).unwrap();
