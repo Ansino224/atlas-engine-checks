@@ -13,7 +13,7 @@ use atlas_ui::paint::{
     ImageRef, ImageSource, PaintFrame, PaintHooks, PaintProfile, PaintState, PaintStats,
     SoftPainter, Surface, TextPlacement, UiPainter,
 };
-use atlas_ui::{Action, Decl, InputEvent, NodeKind, ReconcileStats, UiNode, UiTree};
+use atlas_ui::{Action, Decl, InputEvent, NodeKind, ReconcileStats, UiNode, UiTree, WidgetKey};
 use atlas_ui_style::component::StyleValues;
 use atlas_ui_style::Theme;
 use atlas_ui_text::{NodeText, TextBridge, TextProfile};
@@ -81,6 +81,13 @@ pub trait UiApp {
         Some(self.declare(view))
     }
 
+    /// New declarations of nodes the tree already has, asked only when
+    /// [`UiApp::declare_if_changed`] gave `None`: each replaces what is under its node and the
+    /// rest of the tree is not visited (a list whose window of rows moved). The default has none.
+    fn declare_parts(&mut self, _view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
+        Vec::new()
+    }
+
     /// Layout styles, router properties and split weights, after the reconcile of the frame.
     fn configure(&mut self, _ui: &mut Ui<'_>) {}
 
@@ -125,9 +132,9 @@ pub trait UiApp {
 /// What one frame did.
 #[derive(Clone, Debug, Default)]
 pub struct FrameReport {
-    /// The rectangles repainted this frame.
+    /// The rectangles that changed this frame: painted, or moved by a scroll.
     pub damage: Vec<PhysRect>,
-    /// What the painter did.
+    /// What the painter did (a scroll paints less than the damage).
     pub paint: PaintStats,
     /// What the reconcile did.
     pub reconcile: ReconcileStats,
@@ -243,6 +250,15 @@ fn decl_nodes(decl: &Decl) -> u32 {
         stack.extend(&d.children);
     }
     count
+}
+
+/// What the app declares this frame: the whole tree, or the nodes to declare on their own.
+fn declarations(app: &mut dyn UiApp, view: &View<'_>) -> Vec<(Option<WidgetKey>, Decl)> {
+    if let Some(decl) = app.declare_if_changed(view) {
+        return vec![(None, decl)];
+    }
+    let parts = app.declare_parts(view).into_iter();
+    parts.map(|(key, decl)| (Some(key), decl)).collect()
 }
 
 fn logical(physical: u32, scale: f64) -> f32 {
@@ -511,17 +527,33 @@ impl UiHost {
         }
     }
 
-    /// Reconciles the tree with a new declaration and hands the router's actions to the app.
+    /// Reconciles the tree (or, with `part`, what is under that node) with a new declaration and
+    /// hands the router's actions to the app.
     fn apply_declaration(
         &mut self,
         app: &mut dyn UiApp,
+        part: Option<WidgetKey>,
         decl: &Decl,
         report: &mut FrameReport,
     ) -> Result<(), String> {
-        report.declared = decl_nodes(decl);
-        report.reconcile = atlas_profile::zone!("ui.reconcile", self.tree.reconcile(decl))
-            .map_err(|e| e.to_string())?;
-        if report.reconcile.removed > 0 {
+        report.declared += decl_nodes(decl);
+        let done = atlas_profile::zone!(
+            "ui.reconcile",
+            match part {
+                // A part whose node went in this frame has nothing to change.
+                Some(key) => self
+                    .tree
+                    .reconcile_part(key, decl)
+                    .map(Option::unwrap_or_default),
+                None => self.tree.reconcile(decl),
+            }
+        )
+        .map_err(|e| e.to_string())?;
+        report.reconcile.created += done.created;
+        report.reconcile.removed += done.removed;
+        report.reconcile.moved += done.moved;
+        report.reconcile.updated += done.updated;
+        if done.removed > 0 {
             let tree = &self.tree;
             self.node_text.retain(|node, _| tree.contains(*node));
         }
@@ -529,6 +561,12 @@ impl UiHost {
             .after_reconcile(&mut self.tree, &mut self.actions);
         report.actions += self.deliver(app);
         Ok(())
+    }
+
+    /// The nodes whose text style is kept.
+    #[cfg(test)]
+    pub(crate) fn styled_nodes(&self) -> impl Iterator<Item = UiNode> + '_ {
+        self.node_text.keys().copied()
     }
 
     /// Runs one frame: the events in order, then declare, reconcile, style, layout, paint.
@@ -564,9 +602,9 @@ impl UiHost {
             scale: self.mapper.scale() as f32,
             time_ms: self.clock_us / 1000,
         };
-        let decl = atlas_profile::zone!("ui.declare", app.declare_if_changed(&view));
-        if let Some(decl) = decl {
-            if let Err(message) = self.apply_declaration(app, &decl, &mut report) {
+        let declared = atlas_profile::zone!("ui.declare", declarations(app, &view));
+        for (part, decl) in &declared {
+            if let Err(message) = self.apply_declaration(app, *part, decl, &mut report) {
                 report.error = Some(message);
                 return report;
             }
@@ -615,11 +653,14 @@ impl UiHost {
         );
         report.pass_time = painting.elapsed();
         if !self.frame.damage.is_empty() {
-            report.paint = atlas_profile::zone!(
-                "ui.software_paint",
+            report.paint = atlas_profile::zone!("ui.software_paint", {
+                // A scroll moves the pixels it can and paints the rest.
+                if let Some(shift) = self.frame.shift {
+                    self.surface.shift(shift.to, shift.by);
+                }
                 self.painter
-                    .paint(&self.frame.list, &mut self.surface, &self.frame.damage)
-            );
+                    .paint(&self.frame.list, &mut self.surface, &self.frame.repaint)
+            });
             if self.profiling {
                 report.profile = *self.painter.profile();
             }

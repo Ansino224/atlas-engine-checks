@@ -63,7 +63,7 @@ pub fn trace(
                 points.push(TracePoint {
                     tick,
                     system: TICK_END,
-                    hash: cache.hash_compared(&sim.world, registry)?,
+                    hash: cache.hash_compared_on(sim.jobs(), &sim.world, registry)?,
                 });
             }
             Granularity::System => {

@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use atlas_core::Result;
 use atlas_math::Seed;
-use atlas_replay::{hash_world, hash_world_versioned, Divergence, Recorder, Recording, Replayer};
+use atlas_replay::{
+    hash_world_on, hash_world_versioned, Divergence, Recorder, Recording, Replayer,
+};
 
 use super::world::{apply_input, build, registry, scripted_input, ArenaParams, RATE_HZ};
 
@@ -37,8 +39,10 @@ pub fn record(scenario: &Scenario, threads: usize) -> Result<Recording> {
     let registry = registry()?;
     let mut sim = build(&scenario.params, scenario.seed, threads)?;
     let schedule_hash = sim.schedule()?.hash();
-    let mut recorder = Recorder::new(scenario.seed, RATE_HZ)
-        .with_header(hash_world(&sim.world, &registry), schedule_hash);
+    let mut recorder = Recorder::new(scenario.seed, RATE_HZ).with_header(
+        hash_world_on(sim.jobs(), &sim.world, &registry),
+        schedule_hash,
+    );
     let mut script = Seed::new(scenario.seed).derive(2).rng();
     for tick in 0..scenario.ticks {
         if tick % scenario.input_every.max(1) == 0 {
@@ -48,7 +52,8 @@ pub fn record(scenario: &Scenario, threads: usize) -> Result<Recording> {
         }
         sim.step()?;
         if scenario.is_checkpoint(sim.tick()) {
-            recorder.checkpoint(sim.tick(), hash_world(&sim.world, &registry))?;
+            let hash = hash_world_on(sim.jobs(), &sim.world, &registry);
+            recorder.checkpoint(sim.tick(), hash)?;
         }
     }
     Ok(recorder.finish())

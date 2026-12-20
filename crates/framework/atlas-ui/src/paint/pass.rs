@@ -24,6 +24,9 @@
 //! emitted and a node that disappeared damages its old bounds, so adding or removing a child
 //! never repaints its parent's whole subtree; a new scale or
 //! surface size damages everything. Rectangles merge under the rule of [`super::damage`].
+//!
+//! Scroll. When a node only scrolled, the frame also says which drawn pixels move and what is
+//! left to paint after that ([`super::shift`]); the damage is the same either way.
 
 use atlas_ui_style::component::StyleValues;
 use atlas_ui_style::Rgba;
@@ -34,6 +37,7 @@ use crate::paint::damage::add_damage;
 use crate::paint::emit::{emit, NodeIn, NodeOut};
 use crate::paint::geom::{intersect, is_empty, snap_len, snap_rect, union_opt};
 use crate::paint::list::{DrawCmd, DrawList, Filter, Fit, GlyphRunId, ImageHandle};
+use crate::paint::shift::{Marks, NodeCmds, Scrolled, Shift};
 use crate::tree::{UiNode, UiTree, NONE};
 use crate::NodeKind;
 
@@ -106,6 +110,26 @@ struct Entry {
     parent: u32,
     order: u32,
     out_of_flow: bool,
+    /// The nearest scrolling node above it, and the offset its children were painted at.
+    scroller: u32,
+    child_off: [f32; 2],
+}
+
+impl Entry {
+    fn cmds(&self) -> NodeCmds<'_> {
+        NodeCmds {
+            cmds: &self.cmds,
+            points: &self.points,
+            pre: self.pre,
+        }
+    }
+
+    /// Whether the node wrapped its children in a group or a clip.
+    fn grouped(&self) -> bool {
+        self.cmds
+            .iter()
+            .any(|c| matches!(c, DrawCmd::PushOpacity { .. } | DrawCmd::PushClip { .. }))
+    }
 }
 
 /// The cache of one surface.
@@ -117,6 +141,7 @@ pub struct PaintState {
     scale_bits: u32,
     size: PhysRect,
     scratch: NodeOut,
+    marks: Marks,
 }
 
 impl PaintState {
@@ -143,6 +168,11 @@ pub struct PaintFrame {
     pub list: DrawList,
     /// What changed since the previous pass, merged.
     pub damage: Vec<PhysRect>,
+    /// Pixels of the last frame to move before painting: a scroll. A painter that keeps no
+    /// pixels of the last frame paints `damage` and reads neither this nor `repaint`.
+    pub shift: Option<Shift>,
+    /// What to paint after `shift`: the same as `damage` when there is none.
+    pub repaint: Vec<PhysRect>,
     /// Counters.
     pub stats: PaintPassStats,
 }
@@ -155,28 +185,51 @@ enum Mode {
     Subtree,
 }
 
+/// What a node inherits from its parent.
+#[derive(Clone, Copy)]
+struct Above {
+    off: [f32; 2],
+    clip: Option<PhysRect>,
+    /// The nearest scrolling node.
+    scroller: u32,
+    /// Under the node that scrolled in this frame.
+    moved: bool,
+}
+
+impl Above {
+    /// Above a node painted on its own: the root or an overlay.
+    fn top(off: [f32; 2]) -> Self {
+        Self {
+            off,
+            clip: None,
+            scroller: NONE,
+            moved: false,
+        }
+    }
+}
+
+/// What the exit of a node needs.
+#[derive(Clone, Copy)]
+struct Change {
+    mode: Mode,
+    /// Under the scrolled node: what of it is not simply its old pixels moved.
+    moved: Option<Mode>,
+    /// The scrolling node it was painted under in the last frame.
+    old_scroller: u32,
+    old_own: Option<PhysRect>,
+    old_sub: Option<PhysRect>,
+}
+
 enum Item {
     Enter {
         slot: u32,
-        off: [f32; 2],
-        clip: Option<PhysRect>,
+        above: Above,
         overlay_root: bool,
     },
     Exit {
         slot: u32,
-        mode: Mode,
-        old_own: Option<PhysRect>,
-        old_sub: Option<PhysRect>,
+        change: Change,
     },
-}
-
-/// What the exit of a node needs and what its children inherit.
-struct Entered {
-    mode: Mode,
-    old_own: Option<PhysRect>,
-    old_sub: Option<PhysRect>,
-    child_clip: Option<PhysRect>,
-    child_off: [f32; 2],
 }
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325; // fixed: the FNV-1a offset basis
@@ -202,6 +255,7 @@ struct Walk<'a> {
     scale: f32,
     acc: Vec<Option<PhysRect>>,
     overlays: Vec<(u32, [f32; 2])>,
+    scrolled: Option<Scrolled>,
 }
 
 impl Walk<'_> {
@@ -211,6 +265,33 @@ impl Walk<'_> {
         }
         if let Some(r) = r.and_then(|r| intersect(r, self.size)) {
             add_damage(&mut self.out.damage, r);
+        }
+    }
+
+    /// Appends the commands of node `i` that come before its children.
+    fn open(&mut self, i: usize) {
+        let (e, list) = (&self.state.entries[i], &mut self.out.list);
+        let base = u32::try_from(list.points.len()).unwrap_or(u32::MAX);
+        list.points.extend_from_slice(&e.points);
+        for cmd in &e.cmds[..e.pre] {
+            let mut cmd = *cmd;
+            if let DrawCmd::Polyline { first, .. } = &mut cmd {
+                *first = first.saturating_add(base);
+            }
+            list.cmds.push(cmd);
+        }
+        self.acc.push(None);
+    }
+
+    /// Marks what a changed or gone node covered: under the scrolled node, where those pixels
+    /// would go; anywhere else, where they are.
+    fn mark_old(&mut self, r: Option<PhysRect>, scroller: u32) {
+        match &self.scrolled {
+            Some(s) if s.slot == scroller => {
+                let to = r.map(|r| s.goes_to(r));
+                self.state.marks.content.extend(to);
+            }
+            _ => self.state.marks.fixed.extend(r),
         }
     }
 }
@@ -242,6 +323,7 @@ impl UiTree {
             state.size = size;
         }
         state.epoch += 1;
+        state.marks.clear();
         if state.entries.len() < self.generation.len() {
             state
                 .entries
@@ -255,6 +337,7 @@ impl UiTree {
             scale,
             acc: Vec::new(),
             overlays: Vec::new(),
+            scrolled: None,
         };
         if self.root != NONE {
             self.walk_from(&mut walk, hooks, self.root, [0.0; 2], false);
@@ -271,12 +354,21 @@ impl UiTree {
             if e.occupied && e.epoch != epoch {
                 e.occupied = false;
                 e.cmds.clear();
-                let old = e.sub;
+                let (old, scroller) = (e.sub, e.scroller);
                 walk.damage(old);
+                walk.mark_old(old, scroller);
             }
         }
         if full && !is_empty(size) {
             walk.out.damage.push(size);
+        }
+        let scrolled = walk.scrolled.take();
+        let (state, out) = (walk.state, walk.out);
+        let plan = scrolled.and_then(|s| s.plan(&out.list, &state.marks, size, &out.damage));
+        out.shift = plan.as_ref().map(|(shift, _)| *shift);
+        match plan {
+            Some((_, paint)) => out.repaint = paint,
+            None => out.repaint.clone_from(&out.damage),
         }
     }
 
@@ -290,24 +382,17 @@ impl UiTree {
     ) {
         let mut stack = vec![Item::Enter {
             slot: root,
-            off,
-            clip: None,
+            above: Above::top(off),
             overlay_root,
         }];
         let mut flow: Vec<u32> = Vec::new();
         let mut absolute: Vec<u32> = Vec::new();
         while let Some(item) = stack.pop() {
             match item {
-                Item::Exit {
-                    slot,
-                    mode,
-                    old_own,
-                    old_sub,
-                } => Self::exit(w, slot, mode, old_own, old_sub),
+                Item::Exit { slot, change } => Self::exit(w, slot, change),
                 Item::Enter {
                     slot,
-                    off,
-                    clip,
+                    above,
                     overlay_root,
                 } => {
                     let i = slot as usize;
@@ -315,16 +400,11 @@ impl UiTree {
                         continue;
                     }
                     if overlay(self.kind[i]) && !overlay_root {
-                        w.overlays.push((slot, off));
+                        w.overlays.push((slot, above.off));
                         continue;
                     }
-                    let e = self.enter(w, hooks, i, off, clip);
-                    stack.push(Item::Exit {
-                        slot,
-                        mode: e.mode,
-                        old_own: e.old_own,
-                        old_sub: e.old_sub,
-                    });
+                    let (change, below) = self.enter(w, hooks, i, above);
+                    stack.push(Item::Exit { slot, change });
                     flow.clear();
                     absolute.clear();
                     let mut c = self.first_child[i];
@@ -339,8 +419,7 @@ impl UiTree {
                     for c in absolute.iter().rev().chain(flow.iter().rev()) {
                         stack.push(Item::Enter {
                             slot: *c,
-                            off: e.child_off,
-                            clip: e.child_clip,
+                            above: below,
                             overlay_root: false,
                         });
                     }
@@ -356,9 +435,9 @@ impl UiTree {
         w: &mut Walk<'_>,
         hooks: &mut dyn PaintHooks,
         i: usize,
-        off: [f32; 2],
-        clip: Option<PhysRect>,
-    ) -> Entered {
+        above: Above,
+    ) -> (Change, Above) {
+        let Above { off, clip, .. } = above;
         w.out.stats.visited += 1;
         let abs = self.lay.abs[i];
         let rect = snap_rect(
@@ -372,12 +451,6 @@ impl UiTree {
         );
         let bits = self.dirty[i];
         let sig = self.children_signature(i);
-        let handle = self.handle(i as u32);
-        let kind = self.kind[i];
-        let see_through = self.see_through[i];
-        // A see-through node keeps its marks inside the picture it shows; a stack of the dock
-        // keeps its panels inside its corners (a rounded card).
-        let clips_children = scrolls(kind) || see_through || kind == NodeKind::TabGroup;
         let e = &w.state.entries[i];
         let had = e.occupied && e.generation == self.generation[i];
         let fresh = had
@@ -385,47 +458,32 @@ impl UiTree {
             && e.clip == clip
             && e.style_version == self.style_version[i]
             && !bits.contains(Dirty::PAINT);
-        let (old_own, old_sub) = (e.own, e.sub);
+        // What a slot held whose node went in an earlier pass was damaged in that pass.
+        let (old_own, old_sub) = if e.occupied {
+            (e.own, e.sub)
+        } else {
+            (None, None)
+        };
+        let still = had && e.rect == rect && e.clip == clip;
+        let (old_off, old_scroller) = (e.child_off, e.scroller);
         // Children added or removed damage their own bounds (a new node is emitted, a gone one
         // damages where it was); only kept children painted in another order repaint the subtree.
         let kids_changed = !had || e.kids_sig != sig;
         let structure = had && kids_changed && self.reordered(&w.state.entries, i);
         let mut mode = Mode::Nothing;
+        // A node of the content that stayed where it was did not move with it.
+        let scrolled = w.scrolled.as_ref().filter(|_| above.moved && fresh);
+        let mut moved = scrolled.map(|s| match (s.follows(e.cmds(), e.cmds()), e.grouped()) {
+            (true, _) => Mode::Nothing,
+            (false, true) => Mode::Subtree,
+            (false, false) => Mode::Own,
+        });
         if !fresh {
-            w.out.stats.emitted += 1;
-            let inp = NodeIn {
-                node: handle,
-                kind,
-                text: &self.text[i],
-                style: self.style[i].as_ref(),
-                rect,
-                clip,
-                scale: w.scale,
-                clips_children,
-                see_through,
-            };
-            emit(&inp, hooks, &mut w.state.scratch);
-            let sc = &w.state.scratch;
-            let e = &mut w.state.entries[i];
-            let same = had && e.cmds == sc.cmds && e.points == sc.points && e.own == sc.own;
-            e.occupied = true;
-            e.generation = self.generation[i];
-            e.rect = rect;
-            e.clip = clip;
-            e.style_version = self.style_version[i];
-            e.pre = sc.pre;
-            e.own = sc.own;
-            e.clips = clips_children;
-            if !same {
-                e.cmds.clear();
-                e.cmds.extend_from_slice(&sc.cmds);
-                e.points.clear();
-                e.points.extend_from_slice(&sc.points);
-                mode = if sc.group { Mode::Subtree } else { Mode::Own };
-            }
+            (mode, moved) = self.rebuild(w, hooks, i, rect, above, had);
         }
         if structure {
             mode = Mode::Subtree;
+            moved = moved.map(|_| Mode::Subtree);
         }
         self.dirty[i] = self.dirty[i].without(Dirty::PAINT);
         if kids_changed {
@@ -434,31 +492,124 @@ impl UiTree {
         let e = &mut w.state.entries[i];
         e.epoch = w.state.epoch;
         e.kids_sig = sig;
-        let base = u32::try_from(w.out.list.points.len()).unwrap_or(u32::MAX);
-        w.out.list.points.extend_from_slice(&e.points);
-        for cmd in &e.cmds[..e.pre] {
-            let mut cmd = *cmd;
-            if let DrawCmd::Polyline { first, .. } = &mut cmd {
-                *first = first.saturating_add(base);
-            }
-            w.out.list.cmds.push(cmd);
-        }
-        w.acc.push(None);
-        let mut child_off = off;
-        let mut child_clip = clip;
-        if clips_children {
-            if let Some(s) = self.scroll_offset(handle) {
-                child_off = [off[0] + s[0], off[1] + s[1]];
-            }
-            child_clip = Some(clip.map_or(rect, |c| intersect(c, rect).unwrap_or_default()));
-        }
-        Entered {
+        e.scroller = above.scroller;
+        w.open(i);
+        let below = self.below(
+            w,
+            i,
+            above,
+            (still && mode == Mode::Nothing).then_some(old_off),
+        );
+        let change = Change {
             mode,
+            moved,
+            old_scroller,
             old_own,
             old_sub,
-            child_clip,
-            child_off,
+        };
+        (change, below)
+    }
+
+    /// Whether node `i` clips its children: a see-through node keeps its marks inside the
+    /// picture it shows; a stack of the dock keeps its panels inside its corners (a rounded
+    /// card).
+    fn clips_children(&self, i: usize) -> bool {
+        let kind = self.kind[i];
+        scrolls(kind) || self.see_through[i] || kind == NodeKind::TabGroup
+    }
+
+    /// Builds the commands of node `i` again and says what that damages: in the frame and, for
+    /// a node under the scrolled one, against its old pixels moved. `had`: the entry is of this
+    /// node.
+    fn rebuild(
+        &self,
+        w: &mut Walk<'_>,
+        hooks: &mut dyn PaintHooks,
+        i: usize,
+        rect: PhysRect,
+        above: Above,
+        had: bool,
+    ) -> (Mode, Option<Mode>) {
+        w.out.stats.emitted += 1;
+        let clips_children = self.clips_children(i);
+        let inp = NodeIn {
+            node: self.handle(i as u32),
+            kind: self.kind[i],
+            text: &self.text[i],
+            style: self.style[i].as_ref(),
+            rect,
+            clip: above.clip,
+            scale: w.scale,
+            clips_children,
+            see_through: self.see_through[i],
+        };
+        emit(&inp, hooks, &mut w.state.scratch);
+        let sc = &w.state.scratch;
+        let e = &mut w.state.entries[i];
+        let changed = if sc.group || (had && e.grouped()) {
+            Mode::Subtree
+        } else {
+            Mode::Own
+        };
+        let moved = w.scrolled.as_ref().filter(|_| above.moved).map(|s| {
+            let new = NodeCmds {
+                cmds: &sc.cmds,
+                points: &sc.points,
+                pre: sc.pre,
+            };
+            if had && s.follows(e.cmds(), new) {
+                Mode::Nothing
+            } else {
+                changed
+            }
+        });
+        let same = had && e.cmds == sc.cmds && e.points == sc.points && e.own == sc.own;
+        e.occupied = true;
+        e.generation = self.generation[i];
+        e.rect = rect;
+        e.clip = above.clip;
+        e.style_version = self.style_version[i];
+        e.pre = sc.pre;
+        e.own = sc.own;
+        e.clips = clips_children;
+        if same {
+            return (Mode::Nothing, moved);
         }
+        e.cmds.clear();
+        e.cmds.extend_from_slice(&sc.cmds);
+        e.points.clear();
+        e.points.extend_from_slice(&sc.points);
+        (changed, moved)
+    }
+
+    /// What the children of node `i` inherit. `steady`: the node itself is painted as in the
+    /// last frame, its children then at this offset, so it may be the one that scrolled.
+    fn below(&self, w: &mut Walk<'_>, i: usize, above: Above, steady: Option<[f32; 2]>) -> Above {
+        let mut below = above;
+        let e = &mut w.state.entries[i];
+        if e.clips {
+            if let Some(s) = self.scroll_offset(self.handle(i as u32)) {
+                below.off = [above.off[0] + s[0], above.off[1] + s[1]];
+            }
+            let rect = e.rect;
+            let clip = above.clip;
+            below.clip = Some(clip.map_or(rect, |c| intersect(c, rect).unwrap_or_default()));
+        }
+        e.child_off = below.off;
+        if scrolls(self.kind[i]) {
+            below.scroller = i as u32;
+            // One scrolled node a frame; a second one is painted as any other change.
+            if let (Some(old), None) = (steady, &w.scrolled) {
+                let by = [0, 1].map(|k| snap_len(old[k] - below.off[k], w.scale));
+                let first = w.out.list.cmds.len();
+                w.scrolled = below
+                    .clip
+                    .and_then(|c| intersect(c, w.size))
+                    .and_then(|view| Scrolled::new(i as u32, by, view, first));
+                below.moved = w.scrolled.is_some();
+            }
+        }
+        below
     }
 
     /// A hash of the children (slot, generation and whether in flow, in order): a change means the children
@@ -515,14 +666,11 @@ impl UiTree {
         }
     }
 
-    fn exit(
-        w: &mut Walk<'_>,
-        slot: u32,
-        mode: Mode,
-        old_own: Option<PhysRect>,
-        old_sub: Option<PhysRect>,
-    ) {
+    fn exit(w: &mut Walk<'_>, slot: u32, change: Change) {
         let i = slot as usize;
+        if let Some(s) = w.scrolled.as_mut().filter(|s| s.slot == slot) {
+            s.cmds.end = w.out.list.cmds.len();
+        }
         let kids = w.acc.pop().flatten();
         let e = &mut w.state.entries[i];
         let kids = if e.clips {
@@ -537,16 +685,20 @@ impl UiTree {
         if let Some(top) = w.acc.last_mut() {
             *top = union_opt(*top, sub);
         }
-        match mode {
-            Mode::Nothing => {}
-            Mode::Own => {
-                w.damage(old_own);
-                w.damage(new_own);
-            }
-            Mode::Subtree => {
-                w.damage(old_sub);
-                w.damage(sub);
-            }
+        let bounds = |mode| match mode {
+            Mode::Nothing => (None, None),
+            Mode::Own => (change.old_own, new_own),
+            Mode::Subtree => (change.old_sub, sub),
+        };
+        let (old, new) = bounds(change.mode);
+        w.damage(old);
+        w.damage(new);
+        if let Some(moved) = change.moved {
+            let (old, new) = bounds(moved);
+            w.mark_old(old, change.old_scroller);
+            w.state.marks.content.extend(new);
+        } else {
+            w.state.marks.fixed.extend(old.into_iter().chain(new));
         }
     }
 }

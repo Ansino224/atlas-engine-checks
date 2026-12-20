@@ -91,6 +91,15 @@ impl<'w> ChunkView<'w> {
         Some(self.columns[index].as_any())
     }
 
+    /// Size of that column in bytes (rows times the size of one value, without what the values own
+    /// elsewhere), or `None` if the archetype has no such component.
+    #[must_use]
+    pub fn column_bytes(&self, id: TypeId) -> Option<usize> {
+        let index = self.types.binary_search(&id).ok()?;
+        let column = &self.columns[index];
+        Some(column.rows() * column.element_size())
+    }
+
     /// Whether the component with this type identifier is disabled on the entity of row `row`
     /// ([`World::set_enabled`]). `false` for an enabled component, a type the chunk does not
     /// store and a row past the end.
@@ -188,6 +197,19 @@ mod tests {
             }
         });
         assert_eq!(checked, 10);
+    }
+
+    #[test]
+    fn a_column_tells_its_bytes() {
+        let mut world = World::new();
+        world
+            .spawn_batch((0..10_u32).map(|i| (Pos(0.0), Hp(i))))
+            .unwrap();
+        world.for_each_chunk_view(|view| {
+            assert_eq!(view.column_bytes(TypeId::of::<Pos>()), Some(80));
+            assert_eq!(view.column_bytes(TypeId::of::<Hp>()), Some(40));
+            assert_eq!(view.column_bytes(TypeId::of::<u8>()), None);
+        });
     }
 
     #[test]

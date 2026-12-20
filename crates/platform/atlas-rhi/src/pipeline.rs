@@ -285,6 +285,7 @@ impl Gpu {
                 })
             })
             .collect();
+        let turn = self.pipeline_turn();
         let pipeline = self
             .device
             .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -311,6 +312,7 @@ impl Gpu {
                 multiview_mask: None,
                 cache: None,
             });
+        drop(turn);
         match pollster::block_on(scope.pop()) {
             Some(error) => Err(err!(crate::errors::VALIDATION, message = error)),
             None => Ok(RenderPipeline { pipeline, layout }),

@@ -3,6 +3,7 @@
 
 use std::any::TypeId;
 use std::collections::HashMap; // api-style: allow(hash) key lookups only, never iterated
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use atlas_core::{err, AtlasError, Result};
@@ -20,10 +21,43 @@ use crate::observer::{Events, Observer};
 pub const CHUNK_CAPACITY: usize = 4096;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Location {
+struct Location {
     archetype: usize,
     chunk: usize,
     row: usize,
+}
+
+/// A [`Location`] as the index of identifiers keeps it: 12 bytes, and none more for "no location".
+#[derive(Clone, Copy)]
+pub(crate) struct PackedLocation {
+    archetype: u32,
+    chunk: u32,
+    /// The row plus one.
+    row: NonZeroU32,
+}
+
+impl PackedLocation {
+    /// `None` if a part does not fit; `chunk_with_space` gives no such chunk.
+    fn new(loc: Location) -> Option<Self> {
+        Some(Self {
+            archetype: u32::try_from(loc.archetype).ok()?,
+            chunk: u32::try_from(loc.chunk).ok()?,
+            row: NonZeroU32::new(u32::try_from(loc.row + 1).ok()?)?,
+        })
+    }
+
+    fn unpack(self) -> Location {
+        Location {
+            archetype: self.archetype as usize,
+            chunk: self.chunk as usize,
+            row: self.row.get() as usize - 1,
+        }
+    }
+}
+
+/// The error of a world whose identifiers or chunks ran out.
+fn full(what: impl std::fmt::Display) -> AtlasError {
+    err!(errors::WORLD_FULL, what = what)
 }
 
 /// The run of ticks a world is in ([`World::timeline`]). Two are equal only when they come from
@@ -41,10 +75,14 @@ impl PartialEq for Timeline {
 
 impl Eq for Timeline {}
 
+fn no_chunk() -> AtlasError {
+    full("the chunks of an archetype are used up")
+}
+
 /// Container of entities and their components.
 pub struct World {
     pub(crate) entities: EntityAllocator,
-    pub(crate) locations: Vec<Option<Location>>,
+    pub(crate) locations: Vec<Option<PackedLocation>>,
     pub(crate) archetypes: Vec<Archetype>,
     pub(crate) index: HashMap<Vec<TypeId>, usize>,
     pub(crate) tick: u64,
@@ -152,7 +190,7 @@ impl World {
         let arch_id = self.find_or_create(Vec::new());
         for &entity in &alive {
             let arch = &mut self.archetypes[arch_id];
-            let chunk_id = arch.chunk_with_space(SimLod::Active);
+            let chunk_id = arch.chunk_with_space(SimLod::Active).ok_or_else(no_chunk)?;
             let chunk = &mut arch.chunks[chunk_id];
             chunk.entities.push(entity);
             chunk.touch_all(self.tick);
@@ -187,7 +225,7 @@ impl World {
     }
 
     /// Changes the entity's level of detail by moving it to a chunk of that level.
-    /// Returns `false` if the entity does not exist.
+    /// Returns `false` if the entity does not exist or the world has no room for another chunk.
     pub fn set_lod(&mut self, entity: Entity, lod: SimLod) -> bool {
         let Some(loc) = self.locate(entity) else {
             return false;
@@ -197,7 +235,9 @@ impl World {
         if arch.chunks[loc.chunk].lod == lod {
             return true;
         }
-        let dst_chunk = arch.chunk_with_space(lod);
+        let Some(dst_chunk) = arch.chunk_with_space(lod) else {
+            return false;
+        };
         let Ok([src, dst]) = arch.chunks.get_disjoint_mut([loc.chunk, dst_chunk]) else {
             return false;
         };
@@ -251,6 +291,19 @@ impl World {
             .flat_map(|chunk| chunk.entities.iter().copied())
     }
 
+    /// The `nth` entity of [`World::iter_entities`] (0 is the first), in a step per chunk: with
+    /// [`World::len`] it picks entities without listing them all.
+    #[must_use]
+    pub fn nth_entity(&self, mut nth: usize) -> Option<Entity> {
+        for chunk in self.archetypes.iter().flat_map(|arch| &arch.chunks) {
+            match nth.checked_sub(chunk.entities.len()) {
+                Some(left) => nth = left,
+                None => return chunk.entities.get(nth).copied(),
+            }
+        }
+        None
+    }
+
     /// Returns whether the entity is still alive.
     #[must_use]
     pub fn is_alive(&self, entity: Entity) -> bool {
@@ -290,20 +343,18 @@ impl World {
     /// # Errors
     /// If the bundle repeats a component type.
     pub fn spawn<B: Bundle>(&mut self, bundle: B) -> Result<Entity> {
-        let ids = self.spawn_batch(std::iter::once(bundle))?;
-        ids.first()
-            .copied()
-            .ok_or_else(|| AtlasError::Internal("spawn produced no entity".into()))
+        let (arch_id, map) = self.home_of::<B>()?;
+        let chunk_id = self.archetypes[arch_id]
+            .chunk_with_space(SimLod::Active)
+            .ok_or_else(no_chunk)?;
+        let mut spawned = Vec::with_capacity(1);
+        let run = std::iter::once(bundle);
+        self.fill_chunk(arch_id, chunk_id, &map, run, &mut spawned)?;
+        Ok(spawned[0])
     }
 
-    /// Creates many entities of the same bundle type.
-    ///
-    /// # Errors
-    /// If the bundle repeats a component type.
-    pub fn spawn_batch<B: Bundle>(
-        &mut self,
-        bundles: impl IntoIterator<Item = B>,
-    ) -> Result<Vec<Entity>> {
+    /// The archetype of the bundle and the column of each of its components.
+    fn home_of<B: Bundle>(&mut self) -> Result<(usize, Vec<usize>)> {
         let ids = B::type_ids();
         if let Some(repeated) = (1..ids.len()).find(|&i| ids[..i].contains(&ids[i])) {
             return Err(err!(
@@ -316,27 +367,32 @@ impl World {
             .iter()
             .filter_map(|id| self.archetypes[arch_id].column_index(*id))
             .collect();
-        let bundles = bundles.into_iter();
+        Ok((arch_id, map))
+    }
+
+    /// Creates many entities of the same bundle type.
+    ///
+    /// # Errors
+    /// If the bundle repeats a component type, or the identifiers run out (`ATL-ECS-0007`; the
+    /// entities of the full chunks before that stay).
+    pub fn spawn_batch<B: Bundle>(
+        &mut self,
+        bundles: impl IntoIterator<Item = B>,
+    ) -> Result<Vec<Entity>> {
+        let (arch_id, map) = self.home_of::<B>()?;
+        let mut bundles = bundles.into_iter().fuse();
         let mut spawned = Vec::with_capacity(bundles.size_hint().0);
-        for bundle in bundles {
-            let entity = self.entities.allocate();
-            let arch = &mut self.archetypes[arch_id];
-            let chunk_id = arch.chunk_with_space(SimLod::Active);
-            let chunk = &mut arch.chunks[chunk_id];
-            bundle.write(&mut chunk.columns, &map);
-            chunk.entities.push(entity);
-            chunk.touch_all(self.tick);
-            self.events.added_all(&ids, entity);
-            let row = chunk.entities.len() - 1;
-            self.set_location(
-                entity,
-                Some(Location {
-                    archetype: arch_id,
-                    chunk: chunk_id,
-                    row,
-                }),
-            );
-            spawned.push(entity);
+        // One chunk at a time goes through a buffer: the code of the iterator has ended before the
+        // world changes, so it cannot leave a row half written.
+        let mut run = Vec::new();
+        while let Some(first) = bundles.next() {
+            let chunk_id = self.archetypes[arch_id]
+                .chunk_with_space(SimLod::Active)
+                .ok_or_else(no_chunk)?;
+            let space = CHUNK_CAPACITY - self.archetypes[arch_id].chunks[chunk_id].entities.len();
+            run.push(first);
+            run.extend(bundles.by_ref().take(space - 1));
+            self.fill_chunk(arch_id, chunk_id, &map, run.drain(..), &mut spawned)?;
         }
         Ok(spawned)
     }
@@ -347,46 +403,62 @@ impl World {
     /// [`World::spawn_batch`] with the same bundles.
     ///
     /// # Errors
-    /// If the bundle repeats a component type (nothing is spawned).
+    /// If the bundle repeats a component type or the identifiers do not suffice (`ATL-ECS-0007`);
+    /// nothing is spawned.
     pub fn spawn_bulk<B: Bundle>(&mut self, bundles: Vec<B>) -> Result<Vec<Entity>> {
-        let ids = B::type_ids();
-        if let Some(repeated) = (1..ids.len()).find(|&i| ids[..i].contains(&ids[i])) {
-            return Err(err!(
-                errors::DUPLICATE_COMPONENT,
-                component = B::type_names()[repeated]
-            ));
-        }
-        if bundles.is_empty() {
-            return Ok(Vec::new());
-        }
-        let arch_id = self.find_or_create(B::empty_columns());
-        let map: Vec<usize> = ids
-            .iter()
-            .filter_map(|id| self.archetypes[arch_id].column_index(*id))
-            .collect();
         let total = bundles.len();
+        self.check_room(total)?;
+        let (arch_id, map) = self.home_of::<B>()?;
+        self.locations
+            .reserve(total.saturating_sub(self.entities.reusable()));
         self.entities.reserve(total);
         let mut spawned: Vec<Entity> = Vec::with_capacity(total);
         let mut rest = bundles.into_iter();
         while rest.len() > 0 {
             let arch = &mut self.archetypes[arch_id];
-            let chunk_id = arch.chunk_with_space(SimLod::Active);
-            let chunk = &mut arch.chunks[chunk_id];
-            let first_row = chunk.entities.len();
-            let take = (CHUNK_CAPACITY - first_row).min(rest.len());
-            let run_start = spawned.len();
-            chunk.entities.reserve(take);
-            for bundle in rest.by_ref().take(take) {
-                let entity = self.entities.allocate();
-                bundle.write(&mut chunk.columns, &map);
-                chunk.entities.push(entity);
-                self.events.added_all(&ids, entity);
-                spawned.push(entity);
-            }
-            chunk.touch_all(self.tick);
-            self.place_run(&spawned[run_start..], arch_id, chunk_id, first_row);
+            let chunk_id = arch.chunk_with_space(SimLod::Active).ok_or_else(no_chunk)?;
+            let take = (CHUNK_CAPACITY - arch.chunks[chunk_id].entities.len()).min(rest.len());
+            let run = rest.by_ref().take(take);
+            self.fill_chunk(arch_id, chunk_id, &map, run, &mut spawned)?;
         }
         Ok(spawned)
+    }
+
+    /// Fails if `count` more entities would run out of identifiers.
+    fn check_room(&self, count: usize) -> Result<()> {
+        let room = self.entities.room();
+        if count > room {
+            return Err(full(format_args!(
+                "{count} more entities asked for, {room} identifiers left"
+            )));
+        }
+        Ok(())
+    }
+
+    /// Spawns a run of bundles that fits in the chunk, as its next rows.
+    fn fill_chunk<B: Bundle>(
+        &mut self,
+        arch_id: usize,
+        chunk_id: usize,
+        map: &[usize],
+        run: impl ExactSizeIterator<Item = B>,
+        spawned: &mut Vec<Entity>,
+    ) -> Result<()> {
+        self.check_room(run.len())?;
+        let arch = &mut self.archetypes[arch_id];
+        let chunk = &mut arch.chunks[chunk_id];
+        let (rows, first_row, first) = (run.len(), chunk.entities.len(), spawned.len());
+        B::write_run(run, &mut chunk.columns, map).ok_or_else(|| {
+            AtlasError::Internal("an archetype lacks a column of its own bundle".into())
+        })?;
+        spawned.extend((0..rows).map(|_| self.entities.allocate()));
+        chunk.entities.extend_from_slice(&spawned[first..]);
+        chunk.touch_all(self.tick);
+        for &entity in &spawned[first..] {
+            self.events.added_all(&arch.types, entity);
+        }
+        self.place_run(&spawned[first..], arch_id, chunk_id, first_row);
+        Ok(())
     }
 
     /// Records the location of consecutive rows of one chunk, growing the table once.
@@ -400,7 +472,7 @@ impl World {
             self.locations.resize(top, None);
         }
         for (offset, entity) in run.iter().enumerate() {
-            self.locations[entity.index() as usize] = Some(Location {
+            self.locations[entity.index() as usize] = PackedLocation::new(Location {
                 archetype,
                 chunk,
                 row: first_row + offset,
@@ -483,7 +555,8 @@ impl World {
             .is_some_and(|loc| self.archetypes[loc.archetype].column_index(id).is_some())
     }
 
-    /// Adds (or replaces) a component; returns `false` if the entity does not exist.
+    /// Adds (or replaces) a component; returns `false` if the entity does not exist or the world
+    /// has no room for another chunk (nothing is changed).
     pub fn insert<T: Component>(&mut self, entity: Entity, value: T) -> bool {
         let Some(loc) = self.locate(entity) else {
             return false;
@@ -507,7 +580,9 @@ impl World {
             .collect();
         parts.push((tid, Box::new(Vec::<T>::new())));
         let dst = self.find_or_create(parts);
-        let new_loc = self.transfer(loc, dst);
+        let Some(new_loc) = self.transfer(loc, dst) else {
+            return false;
+        };
         let arch = &mut self.archetypes[new_loc.archetype];
         if let Some(column) = arch.column_index(tid) {
             if let Some(vec) = arch.chunks[new_loc.chunk].columns[column]
@@ -521,7 +596,8 @@ impl World {
         true
     }
 
-    /// Removes a component; returns `false` if the entity does not exist or did not have it.
+    /// Removes a component; returns `false` if the entity does not exist or did not have it, or the
+    /// world has no room for another chunk (nothing is changed).
     pub fn remove<T: Component>(&mut self, entity: Entity) -> bool {
         let Some(loc) = self.locate(entity) else {
             return false;
@@ -539,7 +615,9 @@ impl World {
             .map(|(i, t)| (*t, src.template(i)))
             .collect();
         let dst = self.find_or_create(parts);
-        self.transfer(loc, dst);
+        if self.transfer(loc, dst).is_none() {
+            return false;
+        }
         self.clear_disabled(tid, entity);
         true
     }
@@ -552,6 +630,7 @@ impl World {
             .get(entity.index() as usize)
             .copied()
             .flatten()
+            .map(PackedLocation::unpack)
     }
 
     fn set_location(&mut self, entity: Entity, loc: Option<Location>) {
@@ -559,7 +638,7 @@ impl World {
         if self.locations.len() <= i {
             self.locations.resize(i + 1, None);
         }
-        self.locations[i] = loc;
+        self.locations[i] = loc.and_then(PackedLocation::new);
     }
 
     fn find_or_create(&mut self, parts: Vec<(TypeId, Box<dyn Column>)>) -> usize {
@@ -575,11 +654,12 @@ impl World {
     }
 
     /// Moves an entity to another archetype: keeps the shared columns and drops the extra ones.
-    fn transfer(&mut self, loc: Location, dst_id: usize) -> Location {
+    /// `None`, with nothing moved, when there is no chunk for it.
+    fn transfer(&mut self, loc: Location, dst_id: usize) -> Option<Location> {
         let Ok([src, dst]) = self.archetypes.get_disjoint_mut([loc.archetype, dst_id]) else {
-            return loc;
+            return Some(loc);
         };
-        let dst_chunk = dst.chunk_with_space(src.chunks[loc.chunk].lod);
+        let dst_chunk = dst.chunk_with_space(src.chunks[loc.chunk].lod)?;
         let entity = src.chunks[loc.chunk].entities[loc.row];
         for (i, tid) in src.types.iter().enumerate() {
             let column = &mut src.chunks[loc.chunk].columns[i];
@@ -608,7 +688,7 @@ impl World {
         }
         self.set_location(entity, Some(new_loc));
         self.archetypes[loc.archetype].release_if_empty(loc.chunk);
-        new_loc
+        Some(new_loc)
     }
 }
 
