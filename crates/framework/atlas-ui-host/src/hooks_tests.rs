@@ -68,6 +68,10 @@ impl UiApp for Hooks {
     fn configure(&mut self, ui: &mut Ui<'_>) {
         let btn = key("btn", NodeKind::Button);
         ui.router.set_props(btn, NodeProps::new().command("inc"));
+        if let Some(node) = ui.tree.find(key("sheet", NodeKind::Canvas)) {
+            let style = LayoutStyle::column().sized(Len::Px(60.0), Len::Px(20.0));
+            ui.tree.set_layout_style(node, style).unwrap();
+        }
         if let Some(node) = ui.tree.find(key("box", NodeKind::Container)) {
             let width = if self.widened { 120.0 } else { 20.0 };
             let style = LayoutStyle::column().sized(Len::Px(width), Len::Px(10.0));

@@ -190,7 +190,7 @@ fn a_moved_stamp_damages_where_it_was_and_is_alone() {
     tree.mark_paint(node).unwrap();
     tree.paint_pass(&mut state, &mut hooks, &mut frame);
     assert_eq!(frame.damage, [r(77, 0, 3, 6)]);
-    // A group reaches past its own command: all of what it was and is.
+    // A group reaches past its own command: the canvas whole.
     let faint = StyleOverrides {
         opacity_pct: Some(50),
         ..StyleOverrides::NONE
@@ -207,7 +207,7 @@ fn a_moved_stamp_damages_where_it_was_and_is_alone() {
         tree.mark_paint(node).unwrap();
         tree.paint_pass(&mut state, &mut hooks, &mut frame);
     }
-    assert_eq!(frame.damage, [r(0, 0, 46, 46)]);
+    assert_eq!(frame.damage, [r(0, 0, 80, 60)]);
 }
 
 #[test]
@@ -232,10 +232,15 @@ fn an_icon_that_comes_before_another_leaves_the_second_alone() {
 
 #[test]
 fn raised_children_are_painted_and_hit_last_until_the_next_declaration() {
+    // Of a kind that takes the pointer.
+    let key = |n: f32| Decl {
+        kind: NodeKind::Button,
+        ..dot(n)
+    };
     let decl = Decl::named("root", NodeKind::Panel)
-        .child(dot(1.0))
-        .child(dot(2.0))
-        .child(dot(3.0));
+        .child(key(1.0))
+        .child(key(2.0))
+        .child(key(3.0));
     let mut tree = build(&decl, 100.0, 60.0, 1.0);
     let root = tree.root().unwrap();
     let nodes = ["dot1", "dot2", "dot3"].map(|n| child(&tree, root, n));
