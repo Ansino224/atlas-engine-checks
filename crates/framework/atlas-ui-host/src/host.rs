@@ -209,8 +209,11 @@ impl PaintHooks for TextHooks<'_> {
         if let Some(placed) = self.app.glyph_run(node) {
             return Some(placed);
         }
+        let t = Instant::now();
+        let run = self.text.run_node(text, NodeText::of(style));
+        atlas_ui::paint::pass::LAPS[2].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         Some(TextPlacement {
-            run: self.text.run_node(text, NodeText::of(style)),
+            run,
             offset: [f32::from(style.pad_x), f32::from(style.pad_y)],
         })
     }
@@ -683,6 +686,7 @@ impl UiHost {
         );
         report.pass_time = painting.elapsed();
         lap("paint pass", &mut at);
+        if let Ok(mut s) = SPLIT.lock() { for (n, l) in ["  damage", "  emit", "  run_node"].iter().zip(&atlas_ui::paint::pass::LAPS) { s.push((n, l.swap(0, std::sync::atomic::Ordering::Relaxed))); } }
         if !self.frame.damage.is_empty() {
             report.paint = atlas_profile::zone!("ui.software_paint", {
                 // A scroll moves the pixels it can and paints the rest.

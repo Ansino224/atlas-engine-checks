@@ -41,6 +41,9 @@ use crate::paint::shift::{Marks, NodeCmds, Scrolled, Shift};
 use crate::tree::{UiNode, UiTree, NONE};
 use crate::NodeKind;
 
+/// Laps.
+pub static LAPS: [std::sync::atomic::AtomicU64; 3] = [const { std::sync::atomic::AtomicU64::new(0) }; 3];
+
 /// Where a shaped run goes inside its node.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextPlacement {
@@ -264,7 +267,9 @@ impl Walk<'_> {
             return;
         }
         if let Some(r) = r.and_then(|r| intersect(r, self.size)) {
+            let t = std::time::Instant::now();
             add_damage(&mut self.out.damage, r);
+            LAPS[0].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -543,7 +548,9 @@ impl UiTree {
             clips_children,
             see_through: self.see_through[i],
         };
+        let t = std::time::Instant::now();
         emit(&inp, hooks, &mut w.state.scratch);
+        LAPS[1].fetch_add(t.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
         let sc = &w.state.scratch;
         let e = &mut w.state.entries[i];
         let changed = if sc.group || (had && e.grouped()) {

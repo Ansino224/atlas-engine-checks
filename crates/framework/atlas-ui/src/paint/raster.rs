@@ -158,10 +158,17 @@ impl RRect {
         coverage_of(isqrt(d2) - r)
     }
 
+    /// The columns and the rows that cross no corner: in them every pixel of the rectangle is
+    /// fully covered. One of the two is empty (its size not positive) when the corners meet.
+    #[must_use]
+    pub(crate) fn straight(&self) -> PhysRect {
+        geom::grow(self.rect, -self.max_r)
+    }
+
     /// The rectangle where coverage is always 255 (the interior away from the corners).
     #[must_use]
     pub(crate) fn solid_core(&self) -> Option<PhysRect> {
-        let core = geom::grow(self.rect, -self.max_r);
+        let core = self.straight();
         (!geom::is_empty(core)).then_some(core)
     }
 }
