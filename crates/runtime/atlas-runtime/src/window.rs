@@ -53,6 +53,9 @@ pub struct WindowRun {
     pub materials: Vec<MaterialUpload>,
 }
 
+/// Makes the device and the surface of the window, at the start and after a loss.
+pub(crate) type Opener = Box<dyn Fn() -> Result<(Gpu, Surface)>>;
+
 struct Graphics {
     gpu: Gpu,
     output: Output,
@@ -95,8 +98,8 @@ pub struct GpuPresenter {
     overlay: Option<crate::overlay_window::OverlayLayer>,
     /// The window, shown after the first presented picture (L-runtime-58).
     reveal: Reveal<Window>,
-    /// The window the graphics draw into, kept to make them again after a loss.
-    window: Option<Window>,
+    /// Makes the graphics again after a loss.
+    opener: Option<Opener>,
     /// What happens when the device or the surface is lost (L-rhi-08).
     guard: Guard,
     /// The presenter keeps its uploads for a device made again (a run with no source to hand
@@ -158,7 +161,7 @@ impl GpuPresenter {
             #[cfg(feature = "debug-overlay")]
             overlay: None,
             reveal: Reveal(None),
-            window: None,
+            opener: None,
             guard: Guard::default(),
             keep: false,
         }
@@ -178,21 +181,29 @@ impl GpuPresenter {
     }
 
     fn init(&mut self, window: &Window) -> Result<()> {
-        self.window = Some(window.clone());
-        self.open(window, None)?;
         self.reveal = Reveal::waiting(window.clone());
-        Ok(())
+        let window = window.clone();
+        self.start(Box::new(move || {
+            Gpu::for_window(window.clone(), window.size(), PresentMode::Vsync)
+        }))
     }
 
-    /// Makes the device, the surface and the renderer for `window` and uploads `uploads` (a
+    /// Makes the graphics with `opener`, now and after every loss.
+    ///
+    /// # Errors
+    /// No adapter, a device below the baseline, or a surface, shader or pipeline it refuses.
+    pub(crate) fn start(&mut self, opener: Opener) -> Result<()> {
+        let made = opener();
+        self.opener = Some(opener);
+        self.open(made, None)
+    }
+
+    /// Makes the renderer for the device and the surface `opened` and uploads `uploads` (a
     /// device made again) or the presenter's own lists (the first one).
-    fn open(&mut self, window: &Window, uploads: Option<&Uploads>) -> Result<()> {
-        self.graphics = None;
-        let (gpu, surface) = Gpu::for_window(window.clone(), window.size(), PresentMode::Vsync)?;
+    fn open(&mut self, opened: Result<(Gpu, Surface)>, uploads: Option<&Uploads>) -> Result<()> {
+        let (gpu, surface) = opened?;
         let format = surface.format();
-        self.set_up(gpu, format, Output::Window(surface), uploads)?;
-        self.reveal = Reveal::waiting(window.clone());
-        Ok(())
+        self.set_up(gpu, format, Output::Window(surface), uploads)
     }
 
     /// The renderer, the uploads (`uploads` for a device made again, else the presenter's own)
@@ -239,10 +250,11 @@ impl GpuPresenter {
         let Some(uploads) = self.guard.due(now) else {
             return Ok(());
         };
-        let Some(window) = self.window.clone() else {
+        // The old graphics are gone since the loss: a window holds one surface at a time.
+        let Some(opened) = self.opener.as_ref().map(|open| open()) else {
             return Ok(());
         };
-        match self.open(&window, Some(&uploads)) {
+        match self.open(opened, Some(&uploads)) {
             Ok(()) => {
                 self.guard.recovered();
                 Ok(())
@@ -271,6 +283,18 @@ impl GpuPresenter {
             return None;
         };
         g.gpu.read_texture(texture).ok()
+    }
+
+    /// The device in use; `None` while a lost one is made again.
+    #[cfg(all(test, feature = "project"))]
+    pub(crate) fn gpu(&self) -> Option<&Gpu> {
+        self.graphics.as_ref().map(|g| &g.gpu)
+    }
+
+    /// How many times the device was made again.
+    #[cfg(all(test, feature = "project"))]
+    pub(crate) fn recoveries(&self) -> u64 {
+        self.guard.recoveries()
     }
 
     /// The bytes of decoded pixels the presenter still holds.
@@ -348,7 +372,7 @@ impl GpuPresenter {
         match &mut g.output {
             Output::Window(surface) => {
                 if surface.size() != size {
-                    surface.resize(&g.gpu, size.0, size.1);
+                    surface.resize(size.0, size.1);
                 }
                 let Some(frame) = surface.acquire(&g.gpu)? else {
                     return Ok(false);
