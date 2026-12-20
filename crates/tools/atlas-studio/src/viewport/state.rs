@@ -466,7 +466,8 @@ impl ViewState {
         let mut models = Models::new(&mut self.loader, &mut self.meshes);
         self.draw.preview(scene, &row, &mut models);
         let mut problems = Vec::new();
-        self.lights.assign(preview_lights(scene, &row, &mut problems));
+        self.lights
+            .assign(preview_lights(scene, &row, &mut problems));
         if !self.previewed.iter().any(|p| p == entity) {
             self.previewed.push(entity.to_owned());
         }
@@ -672,7 +673,7 @@ impl ViewState {
             }
         }
         if *self.selected != selection {
-            self.selected.set(selection.to_vec());
+            self.selected.assign(selection.to_vec());
             self.touch();
         }
         if self.gizmo.active.is_some() {

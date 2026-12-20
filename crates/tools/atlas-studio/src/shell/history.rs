@@ -127,7 +127,8 @@ impl Studio {
     /// written into the files and the project opens again (the person still decides when to
     /// save; the files hold the recovered work, the version holds what was saved).
     pub(super) fn recover(&mut self) {
-        let (Some(recovery), Some(root)) = (Option::clone(&self.shared.recovery), self.root()) else {
+        let (Some(recovery), Some(root)) = (Option::clone(&self.shared.recovery), self.root())
+        else {
             return;
         };
         if recovery.documents.is_empty() {
