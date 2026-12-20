@@ -41,4 +41,6 @@ mod fuzz_tests;
 #[cfg(test)]
 mod golden_tests;
 #[cfg(test)]
+mod partial_tests;
+#[cfg(test)]
 pub(crate) mod test_support;

@@ -39,6 +39,8 @@ mod events_tests;
 mod hooks_tests;
 #[cfg(test)]
 mod host_tests;
+#[cfg(test)]
+mod keep_tests;
 #[cfg(all(test, feature = "present"))]
 mod present_gpu_tests;
 #[cfg(test)]
