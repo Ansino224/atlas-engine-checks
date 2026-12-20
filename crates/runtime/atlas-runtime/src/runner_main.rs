@@ -330,11 +330,7 @@ fn run_pack(
             watcher::tell_shown();
         }
     }
-    if started {
-        1
-    } else {
-        2
-    }
+    shown_failure::exit_code(&error, started)
 }
 
 /// Where the panics of a game go until its project is read: its settings and its log are not known

@@ -204,6 +204,8 @@ mod watcher;
 #[cfg(feature = "window")]
 mod window;
 mod window_loop;
+#[cfg(all(test, feature = "window", feature = "project"))]
+mod window_loss_tests;
 #[cfg(any(feature = "window", feature = "capture"))]
 mod window_recovery;
 #[cfg(all(

@@ -22,6 +22,23 @@ pub(crate) const LOG_BYTES: u64 = 1024 * 1024; // fixed: hours of a quiet game, 
 /// The domain of the graphics errors (`atlas-rhi`, which a build without a window has not).
 const GRAPHICS: &str = "RHI"; // fixed: the error domain of `atlas-rhi`
 
+/// The graphics errors of a game that could never draw (`runner.failure.graphics`): no adapter, a
+/// device below the baseline, a shader, a surface or a pipeline the device refused.
+const NO_GRAPHICS: [u16; 5] = [1, 2, 3, 6, 11]; // fixed: the codes of `atlas-rhi`, checked by a test
+
+/// The exit code of a run that ended with `error`: 1 when the game had `started`, 2 when it could
+/// not start. The graphics start with the window, after the game is loaded, so an error of
+/// theirs is a start that failed.
+pub(crate) fn exit_code(error: &AtlasError, started: bool) -> u8 {
+    let code = error.code();
+    let never_drew = code.domain() == GRAPHICS && NO_GRAPHICS.contains(&code.number());
+    if started && !never_drew {
+        1
+    } else {
+        2
+    }
+}
+
 /// Why a game failed, as far as a person can tell. The one home of the sentences a person reads,
 /// where a translation would go (no project says its language yet).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,7 +49,7 @@ enum Failure {
     Damaged,
     /// The pack was made by a newer engine.
     Newer,
-    /// No graphics device, or it was lost.
+    /// No graphics device, or it was lost for good (`runner.failure.graphics`).
     Graphics,
     /// Another reason it did not start.
     Start,

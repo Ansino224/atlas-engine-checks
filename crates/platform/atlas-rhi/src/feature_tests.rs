@@ -539,7 +539,7 @@ fn a_compute_pipeline_with_a_missing_entry_point_is_refused() {
         .map(|_| ())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("ATL-RHI-0005"), "{error}");
+    assert!(error.contains("ATL-RHI-0011"), "{error}");
 }
 
 #[test]

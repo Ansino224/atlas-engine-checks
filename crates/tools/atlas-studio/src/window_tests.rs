@@ -131,7 +131,7 @@ fn a_press_on_stop_in_the_window_path_stops_the_run() {
 }
 
 /// The window's app over `session`, with no window, and its driver.
-fn windowless(session: Session<crate::shell::Studio>) -> super::StudioWindow {
+pub(super) fn windowless(session: Session<crate::shell::Studio>) -> super::StudioWindow {
     let Ok(Command::Window(options)) = parse(&[]) else {
         panic!("no arguments open the window");
     };
@@ -139,7 +139,7 @@ fn windowless(session: Session<crate::shell::Studio>) -> super::StudioWindow {
 }
 
 /// Runs `n` frames 16 ms apart, the first with `events`; gives what each asked of the loop.
-fn step(
+pub(super) fn step(
     app: &mut super::StudioWindow,
     driver: &mut FrameDriver,
     events: &[PlatformEvent],
