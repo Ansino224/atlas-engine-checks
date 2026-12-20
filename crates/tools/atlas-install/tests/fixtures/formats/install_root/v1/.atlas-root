@@ -1,0 +1,5 @@
+//! atlas install_root 1
+{
+  install_id: "0123456789abcdef0123456789abcdef",
+  root: "C:\\Users\\someone\\AppData\\Local\\Atlas",
+}
