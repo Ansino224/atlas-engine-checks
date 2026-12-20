@@ -9,7 +9,7 @@ use atlas_rhi::{Frame, Gpu, PassTiming, Texture};
 use super::Renderer;
 use crate::lit::{texture_group, Shared};
 use crate::shadow::{fit_cascades_with, Cascades, ShadowView, SunShadow, MAX_CASCADES};
-use crate::{Camera, Light, Material};
+use crate::{Camera, Light, Material, SurfaceMaterial};
 
 /// The shadow of one frame: the cascades, the settings and the atlas side.
 pub(super) type FrameShadow = (Cascades, SunShadow, u32);
@@ -22,7 +22,34 @@ impl Renderer {
     /// `ATL-RENDER-0014` if a value is outside its range or a texture id is unknown.
     pub fn add_material(&mut self, gpu: &Gpu, material: &Material) -> Result<usize> {
         material.validate(&|id| self.textures.contains(id))?;
-        Ok(self.materials.add(gpu, material))
+        let material = material.of_standard(self.materials.standard());
+        self.materials.add(gpu, &material)
+    }
+
+    /// Adds a material of a type with its own surface ([`crate::Surface`]) and returns its id
+    /// for [`crate::DrawItem::material`]. Its textures must have been added before it. The first
+    /// material of a type makes the pipelines of the type, which costs milliseconds; one whose
+    /// values differ costs a small buffer.
+    ///
+    /// # Errors
+    /// `ATL-RENDER-0014` if it does not have the parameters and slots of its type, a value is
+    /// not finite or a texture id is unknown; the errors of making the pipelines.
+    pub fn add_surface_material(&mut self, gpu: &Gpu, material: &SurfaceMaterial) -> Result<usize> {
+        material.validate(&|id| self.textures.contains(id))?;
+        self.materials.add(gpu, material)
+    }
+
+    /// How many material types there are pipelines of: the standard one and each with a
+    /// material in the renderer.
+    #[must_use]
+    pub fn surface_count(&self) -> usize {
+        self.materials.kind_count()
+    }
+
+    /// Draws the standard materials added from now on with `source`.
+    #[cfg(test)]
+    pub(crate) fn draw_standard_with(&mut self, gpu: &Gpu, source: &str) -> Result<()> {
+        self.materials.draw_standard_with(gpu, source)
     }
 
     /// How many materials there are.

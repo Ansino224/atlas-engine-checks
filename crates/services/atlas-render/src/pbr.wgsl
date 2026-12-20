@@ -1,8 +1,11 @@
 import atlas::lit_common;
-// The standard PBR material (`material.rs`) and the sun's shadow pass (`shadow.rs`). This file
-// imports `shader.wgsl` (`atlas::lit_common`): it uses its globals, the base-colour texture at bindings 1 and 2,
-// the shadow atlas at 3 and 4, the contact prepass at 14, and its helpers (tone curves, fog, the
-// local lights' falloff and cone, `sun_and_contact`).
+import atlas::surface;
+// The lit template of the material types (`surface.rs`): the vertex stage and the lighting. It
+// calls `surface`, the function of the type: `standard.wgsl` for the standard PBR material, a
+// project's `.wgsl` for a type of its own (`surface.wgsl` says what it takes and gives). This
+// file imports `shader.wgsl` (`atlas::lit_common`): it uses its globals, the base-colour texture at bindings 1
+// and 2, the shadow atlas at 3 and 4, the contact prepass at 14, and its helpers (tone curves,
+// fog, the local lights' falloff and cone, `sun_and_contact`).
 //
 // Lighting: Lambert diffuse and GGX specular with the height-correlated Smith visibility and
 // Schlick's Fresnel (the glTF specification's model), in the renderer's light units (a light of
@@ -13,24 +16,6 @@ import atlas::lit_common;
 // lookup (Karis, "Physically Based Shading on Mobile", 2014). Occlusion darkens the ambient
 // only. Specular anti-aliasing widens the lobe where the normal changes fast across a pixel
 // (`material::specular_aa_roughness` on the CPU).
-
-struct MaterialParams {
-    base: vec4<f32>,
-    // rgb: emissive; w: normal scale.
-    emissive: vec4<f32>,
-    // x: metallic; y: roughness; z: occlusion strength; w: 1 when a normal map is bound.
-    pbr: vec4<f32>,
-    pad: vec4<f32>,
-};
-@group(0) @binding(5) var<uniform> material: MaterialParams;
-@group(0) @binding(6) var mr_texture: texture_2d<f32>;
-@group(0) @binding(7) var mr_sampler: sampler;
-@group(0) @binding(8) var normal_texture: texture_2d<f32>;
-@group(0) @binding(9) var normal_sampler: sampler;
-@group(0) @binding(10) var occlusion_texture: texture_2d<f32>;
-@group(0) @binding(11) var occlusion_sampler: sampler;
-@group(0) @binding(12) var emissive_texture: texture_2d<f32>;
-@group(0) @binding(13) var emissive_sampler: sampler;
 
 const PI: f32 = 3.14159265358979;
 const MIN_ROUGHNESS: f32 = 0.045;
@@ -62,6 +47,8 @@ struct PbrOut {
     @location(5) @interpolate(flat) cutoff: f32,
     // xyz: the tangent in world space; w: the bitangent's sign, mirror included.
     @location(6) tangent: vec4<f32>,
+    // The vertex in the mesh's own space.
+    @location(7) local: vec3<f32>,
 };
 
 @vertex
@@ -75,6 +62,7 @@ fn vs_pbr(in: PbrIn) -> PbrOut {
     out.color = in.color;
     out.uv = in.uv;
     out.rel = world.xyz;
+    out.local = in.position;
     out.cutoff = in.normal1.w;
     let linear = mat3x3<f32>(in.model0.xyz, in.model1.xyz, in.model2.xyz);
     out.tangent = vec4<f32>(linear * in.tangent.xyz, in.tangent.w * in.normal0.w);
@@ -124,37 +112,30 @@ fn env_brdf(f0: vec3<f32>, n_dot_v: f32, roughness: f32) -> vec3<f32> {
 @fragment
 fn fs_pbr(in: PbrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     let side = select(-1.0, 1.0, front) * in.mirror;
-    // Every texture and derivative is read first, in uniform control flow.
-    let base_texel = textureSample(albedo_texture, albedo_sampler, in.uv);
-    let mr = textureSample(mr_texture, mr_sampler, in.uv);
-    let mapped = textureSample(normal_texture, normal_sampler, in.uv).xyz * 2.0 - vec3<f32>(1.0);
-    let occlusion_texel = textureSample(occlusion_texture, occlusion_sampler, in.uv).r;
-    let emissive_texel = textureSample(emissive_texture, emissive_sampler, in.uv).rgb;
     let geometric = normalize(in.normal) * side;
-    var n = geometric;
-    let t_len = length(in.tangent.xyz);
-    if (material.pbr.w > 0.5 && t_len > 1.0e-6) {
-        let t = normalize(in.tangent.xyz - geometric * dot(geometric, in.tangent.xyz));
-        let b = cross(geometric, t) * select(-1.0, 1.0, in.tangent.w >= 0.0) * side;
-        let m = vec3<f32>(mapped.xy * material.emissive.w, mapped.z);
-        n = normalize(t * m.x + b * m.y + geometric * m.z);
-    }
-    let roughness = clamp(material.pbr.y * mr.g, 0.0, 1.0);
-    let a2 = filtered_alpha2(roughness, n);
-
-    let base = in.color * material.base * base_texel;
-    if (base.a < in.cutoff) {
+    // Every texture and derivative is read first, in uniform control flow.
+    var input: SurfaceInput;
+    input.uv = in.uv;
+    input.color = in.color;
+    input.normal = geometric;
+    input.tangent = in.tangent;
+    input.side = side;
+    input.world_rel = in.rel;
+    input.position = in.local;
+    let s = surface(input);
+    let n = s.normal;
+    let a2 = filtered_alpha2(clamp(s.roughness, 0.0, 1.0), n);
+    if (s.opacity < in.cutoff) {
         discard;
     }
-    let metallic = clamp(material.pbr.x * mr.b, 0.0, 1.0);
-    let diffuse = base.rgb * (1.0 - metallic);
-    let f0 = mix(vec3<f32>(0.04), base.rgb, metallic);
+    let metallic = clamp(s.metallic, 0.0, 1.0);
+    let diffuse = s.base_color * (1.0 - metallic);
+    let f0 = mix(vec3<f32>(0.04), s.base_color, metallic);
     var v = normalize(-in.rel);
     if (globals.grade.w > 0.5) {
         v = -view_forward();
     }
     let n_dot_v = max(dot(n, v), 1.0e-4);
-    let ao = mix(1.0, occlusion_texel, material.pbr.z);
 
     let scene = globals.grade.z > 0.5;
     var sun_radiance = vec3<f32>(1.0 - globals.light.w);
@@ -189,38 +170,10 @@ fn fs_pbr(in: PbrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         colour = colour + pbr_light(n, v, l, diffuse, f0, a2, light.color.rgb * (attenuation * cone));
     }
     let perceptual = sqrt(sqrt(a2));
-    colour = colour + (diffuse * ambient_up + env_brdf(f0, n_dot_v, perceptual) * ambient_reflected) * ao;
-    colour = colour + material.emissive.rgb * emissive_texel;
+    colour = colour + (diffuse * ambient_up + env_brdf(f0, n_dot_v, perceptual) * ambient_reflected) * s.occlusion;
+    colour = colour + s.emissive;
     if (scene) {
         colour = fogged(colour, in.rel);
     }
-    return vec4<f32>(tone_map(colour * globals.grade.x, globals.grade.y), base.a);
-}
-
-// The shadow pass: casters at the light's camera-relative clip position, depth only. Each
-// cascade binds a block whose first matrix is its own (the frame's globals for the first).
-struct ShadowIn {
-    @location(0) position: vec3<f32>,
-    @location(2) model0: vec4<f32>,
-    @location(3) model1: vec4<f32>,
-    @location(4) model2: vec4<f32>,
-    @location(5) model3: vec4<f32>,
-};
-
-@vertex
-fn vs_shadow(in: ShadowIn) -> @builtin(position) vec4<f32> {
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
-    return globals.shadow_view_proj[0] * model * vec4<f32>(in.position, 1.0);
-}
-
-@fragment
-fn fs_shadow() {
-}
-
-// The depth prepass of the contact shadows (`contact.rs`): the opaque casters at the camera's
-// clip position, depth only, with `fs_shadow`.
-@vertex
-fn vs_prepass(in: ShadowIn) -> @builtin(position) vec4<f32> {
-    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
-    return globals.view_proj * model * vec4<f32>(in.position, 1.0);
+    return vec4<f32>(tone_map(colour * globals.grade.x, globals.grade.y), s.opacity);
 }

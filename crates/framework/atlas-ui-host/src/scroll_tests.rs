@@ -40,8 +40,8 @@ fn list_key() -> WidgetKey {
 #[derive(Default)]
 struct Rows {
     declared: bool,
-    /// The text of the rows the next frame declares on their own.
-    part: Option<String>,
+    /// The list the next frame declares on its own.
+    part: Option<Decl>,
 }
 
 impl Rows {
@@ -66,9 +66,7 @@ impl UiApp for Rows {
 
     fn declare_parts(&mut self, _view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
         let part = self.part.take();
-        part.map(|t| (list_key(), Self::list(&t)))
-            .into_iter()
-            .collect()
+        part.map(|list| (list_key(), list)).into_iter().collect()
     }
 
     fn configure(&mut self, ui: &mut Ui<'_>) {
@@ -146,11 +144,28 @@ fn a_part_is_declared_on_its_own() {
     frame(&mut host, &mut app, &[]);
     let idle = frame(&mut host, &mut app, &[]);
     assert_eq!(idle.declared, 0);
-    app.part = Some("b".to_owned());
+    app.part = Some(Rows::list("b"));
     let report = frame(&mut host, &mut app, &[]);
     assert_eq!(report.declared, 41, "the list and its rows, not the rest");
     assert_eq!(report.reconcile.updated, 40);
     let list = host.tree().find(list_key()).unwrap();
     let row = host.tree().children(list).next().unwrap();
     assert_eq!(host.tree().text(row), Some("b0"));
+}
+
+#[test]
+fn a_part_reports_what_it_changed_and_forgets_the_rows_that_went() {
+    let (mut host, mut app) = (host(), Rows::default());
+    frame(&mut host, &mut app, &[]);
+    let row = |n: &str, text: &str| Decl::named(n, NodeKind::Label).text(text);
+    app.part = Some(Decl::named("list", NodeKind::List).children([
+        row("r1", "a1"),
+        row("r0", "a0"),
+        row("new", "new"),
+    ]));
+    let done = frame(&mut host, &mut app, &[]).reconcile;
+    assert_eq!((done.created, done.removed, done.updated), (1, 38, 0));
+    assert!(done.moved > 0, "two rows changed places");
+    assert!(host.styled_nodes().count() > 0);
+    assert!(host.styled_nodes().all(|n| host.tree().contains(n)));
 }

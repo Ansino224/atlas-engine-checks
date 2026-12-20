@@ -287,6 +287,24 @@ version_const = "PHYSICS_MATERIAL_VERSION"
 files = ["v1/ice.atl"]
 test = "old_physics_material_fixtures_load"
 
+# The material type (SH-4): the parameters, the textures and the surface of its materials.
+[[format]]
+name = "material_type"
+crate = "crates/framework/atlas-assets"
+version_file = "src/material.rs"
+version_const = "MATERIAL_TYPE_VERSION"
+files = ["v1/rock.material-type.atl"]
+test = "old_material_type_fixtures_load"
+
+# The material (SH-4): the values of a type that a mesh names.
+[[format]]
+name = "material"
+crate = "crates/framework/atlas-assets"
+version_file = "src/material.rs"
+version_const = "MATERIAL_VERSION"
+files = ["v1/wet.material.atl"]
+test = "old_material_fixtures_load"
+
 # A cooked sound of a pack (AU-P5b).
 [[format]]
 name = "sound_product"

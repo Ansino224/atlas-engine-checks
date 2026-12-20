@@ -5,20 +5,20 @@
 //! The table is in pre-order (a parent before its children, siblings in file order), so the
 //! subtree of a node is the `descendants` nodes right after it: its first child is the next node
 //! when it has descendants, its next sibling the node after its subtree. The visible walk skips a
-//! folded subtree in one step, so it costs the rows shown, not the scene.
+//! folded subtree in one step, so it costs the rows shown, not the scene. A node keeps no text of
+//! its own, only ranges of the index's one text ([`build`]); a row is made when it is declared.
 
 use std::cmp::Ordering;
-use std::collections::HashMap; // api-style: allow(hash) id lookups while building, never iterated (a BTreeMap took 23 ms at 100 000 ids)
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::BuildHasherDefault;
 use std::sync::Arc;
 
 use atlas_core::Severity;
 use atlas_history::Hash;
 use atlas_project::EntityRow;
-use atlas_scene::{Kind, Kinds};
+use atlas_scene::Kind;
+use atlas_ui_style::{Rgba, StudioIcon};
 
-use super::row_list::{kind_and_icon, tint_of, Row};
+use super::row_list::Row;
 use super::view::Sort;
 use crate::shared::Diagnostic;
 
@@ -26,70 +26,86 @@ use crate::shared::Diagnostic;
 #[path = "hierarchy_index_tests.rs"]
 mod tests;
 
-/// One entity of the index.
-#[derive(Clone, Debug)]
+#[path = "hierarchy_build.rs"]
+mod build;
+
+/// No node or no entity.
+const NONE: u32 = u32::MAX; // fixed: past the entities of any scene
+
+/// A range of the text of an index.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Span {
+    start: u32,
+    end: u32,
+}
+
+/// One entity of the index. Its texts are read with [`TreeIndex::id`] and [`TreeIndex::name`].
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
-    /// The index of its parent node, `None` for a root.
-    pub parent: Option<usize>,
-    /// The depth from the root.
-    pub depth: usize,
-    /// How many nodes its subtree holds below it (children, their children, ...).
-    pub descendants: usize,
+    /// The node of its parent, [`NONE`] for a root.
+    parent: u32,
+    depth: u32,
+    descendants: u32,
+    entity: u32,
+    id: Span,
+    /// The same range as the id when it has no name.
+    name: Span,
+    /// In lowercase: the same range when that is the same text.
+    lower_id: Span,
+    lower_name: Span,
     /// Its kind.
     pub kind: Kind,
-    /// The key of its id ([`key_of`]).
-    key: u64,
+    /// The icon that stands for it.
+    pub icon: StudioIcon,
+    /// The colour of its icon when it is not the icon's own.
+    tint: Option<Rgba>,
     /// The worst problem of the entity itself.
     pub own: Option<Severity>,
     /// The worst problem of the entity and every entity below it.
     pub problem: Option<Severity>,
-    /// Its place among the scene's entities (file order).
-    pub entity: usize,
-    /// Its row, unfolded.
-    pub row: Row,
-    /// Its shown name in lowercase, when that differs from the name.
-    name: Option<String>,
-    /// Its id in lowercase when it has a name of its own (none: the id is the name).
-    id: Option<Lower>,
-}
-
-/// A text in lowercase: the text itself when it has no capital letter.
-#[derive(Clone, Debug)]
-enum Lower {
-    Same,
-    Other(String),
-}
-
-/// The lowercase of `text`, made only when it differs.
-fn lower(text: &str) -> Option<String> {
-    let same = text.is_ascii() && !text.bytes().any(|b| b.is_ascii_uppercase());
-    (!same).then(|| text.to_lowercase())
 }
 
 impl Node {
-    /// Its shown name in lowercase.
-    pub(super) fn name(&self) -> &str {
-        self.name.as_deref().unwrap_or(&self.row.name)
+    /// The index of its parent node, `None` for a root.
+    #[must_use]
+    pub fn parent(&self) -> Option<usize> {
+        (self.parent != NONE).then_some(self.parent as usize)
     }
 
-    /// Whether the filter text `query` (already lowercase) is in its name or id.
-    pub(super) fn holds(&self, query: &str) -> bool {
-        let id = match &self.id {
-            None => None,
-            Some(Lower::Same) => Some(self.row.id.as_str()),
-            Some(Lower::Other(id)) => Some(id.as_str()),
-        };
-        self.name().contains(query) || id.is_some_and(|id| id.contains(query))
+    /// The depth from the root.
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.depth as usize
+    }
+
+    /// How many nodes its subtree holds below it (children, their children, ...).
+    #[must_use]
+    pub fn descendants(&self) -> usize {
+        self.descendants as usize
+    }
+
+    /// Whether it has children.
+    #[must_use]
+    pub fn has_children(&self) -> bool {
+        self.descendants > 0
+    }
+
+    /// Its place among the scene's entities (file order).
+    #[must_use]
+    pub fn entity(&self) -> usize {
+        self.entity as usize
     }
 }
 
 /// The tree index of one scene revision.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TreeIndex {
     nodes: Vec<Node>,
     /// Per node, the key of its id and its descendant count: what the visible walk reads, kept
     /// apart so the walk reads 16 bytes a node, not the whole node.
     steps: Vec<(u64, usize)>,
+    /// Every id, name and lowercase name, one after another in file order.
+    text: String,
 }
 
 /// The nodes of an index with their siblings sorted: the pre-order walk of the same tree, so a
@@ -182,42 +198,6 @@ fn number(text: &str) -> (&str, &str) {
     (digits.trim_start_matches('0'), rest)
 }
 
-/// The node of one entity, at the root until the walk places it.
-fn node(
-    (entity, e): (usize, &EntityRow),
-    has_children: bool,
-    kinds: &Kinds,
-    problems: &BTreeMap<&str, Severity>,
-) -> Node {
-    let (kind, icon) = kind_and_icon(e, has_children, kinds);
-    let name = e.name.clone().unwrap_or_else(|| e.id.clone());
-    let own = problems.get(e.id.as_str()).copied();
-    Node {
-        parent: None,
-        depth: 0,
-        descendants: 0,
-        kind,
-        key: key_of(&e.id),
-        own,
-        problem: own,
-        entity,
-        name: lower(&name),
-        id: e
-            .name
-            .as_ref()
-            .map(|_| lower(&e.id).map_or(Lower::Same, Lower::Other)),
-        row: Row {
-            id: e.id.clone(),
-            name,
-            depth: 0,
-            has_children,
-            expanded: true,
-            icon,
-            tint: tint_of(e, icon),
-        },
-    }
-}
-
 /// The result of a filter: the query and the nodes whose name or id holds it.
 #[derive(Clone, Debug, Default)]
 pub struct Filter {
@@ -236,66 +216,37 @@ impl TreeIndex {
     /// of that id's children.
     #[must_use]
     pub fn build(entities: &[EntityRow], problems: &BTreeMap<&str, Severity>) -> Self {
-        let n = entities.len();
-        let mut by_id: HashMap<&str, usize, BuildHasherDefault<Fnv>> =
-            HashMap::with_capacity_and_hasher(n, BuildHasherDefault::default());
-        for (i, e) in entities.iter().enumerate() {
-            by_id.entry(e.id.as_str()).or_insert(i);
-        }
-        // The children of every entity, in file order, as one flat list with offsets.
-        let parent_of: Vec<Option<usize>> = entities
-            .iter()
-            .map(|e| e.parent.as_deref().and_then(|p| by_id.get(p).copied()))
-            .collect();
-        let mut start = vec![0usize; n + 1];
-        for p in parent_of.iter().flatten() {
-            start[p + 1] += 1;
-        }
-        for i in 0..n {
-            start[i + 1] += start[i];
-        }
-        let mut fill = start.clone();
-        let mut kids = vec![0usize; start[n]];
-        for (i, p) in parent_of.iter().enumerate() {
-            if let Some(p) = p {
-                kids[fill[*p]] = i;
-                fill[*p] += 1;
-            }
-        }
-        // Every node made in file order (the entities are read in the order they lie in
-        // memory), then put in tree order by a walk over numbers only.
-        let table = Kinds::new();
-        let mut made: Vec<Option<Node>> = entities
-            .iter()
-            .enumerate()
-            .map(|(i, e)| Some(node((i, e), start[i] < start[i + 1], &table, problems)))
-            .collect();
-        let mut nodes: Vec<Node> = Vec::with_capacity(n);
-        let roots = (0..n).rev().filter(|i| parent_of[*i].is_none());
-        // (entity, depth, parent node)
-        let mut stack: Vec<(usize, usize, Option<usize>)> = roots.map(|i| (i, 0, None)).collect();
-        while let Some((i, depth, parent)) = stack.pop() {
-            let Some(mut node) = made[i].take() else {
-                continue;
-            };
-            node.parent = parent;
-            node.depth = depth;
-            node.row.depth = depth;
-            let at = nodes.len();
-            nodes.push(node);
-            let children = &kids[start[i]..start[i + 1]];
-            stack.extend(children.iter().rev().map(|k| (*k, depth + 1, Some(at))));
-        }
-        // One pass back: counts and the worst problem roll up to every parent.
-        for i in (0..nodes.len()).rev() {
-            if let Some(p) = nodes[i].parent {
-                let (count, problem) = (nodes[i].descendants + 1, nodes[i].problem);
-                nodes[p].descendants += count;
-                nodes[p].problem = nodes[p].problem.max(problem);
-            }
-        }
-        let steps = nodes.iter().map(|n| (n.key, n.descendants)).collect();
-        Self { nodes, steps }
+        let mut index = Self::default();
+        build::Build::default().fill(&mut index, entities, problems);
+        index
+    }
+
+    fn read(&self, at: Span) -> &str {
+        let range = at.start as usize..at.end as usize;
+        self.text.get(range).unwrap_or_default()
+    }
+
+    /// The id of a node of this index.
+    #[must_use]
+    pub fn id(&self, node: &Node) -> &str {
+        self.read(node.id)
+    }
+
+    /// The shown name of a node of this index: its id when it has none.
+    #[must_use]
+    pub fn name(&self, node: &Node) -> &str {
+        self.read(node.name)
+    }
+
+    /// The shown name of a node in lowercase.
+    pub(super) fn lower_name(&self, node: &Node) -> &str {
+        self.read(node.lower_name)
+    }
+
+    /// Whether the filter text `query` (already lowercase) is in the name or the id of a node.
+    pub(super) fn holds(&self, node: &Node, query: &str) -> bool {
+        let of = |at: Span| self.read(at).contains(query);
+        of(node.lower_name) || node.lower_id != node.lower_name && of(node.lower_id)
     }
 
     /// The nodes in tree order.
@@ -310,7 +261,7 @@ impl TreeIndex {
         let key = key_of(id);
         let mut steps = self.steps.iter().enumerate();
         steps
-            .find(|(at, (k, _))| *k == key && self.nodes[*at].row.id == id)
+            .find(|(at, (k, _))| *k == key && self.id(&self.nodes[*at]) == id)
             .map(|(at, _)| at)
     }
 
@@ -318,7 +269,7 @@ impl TreeIndex {
     #[must_use]
     pub fn next_sibling(&self, at: usize) -> Option<usize> {
         let node = self.nodes.get(at)?;
-        let next = at + 1 + node.descendants;
+        let next = at + 1 + node.descendants();
         (self.nodes.get(next)?.parent == node.parent).then_some(next)
     }
 
@@ -326,7 +277,7 @@ impl TreeIndex {
     #[must_use]
     pub fn first_child(&self, at: usize) -> Option<usize> {
         let node = self.nodes.get(at)?;
-        (node.descendants > 0).then_some(at + 1)
+        node.has_children().then_some(at + 1)
     }
 
     /// The order of the nodes with siblings sorted by `sort` (those that tie in scene order);
@@ -336,7 +287,7 @@ impl TreeIndex {
             let (a, b) = (&self.nodes[*a], &self.nodes[*b]);
             match sort {
                 Sort::Scene => Ordering::Equal,
-                Sort::Name => natural(a.name(), b.name()),
+                Sort::Name => natural(self.lower_name(a), self.lower_name(b)),
                 Sort::Kind => a.kind.cmp(&b.kind),
             }
         };
@@ -376,7 +327,7 @@ impl TreeIndex {
             // Only a node with children is looked up: a fold hides nothing else.
             let folded = *descendants > 0
                 && mask.may_hold(*key)
-                && collapsed.contains(&self.nodes[node].row.id);
+                && collapsed.contains(self.id(&self.nodes[node]));
             at += if folded { 1 + descendants } else { 1 };
         }
         out
@@ -387,15 +338,22 @@ impl TreeIndex {
     pub fn rows(&self, collapsed: &BTreeSet<String>) -> Vec<Row> {
         self.visible(collapsed)
             .into_iter()
-            .map(|at| self.row(at, !collapsed.contains(&self.nodes[at].row.id)))
+            .map(|at| self.row(at, !collapsed.contains(self.id(&self.nodes[at]))))
             .collect()
     }
 
     /// The row of node `at`, showing its children or not.
     fn row(&self, at: usize, open: bool) -> Row {
-        let mut row = self.nodes[at].row.clone();
-        row.expanded = open;
-        row
+        let node = &self.nodes[at];
+        Row {
+            id: self.id(node).to_owned(),
+            name: self.name(node).to_owned(),
+            depth: node.depth(),
+            has_children: node.has_children(),
+            expanded: open,
+            icon: node.icon,
+            tint: node.tint,
+        }
     }
 
     /// The nodes whose name or id holds `query` (case does not matter). When `previous` was
@@ -410,13 +368,13 @@ impl TreeIndex {
                 p.matches
                     .iter()
                     .copied()
-                    .filter(|at| self.nodes[*at].holds(&query))
+                    .filter(|at| self.holds(&self.nodes[*at], &query))
                     .collect(),
                 p.matches.len(),
             ),
             None => (
                 (0..self.nodes.len())
-                    .filter(|at| self.nodes[*at].holds(&query))
+                    .filter(|at| self.holds(&self.nodes[*at], &query))
                     .collect(),
                 self.nodes.len(),
             ),
@@ -449,7 +407,7 @@ impl TreeIndex {
             let mut at = Some(*m);
             while let Some(i) = at.filter(|i| !keep[*i]) {
                 keep[i] = true;
-                at = self.nodes[i].parent;
+                at = self.nodes[i].parent();
             }
         }
         if let Some(o) = order {
@@ -473,6 +431,17 @@ pub struct Shown {
     at: Vec<usize>,
     /// What a filter found, when the rows are a filter's.
     found: Option<Found>,
+}
+
+/// What a row is called, read in its index.
+#[derive(Clone, Copy, Debug)]
+pub struct Label<'a> {
+    /// The entity id.
+    pub id: &'a str,
+    /// The shown name (the id when it has none).
+    pub name: &'a str,
+    /// Whether the entity has children.
+    pub has_children: bool,
 }
 
 /// What a filter found: the rows shown are the matches and what is above them.
@@ -502,12 +471,11 @@ impl Shown {
     /// The row at `i`.
     #[must_use]
     pub fn get(&self, i: usize) -> Option<Row> {
-        let (row, open) = self.at.get(i).map(|at| self.entry(*at))?;
-        let mut row = row.clone();
-        row.expanded = open;
+        let at = *self.at.get(i)?;
+        let mut row = self.index.row(at, self.entry(at).1);
         // While filtering a row opens on the matches below it, not on every child.
-        if let (Some(found), Some(at)) = (&self.found, self.at.get(i)) {
-            row.has_children = found.above[*at];
+        if let Some(found) = &self.found {
+            row.has_children = found.above[at];
         }
         Some(row)
     }
@@ -525,17 +493,21 @@ impl Shown {
         self.found.as_ref().map(|f| f.count)
     }
 
-    /// The unfolded row of node `at` and whether it shows its children.
-    fn entry(&self, at: usize) -> (&Row, bool) {
-        let row = &self.index.nodes[at].row;
-        (row, !self.collapsed.contains(&row.id))
+    /// What node `at` is called and whether it shows its children.
+    fn entry(&self, at: usize) -> (Label<'_>, bool) {
+        let node = &self.index.nodes[at];
+        let label = Label {
+            id: self.index.id(node),
+            name: self.index.name(node),
+            has_children: node.has_children(),
+        };
+        (label, !self.collapsed.contains(label.id))
     }
 
     /// The id of the row at `i`.
     #[must_use]
     pub fn id(&self, i: usize) -> Option<&str> {
-        let at = self.at.get(i)?;
-        Some(self.index.nodes[*at].row.id.as_str())
+        Some(self.index.id(&self.index.nodes[*self.at.get(i)?]))
     }
 
     /// The place of the row at `i` in its index.
@@ -550,8 +522,8 @@ impl Shown {
         &self.index
     }
 
-    /// The rows in order, each its unfolded row and whether it shows its children.
-    pub fn iter(&self) -> impl Iterator<Item = (&Row, bool)> {
+    /// The rows in order, each what it is called and whether it shows its children.
+    pub fn iter(&self) -> impl Iterator<Item = (Label<'_>, bool)> {
         self.at.iter().map(|at| self.entry(*at))
     }
 
@@ -559,7 +531,7 @@ impl Shown {
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.at
             .iter()
-            .map(|at| self.index.nodes[*at].row.id.as_str())
+            .map(|at| self.index.id(&self.index.nodes[*at]))
     }
 
     /// Where the row of `id` is.
@@ -581,6 +553,11 @@ impl Shown {
 pub struct IndexCache {
     key: Option<(u64, Hash, usize, u64)>,
     index: Arc<TreeIndex>,
+    /// The index before it, for the next build to fill: the rows on screen may still read the
+    /// last one while the next is built, so there are two in turn.
+    spare: Arc<TreeIndex>,
+    /// The working numbers of a build, kept for the next one.
+    build: build::Build,
     filter: Option<Filter>,
     /// The order of siblings the rows are read in.
     sort: Sort,
@@ -606,7 +583,13 @@ impl IndexCache {
             .fold(0u64, |h, (id, s)| fold_hash(h, id.as_bytes(), *s as u8));
         let key = (revision, text, problems.len(), stamp);
         if self.key != Some(key) {
-            self.index = Arc::new(TreeIndex::build(entities, problems));
+            if Arc::get_mut(&mut self.spare).is_none() {
+                self.spare = Arc::default();
+            }
+            if let Some(next) = Arc::get_mut(&mut self.spare) {
+                self.build.fill(next, entities, problems);
+            }
+            std::mem::swap(&mut self.index, &mut self.spare);
             self.key = Some(key);
             self.filter = None;
             self.order = None;
@@ -675,10 +658,10 @@ impl IndexCache {
         };
         for m in matches {
             found.matches[*m] = true;
-            let mut up = nodes[*m].parent;
+            let mut up = nodes[*m].parent();
             while let Some(at) = up.filter(|at| !found.above[*at]) {
                 found.above[at] = true;
-                up = nodes[at].parent;
+                up = nodes[at].parent();
             }
         }
         let mut at = self.index.visible_in(self.order.as_ref(), folded);
@@ -743,20 +726,6 @@ fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
 /// The key of an id: its FNV-1a hash.
 fn key_of(id: &str) -> u64 {
     fnv(FNV_START, id.as_bytes())
-}
-
-/// The hasher of the id map: FNV-1a, a few times faster than the standard one on short ids
-/// (scene ids are the project's own text, not input from a network).
-#[derive(Default)]
-struct Fnv(Option<u64>);
-
-impl std::hash::Hasher for Fnv {
-    fn finish(&self) -> u64 {
-        self.0.unwrap_or(FNV_START)
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        self.0 = Some(fnv(self.finish(), bytes));
-    }
 }
 
 /// The folded ids as bits of their keys: a node whose bit is clear is not folded, with no text

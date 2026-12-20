@@ -128,16 +128,16 @@ fn parse_folds(text: &str) -> BTreeMap<String, SceneFolds> {
 /// Whether a row shows its children when the person never said: a root folder does, a group
 /// does not, nor does a row with more than [`FOLD_OVER`] entities under it.
 fn opens_first(node: &Node) -> bool {
-    match node.row.icon {
-        StudioIcon::Folder if node.parent.is_none() => true,
+    match node.icon {
+        StudioIcon::Folder if node.parent().is_none() => true,
         StudioIcon::Group => false,
-        _ => node.descendants <= FOLD_OVER,
+        _ => node.descendants() <= FOLD_OVER,
     }
 }
 
 /// The nodes that can fold.
 fn holders(index: &TreeIndex) -> impl Iterator<Item = &Node> {
-    index.nodes().iter().filter(|n| n.descendants > 0)
+    index.nodes().iter().filter(|n| n.has_children())
 }
 
 /// What the panel knows of the saved folds.
@@ -191,7 +191,9 @@ impl Hierarchy {
         // new file says so.
         let same_project = self.folds.at.as_ref().is_some_and(|(n, _)| *n == at.0);
         let ids = |index: &TreeIndex| -> Vec<String> {
-            index.nodes().iter().map(|n| n.row.id.clone()).collect()
+            (index.nodes().iter())
+                .map(|n| index.id(n).to_owned())
+                .collect()
         };
         let before = (same_project && !self.folds.saved.contains_key(&at.1))
             .then(|| ids(self.index.current()));
@@ -202,12 +204,13 @@ impl Hierarchy {
             return;
         }
         let saved = self.folds.saved.get(&at.1);
-        self.collapsed = holders(self.index.current())
+        let index = self.index.current();
+        self.collapsed = holders(index)
             .filter(|n| {
-                let said = saved.and_then(|s| s.get(&n.row.id)).copied();
+                let said = saved.and_then(|s| s.get(index.id(n))).copied();
                 !said.unwrap_or_else(|| opens_first(n))
             })
-            .map(|n| n.row.id.clone())
+            .map(|n| index.id(n).to_owned())
             .collect();
         self.folds.kept.clone_from(&self.collapsed);
         self.folds.at = Some(at);
@@ -230,12 +233,14 @@ impl Hierarchy {
         if let Some(before) = before.filter(|_| !forget) {
             next.clone_from(before);
         }
-        for node in holders(self.index.current()) {
-            let open = !self.collapsed.contains(&node.row.id);
+        let index = self.index.current();
+        for node in holders(index) {
+            let id = index.id(node);
+            let open = !self.collapsed.contains(id);
             if open == opens_first(node) {
-                next.remove(&node.row.id);
+                next.remove(id);
             } else {
-                next.insert(node.row.id.clone(), open);
+                next.insert(id.to_owned(), open);
             }
         }
         if before.map_or(next.is_empty(), |b| *b == next) {
