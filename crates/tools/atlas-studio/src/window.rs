@@ -622,8 +622,8 @@ impl App for StudioWindow {
         if let Some(stats) = view3d.stats.take() {
             self.session.app_mut().set_scene_stats(stats);
         }
-        let shared = self.session.app_mut().shared_mut();
-        crate::gpu_errors::report(shared, &mut view3d.problems, &self.errors);
+        let app = self.session.app_mut();
+        crate::gpu_errors::report(app, &mut view3d.problems, &self.errors);
         self.frame += 1;
         let total = started.elapsed();
         if !rested {

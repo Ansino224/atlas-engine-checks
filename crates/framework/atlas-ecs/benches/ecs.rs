@@ -53,6 +53,32 @@ fn spawn_1m_three_bulk(bencher: divan::Bencher<'_, '_>) {
     spawn_three(bencher, cases::spawn_bulk);
 }
 
+/// A hundred thousand spawns of one entity each.
+#[divan::bench]
+fn spawn_one_by_one_100k(bencher: divan::Bencher<'_, '_>) {
+    bencher.bench_local(|| {
+        let mut world = World::new();
+        for i in 0..100_000 {
+            world.spawn(cases::body(i)).unwrap();
+        }
+        world
+    });
+}
+
+/// One look-up by identifier for each of the million, far apart in memory.
+#[divan::bench]
+fn get_mut_1m_scattered(bencher: divan::Bencher<'_, '_>) {
+    let mut world = cases::spawn_bulk(N).unwrap();
+    let entities: Vec<_> = world.iter_entities().collect();
+    bencher.bench_local(|| {
+        for i in 0..N {
+            // An odd stride visits every index of a power of two once.
+            let entity = entities[i * 40_503 % N];
+            world.get_mut::<Pos>(entity).unwrap().0[0] += 1.0;
+        }
+    });
+}
+
 #[divan::bench]
 fn iterate_chunks_one_thread(bencher: divan::Bencher<'_, '_>) {
     let mut world = populated();
@@ -98,6 +124,23 @@ fn update_plain_arrays(bencher: divan::Bencher<'_, '_>, threads: usize) {
     let mut parts: Vec<_> = pos
         .chunks_mut(CHUNK_CAPACITY)
         .zip(vel.chunks(CHUNK_CAPACITY))
+        .collect();
+    bencher
+        .counter(BytesCount::new(N * UPDATE_BYTES))
+        .bench_local(|| jobs.parallel_for_each_mut(&mut parts, |(p, v)| step(p, v, DT)));
+}
+
+/// `update_plain_arrays` with two arrays of its own for each chunk, as the ECS stores them: what is
+/// over `update_plain_arrays` is the price of chunks, and only what is over this row is the ECS.
+#[divan::bench(args = [1, 12])]
+fn update_plain_chunks(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let jobs = JobSystem::new(threads).unwrap();
+    let mut parts: Vec<(Vec<Pos>, Vec<Vel>)> = (0..N)
+        .step_by(CHUNK_CAPACITY)
+        .map(|first| {
+            let rows = first..N.min(first + CHUNK_CAPACITY);
+            rows.map(|i| (cases::body(i).0, cases::body(i).1)).unzip()
+        })
         .collect();
     bencher
         .counter(BytesCount::new(N * UPDATE_BYTES))

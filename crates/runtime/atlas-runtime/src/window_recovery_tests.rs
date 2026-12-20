@@ -160,10 +160,13 @@ fn a_device_made_again_keeps_the_counts_of_the_gpu_errors() {
     assert_eq!(said(&source), 1, "{:?}", source.run().pending);
     assert!(!frame(&mut frames, &mut source).is_empty());
     assert_eq!(frames.recoveries(), 1);
+    let again = frames.gpu();
+    let buffer = again.create_buffer_with("probe", atlas_rhi::BufferUsage::UNIFORM, &[0; 16]);
+    again.write_buffer(&buffer, 2, &[1, 2, 3, 4]);
     let taken = frames.take_errors();
     assert!(
-        taken.iter().any(|e| e.ends_with("(3 times)")),
-        "kept past the device: {taken:?}"
+        taken.iter().any(|e| e.ends_with("(4 times)")),
+        "one count for both devices: {taken:?}"
     );
 }
 

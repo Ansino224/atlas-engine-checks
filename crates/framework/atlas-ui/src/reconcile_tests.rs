@@ -372,3 +372,50 @@ fn a_stale_node_handle_is_rejected_after_removal_and_slot_reuse() {
     assert!(tree.set_visible(b, false).is_err());
     assert!(tree.view_state(b).is_none());
 }
+
+#[test]
+fn a_part_reconciles_like_the_whole_tree_and_leaves_the_rest_alone() {
+    let whole = |rows: &[&str], side: &str| {
+        Decl::named("root", NodeKind::Panel)
+            .child(Decl::named("list", NodeKind::List).children(rows.iter().map(|n| label(n))))
+            .child(label(side))
+    };
+    let mut tree = UiTree::new();
+    tree.reconcile(&whole(&["a", "b", "c"], "x")).unwrap();
+    let (b, side) = (at(&tree, &["root", "list", "b"]), at(&tree, &["root", "x"]));
+    let key = tree.key(at(&tree, &["root", "list"])).unwrap();
+    tree.clear_dirty_all();
+    let rows = ["b", "c", "d"];
+    let part = Decl::named("list", NodeKind::List).children(rows.iter().map(|n| label(n)));
+    let stats = tree.reconcile_part(key, &part).unwrap().unwrap();
+    assert_eq!(
+        (stats.created, stats.removed, stats.moved, stats.updated),
+        (1, 1, 0, 0)
+    );
+    assert_eq!(
+        at(&tree, &["root", "list", "b"]),
+        b,
+        "a kept row keeps its node"
+    );
+    assert_eq!(tree.dirty(side), Some(Dirty::NONE));
+    check_invariants(&tree);
+    // The whole declaration after it still sees what went, and then finds nothing to do.
+    let next = tree.reconcile(&whole(&rows, "y")).unwrap();
+    assert_eq!((next.created, next.removed), (1, 1));
+    let again = tree.reconcile(&whole(&rows, "y")).unwrap();
+    assert_eq!(
+        (again.created, again.removed, again.moved, again.updated),
+        (0, 0, 0, 0)
+    );
+    // A refused part changes nothing, and an unknown key is told apart.
+    let before = snapshot(&tree);
+    let twice = Decl::named("list", NodeKind::List).children([label("a"), label("a")]);
+    assert_eq!(
+        tree.reconcile_part(key, &twice).unwrap_err().code(),
+        DUPLICATE_KEY.code
+    );
+    assert_eq!(snapshot(&tree), before);
+    tree.reconcile(&Decl::named("other", NodeKind::Panel))
+        .unwrap();
+    assert_eq!(tree.reconcile_part(key, &part).unwrap(), None);
+}

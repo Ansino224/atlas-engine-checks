@@ -12,7 +12,7 @@ use std::mem::size_of;
 use crate::archetype::{Archetype, Chunk};
 use crate::component::Column;
 use crate::entity::Entity;
-use crate::world::{Location, World, CHUNK_CAPACITY};
+use crate::world::{PackedLocation, World, CHUNK_CAPACITY};
 
 /// The storage of one component type, summed over all chunks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,7 +90,7 @@ impl World {
             archetypes: self.archetypes.len(),
             index_slots: self.entities.slot_count(),
             index_bytes: self.entities.allocated_bytes()
-                + self.locations.capacity() * size_of::<Option<Location>>(),
+                + self.locations.capacity() * size_of::<Option<PackedLocation>>(),
             archetype_index_bytes: self.index.capacity()
                 * (size_of::<Vec<TypeId>>() + size_of::<usize>()),
             ..MemoryReport::default()

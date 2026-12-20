@@ -29,7 +29,7 @@ fn bad_call(gpu: &Gpu) {
 
 /// The window's frame: what it reports, then the interface.
 fn frame(r: &mut Rig, errors: &GpuErrors) {
-    report(r.s.app_mut().shared_mut(), &mut Vec::new(), errors);
+    report(r.s.app_mut(), &mut Vec::new(), errors);
     r.settle();
 }
 
@@ -47,7 +47,7 @@ fn the_studio_console_shows_a_gpu_error_once() {
     let errors = gpu.errors();
     for _ in 0..1000 {
         bad_call(&gpu);
-        report(r.s.app_mut().shared_mut(), &mut Vec::new(), &errors);
+        report(r.s.app_mut(), &mut Vec::new(), &errors);
     }
     frame(&mut r, &errors);
     assert_eq!(rows(&r), 1);
@@ -67,8 +67,8 @@ fn a_frame_with_no_gpu_error_changes_nothing() {
     let mut r = rig("gpu-errors-none", Lang::En);
     r.settle();
     r.s.app_mut().shared_mut().changed = false;
-    let shared = r.s.app_mut().shared_mut();
-    report(shared, &mut Vec::new(), &GpuErrors::default());
+    report(r.s.app_mut(), &mut Vec::new(), &GpuErrors::default());
+    let shared = r.studio().shared();
     assert!(!shared.changed && shared.diagnostics.is_empty());
 }
 

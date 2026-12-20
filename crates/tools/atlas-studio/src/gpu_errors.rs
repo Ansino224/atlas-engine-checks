@@ -2,19 +2,27 @@
 //! pictures, the Game view's layer), one row each with its count, and those a run says in its
 //! output, whose later lines count in the row of the first.
 
-use atlas_rhi::GpuErrors;
-
-use crate::shared::{Diagnostic, Shared};
-use crate::viewport::render::Problems;
+#[cfg(any(test, feature = "window"))]
+use {
+    crate::shared::Diagnostic,
+    crate::shell::Studio,
+    crate::viewport::render::Problems,
+    atlas_rhi::GpuErrors,
+};
 
 /// The code of every error the graphics library reports.
 const CODE: &str = "ATL-RHI-0005"; // fixed: the code atlas-rhi gives them
 
 /// After a frame: the items the device refused and the GPU errors worth saying now go to the
-/// Console. One atomic read when there is nothing.
-pub(crate) fn report(shared: &mut Shared, problems: &mut Problems, errors: &GpuErrors) {
+/// Console. One atomic read when there is nothing, and the Studio is not touched, so it rests.
+#[cfg(any(test, feature = "window"))]
+pub(crate) fn report(app: &mut Studio, problems: &mut Problems, errors: &GpuErrors) {
     let errors = errors.due();
-    shared.changed |= !problems.is_empty() || !errors.is_empty();
+    if problems.is_empty() && errors.is_empty() {
+        return;
+    }
+    let shared = app.shared_mut();
+    shared.changed = true;
     for (entity, error) in problems.drain(..) {
         shared.report(Diagnostic::of(&error, Some(&entity)));
     }
