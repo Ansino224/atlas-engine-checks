@@ -358,11 +358,11 @@ fn feature_lab_joints_hold_drive_and_break() {
     scenario_passes(&scratch, "joints", &[]);
 }
 
-/// The zone of PH-14 is a project of its own too (`surfaces/`), like the joints.
+/// The zone of PH-14 is a project of its own too (`one_way/`), like the joints.
 #[test]
-fn feature_lab_surfaces_hold_from_above_and_carry() {
-    let scratch = own_project("surfaces");
-    scenario_passes(&scratch, "surfaces", &[]);
+fn feature_lab_one_way_shelves_hold_from_above_and_carry() {
+    let scratch = own_project("one_way");
+    scenario_passes(&scratch, "one_way", &[]);
 }
 
 /// The zone of SCP-5 is a project of its own too (`camera_stack/`): a camera layer draws over

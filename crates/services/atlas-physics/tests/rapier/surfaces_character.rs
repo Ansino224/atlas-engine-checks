@@ -53,7 +53,7 @@ fn at_rest(world: &mut dyn PhysicsBackend, floor: Real) -> CharacterState {
 }
 
 #[test]
-fn the_character_jumps_up_through_a_one_way_platform() {
+fn the_character_jumps_through_a_one_way_platform() {
     // The speed moves the moment of the step in which the platform is met and passed.
     for i in 0..12u8 {
         let speed = 9.0 + 0.1 * Real::from(i);
@@ -113,7 +113,10 @@ fn the_character_walks_under_and_into_a_one_way_platform() {
     };
     for _ in 0..150 {
         step(&mut world, &mut state, walk);
-        assert!((state.position.y - standing(0.0)).abs() < 0.002, "{state:?}");
+        assert!(
+            (state.position.y - standing(0.0)).abs() < 0.002,
+            "{state:?}"
+        );
     }
     assert!((state.position.x - 10.0).abs() < 0.02, "{state:?}");
 }
@@ -140,7 +143,10 @@ fn the_character_drops_through_on_purpose() {
         before = state.position.y;
     }
     assert_eq!(state.ground.unwrap().body, floor);
-    assert!((state.position.y - standing(0.0)).abs() < 0.002, "{state:?}");
+    assert!(
+        (state.position.y - standing(0.0)).abs() < 0.002,
+        "{state:?}"
+    );
 }
 
 #[test]
@@ -176,14 +182,20 @@ fn a_drop_held_passes_every_one_way_platform_below() {
     for _ in 0..180 {
         step(&mut world, &mut state, dropping());
     }
-    assert!((state.position.y - standing(0.0)).abs() < 0.002, "{state:?}");
+    assert!(
+        (state.position.y - standing(0.0)).abs() < 0.002,
+        "{state:?}"
+    );
     // Let go between two of them, it lands on the next.
     let mut state = at_rest(&mut world, 9.1);
     step(&mut world, &mut state, dropping());
     for _ in 0..180 {
         step(&mut world, &mut state, still());
     }
-    assert!((state.position.y - standing(6.1)).abs() < 0.002, "{state:?}");
+    assert!(
+        (state.position.y - standing(6.1)).abs() < 0.002,
+        "{state:?}"
+    );
 }
 
 #[test]
@@ -311,5 +323,8 @@ fn a_conveyor_does_not_push_the_character_through_a_wall() {
     }
     assert!(state.position.x < 1.4, "{state:?}");
     assert!(state.position.x > 0.9, "{state:?}");
-    assert!((state.position.y - standing(0.0)).abs() < 0.002, "{state:?}");
+    assert!(
+        (state.position.y - standing(0.0)).abs() < 0.002,
+        "{state:?}"
+    );
 }

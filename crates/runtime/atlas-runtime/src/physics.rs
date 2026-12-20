@@ -59,7 +59,8 @@ use atlas_physics::errors::{NON_FINITE_BODY, SCALE_IN_PART, UNKNOWN_NAME};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{
     BoxPart, CharacterController as Mover, CharacterMove, CharacterSettings, ColliderDesc,
-    Material, OneWay, PhysicsSettings, QueryFilter, Response, ResponseMatrix, Shape, SolverSettings,
+    Material, OneWay, PhysicsSettings, QueryFilter, Response, ResponseMatrix, Shape,
+    SolverSettings,
 };
 use atlas_scene::{report_non_finite, LocalTransform, PROPAGATE_SYSTEM};
 use atlas_sim::{SimContext, System};
@@ -515,13 +516,13 @@ fn step_bodies(ctx: &mut SimContext<'_>) -> Result<()> {
 }
 
 fn move_characters(ctx: &mut SimContext<'_>) -> Result<()> {
-    let (walk, jump, drop) = ctx
-        .resources
-        .get::<TickInput>()
-        .map_or(([0.0; 2], false, false), |input| {
-            let (jump, drop) = (input.pressed("jump"), input.down("drop"));
-            (input.vector("move"), jump, drop)
-        });
+    let (walk, jump, drop) =
+        ctx.resources
+            .get::<TickInput>()
+            .map_or(([0.0; 2], false, false), |input| {
+                let (jump, drop) = (input.pressed("jump"), input.down("drop"));
+                (input.vector("move"), jump, drop)
+            });
     let (dt, diagnostics, tick) = (ctx.dt, ctx.diagnostics, ctx.tick);
     // How the animation moves each character that follows its clip (AN-7).
     #[cfg(feature = "anim")]

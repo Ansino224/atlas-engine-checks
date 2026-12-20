@@ -55,9 +55,22 @@ fn throw(run: &mut ProjectRun, id: &str, by: Vec3) {
 
 /// A floor, a shelf 2 m over it, and a crate under the shelf.
 fn shelf(collider: &str, place: &str) -> String {
-    body("ent_floor1", "static", &at(0.0, -0.5, 0.0), [9.0, 0.5, 9.0], "", "")
-        + &body("ent_shelf1", "static", place, [2.0, 0.1, 2.0], collider, "")
-        + &body("ent_crate1", "dynamic", &at(0.0, 0.25, 0.0), [0.25; 3], "", "")
+    body(
+        "ent_floor1",
+        "static",
+        &at(0.0, -0.5, 0.0),
+        [9.0, 0.5, 9.0],
+        "",
+        "",
+    ) + &body("ent_shelf1", "static", place, [2.0, 0.1, 2.0], collider, "")
+        + &body(
+            "ent_crate1",
+            "dynamic",
+            &at(0.0, 0.25, 0.0),
+            [0.25; 3],
+            "",
+            "",
+        )
 }
 
 #[test]
@@ -65,8 +78,18 @@ fn the_defaults_are_a_plain_collider() {
     let plain = ColliderDesc::new(Shape::Sphere { radius: 1.0 });
     let (one, part) = (Collider::default(), ColliderPart::default());
     for (on, way, angle, velocity) in [
-        (one.one_way, one.one_way_direction, one.one_way_angle, one.surface_velocity),
-        (part.one_way, part.one_way_direction, part.one_way_angle, part.surface_velocity),
+        (
+            one.one_way,
+            one.one_way_direction,
+            one.one_way_angle,
+            one.surface_velocity,
+        ),
+        (
+            part.one_way,
+            part.one_way_direction,
+            part.one_way_angle,
+            part.surface_velocity,
+        ),
     ] {
         assert_eq!(one_way_of(on, way, angle), plain.one_way);
         assert_eq!(velocity, plain.surface_velocity);
@@ -130,7 +153,14 @@ fn the_side_follows_the_mirror_and_the_scale_of_the_entity() {
         let belt = "surface_velocity: { x: 1.0, y: 0.0, z: 0.0 }";
         let place_ = format!("position: [0.0, 2.0, 0.0], scale: [{scale}]");
         let scene = body("ent_belt1", "static", &place_, [3.0, 0.1, 2.0], belt, "")
-            + &body("ent_crate1", "dynamic", &at(0.0, 2.35, 0.0), [0.25; 3], "", "");
+            + &body(
+                "ent_crate1",
+                "dynamic",
+                &at(0.0, 2.35, 0.0),
+                [0.25; 3],
+                "",
+                "",
+            );
         let folder = Folder::new(&scene, &[]);
         let mut run = open(&folder, 1);
         hashes(&mut run, 60);
@@ -144,9 +174,28 @@ fn the_side_follows_the_mirror_and_the_scale_of_the_entity() {
 #[test]
 fn a_crate_drops_through_when_its_mask_leaves_the_shelf_out() {
     let layer = ", CollisionLayers: { layers: \"3\" }";
-    let scene = body("ent_floor1", "static", &at(0.0, -0.5, 0.0), [9.0, 0.5, 9.0], "", "")
-        + &body("ent_shelf1", "static", &at(0.0, 2.0, 0.0), [2.0, 0.1, 2.0], SHELF, layer)
-        + &body("ent_crate1", "dynamic", &at(0.0, 2.35, 0.0), [0.25; 3], "", "");
+    let scene = body(
+        "ent_floor1",
+        "static",
+        &at(0.0, -0.5, 0.0),
+        [9.0, 0.5, 9.0],
+        "",
+        "",
+    ) + &body(
+        "ent_shelf1",
+        "static",
+        &at(0.0, 2.0, 0.0),
+        [2.0, 0.1, 2.0],
+        SHELF,
+        layer,
+    ) + &body(
+        "ent_crate1",
+        "dynamic",
+        &at(0.0, 2.35, 0.0),
+        [0.25; 3],
+        "",
+        "",
+    );
     let folder = Folder::new(&scene, &[]);
     let mut run = open(&folder, 1);
     hashes(&mut run, 60);
@@ -169,8 +218,21 @@ fn a_crate_drops_through_when_its_mask_leaves_the_shelf_out() {
 
 #[test]
 fn a_belt_switched_on_in_the_run_wakes_its_crates() {
-    let scene = body("ent_belt1", "static", &at(0.0, -0.5, 0.0), [9.0, 0.5, 2.0], "", "")
-        + &body("ent_crate1", "dynamic", &at(0.0, 0.25, 0.0), [0.25; 3], "", "");
+    let scene = body(
+        "ent_belt1",
+        "static",
+        &at(0.0, -0.5, 0.0),
+        [9.0, 0.5, 2.0],
+        "",
+        "",
+    ) + &body(
+        "ent_crate1",
+        "dynamic",
+        &at(0.0, 0.25, 0.0),
+        [0.25; 3],
+        "",
+        "",
+    );
     let folder = Folder::new(&scene, &[]);
     let mut run = open(&folder, 1);
     hashes(&mut run, 300);
@@ -227,11 +289,35 @@ fn press(run: &mut ProjectRun, jump: u64, drop: std::ops::Range<u64>) {
 /// A floor, two shelves over it, a belt beside them, and a character under the shelves.
 fn course() -> String {
     let belt = "surface_velocity: { x: 0.0, y: 0.0, z: 1.0 }";
-    body("ent_floor1", "static", &at(0.0, -0.5, 0.0), [9.0, 0.5, 9.0], "", "")
-        + &body("ent_shelf1", "static", &at(0.0, 2.0, 0.0), [2.0, 0.1, 2.0], SHELF, "")
-        + &body("ent_shelf2", "static", &at(0.0, 4.5, 0.0), [2.0, 0.1, 2.0], SHELF, "")
-        + &body("ent_belt1", "static", &at(5.0, 0.2, 0.0), [1.0, 0.2, 6.0], belt, "")
-        + "    { id: \"ent_walker1\", transform: { position: [0.0, 0.95, 0.0] }, \
+    body(
+        "ent_floor1",
+        "static",
+        &at(0.0, -0.5, 0.0),
+        [9.0, 0.5, 9.0],
+        "",
+        "",
+    ) + &body(
+        "ent_shelf1",
+        "static",
+        &at(0.0, 2.0, 0.0),
+        [2.0, 0.1, 2.0],
+        SHELF,
+        "",
+    ) + &body(
+        "ent_shelf2",
+        "static",
+        &at(0.0, 4.5, 0.0),
+        [2.0, 0.1, 2.0],
+        SHELF,
+        "",
+    ) + &body(
+        "ent_belt1",
+        "static",
+        &at(5.0, 0.2, 0.0),
+        [1.0, 0.2, 6.0],
+        belt,
+        "",
+    ) + "    { id: \"ent_walker1\", transform: { position: [0.0, 0.95, 0.0] }, \
            CharacterController: { radius: 0.3, half_height: 0.6, jump_speed: 8.0 } },\n"
         + "    { id: \"ent_rider01\", transform: { position: [5.0, 1.35, -4.0] }, \
            CharacterController: { radius: 0.3, half_height: 0.6 } },\n"
@@ -262,9 +348,23 @@ fn everything() -> String {
     for i in 1..=6_u8 {
         let x = f64::from(i % 3) * 0.7 - 0.7;
         let start = at(x, 0.3 + 0.6 * f64::from(i / 3), 1.2);
-        out += &body(&format!("ent_crate{i}"), "dynamic", &start, [0.25; 3], "", "");
+        out += &body(
+            &format!("ent_crate{i}"),
+            "dynamic",
+            &start,
+            [0.25; 3],
+            "",
+            "",
+        );
         let start = at(5.0, 0.7 + 0.6 * f64::from(i), -3.0);
-        out += &body(&format!("ent_parcel{i}"), "dynamic", &start, [0.25; 3], "", "");
+        out += &body(
+            &format!("ent_parcel{i}"),
+            "dynamic",
+            &start,
+            [0.25; 3],
+            "",
+            "",
+        );
     }
     out
 }

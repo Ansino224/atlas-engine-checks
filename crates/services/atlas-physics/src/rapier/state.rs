@@ -10,7 +10,7 @@
 use atlas_math::StateHasher;
 
 use super::rp;
-use super::surfaces::{Surface, Surfaces, SurfaceRow};
+use super::surfaces::{Surface, SurfaceRow, Surfaces};
 use rp::dynamics::{
     CCDSolver, ImpulseJointSet, IslandManager, MultibodyJointSet, RigidBodySet, SoftBodySet,
 };

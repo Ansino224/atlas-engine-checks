@@ -118,7 +118,7 @@ atlas_reflect::reflect!(ColliderBox {
 /// `one_way_direction` points to) and stood on; a character goes down through it with the action
 /// `drop`. `surface_velocity` moves what rests on it like a conveyor, by friction, while the
 /// body stays where it is; it turns with the body, and a scale changes its way but not its
-/// speed. Both were added on 2026-12-19 (PH-14); their defaults are a plain collider.
+/// speed. Both were added on 2026-12-20 (PH-14); their defaults are a plain collider.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Collider {
     /// `box`, `sphere`, `capsule` or `boxes`.

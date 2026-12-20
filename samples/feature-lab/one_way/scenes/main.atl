@@ -1,5 +1,5 @@
 //! atlas scene 1
-// Zone surfaces (PH-14): shelves held from above only (`one_way`), which a character jumps up
+// Zone one_way (PH-14): shelves held from above only (`one_way`), which a character jumps up
 // through and drops down from, and belts that carry what lies on them (`surface_velocity`).
 {
   entities: [
@@ -49,9 +49,9 @@
       Collider: { shape: "box", half_extents: { x: 0.25, y: 0.25, z: 0.25 } },
       Look: { r: 0.8, g: 0.4, b: 0.2, sx: 0.5, sy: 0.5, sz: 0.5 } },
 
-    { id: "ent_signsurfaces", name: "Sign: surfaces", transform: { position: [-0.8, 1.0, -8.5] },
+    { id: "ent_signoneway", name: "Sign: one way", transform: { position: [-0.8, 1.0, -8.5] },
       Mesh: { path: "models/sign.glb", texture: "", color: [] } },
-    { id: "ent_postsurfaces", name: "Sign post: surfaces", transform: { position: [-0.8, 0.5, -8.5] },
+    { id: "ent_postoneway", name: "Sign post: one way", transform: { position: [-0.8, 0.5, -8.5] },
       Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 1.0, sz: 0.08 } },
     { id: "ent_camera1", name: "Camera", transform: { position: [0.5, 7.0, 11.0], rotation: [-0.25881905, 0.0, 0.0, 0.96592583] },
       Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 500.0, ortho_height: 0.0 } },

@@ -675,7 +675,14 @@ impl PhysicsBackend for RapierBackend {
         max_distance: Real,
         filter: QueryFilter,
     ) -> Result<Option<RayHit>> {
-        queries::cast_ray(&self.world, &self.surfaces, origin, direction, max_distance, filter)
+        queries::cast_ray(
+            &self.world,
+            &self.surfaces,
+            origin,
+            direction,
+            max_distance,
+            filter,
+        )
     }
 
     fn cast_shape(
@@ -706,7 +713,14 @@ impl PhysicsBackend for RapierBackend {
         orientation: Quat,
         filter: QueryFilter,
     ) -> Result<Vec<BodyId>> {
-        queries::overlap(&self.world, &self.surfaces, probe, position, orientation, filter)
+        queries::overlap(
+            &self.world,
+            &self.surfaces,
+            probe,
+            position,
+            orientation,
+            filter,
+        )
     }
 
     fn refresh_queries(&mut self) {

@@ -184,7 +184,7 @@ def main():
         with open(os.path.join(folder, name + ".glb"), "wb") as file:
             file.write(gltf(word))
     # The signs of the zones that are a project of their own inside the lab.
-    for zone, word in (("path_follow", "PATH FOLLOW"), ("joints", "JOINTS"), ("surfaces", "SURFACES")):
+    for zone, word in (("path_follow", "PATH FOLLOW"), ("joints", "JOINTS"), ("one_way", "ONE WAY")):
         own = os.path.join(folder, "..", "..", zone, "models", "sign.glb")
         with open(own, "wb") as file:
             file.write(gltf(word))

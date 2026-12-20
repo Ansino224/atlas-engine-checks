@@ -114,11 +114,8 @@ pub(super) fn cast_ray(
     let ray = Ray::new(vector(origin), vector(unit));
     let mut passed = Vec::new();
     loop {
-        let hit = pipeline(world, filter, &seen(surfaces, filter, &passed)).cast_ray_and_get_normal(
-            &ray,
-            max_distance,
-            true,
-        );
+        let hit = pipeline(world, filter, &seen(surfaces, filter, &passed))
+            .cast_ray_and_get_normal(&ray, max_distance, true);
         let Some((collider, hit)) = hit else {
             return Ok(None);
         };
@@ -157,7 +154,13 @@ fn holds_inside(
     let Some(collider) = world.colliders.get(handle) else {
         return true;
     };
-    let touch = contact(collider.position(), collider.shape(), at, probe.as_ref(), 0.0);
+    let touch = contact(
+        collider.position(),
+        collider.shape(),
+        at,
+        probe.as_ref(),
+        0.0,
+    );
     // Two shapes that no longer overlap by the more exact test touch at their surfaces.
     touch.ok().flatten().is_none_or(|touch| {
         let (normal, point) = (vec3(touch.normal1), vec3(touch.point1));

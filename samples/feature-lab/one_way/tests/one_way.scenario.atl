@@ -1,8 +1,8 @@
 //! atlas scenario 1
-// Zone surfaces: the character jumps up through both shelves, drops to the lower one and then to
+// Zone one_way: the character jumps up through both shelves, drops to the lower one and then to
 // the ground, while the belts carry their crates.
 {
-  name: "surfaces",
+  name: "one_way",
   tags: ["feature-lab", "physics"],
   threads: [1, 4],
   steps: [
@@ -32,6 +32,6 @@
     { id: "off_the_belt", check: { entity: "ent_crate1", field: "position.y", equals: 0.25, within: 0.02 } },
     { id: "up_the_belt", check: { entity: "ent_crate3", field: "position.y", equals: 1.75, within: 0.03 } },
     { id: "on_the_ledge", check: { entity: "ent_crate3", field: "position.x", equals: 7.8, within: 0.4 } },
-    { id: "replay", golden: { file: "tests/replays/surfaces.atl", ticks: 30, every: 30 } },
+    { id: "replay", golden: { file: "tests/replays/one_way.atl", ticks: 30, every: 30 } },
   ],
 }

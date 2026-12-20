@@ -91,13 +91,9 @@ fn surface_of<'a>(
 }
 
 /// The side that holds of a one-way collider: its way out on the world's axes and the cosine.
-fn side(
-    surfaces: &Surfaces,
-    handle: ColliderHandle,
-    collider: &Collider,
-) -> Option<(Vec3, Real)> {
+fn side(surfaces: &Surfaces, handle: ColliderHandle, collider: &Collider) -> Option<(Vec3, Real)> {
     let (way, cos) = surface_of(surfaces, handle, collider)?.one_way?;
-    Some((quat(*collider.rotation()) * way, cos))
+    Some((quat(collider.rotation()) * way, cos))
 }
 
 /// Whether a collider is one-way.
@@ -108,7 +104,7 @@ pub(super) fn is_one_way(surfaces: &Surfaces, handle: ColliderHandle, collider: 
 /// How the surface of a collider moves over its body (m/s, world's axes).
 pub(super) fn velocity(surfaces: &Surfaces, handle: ColliderHandle, collider: &Collider) -> Vec3 {
     surface_of(surfaces, handle, collider).map_or(Vec3::ZERO, |surface| {
-        quat(*collider.rotation()) * surface.velocity
+        quat(collider.rotation()) * surface.velocity
     })
 }
 
@@ -167,7 +163,11 @@ pub(super) fn apply(surfaces: &Surfaces, dt: Real, context: &mut ContactModifica
         let faces = |side: Option<(Vec3, Real)>, out: Vec3| {
             side.is_none_or(|(way, cos)| out.dot(way) >= cos)
         };
-        let carried = manifold.manifold.points.iter().any(|p| p.data.impulse > 0.0);
+        let carried = manifold
+            .manifold
+            .points
+            .iter()
+            .any(|p| p.data.impulse > 0.0);
         let held = *manifold.user_data == HELD || carried;
         let at = |body: Option<&RigidBody>, point| {
             body.map_or(Vec3::ZERO, |b| vec3(b.velocity_at_point(point)))

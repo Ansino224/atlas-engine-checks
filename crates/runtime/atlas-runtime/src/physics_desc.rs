@@ -12,8 +12,8 @@ use atlas_physics::{Axes, BodyDesc, BodyKind, CharacterController as Mover, Coll
 use atlas_scene::LocalTransform;
 
 use crate::physics::{
-    character_settings, collider_material, collider_parts, collider_shape, layers_of, one_way_of, part_shape,
-    CharacterController, Collider, Colliders, CollisionLayers, Physics, RigidBody,
+    character_settings, collider_material, collider_parts, collider_shape, layers_of, one_way_of,
+    part_shape, CharacterController, Collider, Colliders, CollisionLayers, Physics, RigidBody,
 };
 use crate::physics_frame::world_pose;
 use crate::physics_scale::{scales, uneven_parent, Loss, Stretch};

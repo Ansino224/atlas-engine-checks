@@ -5,7 +5,9 @@
 
 use atlas_math::{Real, Vec3};
 use atlas_physics::rapier::RapierBackend;
-use atlas_physics::{BodyDesc, BodyKind, OneWay, PhysicsBackend, PhysicsSettings, PhysicsState, Shape};
+use atlas_physics::{
+    BodyDesc, BodyKind, OneWay, PhysicsBackend, PhysicsSettings, PhysicsState, Shape,
+};
 
 fn main() {
     divan::main();
@@ -72,7 +74,11 @@ fn step_flagged_pile_1000(bencher: divan::Bencher<'_, '_>, threads: usize) {
 /// `step_pile_1000`, which asks no contact anything).
 #[divan::bench(args = [1, 4])]
 fn step_one_way_pile_1000(bencher: divan::Bencher<'_, '_>, threads: usize) {
-    step_from(bencher, threads, pile_of(false, 30, Some(OneWay::default())));
+    step_from(
+        bencher,
+        threads,
+        pile_of(false, 30, Some(OneWay::default())),
+    );
 }
 
 /// The flagged pile at rest (asleep) at tick 240: the samples are most of what a step does.
