@@ -7,7 +7,7 @@ use std::time::Duration;
 use atlas_math::Vec3;
 use atlas_platform::{ButtonState, Key as PKey, MouseButton, PlatformEvent};
 use atlas_reflect::Value;
-use atlas_ui::UiNode;
+use atlas_ui::{UiNode, UiTree};
 
 use crate::chrome::{BODY, DOCK};
 use crate::commands;
@@ -112,8 +112,9 @@ fn a_divider_drag_declares_the_panels_it_resizes() {
         let report = r.s.frame(&[to(x + 8.0 * f32::from(i), y)], FRAME);
         let parts = declared_parts(&r, &report);
         assert!(parts.iter().all(|p| p.0 != "shell"), "move {i}: {parts:?}");
-        // The tabs that fit follow the width.
-        assert!(parts.contains(&(hierarchy::ID, HEADER)), "{parts:?}");
+        // The tabs that fit follow the width of the frame before.
+        let strip = parts.contains(&(hierarchy::ID, HEADER));
+        assert_eq!(strip, i > 2, "move {i}: {parts:?}");
     }
     assert!(
         (width(&r) - before - 32.0).abs() < 1.0,
@@ -225,9 +226,10 @@ impl Twins {
         let (x, y) = (at % a.width, at / a.width);
         let last = self.said.len().saturating_sub(12);
         panic!(
-            "frame {} differs from the whole declaration first at {x},{y} ({}); parts {:?}; after {:#?}",
+            "frame {} differs from the whole declaration first at {x},{y} ({}): {}; parts {:?}; after {:#?}",
             self.frames,
             self.named(x, y),
+            self.apart(),
             report
                 .parts
                 .iter()
@@ -235,6 +237,38 @@ impl Twins {
                 .collect::<Vec<_>>(),
             &self.said[last..]
         );
+    }
+
+    /// The first node that differs between the two trees, or the two focused nodes.
+    fn apart(&self) -> String {
+        let trees = [self.parted.tree(), self.whole.tree()];
+        let mut stack = vec![(trees.map(UiTree::root), String::new())];
+        while let Some((pair, path)) = stack.pop() {
+            let [Some(a), Some(b)] = pair else {
+                return format!("a node is in one tree only: {path}");
+            };
+            let seen = |tree: &UiTree, n: UiNode| {
+                let rect = tree.scrolled_rect(n);
+                let text = tree.text(n).map(str::to_owned);
+                let shown = (tree.is_visible(n), tree.flags(n));
+                format!("{rect:?} {text:?} {shown:?}")
+            };
+            let [was, is] = [seen(trees[0], a), seen(trees[1], b)];
+            let path = format!("{path}/{:?}", trees[1].local_key(b));
+            if was != is {
+                return format!("{path}: {was} against {is}");
+            }
+            let mut below = [trees[0].children(a), trees[1].children(b)];
+            loop {
+                let next = [below[0].next(), below[1].next()];
+                if next == [None, None] {
+                    break;
+                }
+                stack.push((next, path.clone()));
+            }
+        }
+        let focus = [&self.parted, &self.whole].map(|r| r.s.host().router().focused());
+        format!("the trees are the same, the focus {focus:?}")
     }
 
     /// The panel at a pixel.

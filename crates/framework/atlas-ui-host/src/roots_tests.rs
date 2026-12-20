@@ -292,7 +292,8 @@ fn a_root_that_read_the_clock_is_stale_but_asks_for_no_frame() {
     let mut root = Root::default();
     // The first declaration shows a change, the second settles it.
     for _ in 0..2 {
-        assert_eq!(root.declare(&app.data, host.tree(), 5, Seen::time_ms), 5);
+        let read = root.declare(&app.data, host.tree(), 5, |seen| seen.time_ms() + 1);
+        assert_eq!(read, 6);
     }
     assert!(root.stale(&app.data, host.tree()));
     assert!(!root.unsettled(&app.data, host.tree()));
