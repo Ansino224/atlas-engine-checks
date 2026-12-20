@@ -1,6 +1,6 @@
 //! Cost of recording and replaying a run of the simulation of `tests/determinism.rs` (20 000
 //! particles, a movement, a wander and a churn system on 4 threads, 200 ticks at 64 Hz), and the
-//! parts of recording on their own (documented target T-74: recording costs under 5 % of a
+//! parts of recording on their own (documented target T-09: recording costs under 5 % of a
 //! tick).
 //!
 //! ```text
@@ -8,8 +8,8 @@
 //! ```
 //!
 //! `run_plain` steps the prepared simulation (200 ticks, building it is not timed) with no recorder; `run_recorded` also records one input
-//! every 7 ticks and a `hash_world` checkpoint every 20 ticks (the settings of the determinism
-//! test); `run_replayed` replays that recording and compares every checkpoint. The overhead is
+//! every 7 ticks and a `hash_world_on` checkpoint, on the threads of the simulation, every 20
+//! ticks (the settings of the determinism test); `run_replayed` replays that recording and compares every checkpoint. The overhead is
 //! `(run_recorded - run_plain) / run_plain`, computed from the fastest samples; the per-tick
 //! cost of each part is also timed. Not gated by `atlas-ci bench`.
 #![expect(clippy::unwrap_used, reason = "a benchmark may unwrap its own setup")]
@@ -17,7 +17,7 @@
 use atlas_ecs::{Entity, World, CHUNK_CAPACITY};
 use atlas_math::{Pcg32, Seed};
 use atlas_reflect::{reflect, TypeRegistry, Value};
-use atlas_replay::{hash_world, HashCache, Recorder, Recording, Replayer};
+use atlas_replay::{hash_world, hash_world_on, HashCache, Recorder, Recording, Replayer};
 use atlas_sim::{SimConfig, Simulation, System};
 
 fn main() {
@@ -163,7 +163,7 @@ fn run(mut sim: Simulation, record: bool) -> (Recording, u64) {
         sim.step().unwrap();
         if record && sim.tick().is_multiple_of(CHECKPOINT_EVERY) {
             recorder
-                .checkpoint(sim.tick(), hash_world(&sim.world, &registry))
+                .checkpoint(sim.tick(), hash_world_on(sim.jobs(), &sim.world, &registry))
                 .unwrap();
         }
     }
@@ -240,6 +240,19 @@ fn checkpoint_hash(bencher: divan::Bencher<'_, '_>) {
     });
 }
 
+/// The same checkpoint on the threads of the simulation.
+#[divan::bench(sample_count = 50, sample_size = 1)]
+fn checkpoint_hash_on_jobs(bencher: divan::Bencher<'_, '_>) {
+    let sim = build();
+    let registry = registry();
+    let expected = hash_world(&sim.world, &registry);
+    bencher.bench_local(|| {
+        let hash = hash_world_on(sim.jobs(), &sim.world, &registry);
+        assert_eq!(hash, expected);
+        hash
+    });
+}
+
 /// Recording one input event (an owned `Value` pushed on the log).
 #[divan::bench(sample_count = 50, sample_size = 1000)]
 fn record_input(bencher: divan::Bencher<'_, '_>) {
@@ -298,6 +311,18 @@ fn million() -> (World, Vec<Entity>, TypeRegistry) {
 fn hash_world_1m(bencher: divan::Bencher<'_, '_>) {
     let (world, _, registry) = million();
     bencher.bench_local(|| hash_world(&world, &registry));
+}
+
+/// `hash_world_on` of the same world (target T-73 is for 12 threads, as the targets beside it).
+#[divan::bench(sample_count = 30, sample_size = 1, args = [4, 12])]
+fn hash_world_1m_on_jobs(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let (world, _, registry) = million();
+    let jobs = atlas_jobs::JobSystem::new(threads).unwrap();
+    assert_eq!(
+        hash_world_on(&jobs, &world, &registry),
+        hash_world(&world, &registry)
+    );
+    bencher.bench_local(|| hash_world_on(&jobs, &world, &registry));
 }
 
 /// The cache over the large world: before each timed hash, `edit` writes some entities (the

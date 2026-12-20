@@ -11,8 +11,8 @@ use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{
     BodyDesc, BodyId, BodyKind, BodyState, Capabilities, CharacterController, CharacterMove,
     CharacterSettings, CharacterState, ContactEvent, ContactImpulse, Ground, JointDesc, JointId,
-    Motor, PhysicsBackend, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit,
-    StepReport,
+    JointImpulse, Motor, PhysicsBackend, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape,
+    ShapeHit, StepReport,
 };
 
 use crate::common::{ground, world};
@@ -406,8 +406,17 @@ impl PhysicsBackend for Counting {
     fn add_joint(&mut self, desc: &JointDesc) -> Result<JointId> {
         self.inner.add_joint(desc)
     }
+    fn remove_joint(&mut self, joint: JointId) -> Result<()> {
+        self.inner.remove_joint(joint)
+    }
+    fn joint_bodies(&self, joint: JointId) -> Result<(BodyId, BodyId)> {
+        self.inner.joint_bodies(joint)
+    }
     fn set_joint_motor(&mut self, joint: JointId, motor: Motor) -> Result<()> {
         self.inner.set_joint_motor(joint, motor)
+    }
+    fn joint_impulses(&self) -> Vec<JointImpulse> {
+        self.inner.joint_impulses()
     }
     fn step(&mut self) -> Result<StepReport> {
         self.inner.step()

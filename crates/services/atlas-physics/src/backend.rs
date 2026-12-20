@@ -5,8 +5,8 @@ use atlas_math::{Quat, Real, Vec3};
 
 use crate::types::{
     BodyDesc, BodyId, BodyState, Capabilities, ContactEvent, ContactImpulse, ContactSample,
-    JointDesc, JointId, Motor, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit,
-    StepReport, TeleportVelocity,
+    JointDesc, JointId, JointImpulse, Motor, PhysicsSettings, PhysicsState, QueryFilter, RayHit,
+    Shape, ShapeHit, StepReport, TeleportVelocity,
 };
 
 /// A rigid-body physics world. The caller never sees which backend runs it.
@@ -96,12 +96,24 @@ pub trait PhysicsBackend: Send + Sync {
     /// `ATL-PHYS-0001`, or `ATL-PHYS-0002` for a non-finite value.
     fn apply_impulse_at_point(&mut self, body: BodyId, impulse: Vec3, point: Vec3) -> Result<()>;
 
-    /// Adds a joint between two bodies.
+    /// Adds a joint between two bodies and wakes them.
     ///
     /// # Errors
-    /// `ATL-PHYS-0001` for an unknown body, `ATL-PHYS-0002` for a bad axis or motor,
-    /// `ATL-PHYS-0003` for a multibody joint the backend cannot make.
+    /// `ATL-PHYS-0001` for an unknown body, `ATL-PHYS-0002` for a bad anchor, rotation, axis,
+    /// length or motor, `ATL-PHYS-0003` for a multibody joint the backend cannot make.
     fn add_joint(&mut self, desc: &JointDesc) -> Result<JointId>;
+
+    /// Removes a joint and wakes its bodies. (Removing a body removes its joints too.)
+    ///
+    /// # Errors
+    /// `ATL-PHYS-0005` for an unknown joint.
+    fn remove_joint(&mut self, joint: JointId) -> Result<()>;
+
+    /// The bodies a joint holds: [`JointDesc::body_a`], then [`JointDesc::body_b`].
+    ///
+    /// # Errors
+    /// `ATL-PHYS-0005` for an unknown joint.
+    fn joint_bodies(&self, joint: JointId) -> Result<(BodyId, BodyId)>;
 
     /// Sets (or replaces) the motor of a revolute or prismatic joint.
     ///
@@ -109,6 +121,13 @@ pub trait PhysicsBackend: Send + Sync {
     /// `ATL-PHYS-0005` for an unknown joint, `ATL-PHYS-0002` for a bad motor or a joint kind
     /// without a free axis.
     fn set_joint_motor(&mut self, joint: JointId, motor: Motor) -> Result<()>;
+
+    /// What each joint carried during the last step, in no given order; empty for a backend that
+    /// does not know it, whose joints never break. The multibody joints of a backend may be
+    /// left out.
+    fn joint_impulses(&self) -> Vec<JointImpulse> {
+        Vec::new()
+    }
 
     /// Advances the world by one fixed step.
     ///

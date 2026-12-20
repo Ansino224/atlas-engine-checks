@@ -15,8 +15,8 @@ use atlas_math::{Quat, Real, StateHasher, Vec3};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::{
     BodyDesc, BodyId, BodyState, Capabilities, ContactEvent, ContactImpulse, JointDesc, JointId,
-    Motor, PhysicsBackend, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit,
-    StepReport, TeleportVelocity,
+    JointImpulse, Motor, PhysicsBackend, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape,
+    ShapeHit, StepReport, TeleportVelocity,
 };
 use atlas_platform::InputState;
 use atlas_scene::{LocalTransform, WorldMatrix};
@@ -96,8 +96,17 @@ impl PhysicsBackend for Poisoned {
     fn add_joint(&mut self, desc: &JointDesc) -> Result<JointId> {
         self.inner.add_joint(desc)
     }
+    fn remove_joint(&mut self, joint: JointId) -> Result<()> {
+        self.inner.remove_joint(joint)
+    }
+    fn joint_bodies(&self, joint: JointId) -> Result<(BodyId, BodyId)> {
+        self.inner.joint_bodies(joint)
+    }
     fn set_joint_motor(&mut self, joint: JointId, motor: Motor) -> Result<()> {
         self.inner.set_joint_motor(joint, motor)
+    }
+    fn joint_impulses(&self) -> Vec<JointImpulse> {
+        self.inner.joint_impulses()
     }
     fn step(&mut self) -> Result<StepReport> {
         let report = self.inner.step()?;

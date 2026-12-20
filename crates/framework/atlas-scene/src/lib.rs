@@ -8,9 +8,13 @@ mod cache;
 #[cfg(test)]
 mod cache_tests;
 mod camera;
+mod cooked;
+mod cooked_value;
 mod engine;
 #[cfg(test)]
 mod engine_tests;
+#[cfg(test)]
+mod entity_fields_tests;
 mod environment;
 #[cfg(test)]
 mod environment_tests;
@@ -71,6 +75,7 @@ pub use camera::{
     view_name, Camera, CameraFollow, CameraLayer, CameraShake, RenderLayers, MAX_VIEWS,
     MAX_VIEW_SIDE, VIEW_PREFIX,
 };
+pub use cooked::{cook_scene, CookedScene, COOKED_SCENE_VERSION};
 pub use engine::{
     anim_components, audio_components, camera_components, drawn_components, engine_components,
     field_meaning, field_span, grouping_components, is_advanced, nav_components,
@@ -93,8 +98,8 @@ pub use look::{Look, LOOK_SHAPES};
 pub use mesh::Mesh;
 pub use navigation::{NavArea, PathFollower};
 pub use physics::{
-    CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers,
-    RigidBody, BODY_KINDS, COLLIDER_SHAPES, PART_SHAPES,
+    CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers, Joint,
+    RigidBody, BODY_KINDS, COLLIDER_SHAPES, JOINT_KINDS, JOINT_MOTORS, PART_SHAPES,
 };
 pub use prefab::{
     Entity, Instance, MarkKind, Override, OverrideOp, PathMark, Prefab, Relation, PREFAB_VERSION,

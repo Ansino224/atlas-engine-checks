@@ -556,6 +556,87 @@ pub fn icon_button(
     atlas_ui::widgets::with_tooltip(w, tip)
 }
 
+/// The height of the chip of a filter in use.
+pub const CHIP_H: f32 = 24.0; // fixed: studio-visual-language, "Filter chips"
+/// The padding of a chip at its two ends and the gap between its parts.
+pub const CHIP_PAD: [f32; 2] = [8.0, 4.0]; // fixed: studio-visual-language, "Filter chips"
+
+/// The chip of a filter in use: its words `shown` and a close button (`tip` names it) that runs
+/// `remove`. One that filters nothing (`unknown`) has the warning icon and tone instead.
+#[must_use]
+pub fn filter_chip(
+    name: &str,
+    shown: &str,
+    unknown: bool,
+    tip: &str,
+    remove: (&str, atlas_reflect::Value),
+    theme: &Theme,
+) -> Widget {
+    let mut style = LayoutStyle::row();
+    style.height = Len::Px(CHIP_H);
+    style.shrink = 0.0;
+    style.padding = Edges::xy(Len::Px(CHIP_PAD[0]), Len::Px(0.0));
+    if let Container::Stack(s) = &mut style.container {
+        s.align = Align::Center;
+        s.gap = Len::Px(CHIP_PAD[1]);
+    }
+    let mut label = LayoutStyle::for_kind(NodeKind::Label);
+    label.shrink = 0.0;
+    let mut value = Decl::named("value", NodeKind::Label)
+        .component(Component::Text)
+        .text(shown);
+    let mut mark = None;
+    if unknown {
+        let tone = theme.color(ColorRole::Warning);
+        mark = Some(icon_in("mark", StudioIcon::Warning, ICON_LIST, tone));
+        value = value.overrides(StyleOverrides {
+            fg: Some(tone),
+            ..StyleOverrides::NONE
+        });
+    }
+    // The close button is the whole height of the chip; its margin takes back the padding a button
+    // has, so its icon stands as far from the words and from the edge as the chip says.
+    let mut close = LayoutStyle::row();
+    close.width = Len::Px(CHIP_H);
+    close.height = Len::Px(CHIP_H);
+    close.shrink = 0.0;
+    close.margin = Edges::xy(Len::Px((ICON_LIST - CHIP_H) / 2.0), Len::Px(-1.0));
+    if let Container::Stack(s) = &mut close.container {
+        s.align = Align::Center;
+        s.justify = Justify::Center;
+    }
+    let mut button = icon_button("remove", StudioIcon::Close, tip, Some(remove), theme);
+    // No plate of its own over the fill of the chip.
+    button.decl = button.decl.overrides(no_fill(theme));
+    Widget::new(Decl::named(name, NodeKind::Panel).component(Component::FilterChip))
+        .with_layout(style)
+        .with_access(Access {
+            selected: Some(!unknown),
+            ..Access::new(Role::Label, shown)
+        })
+        .children(mark)
+        .child(
+            Widget::new(value)
+                .with_layout(label)
+                .with_props(NodeProps::new().hit(HitMode::Pass)),
+        )
+        .child(
+            button
+                .with_layout(close)
+                .with_props(NodeProps::new().keeps_focus()),
+        )
+}
+
+/// The text of a node, or of the labels it holds (a name with some letters marked is several).
+#[must_use]
+pub fn shown_text(tree: &atlas_ui::UiTree, node: atlas_ui::UiNode) -> Option<String> {
+    let of = |n| tree.text(n).map(str::to_owned);
+    let parts = || tree.children(node).filter_map(of).collect::<String>();
+    of(node)
+        .filter(|t| !t.is_empty())
+        .or_else(|| Some(parts()).filter(|t| !t.is_empty()))
+}
+
 /// The empty state of a panel around `children` (an action), centred.
 #[must_use]
 pub fn empty_state(children: impl IntoIterator<Item = Widget>) -> Widget {

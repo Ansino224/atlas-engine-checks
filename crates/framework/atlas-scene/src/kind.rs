@@ -162,7 +162,7 @@ impl Kinds {
 /// The kind of a component from its name alone: the engine's components, then the rules a
 /// package component that declares no kind falls back to (the Studio's icon rules, in their
 /// order, so a name two rules match takes the first). `Animator`, `RootMotion`,
-/// `NavArea`, `PathFollower` and `transform` have none.
+/// `NavArea`, `PathFollower`, `Joint` and `transform` have none.
 #[must_use]
 pub fn kind_by_name(component: &str) -> Option<Kind> {
     let kind = match component {

@@ -6,10 +6,14 @@
     reason = "a test unwraps its own data, fails loudly on a bug and compares exact values"
 )]
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use atlas_core::Result;
 use atlas_jobs::JobSystem;
 use atlas_math::{Aabb, Vec3};
 use atlas_nav::{
-    bake, find_path, rebake, BakeSettings, Cell, NavGrid, PathResult, QueryLimits, Scratch,
+    bake, find_path, rebake, rebake_reach, BakeSettings, Cell, NavCapsule, NavGrid, NavHit,
+    NavSource, PathResult, QueryLimits, Regions, Scratch,
 };
 use proptest::prelude::*;
 
@@ -433,5 +437,340 @@ proptest! {
         for pair in found.unwrap_or_default().windows(2) {
             prop_assert!(grid.is_step_open(pair[0], pair[1]));
         }
+    }
+}
+
+/// A source without the block question: the bake tests every cell and step on its own. It is
+/// the reference of the fast bake.
+struct CellByCell<'a>(&'a Fake);
+
+impl NavSource for CellByCell<'_> {
+    fn ray_down(&self, from: Vec3, far: f64, layers: u32) -> Result<Option<NavHit>> {
+        self.0.ray_down(from, far, layers)
+    }
+
+    fn capsule_overlaps(&self, capsule: NavCapsule, at: Vec3, layers: u32) -> Result<bool> {
+        self.0.capsule_overlaps(capsule, at, layers)
+    }
+
+    fn capsule_down(
+        &self,
+        capsule: NavCapsule,
+        from: Vec3,
+        far: f64,
+        layers: u32,
+    ) -> Result<Option<NavHit>> {
+        self.0.capsule_down(capsule, from, far, layers)
+    }
+}
+
+/// Counts what the bake asks of a fake.
+struct Counting<'a> {
+    fake: &'a Fake,
+    blocks: AtomicU32,
+    answered: AtomicU32,
+    fine: AtomicU32,
+}
+
+impl<'a> Counting<'a> {
+    fn new(fake: &'a Fake) -> Self {
+        Self {
+            fake,
+            blocks: AtomicU32::new(0),
+            answered: AtomicU32::new(0),
+            fine: AtomicU32::new(0),
+        }
+    }
+
+    /// The questions about blocks, those answered, and the fine tests.
+    fn counts(&self) -> (u32, u32, u32) {
+        let read = |n: &AtomicU32| n.load(Ordering::Relaxed);
+        (read(&self.blocks), read(&self.answered), read(&self.fine))
+    }
+}
+
+impl NavSource for Counting<'_> {
+    fn ray_down(&self, from: Vec3, far: f64, layers: u32) -> Result<Option<NavHit>> {
+        self.fine.fetch_add(1, Ordering::Relaxed);
+        self.fake.ray_down(from, far, layers)
+    }
+
+    fn capsule_overlaps(&self, capsule: NavCapsule, at: Vec3, layers: u32) -> Result<bool> {
+        self.fine.fetch_add(1, Ordering::Relaxed);
+        self.fake.capsule_overlaps(capsule, at, layers)
+    }
+
+    fn capsule_down(
+        &self,
+        capsule: NavCapsule,
+        from: Vec3,
+        far: f64,
+        layers: u32,
+    ) -> Result<Option<NavHit>> {
+        self.fine.fetch_add(1, Ordering::Relaxed);
+        self.fake.capsule_down(capsule, from, far, layers)
+    }
+
+    fn level_ground(&self, area: Aabb, capsule: NavCapsule, layers: u32) -> Result<Option<f64>> {
+        self.blocks.fetch_add(1, Ordering::Relaxed);
+        let answer = self.fake.level_ground(area, capsule, layers)?;
+        self.answered
+            .fetch_add(u32::from(answer.is_some()), Ordering::Relaxed);
+        Ok(answer)
+    }
+}
+
+/// Numbers from `low` to `high`, the same on every run.
+struct Dice(u64);
+
+impl Dice {
+    fn between(&mut self, low: f64, high: f64) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        low + (high - low) * ((self.0 >> 40) as f64 / f64::from(1_u32 << 24))
+    }
+
+    /// The same on a raster of half metres half of the time, so edges lie on cell borders.
+    fn place(&mut self, low: f64, high: f64) -> f64 {
+        let at = self.between(low, high);
+        if self.between(0.0, 1.0) < 0.5 {
+            (at * 2.0).round() / 2.0
+        } else {
+            at
+        }
+    }
+}
+
+/// Floors (some overlapping at one height), low steps, walls, ceilings and a ramp, at random.
+fn random_scene(seed: u64) -> Fake {
+    let mut dice = Dice(seed);
+    let high = dice.between(-0.5, 0.5);
+    let mut scene = if seed.is_multiple_of(3) {
+        // Two floors at one height, side by side or over each other.
+        let seam = dice.place(2.0, 6.0);
+        Fake::default()
+            .block([-1.0, -1.0, -1.0], [seam, high, 9.0])
+            .block([seam - dice.place(-0.1, 1.0), -0.9, -1.0], [9.0, high, 9.0])
+    } else {
+        Fake::default().block([-1.0, -1.0, -1.0], [9.0, high, 9.0])
+    };
+    for k in 0..seed % 7 {
+        let (x, z) = (dice.place(-0.5, 8.0), dice.place(-0.5, 8.0));
+        let (wide, deep) = (dice.place(0.1, 3.0), dice.place(0.1, 3.0));
+        let (low, top) = match k % 3 {
+            0 => (-1.0, high + dice.between(0.02, 0.6)),
+            1 => (-1.0, high + 4.0),
+            // A ceiling: under the top of the bounds it is a roof, over it only what hangs low.
+            _ => (high + dice.between(1.2, 3.0), high + 3.2),
+        };
+        scene = scene.solid(
+            1 << (k % 2),
+            Solid::Box(
+                Vec3::new(x, low, z),
+                Vec3::new(x + wide, top.max(low + 0.1), z + deep),
+            ),
+        );
+    }
+    if seed % 4 == 1 {
+        let (a, turn) = (dice.between(0.1, 1.0), dice.between(0.0, 6.0));
+        let normal = Vec3::new(a.sin() * turn.cos(), a.cos(), a.sin() * turn.sin());
+        let foot = Vec3::new(dice.place(1.0, 7.0), high, dice.place(1.0, 7.0));
+        scene = scene.below(foot, normal);
+    }
+    scene
+}
+
+#[test]
+fn block_bake_equals_the_cell_by_cell_bake() {
+    let threads = [1, 3].map(|n| JobSystem::new(n).unwrap());
+    let mut answered = 0;
+    for seed in 0..500_u64 {
+        let scene = random_scene(seed);
+        let mut settings = settings();
+        // 16, 27 and 12 cells a side: blocks whole and cut short.
+        settings.cell_size = [0.5, 0.3, 0.7][seed as usize % 3];
+        settings.bounds.max.y = [5.0, 2.4][seed as usize % 2];
+        settings.layers = [u32::MAX, 1][seed as usize / 2 % 2];
+        let slow = bake(&threads[0], &CellByCell(&scene), &settings).unwrap();
+        for jobs in &threads {
+            let counted = Counting::new(&scene);
+            let fast = bake(jobs, &counted, &settings).unwrap();
+            assert_eq!(fast.costs(), slow.costs(), "seed {seed}");
+            let cells = fast.width() as usize * fast.height() as usize;
+            assert_eq!(fast.cell_count(), cells, "seed {seed}");
+            assert_eq!(fast.fingerprint(), slow.fingerprint(), "seed {seed}: steps");
+            assert_eq!(fast.grid_hash(), slow.grid_hash(), "seed {seed}: heights");
+            answered += counted.counts().1;
+        }
+    }
+    assert!(answered > 10_000, "the fast way was taken {answered} times");
+}
+
+#[test]
+fn a_source_without_the_block_question_bakes_as_before() {
+    let scene = Fake::floor().block([3.0, 0.0, 2.0], [5.0, 3.0, 4.4]);
+    let slow = baked(&scene, &settings());
+    let plain = CellByCell(&scene);
+    let whole = settings().bounds;
+    let capsule = NavCapsule {
+        half_height: 0.6,
+        radius: REACH,
+    };
+    assert_eq!(plain.level_ground(whole, capsule, u32::MAX).unwrap(), None);
+    let grid = bake(&JobSystem::new(1).unwrap(), &plain, &settings()).unwrap();
+    assert_eq!(grid.grid_hash(), slow.grid_hash());
+}
+
+#[test]
+fn open_floor_asks_one_question_a_block() {
+    let jobs = JobSystem::new(1).unwrap();
+    let count = |scene: &Fake, side: f64| {
+        let counted = Counting::new(scene);
+        let mut settings = settings();
+        settings.bounds.max.x = side;
+        settings.bounds.max.z = side;
+        bake(&jobs, &counted, &settings).unwrap();
+        counted.counts()
+    };
+    let floor = Fake::floor();
+    assert_eq!(count(&floor, 8.0), (4, 4, 0), "16 by 16 cells");
+    assert_eq!(count(&floor, 16.0), (16, 16, 0), "a tile of 32 by 32");
+    assert_eq!(count(&floor, 8.5), (9, 9, 0), "a border of one cell");
+    // A post touches one block of 8 cells, one of 4, one of 2 and one cell in it.
+    let post = Fake::floor().block([0.5, 0.0, 0.5], [0.6, 3.0, 0.6]);
+    let (blocks, answered, fine) = count(&post, 8.0);
+    assert!(blocks == 4 + 3 * 4 && answered >= 9, "{blocks} {answered}");
+    assert!((1..120).contains(&fine), "{fine} fine tests near the post");
+}
+
+#[test]
+fn a_rebake_asks_only_inside_its_reach() {
+    let grid = baked(&Fake::floor(), &settings());
+    let area = Aabb::new(Vec3::new(3.0, 0.0, 4.0), Vec3::new(3.4, 1.0, 4.2));
+    let reach = rebake_reach(&grid, area).unwrap().unwrap();
+    // The agent's reach and a cell round the area, cut to the grid, and its reach again.
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{reach:?}");
+    near(reach.min.x, 2.0 - 0.341);
+    near(reach.max.x, 4.5 + 0.341);
+    near(reach.min.z, 3.0 - 0.341);
+    near(reach.max.z, 5.5 + 0.341);
+    // From under the bounds to the head of an agent raised at their top.
+    assert!(reach.min.y < -1.0 && reach.max.y > 5.0 + 1.8 + 0.35);
+    let far = Aabb::new(Vec3::splat(100.0), Vec3::splat(101.0));
+    assert_eq!(rebake_reach(&grid, far).unwrap(), None);
+    // Nothing outside it counts.
+    let outside = Fake::floor().block([4.9, 0.0, 0.0], [5.1, 3.0, 8.0]);
+    let mut again = grid.clone();
+    rebake(&JobSystem::new(1).unwrap(), &mut again, &outside, area).unwrap();
+    assert_eq!(again.grid_hash(), grid.grid_hash());
+}
+
+/// A world of 35 by 20 m: 70 by 40 cells of half a metre, over six tiles.
+fn wide() -> BakeSettings {
+    let bounds = Aabb::new(Vec3::new(0.0, -1.0, 0.0), Vec3::new(35.0, 5.0, 20.0));
+    BakeSettings::new(bounds, 0.5)
+}
+
+/// Puts walls in a world and takes them away, 100 times, and gives `check` the grid baked again
+/// and the one of a full bake.
+fn edits(seed: u64, threads: usize, check: impl Fn(&NavGrid, &NavGrid)) {
+    let jobs = JobSystem::new(threads).unwrap();
+    let mut dice = Dice(seed);
+    let mut walls: Vec<(Vec3, Vec3)> = Vec::new();
+    let world = |walls: &[(Vec3, Vec3)]| {
+        let add = |scene: Fake, &(min, max): &(Vec3, Vec3)| scene.solid(1, Solid::Box(min, max));
+        walls.iter().fold(Fake::floor(), add)
+    };
+    let mut grid = bake(&jobs, &world(&walls), &wide()).unwrap();
+    for k in 0..100 {
+        // Long thin walls, so that regions are cut and joined; one in three goes again.
+        let changed = if k % 3 == 2 {
+            walls.remove(dice.between(0.0, walls.len() as f64) as usize)
+        } else {
+            let (x, z) = (dice.place(0.0, 33.0), dice.place(0.0, 18.0));
+            let long = dice.place(1.0, 14.0);
+            let size = if k % 2 == 0 { (0.3, long) } else { (long, 0.3) };
+            let max = Vec3::new(x + size.0, 3.0, z + size.1);
+            walls.push((Vec3::new(x, 0.0, z), max));
+            (Vec3::new(x, 0.0, z), max)
+        };
+        let scene = world(&walls);
+        rebake(&jobs, &mut grid, &scene, Aabb::new(changed.0, changed.1)).unwrap();
+        check(&grid, &bake(&jobs, &scene, &wide()).unwrap());
+    }
+    assert!(grid.regions().count() > 1, "seed {seed}: nothing was cut");
+}
+
+#[test]
+fn rebaked_regions_equal_a_full_build() {
+    for seed in 0..5 {
+        edits(seed, [1, 3][seed as usize % 2], |grid, full| {
+            assert_eq!(grid.regions(), full.regions());
+            assert_eq!(*grid.regions(), Regions::build(grid));
+        });
+    }
+}
+
+#[test]
+fn rebaked_fingerprint_equals_a_full_build() {
+    for seed in 5..10 {
+        edits(seed, [1, 3][seed as usize % 2], |grid, full| {
+            assert_eq!(grid.fingerprint(), full.fingerprint());
+            assert_eq!(grid.grid_hash(), full.grid_hash());
+        });
+    }
+}
+
+#[test]
+fn a_wall_that_cuts_a_region_makes_two() {
+    let jobs = JobSystem::new(1).unwrap();
+    let mut grid = baked(&Fake::floor(), &wide());
+    let (left, right) = (Cell::new(1, 1), Cell::new(68, 38));
+    assert_eq!(grid.regions().count(), 1);
+    // Along the border of two tiles, at x 16.
+    let wall = Fake::floor().block([15.9, 0.0, -1.0], [16.1, 3.0, 21.0]);
+    let area = Aabb::new(Vec3::new(15.9, 0.0, 0.0), Vec3::new(16.1, 3.0, 20.0));
+    rebake(&jobs, &mut grid, &wall, area).unwrap();
+    assert_eq!(grid.regions().count(), 2);
+    assert!(!grid.regions().same_region(left, right));
+    assert_eq!(path(&grid, (1, 1), (68, 38)), None);
+    rebake(&jobs, &mut grid, &Fake::floor(), area).unwrap();
+    assert_eq!(grid.regions().count(), 1);
+}
+
+#[test]
+fn an_opened_door_joins_two_regions() {
+    let jobs = JobSystem::new(1).unwrap();
+    let frame = || {
+        Fake::floor()
+            .block([20.0, 0.0, -1.0], [20.2, 3.0, 15.0])
+            .block([20.0, 0.0, 17.0], [20.2, 3.0, 21.0])
+    };
+    let shut = frame().block([20.0, 0.0, 15.0], [20.2, 3.0, 17.0]);
+    let door = Aabb::new(Vec3::new(20.0, 0.0, 15.0), Vec3::new(20.2, 3.0, 17.0));
+    let mut grid = baked(&shut, &wide());
+    let (left, right) = (Cell::new(1, 1), Cell::new(68, 1));
+    assert!(!grid.regions().same_region(left, right));
+    rebake(&jobs, &mut grid, &frame(), door).unwrap();
+    assert!(grid.regions().same_region(left, right));
+    assert!(path(&grid, (1, 1), (68, 1)).is_some());
+    rebake(&jobs, &mut grid, &shut, door).unwrap();
+    assert!(!grid.regions().same_region(left, right));
+}
+
+#[test]
+fn a_closed_step_over_a_tile_border_parts_two_regions() {
+    // Cells of 2 m, so a thin wall between two centres leaves both cells open. The border of
+    // the first two tiles is at 64 m.
+    let thin = (63.99, 64.01);
+    let along_x = Fake::floor().block([thin.0, 0.0, -1.0], [thin.1, 3.0, 9.0]);
+    let along_z = Fake::floor().block([-1.0, 0.0, thin.0], [9.0, 3.0, thin.1]);
+    for (wall, (wide, deep)) in [(along_x, (80.0, 8.0)), (along_z, (8.0, 80.0))] {
+        let bounds = Aabb::new(Vec3::new(0.0, -1.0, 0.0), Vec3::new(wide, 5.0, deep));
+        let grid = baked(&wall, &BakeSettings::new(bounds, 2.0));
+        assert!(grid.costs().iter().all(|&c| c == 1));
+        assert_eq!(grid.regions().count(), 2, "{wide} by {deep}");
     }
 }

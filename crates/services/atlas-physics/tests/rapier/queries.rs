@@ -182,6 +182,8 @@ fn capability_set_reports_rapier_features() {
             body_b: b,
             anchor_a: Vec3::ZERO,
             anchor_b: Vec3::new(-1.0, 0.0, 0.0),
+            rotation: Quat::IDENTITY,
+            contacts: true,
             kind: JointKind::Spherical,
             multibody: true,
         })

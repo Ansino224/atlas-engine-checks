@@ -19,9 +19,13 @@
 //!                   ground: { index: 0, generation: 0, normal: [0.0, 1.0, 0.0],
 //!                             position: [0.0, -0.5, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] } } ],
 //!   handles: [ { index: 2, generation: 0, body: 4294967296 } ],
-//!   refused: [ { index: 6, generation: 0 } ] }
+//!   refused: [ { index: 6, generation: 0 } ],
+//!   joints: [ { index: 2, generation: 0, joint: 0 }, { index: 7, generation: 0 } ] }
 //! \0 the backend's bytes
 //! ```
+//!
+//! `joints` (PH-12) names the backend's joint of every entity with a `Joint` component, or none
+//! while it waits for a body. A save with no such entity, or written before it, has no list.
 //!
 //! Version 1 is the text alone, without `handles` and `refused`: a load rebuilds every body from
 //! its components with the saved motion, and says once that contacts and sleep start anew.
@@ -90,6 +94,8 @@ pub(crate) struct PhysicsMotion {
     pub(crate) handles: BTreeMap<Key, u64>,
     /// The entities refused a body (version 2).
     pub(crate) refused: BTreeSet<Key>,
+    /// The backend's raw joint of every entity with a `Joint`, `None` while it waits (version 2).
+    pub(crate) joints: BTreeMap<Key, Option<u64>>,
 }
 
 /// A `Real` widened (exactly) to the document's float; generic so one line builds in both
@@ -171,18 +177,27 @@ fn physics_state_text(motion: &PhysicsMotion) -> Result<String> {
         .iter()
         .map(|key| Value::Struct(key_fields(*key)))
         .collect();
+    let mut lists = vec![
+        ("bodies".to_owned(), Value::List(bodies)),
+        ("characters".to_owned(), Value::List(characters)),
+        ("handles".to_owned(), Value::List(handles)),
+        ("refused".to_owned(), Value::List(refused)),
+    ];
+    if !motion.joints.is_empty() {
+        let joints = motion.joints.iter().map(|(key, joint)| {
+            let mut fields = key_fields(*key);
+            fields.extend(joint.map(|joint| ("joint".to_owned(), Value::UInt(joint))));
+            Value::Struct(fields)
+        });
+        lists.push(("joints".to_owned(), Value::List(joints.collect())));
+    }
     to_text(&Document {
         header: Header {
             doc_type: PHYSICS_STATE_TYPE.to_owned(),
             version: PHYSICS_STATE_VERSION,
             schema: None,
         },
-        value: Value::Struct(vec![
-            ("bodies".to_owned(), Value::List(bodies)),
-            ("characters".to_owned(), Value::List(characters)),
-            ("handles".to_owned(), Value::List(handles)),
-            ("refused".to_owned(), Value::List(refused)),
-        ]),
+        value: Value::Struct(lists),
     })
 }
 
@@ -273,6 +288,15 @@ fn handle_of(value: &Value) -> Option<(Key, u64)> {
     Some((key_of(value)?, *body))
 }
 
+fn joint_of(value: &Value) -> Option<(Key, Option<u64>)> {
+    let joint = match value.field("joint") {
+        None => None,
+        Some(Value::UInt(joint)) => Some(*joint),
+        Some(_) => return None,
+    };
+    Some((key_of(value)?, joint))
+}
+
 /// A list field of a document, every item read by `item`; `None` for a field that is not a
 /// list or an item that does not read.
 fn items<T>(value: &Value, name: &str, item: impl Fn(&Value) -> Option<T>) -> Option<Vec<T>> {
@@ -330,6 +354,12 @@ pub(crate) fn physics_state_of<'a>(
             .ok_or_else(bad)?
             .into_iter()
             .collect();
+        if value.field("joints").is_some() {
+            motion.joints = items(value, "joints", joint_of)
+                .ok_or_else(bad)?
+                .into_iter()
+                .collect();
+        }
     }
     Ok((motion, exact))
 }

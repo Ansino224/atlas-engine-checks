@@ -131,6 +131,7 @@ fn the_defaults_keep_every_sample_hash() {
         "third-person",
         "feature-lab",
         "feature-lab/camera_stack",
+        "feature-lab/joints",
         "feature-lab/path_follow",
         "feature-lab/root_motion",
     ] {

@@ -406,11 +406,7 @@ mod tests {
     }
 
     /// The shift of a frame of `behind`, one row of content and `over`, all the view damaged.
-    fn plan(
-        by: [i32; 2],
-        behind: &[DrawCmd],
-        over: &[DrawCmd],
-    ) -> Option<(Shift, Vec<PhysRect>)> {
+    fn plan(by: [i32; 2], behind: &[DrawCmd], over: &[DrawCmd]) -> Option<(Shift, Vec<PhysRect>)> {
         let mut list = DrawList::new();
         list.cmds.extend_from_slice(behind);
         list.push(solid(r(0, 40, 100, 20), 0));
