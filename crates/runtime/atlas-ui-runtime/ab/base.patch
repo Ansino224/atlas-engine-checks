@@ -223,7 +223,7 @@ index 891e60a01..d53a3b4d5 100644
  pub mod view;
  
 diff --git a/crates/runtime/atlas-ui-runtime/src/list.rs b/crates/runtime/atlas-ui-runtime/src/list.rs
-index 1589a148b..4d596234e 100644
+index cc38c2fae..4d596234e 100644
 --- a/crates/runtime/atlas-ui-runtime/src/list.rs
 +++ b/crates/runtime/atlas-ui-runtime/src/list.rs
 @@ -9,6 +9,7 @@
@@ -405,13 +405,20 @@ index 1589a148b..4d596234e 100644
                  if let Some(key) = list.keys.get_mut(i) {
                      key.clone_from(&scratch.key);
                  } else {
-@@ -375,20 +365,22 @@ impl ListBinding {
+@@ -367,8 +357,6 @@ impl ListBinding {
+                 }
+             }
+         }
+-        // Looked up again only after a write: a list is cells by the ten thousand.
+-        let mut list = self.rows(live);
+         for (c, cell) in self.cells.iter().enumerate() {
+             let shown = show(
+                 cell.kind,
+@@ -377,19 +365,22 @@ impl ListBinding {
                  scratch,
              );
              let at = i * n + c;
--            let stored = self
--                .rows(live)
--                .and_then(|list| list.values.get(at)?.as_ref());
+-            let stored = list.and_then(|list| list.values.get(at)?.as_ref());
 +            let stored = live
 +                .lists
 +                .get(l)
@@ -420,11 +427,13 @@ index 1589a148b..4d596234e 100644
              if unchanged(stored, shown, &scratch.text) {
                  continue;
              }
--            let list = self.rows_mut(live);
+-            let written = self.rows_mut(live);
+-            if let Some(slot) = written.and_then(|list| list.values.get_mut(at)) {
 +            let list = Arc::make_mut(live).lists.get_mut(l);
-             if let Some(slot) = list.and_then(|list| list.values.get_mut(at)) {
++            if let Some(slot) = list.and_then(|list| list.values.get_mut(at)) {
                  *texts += u64::from(store(slot, shown, &scratch.text));
              }
+-            list = self.rows(live);
              changed = true;
          }
          if changed {

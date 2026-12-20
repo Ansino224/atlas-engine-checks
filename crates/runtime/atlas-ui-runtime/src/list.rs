@@ -367,6 +367,8 @@ impl ListBinding {
                 }
             }
         }
+        // Looked up again only after a write: a list is cells by the ten thousand.
+        let mut list = self.rows(live);
         for (c, cell) in self.cells.iter().enumerate() {
             let shown = show(
                 cell.kind,
@@ -375,16 +377,15 @@ impl ListBinding {
                 scratch,
             );
             let at = i * n + c;
-            let stored = self
-                .rows(live)
-                .and_then(|list| list.values.get(at)?.as_ref());
+            let stored = list.and_then(|list| list.values.get(at)?.as_ref());
             if unchanged(stored, shown, &scratch.text) {
                 continue;
             }
-            let list = self.rows_mut(live);
-            if let Some(slot) = list.and_then(|list| list.values.get_mut(at)) {
+            let written = self.rows_mut(live);
+            if let Some(slot) = written.and_then(|list| list.values.get_mut(at)) {
                 *texts += u64::from(store(slot, shown, &scratch.text));
             }
+            list = self.rows(live);
             changed = true;
         }
         if changed {

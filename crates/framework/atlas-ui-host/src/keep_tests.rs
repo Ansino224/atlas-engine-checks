@@ -30,7 +30,7 @@ impl Rng {
 
 /// The same words in two languages.
 const WORDS: [[&str; 4]; 2] = [
-    ["Health 10", "Ammo", "a long line that wraps", "7"],
+    ["Health 10", "Kind", "a long line that wraps", "7"],
     [
         "Vida 10",
         "Balas",
