@@ -43,6 +43,10 @@ harness = false
 name = "skin"
 harness = false
 
+[[bench]]
+name = "shader_modes"
+harness = false
+
 [package.metadata.atlas]
 tier = 2
 family = "service"

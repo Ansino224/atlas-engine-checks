@@ -16,6 +16,7 @@
 //!   fresh image with its reference under a [`Tolerance`], and on failure writes the new image
 //!   and a visual difference next to each other so the change can be looked at. A reference is
 //!   created or replaced only when asked (`ATLAS_UPDATE_REFERENCES=1`), never by accident.
+//! - [`deflate`] writes what [`inflate`] reads: the compressor of the zip an export sends.
 //! - [`brand::app_icon`] draws the engine's app icon, the Meridian mark on its plate, at any side
 //!   from 16 to 1024 pixels with the optical sizes of the visual language.
 //!
@@ -32,6 +33,7 @@
 pub mod brand;
 mod compare;
 mod decoder;
+pub mod deflate;
 pub mod errors;
 mod image;
 pub mod inflate;

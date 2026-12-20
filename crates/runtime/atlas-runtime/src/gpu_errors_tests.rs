@@ -8,7 +8,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use atlas_core::{LogTail, Result};
 use atlas_rhi::{BufferUsage, Gpu, GpuErrors};
@@ -159,7 +158,7 @@ fn a_window_says_a_gpu_error_while_it_runs() {
     for _ in 0..FRAMES {
         looped.source_mut().serve(&reload);
         bad_call(&faulty);
-        driver.step(&mut looped, Duration::from_millis(16));
+        driver.step(&mut looped, std::time::Duration::from_millis(16));
         let lines = tail.last(100);
         said.push(lines.iter().filter(|l| l.code == "ATL-RHI-0005").count());
     }

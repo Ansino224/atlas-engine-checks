@@ -68,6 +68,7 @@ fn a_run_just_asked_for_is_kept() {
     };
     fill("a");
     b.keep_runs(&screen, []);
+    assert!(b.run_count() > RUN_TEXTS, "all asked for since the last");
     let soon = b.run_node("soon", PLAIN);
     b.run_node("again", PLAIN);
     b.keep_runs(&screen, []);

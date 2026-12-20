@@ -15,9 +15,9 @@ doctest = false
 default = ["verify", "payload", "system"]
 # The leftover scan checks each listed file's SHA-256 (own, `atlas-history`), not only its size.
 verify = ["dep:atlas-history"]
-# The payload zip and `release.atl` (INS-2): SHA-256 from `atlas-history`, inflate and CRC-32
-# from `atlas-image`, both own.
-payload = ["dep:atlas-history", "dep:atlas-image"]
+# The payload zip and `release.atl` (INS-2): SHA-256 from `atlas-history`, inflate, deflate and
+# CRC-32 from `atlas-image`, both own; the pieces of a large file are deflated on `atlas-jobs`.
+payload = ["dep:atlas-history", "dep:atlas-image", "dep:atlas-jobs"]
 # The current user's registry behind the `Registry` trait (INS-3): the operating-system calls of
 # the confined crate `atlas-platform-glue` (ADR 0040), `HKCU` only.
 system = ["dep:atlas-platform-glue"]
@@ -28,6 +28,7 @@ atlas-format.workspace = true
 atlas-reflect.workspace = true
 atlas-history = { workspace = true, optional = true }
 atlas-image = { workspace = true, optional = true }
+atlas-jobs = { workspace = true, optional = true }
 atlas-platform-glue = { workspace = true, optional = true }
 
 [dev-dependencies]

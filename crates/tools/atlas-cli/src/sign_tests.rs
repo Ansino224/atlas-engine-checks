@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use atlas_install::{ZipLimits, ZipReader};
 use atlas_project::{Package, Preset};
 
-use super::{command_words, FILE_MARK};
+use super::{command_words, partial_name, write_zip, FILE_MARK};
 use crate::export::{export_project_with, Engine};
 use crate::export_tests::{files_under, Rig};
 
@@ -261,6 +261,73 @@ fn two_zips_are_equal() {
     // Without the field, no zip.
     export_project_with(&rig.project(), &rig.preset("c"), &rig.engine()).unwrap();
     assert_eq!(files_under(&rig.out("c")), ["fall.atlaspack", "fall.exe"]);
+}
+
+#[test]
+fn the_zip_is_compressed_and_the_same_with_any_threads() {
+    let rig = Rig::new();
+    let zip = |out: &str, threads: usize| {
+        let preset = Preset {
+            package: Package::Zip,
+            ..rig.preset(out)
+        };
+        let engine = Engine {
+            threads,
+            ..rig.engine()
+        };
+        export_project_with(&rig.project(), &preset, &engine).unwrap();
+        std::fs::read(rig.out(out).join("fall-0.1.0-windows-x64.zip")).unwrap()
+    };
+    let one = zip("one", 1);
+    assert_eq!(one, zip("four", 4));
+    let size = |name: &str| {
+        let file = rig.out("one").join(name);
+        std::fs::metadata(file).unwrap().len()
+    };
+    let plain = size("fall.exe") + size("fall.atlaspack");
+    assert!((one.len() as u64) < plain, "{} against {plain}", one.len());
+    let mut reader =
+        ZipReader::open("zip", std::io::Cursor::new(&one), ZipLimits::default()).unwrap();
+    for (index, name) in ["fall.atlaspack", "fall.exe"].into_iter().enumerate() {
+        let mut read = Vec::new();
+        reader.extract(index, &mut read).unwrap();
+        assert!(
+            read == std::fs::read(rig.out("one").join(name)).unwrap(),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_zip_that_fails_leaves_the_folder_as_it_was() {
+    let rig = Rig::new();
+    let out = rig.out("broken");
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join("a.txt"), "a").unwrap();
+    std::fs::write(out.join("game.zip"), "the last whole one").unwrap();
+    let names = ["a.txt".to_owned(), "gone.txt".to_owned()];
+    let error = write_zip(&out, "game.zip", &names, 1).unwrap_err();
+    assert!(error.to_string().contains("gone.txt"), "{error}");
+    assert_eq!(files_under(&out), ["a.txt", "game.zip"]);
+    assert_eq!(
+        std::fs::read(out.join("game.zip")).unwrap(),
+        b"the last whole one"
+    );
+}
+
+#[test]
+fn what_a_killed_export_left_of_its_zip_is_replaced() {
+    let rig = Rig::new();
+    let preset = Preset {
+        package: Package::Zip,
+        ..rig.preset("killed")
+    };
+    let out = rig.out("killed");
+    let name = "fall-0.1.0-windows-x64.zip";
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join(partial_name(name)), "half").unwrap();
+    export_project_with(&rig.project(), &preset, &rig.engine()).unwrap();
+    assert_eq!(files_under(&out), [name, "fall.atlaspack", "fall.exe"]);
 }
 
 #[test]
