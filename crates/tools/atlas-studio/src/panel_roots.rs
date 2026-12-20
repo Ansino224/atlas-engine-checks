@@ -287,22 +287,20 @@ impl PanelHost {
         parts.iter().all(|(key, _)| at.tree.find(*key).is_some())
     }
 
-    /// Whether a shown panel waits for a frame ([`Root::stale`]; with `clock` false
-    /// [`Root::unsettled`], of its marks too).
+    /// Whether a shown panel waits for a frame ([`Root::stale`]; with `clock` false,
+    /// [`Root::unsettled`]). Its marks never do: they are drawn over the layout of their frame.
     #[must_use]
     pub(crate) fn stale(&self, shared: &Shared, tree: &UiTree, clock: bool) -> bool {
         let shown = self.panels.iter().zip(&self.decls);
         shown.filter(|(_, d)| d.is_some()).any(|(held, _)| {
             let mut roots = [&held.header, &held.content].into_iter();
-            let marks = !clock && !held.panel.layer().is_empty();
-            (marks && held.layer.unsettled(shared, tree))
-                || roots.any(|r| {
-                    if clock {
-                        r.stale(shared, tree)
-                    } else {
-                        r.unsettled(shared, tree)
-                    }
-                })
+            roots.any(|r| {
+                if clock {
+                    r.stale(shared, tree)
+                } else {
+                    r.unsettled(shared, tree)
+                }
+            })
         })
     }
 
@@ -462,3 +460,7 @@ fn find_mut<'a>(decl: &'a mut Decl, name: &str) -> Option<&'a mut Decl> {
     }
     decl.children.iter_mut().find_map(|c| find_mut(c, name))
 }
+
+#[cfg(test)]
+#[path = "panel_roots_tests.rs"]
+mod tests;

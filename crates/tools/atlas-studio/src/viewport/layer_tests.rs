@@ -3,12 +3,16 @@
 //! declares nothing, and a click on one is the view's to find.
 
 use atlas_platform::{Key as PKey, MouseButton, PlatformEvent};
-use atlas_ui::UiNode;
+use atlas_ui::{LocalKey, UiNode};
 
-use super::gizmo_panel_tests::{at, button, camera, mouse, view_rect};
+use super::axes::axis_balls;
+use super::gizmo::Axis;
+use super::gizmo_panel_tests::{at, button, camera, mouse, on, view_rect};
 use super::icon_tests::rig;
 use super::icons::{icon_name, shown, ICON_SIZE};
+use super::overlay::AXES;
 use super::panel::{view_node, ID};
+use crate::panel::Panel;
 use crate::studio_support::{key, Rig, FRAME};
 
 fn view(r: &Rig) -> UiNode {
@@ -112,4 +116,53 @@ fn mark_click_selects_its_entity() {
         r.settle();
         assert_eq!(r.selected(), [id]);
     }
+}
+
+#[test]
+fn the_nearest_ball_of_the_turned_gizmo_is_over_the_others() {
+    let mut r = rig("uia7-axes");
+    let turn = orbit(&mut r);
+    let mut orders = std::collections::BTreeSet::new();
+    for i in 2..40_u8 {
+        let report = r.s.frame(&[turn(i)], FRAME);
+        assert_eq!(report.declared, 0, "move {i}");
+        let want: Vec<_> = axis_balls(&camera(&r))
+            .into_iter()
+            .map(|(axis, _)| LocalKey::named(["axis_x", "axis_y", "axis_z"][axis.index()]))
+            .collect();
+        let gizmo = r.under(view(&r), &[AXES]).expect("the axis gizmo");
+        let got: Vec<_> = r.tree().children(gizmo).collect();
+        let got: Vec<_> = got.iter().filter_map(|n| r.tree().local_key(*n)).collect();
+        assert_eq!(got, want, "move {i}: back to front");
+        orders.insert(format!("{want:?}"));
+    }
+    assert!(orders.len() > 1, "the turn changed the order");
+    let_go(&mut r);
+}
+
+#[test]
+fn the_face_of_the_view_tells_a_drag_and_the_stats() {
+    let mut r = Rig::with(
+        "uia7-face",
+        super::bridge_tests::SCENE,
+        (1280, 720),
+        crate::strings::Lang::En,
+        crate::session::ThemeChoice::Dark,
+    );
+    let face = |r: &Rig| {
+        let mut all = r.studio().panels().panels();
+        all.find(|p| p.id() == ID).and_then(Panel::face)
+    };
+    r.click_row("ent_sphere", &[]);
+    let rest = face(&r);
+    assert!(rest.is_some());
+    r.key(PKey::F(3), &[]);
+    assert_ne!(face(&r), rest, "the stats plate");
+    r.key(PKey::F(3), &[]);
+    assert_eq!(face(&r), rest);
+    let from = on(&r, Axis::X, 0.8);
+    r.events(&[at(from.0, from.1), mouse(true), at(from.0 + 20.0, from.1)]);
+    assert_ne!(face(&r), rest, "a handle held");
+    r.events(&[mouse(false)]);
+    assert_eq!(face(&r), rest);
 }
