@@ -29,7 +29,8 @@ pub type MeasureFn<'a> = dyn FnMut(u32, &Constraint) -> Size + 'a;
 /// A layout engine over slots. Results are logical pixels, unrounded, relative to the parent.
 pub trait LayoutEngine: fmt::Debug {
     /// Sets or replaces the style and the children of a node, creating it when new. A node
-    /// named as a child before its own `set_node` exists with a default style until then.
+    /// named as a child before its own `set_node` exists with a default style until then. Giving a
+    /// measured node again as it was says that its content may measure another size now.
     ///
     /// # Errors
     /// The engine refused the style.

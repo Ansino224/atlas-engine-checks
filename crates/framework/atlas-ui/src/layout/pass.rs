@@ -39,7 +39,7 @@ pub struct LayoutStats {
     pub synced: u32,
     /// Nodes whose result was read back.
     pub read: u32,
-    /// Whether the engine computed.
+    /// Whether the engine computed (not when what it was given gives the same layout).
     pub computed: bool,
 }
 
@@ -130,7 +130,8 @@ impl UiTree {
     ///
     /// The nodes with the `LAYOUT` bit (found through the `CHILDREN` summaries) are handed to
     /// the engine and the bit is cleared; slots removed since the last pass are dropped from
-    /// the engine; the engine recomputes only what its cache says changed; then the results of
+    /// the engine; the engine recomputes only what its cache says changed (nothing when every
+    /// node is as it was and every changed text measures as before); then the results of
     /// every node are read back, mirrored on a right-to-left surface and snapped to the
     /// physical pixel grid (a new scale or direction alone only re-reads). A density
     /// change re-resolves the spacing tokens of every node. With nothing to do the pass touches
@@ -160,9 +161,6 @@ impl UiTree {
             }
         }
         self.sync_dirty(density.space_shift(), &mut stats)?;
-        if stats.synced > 0 && self.has_absolute() {
-            self.resync_all(density.space_shift(), &mut stats)?;
-        }
         if stats.synced > 0 {
             stats.computed = self.compute_layout(measure)?;
         }
@@ -226,29 +224,6 @@ impl UiTree {
         }
         self.lay.stack = stack;
         outcome
-    }
-
-    /// Whether a live node is out of flow.
-    fn has_absolute(&self) -> bool {
-        (0..self.live.len())
-            .any(|i| self.live[i] && !matches!(self.lay.style[i].position, Position::Flow))
-    }
-
-    /// Starts the engine over and gives it every live node. The engine keeps state for
-    /// out-of-flow boxes that marking dirty does not reset (the fuzz test found an incremental
-    /// layout that differs from one from scratch), so a tree with such a node is laid out again
-    /// whole whenever anything changed (limitation L-ui-12).
-    fn resync_all(&mut self, shift: i8, stats: &mut LayoutStats) -> Result<()> {
-        self.lay.engine.clear();
-        stats.synced = 0;
-        for i in 0..self.live.len() {
-            if self.live[i] {
-                self.sync_node(i, shift)?;
-                self.dirty[i] = self.dirty[i].without(Dirty::LAYOUT);
-                stats.synced += 1;
-            }
-        }
-        Ok(())
     }
 
     fn compute_layout(&mut self, measure: &mut dyn Measure) -> Result<bool> {

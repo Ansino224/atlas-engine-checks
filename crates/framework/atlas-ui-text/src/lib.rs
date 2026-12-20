@@ -86,8 +86,10 @@ struct Inner {
     engine: ParleyEngine,
     style: TextStyle,
     cache: GlyphCache,
-    runs: BTreeMap<u64, (String, TextStyle)>,
+    runs: runs::Runs,
     styles: Vec<TextStyle>,
+    /// The part of a run's key that says the style, for each of `styles`.
+    tails: Vec<String>,
     node_styles: BTreeMap<NodeText, u32>,
     mono: Vec<String>,
     measures: Lru<MeasureKey, MeasureValue>,
@@ -102,11 +104,13 @@ impl Inner {
         }
         if self.styles.len() >= STYLES {
             self.styles.clear();
+            self.tails.clear();
             self.node_styles.clear();
             self.measures.clear();
             self.last_layout = None;
         }
         self.styles.push(style.clone());
+        self.tails.push(runs::tail(style));
         u32::try_from(self.styles.len() - 1).unwrap_or(u32::MAX)
     }
 
@@ -184,8 +188,9 @@ impl TextBridge {
                 engine: ParleyEngine::new(),
                 style,
                 cache: GlyphCache::new(CACHE_BYTES),
-                runs: BTreeMap::new(),
+                runs: runs::Runs::default(),
                 styles: Vec::new(),
+                tails: Vec::new(),
                 node_styles: BTreeMap::new(),
                 mono: Vec::new(),
                 measures: Lru::new(MEASURE_ENTRIES, |_| 1),
@@ -238,8 +243,9 @@ impl TextBridge {
 
     /// The id the painter uses for `text` in the style of a node.
     pub fn run_node(&self, text: &str, t: NodeText) -> GlyphRunId {
-        let style = self.node_style(t);
-        self.run_styled(text, &style)
+        let mut g = self.lock();
+        let style = g.node_style_id(t);
+        g.run(text, style)
     }
 
     /// The size of `call.text` in the style of its node (the measure hook per node).
@@ -250,11 +256,8 @@ impl TextBridge {
     /// The id the painter uses for `text` in `style`.
     pub fn run_styled(&self, text: &str, style: &TextStyle) -> GlyphRunId {
         let mut g = self.lock();
-        let id = source_hash(format!("{text}\0{style:?}").as_bytes());
-        g.runs
-            .entry(id)
-            .or_insert_with(|| (text.to_owned(), style.clone()));
-        GlyphRunId(id)
+        let style = g.style_id(style);
+        g.run(text, style)
     }
 
     /// Measures where the time of the bridge goes (off by default: no clock is read).
@@ -371,7 +374,7 @@ impl TextBridge {
             profile,
             ..
         } = &mut *guard;
-        let (text, style) = runs.get(&run.0)?;
+        let (text, style) = runs.get(run)?;
         let mut style = style.clone();
         style.size_px *= scale;
         style.letter_spacing *= scale;

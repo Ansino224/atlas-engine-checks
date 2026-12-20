@@ -6,7 +6,7 @@ use atlas_ui_style::tokens::Density;
 use crate::layout::fuzz_tests::{bits, pick, preorder, random_style, small, surface};
 use crate::layout::test_support::{abs, at, boxed, set, text, tree_in, FakeText};
 use crate::layout::{
-    Anchor, Edges, LayoutStats, LayoutStyle, LayoutSurface, Len, Position, TaffyLayout, Track,
+    Align, Anchor, Container, Edges, Justify, LayoutStats, LayoutStyle, LayoutSurface, Len, Position, TaffyLayout, Track,
 };
 use crate::layout::{Avail, Constraint, LayoutEngine, NodeSpec, Size};
 use crate::test_support::Rng;
@@ -315,7 +315,8 @@ fn a_node_that_stops_being_a_grid_places_an_absolute_child_by_its_box() {
     free.column = crate::layout::Place::at(2, 1);
     set(&mut tree, &["root", "free"], free);
     tree.layout_pass(&mut FakeText::default()).unwrap();
-    assert_eq!(abs(&tree, &["root", "free"]).w.to_bits(), 50f32.to_bits());
+    // From the second line of the grid to the edge.
+    assert_eq!(abs(&tree, &["root", "free"]).w, 295.0);
     set(&mut tree, &["root"], LayoutStyle::row());
     tree.layout_pass(&mut FakeText::default()).unwrap();
     let free = abs(&tree, &["root", "free"]);
@@ -363,11 +364,125 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 9f32.to_bits());
     // Few answers, the same ones: nothing to compute. Another one: the leaf is laid out again.
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
-    let (computed, calls) = compute(&mut engine, 199.0, 9.0);
-    assert!(!computed && calls > 0);
+    let (again, calls) = compute(&mut engine, 199.0, 9.0);
+    assert!(!again && calls > 0);
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert!(compute(&mut engine, 199.0, 12.0).0);
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 12f32.to_bits());
     engine.remove_node(1);
     assert_eq!(engine.answers(1), 0);
+}
+
+fn differs(a: &Model, b: &Model) -> bool {
+    let mut tree = UiTree::new();
+    a.apply(&mut tree);
+    b.apply(&mut tree);
+    let mut fresh = UiTree::new();
+    b.apply(&mut fresh);
+    bits(&tree) != bits(&fresh)
+}
+
+#[test]
+fn zz_shrink() {
+    let (mut found, mut tried) = (0, 0);
+    for seed in 0..40_000 {
+        let mut rng = Rng(seed);
+        let mut model = Model::new(&mut rng);
+        for _ in 0..ROUNDS {
+            let before = model.clone();
+            for _ in 0..=rng.below(3) {
+                model.edit(&mut rng);
+            }
+            tried += 1;
+            if !differs(&before, &model) {
+                continue;
+            }
+            found += 1;
+            if found > 8 {
+                continue;
+            }
+            let (mut a, mut b) = (before, model.clone());
+            loop {
+                let mut smaller = false;
+                let ids: Vec<u64> = a.nodes.iter().chain(&b.nodes).map(|n| n.id).collect();
+                for id in ids {
+                    if id != 0 {
+                        let cut = |m: &Model| {
+                            let mut m = m.clone();
+                            let mut gone = vec![id];
+                            m.nodes.retain(|n| {
+                                let out = n.id != 0 && (gone.contains(&n.id) || gone.contains(&n.parent));
+                                if out { gone.push(n.id); }
+                                !out
+                            });
+                            m
+                        };
+                        let (x, y) = (cut(&a), cut(&b));
+                        if x.nodes.len() + y.nodes.len() < a.nodes.len() + b.nodes.len() && differs(&x, &y) {
+                            (a, b) = (x, y);
+                            smaller = true;
+                        }
+                    }
+                    for field in 0..20 {
+                        let d = LayoutStyle::column();
+                        let plain = |m: &Model| {
+                            let mut m = m.clone();
+                            if let Some(n) = m.nodes.iter_mut().find(|n| n.id == id) {
+                                let s = &mut n.style;
+                                match field {
+                                    0 => s.container = d.container.clone(),
+                                    1 => s.position = d.position,
+                                    2 => s.width = d.width,
+                                    3 => s.height = d.height,
+                                    4 => s.min_width = d.min_width,
+                                    5 => s.min_height = d.min_height,
+                                    6 => s.max_width = d.max_width,
+                                    7 => s.max_height = d.max_height,
+                                    8 => s.grow = d.grow,
+                                    9 => s.shrink = d.shrink,
+                                    10 => s.basis = d.basis,
+                                    11 => s.align_self = d.align_self,
+                                    12 => s.margin = d.margin,
+                                    13 => s.padding = d.padding,
+                                    14 => s.column = d.column,
+                                    15 => s.row = d.row,
+                                    16 => n.visible = true,
+                                    17 => n.text = "",
+                                    18 => if let Container::Stack(st) = &mut s.container { (st.gap, st.wrap) = (Len::ZERO, false); },
+                                    _ => if let Container::Stack(st) = &mut s.container { (st.align, st.justify) = (Align::Stretch, Justify::Start); },
+                                }
+                            }
+                            m
+                        };
+                        let key = |m: &Model| m.nodes.iter().map(|n| format!("{:?}{}{}", n.style, n.visible, n.text)).collect::<String>();
+                        for which in 0..3 {
+                            let x = if which != 1 { plain(&a) } else { a.clone() };
+                            let y = if which != 0 { plain(&b) } else { b.clone() };
+                            if (key(&x) != key(&a) || key(&y) != key(&b)) && differs(&x, &y) {
+                                (a, b) = (x, y);
+                                smaller = true;
+                            }
+                        }
+                    }
+                }
+                if !smaller { break; }
+            }
+            println!("SHRUNK seed {seed}");
+            for (name, m) in [("before", &a), ("after", &b)] {
+                println!("SHRUNK {name} {:?} {:?}", m.surface, m.density);
+                for n in &m.nodes {
+                    println!("SHRUNK   {} under {} {} {:?} {:?}", n.id, n.parent, n.visible, n.text, n.style);
+                }
+            }
+            let mut tree = UiTree::new();
+            a.apply(&mut tree);
+            b.apply(&mut tree);
+            let mut fresh = UiTree::new();
+            b.apply(&mut fresh);
+            for (x, y) in preorder(&tree).into_iter().zip(preorder(&fresh)) {
+                println!("SHRUNK   partial {:?} full {:?}", tree.layout_rect(x), fresh.layout_rect(y));
+            }
+        }
+    }
+    println!("SHRUNK found {found} of {tried}");
 }
