@@ -14,12 +14,22 @@ pub enum Pick {
 }
 
 /// Selected entity ids.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Selection {
     ids: Vec<String>,
     primary: Option<String>,
     anchor: Option<String>,
+    picks: u64,
 }
+
+/// Two selections of the same ids are the same, however they came.
+impl PartialEq for Selection {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.ids, &self.primary, &self.anchor) == (&other.ids, &other.primary, &other.anchor)
+    }
+}
+
+impl Eq for Selection {}
 
 impl Selection {
     /// The selected ids, in the order they were selected (a range in row order).
@@ -40,13 +50,23 @@ impl Selection {
         self.ids.iter().any(|s| s == id)
     }
 
+    /// Moves on every pick, also of what is selected already (the inspector then shows it).
+    #[must_use]
+    pub fn picks(&self) -> u64 {
+        self.picks
+    }
+
     /// Selects nothing.
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            picks: self.picks,
+            ..Self::default()
+        };
     }
 
     /// Selects exactly `id`.
     pub fn set(&mut self, id: &str) {
+        self.picks += 1;
         self.ids = vec![id.to_owned()];
         self.primary = Some(id.to_owned());
         self.anchor = Some(id.to_owned());
@@ -55,6 +75,7 @@ impl Selection {
     /// Adds `id` (it becomes the primary one and the anchor); an id already selected stays
     /// where it is.
     pub fn add(&mut self, id: &str) {
+        self.picks += 1;
         if !self.contains(id) {
             self.ids.push(id.to_owned());
         }
@@ -76,6 +97,7 @@ impl Selection {
 
     /// Applies a click on `id`; `order` is the row order of the hierarchy (visible rows).
     pub fn click(&mut self, id: &str, pick: Pick, order: &[&str]) {
+        self.picks += 1;
         match pick {
             Pick::Replace => self.set(id),
             Pick::Toggle => {

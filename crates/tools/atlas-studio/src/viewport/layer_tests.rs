@@ -37,20 +37,23 @@ fn alpha(r: &Rig, (x, y): (f64, f64)) -> u8 {
 
 /// Whether another icon or an overlay of the view is at a point of the window.
 fn covered(r: &Rig, (x, y): (f64, f64)) -> bool {
-    let (v, tree) = (view_rect(r), r.tree());
-    let size = (f64::from(v.w), f64::from(v.h));
+    let (picture, tree) = (view_rect(r), r.tree());
+    let size = (f64::from(picture.w), f64::from(picture.h));
     let reach = f64::from(ICON_SIZE) / 2.0 + 1.0;
     let icons = shown(&r.studio().shared().view.draw, &camera(r), size);
     let icon = icons.iter().any(|i| {
-        let at = (f64::from(v.x) + i.at[0], f64::from(v.y) + i.at[1]);
+        let at = (
+            f64::from(picture.x) + i.at[0],
+            f64::from(picture.y) + i.at[1],
+        );
         (at.0 - x).abs() < reach && (at.1 - y).abs() < reach
     });
     let canvas = r.under(view(r), &["marks"]);
     let mut parts = tree.children(view(r)).filter(|n| Some(*n) != canvas);
-    icon || parts.any(|n| {
-        let p = tree.layout_abs_rect(n).unwrap();
-        let (x, y) = (x as f32, y as f32);
-        x >= p.x - 1.0 && x <= p.x + p.w + 1.0 && y >= p.y - 1.0 && y <= p.y + p.h + 1.0
+    icon || parts.any(|node| {
+        let part = tree.layout_abs_rect(node).unwrap();
+        let (dx, dy) = (x as f32 - part.x, y as f32 - part.y);
+        dx >= -1.0 && dx <= part.w + 1.0 && dy >= -1.0 && dy <= part.h + 1.0
     })
 }
 
@@ -156,13 +159,14 @@ fn the_face_of_the_view_tells_a_drag_and_the_stats() {
     r.click_row("ent_sphere", &[]);
     let rest = face(&r);
     assert!(rest.is_some());
-    r.key(PKey::F(3), &[]);
-    assert_ne!(face(&r), rest, "the stats plate");
-    r.key(PKey::F(3), &[]);
-    assert_eq!(face(&r), rest);
     let from = on(&r, Axis::X, 0.8);
     r.events(&[at(from.0, from.1), mouse(true), at(from.0 + 20.0, from.1)]);
     assert_ne!(face(&r), rest, "a handle held");
     r.events(&[mouse(false)]);
+    assert_eq!(face(&r), rest);
+    // The press gave the view the focus, and `F3` is its key.
+    r.key(PKey::F(3), &[]);
+    assert_ne!(face(&r), rest, "the stats plate");
+    r.key(PKey::F(3), &[]);
     assert_eq!(face(&r), rest);
 }

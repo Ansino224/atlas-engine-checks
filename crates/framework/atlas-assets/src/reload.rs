@@ -15,17 +15,20 @@ use crate::ProjectPath;
 
 /// The line and column a cause names in `file`: its location when it is in that file (the
 /// `err!` macro puts the engine's own source place there, which is not the user's), a `line`
-/// argument or context entry, or the start of its span in `text`.
+/// argument or context entry, or the start of its span in `text`. A cause whose `file` is another
+/// one (a shader a material uses) has no place in this one.
 fn place_of(cause: &Diagnostic, file: &str, text: Option<&str>) -> Option<(u32, u32)> {
     if let Some(location) = cause.location.as_ref().filter(|l| l.file == file) {
         return Some((location.line, location.column));
     }
-    let given = cause
-        .args
-        .iter()
-        .chain(&cause.context)
-        .find(|(k, _)| k == "line")
-        .and_then(|(_, v)| v.parse().ok());
+    let said = |name: &str| {
+        let mut all = cause.args.iter().chain(&cause.context);
+        all.find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    };
+    if said("file").is_some_and(|other| other != file) {
+        return None;
+    }
+    let given = said("line").and_then(|v| v.parse().ok());
     if let Some(line) = given {
         return Some((line, 0));
     }

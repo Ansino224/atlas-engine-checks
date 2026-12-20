@@ -477,6 +477,16 @@ impl Inspector {
     }
 }
 
+impl Inspector {
+    /// The inspected asset's rows, unless the inspector is locked on an entity.
+    fn asset(&mut self, view: &PanelView<'_>) -> Option<PanelDecl> {
+        let asset = view.shared.shaders.asset();
+        let asset = asset.filter(|_| self.locked.is_none())?;
+        self.names.clear();
+        Some(super::asset::declare(asset, view))
+    }
+}
+
 impl Panel for Inspector {
     fn id(&self) -> &'static str {
         ID
@@ -487,6 +497,9 @@ impl Panel for Inspector {
     }
 
     fn declare(&mut self, view: &PanelView<'_>) -> PanelDecl {
+        if let Some(decl) = self.asset(view) {
+            return decl;
+        }
         self.refresh(view.shared);
         let m = Metrics::default();
         let style = view.tree.style_context();
@@ -590,6 +603,7 @@ impl Panel for Inspector {
         specs.push(super::inspector_head::lock_spec());
         specs.push(super::inspector_range::spec_of());
         specs.push(super::inspector_asset::spec_of());
+        specs.push(super::asset::spec_of());
         specs
     }
 
@@ -615,6 +629,10 @@ impl Panel for Inspector {
                 true
             }
             SHOW_PROBLEM => self.show_problem(cx, args),
+            super::asset::SHOW_ERROR => {
+                super::asset::show_error(cx.shared);
+                true
+            }
             super::inspector_asset::DROP => {
                 self.drop_asset(cx, args);
                 true

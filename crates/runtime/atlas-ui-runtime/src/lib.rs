@@ -25,6 +25,7 @@
 //! over a 3D view in a window.
 
 pub mod binding;
+mod cells;
 pub mod document;
 pub mod errors;
 pub mod focus;
@@ -32,6 +33,7 @@ pub mod images;
 pub mod list;
 mod list_view;
 pub mod model;
+mod screens;
 pub mod theme;
 pub mod view;
 

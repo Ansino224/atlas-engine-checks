@@ -12,7 +12,7 @@ use atlas_rhi::{
     VertexAttribute, VertexFormat, VertexLayout,
 };
 
-use crate::aa::{resolve_aa, RenderSettings, ResolvedAa, ShadowFilter, SCENE_FORMAT};
+use crate::aa::{resolve_aa, RenderSettings, ResolvedAa, ShadowFilter};
 use crate::contact::{contact_floats, ContactShadow, DepthPrepass, UNIFORM_FLOATS};
 use crate::cull::Frustum;
 use crate::instances::{Instances, MeshInfo, View, INSTANCE_BYTES};
@@ -235,7 +235,7 @@ impl Renderer {
     /// frame is drawn exactly as before anti-aliasing existed.
     ///
     /// # Errors
-    /// `ATL-RHI-0003` or `ATL-RHI-0005` if the built-in shader or pipeline is rejected.
+    /// `ATL-RHI-0003` or `ATL-RHI-0011` if the built-in shader or pipeline is rejected.
     pub fn new(gpu: &Gpu, color_format: TextureFormat) -> Result<Self> {
         Self::with_aa(gpu, color_format, ResolvedAa::OFF)
     }
@@ -246,7 +246,7 @@ impl Renderer {
     /// lines.
     ///
     /// # Errors
-    /// `ATL-RHI-0009` for a count the device does not have; `ATL-RHI-0003` or `ATL-RHI-0005` if
+    /// `ATL-RHI-0009` for a count the device does not have; `ATL-RHI-0003` or `ATL-RHI-0011` if
     /// the built-in shader or pipeline is rejected.
     pub fn with_samples(gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<Self> {
         Self::with_aa(
@@ -264,7 +264,7 @@ impl Renderer {
     /// warning (`ATL-RENDER-0016`) waits in [`Renderer::take_aa_warnings`].
     ///
     /// # Errors
-    /// `ATL-RHI-0003` or `ATL-RHI-0005` if the built-in shader or pipeline is rejected.
+    /// `ATL-RHI-0003` or `ATL-RHI-0011` if the built-in shader or pipeline is rejected.
     pub fn with_settings(
         gpu: &Gpu,
         color_format: TextureFormat,
@@ -283,14 +283,10 @@ impl Renderer {
     ///
     /// # Errors
     /// `ATL-RHI-0009` for a sample count that a format of the frame lacks on this device;
-    /// `ATL-RHI-0003` or `ATL-RHI-0005` if the built-in shader or pipeline is rejected.
+    /// `ATL-RHI-0003` or `ATL-RHI-0011` if the built-in shader or pipeline is rejected.
     pub fn with_aa(gpu: &Gpu, color_format: TextureFormat, aa: ResolvedAa) -> Result<Self> {
         let samples = aa.samples;
-        let scene_format = if aa.post_chain() {
-            SCENE_FORMAT
-        } else {
-            color_format
-        };
+        let scene_format = aa.scene_format(color_format);
         let caps = gpu.capabilities();
         let formats = [scene_format, color_format, DEPTH_FORMAT];
         if !formats
@@ -395,7 +391,7 @@ impl Renderer {
     /// never blanks the screen) and the reason is kept in [`Renderer::shader_error`].
     ///
     /// # Errors
-    /// `ATL-RHI-0003` if the source does not compile, `ATL-RHI-0005` if it does not fit the
+    /// `ATL-RHI-0003` if the source does not compile, `ATL-RHI-0011` if it does not fit the
     /// pipeline (it needs the entry points `vs` and `fs` and the bindings of the built-in one).
     pub fn set_shader_source(&mut self, gpu: &Gpu, wgsl: &str) -> Result<()> {
         match LitPipelines::new(gpu, wgsl, self.scene_format, self.samples, &self.layout) {

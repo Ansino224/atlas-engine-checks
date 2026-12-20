@@ -173,8 +173,7 @@ impl Studio {
             }
             commands::FILE_SHOW => {
                 if let Some(path) = arg_text(args, "path") {
-                    self.show_panel(crate::panels::files::ID);
-                    self.shared.reveal_file(&path);
+                    self.show_file(&path);
                 }
             }
             commands::ENTITY_SHOW => self.show_entity(args),

@@ -35,10 +35,13 @@ impl Model for Shared {
             look,
             opens,
             strings,
+            shaders,
             // It declares everything, whatever the cells say.
             changed: _,
             // What it does shows as the versions and the recovery.
             history: _,
+            // What a click on a link runs.
+            editor: _,
             // Messages to the shell, and the counts that name and join lines.
             wake: _,
             intents: _,
@@ -47,6 +50,7 @@ impl Model for Shared {
             next_id: _,
         } = self;
         view.inputs(each);
+        shaders.inputs(each);
         let cells: [&dyn Input; 24] = [
             project,
             selection,

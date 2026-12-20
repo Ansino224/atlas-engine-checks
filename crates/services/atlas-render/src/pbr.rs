@@ -4,15 +4,15 @@
 
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use atlas_core::{err, AtlasError, Result};
 use atlas_math::{Real, Vec3};
 use atlas_rhi::{
     BindGroup, BindLayout, Binding, BlendMode, Buffer, BufferUsage, Compare, CullMode,
-    DepthAttachment, DepthBias, DepthLoad, DepthMode, Frame, Gpu, PassTiming, PipelineDesc,
-    PipelineState, PrimitiveTopology, RenderPassDesc, RenderPipeline, Resource, Sampler, Texture,
-    TextureFormat, TextureUsage,
+    DepthAttachment, DepthBias, DepthLoad, DepthMode, DeviceId, Frame, Gpu, PassTiming,
+    PipelineDesc, PipelineState, PrimitiveTopology, RenderPassDesc, RenderPipeline, Resource,
+    Sampler, Texture, TextureFormat, TextureUsage,
 };
 
 use crate::contact::UNIFORM_FLOATS;
@@ -50,14 +50,14 @@ pub(crate) fn lit_bindings() -> Vec<Binding> {
 }
 
 /// What every material of one shader draws with: the bindings and the pipelines.
-struct Kind {
+pub(crate) struct Kind {
     key: u64,
     layout: BindLayout,
     pipelines: LitPipelines,
 }
 
 impl Kind {
-    fn new(
+    pub(crate) fn new(
         gpu: &Gpu,
         surface: &Surface,
         source: &str,
@@ -81,6 +81,57 @@ impl Kind {
     }
 }
 
+/// The pipelines of a type and what they are for. One made ahead is kept until a renderer takes
+/// it; after that the renderers that draw with it keep it.
+pub(crate) struct Made {
+    device: DeviceId,
+    target: (TextureFormat, u32),
+    kind: Weak<Kind>,
+    ahead: Option<Arc<Kind>>,
+}
+
+impl Made {
+    /// Pipelines a renderer draws with.
+    pub(crate) fn of(gpu: &Gpu, target: (TextureFormat, u32), kind: &Arc<Kind>) -> Self {
+        Self {
+            device: gpu.device_id(),
+            target,
+            kind: Arc::downgrade(kind),
+            ahead: None,
+        }
+    }
+
+    /// Pipelines no renderer draws with yet.
+    pub(crate) fn ahead(gpu: &Gpu, target: (TextureFormat, u32), kind: &Arc<Kind>) -> Self {
+        Self {
+            ahead: Some(Arc::clone(kind)),
+            ..Self::of(gpu, target, kind)
+        }
+    }
+
+    /// Whether a renderer of `target` on the device of `gpu` can draw with them.
+    pub(crate) fn serves(&self, gpu: &Gpu, target: (TextureFormat, u32)) -> bool {
+        self.target == target && self.device == gpu.device_id() && self.kind.strong_count() > 0
+    }
+
+    /// The pipelines, for a renderer that keeps them from now on.
+    pub(crate) fn take(&mut self, gpu: &Gpu, target: (TextureFormat, u32)) -> Option<Arc<Kind>> {
+        if !self.serves(gpu, target) {
+            return None;
+        }
+        self.ahead.take().or_else(|| self.kind.upgrade())
+    }
+}
+
+impl std::fmt::Debug for Made {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Made")
+            .field("target", &self.target)
+            .field("ahead", &self.ahead.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 /// A material: its uniform block (`None` for a type that declares nothing), the textures it
 /// samples and the slot a draw's texture replaces.
 pub(crate) struct Entry {
@@ -98,8 +149,12 @@ pub(crate) struct Materials {
     /// The pipelines by the key of their shader: the standard type's always, another's while a
     /// material uses it.
     kinds: BTreeMap<u64, Arc<Kind>>,
+    /// How many materials use the pipelines of each key.
+    users: BTreeMap<u64, usize>,
     all: Slots<Entry>,
     groups: BTreeMap<(usize, Option<usize>), BindGroup>,
+    /// Sets of pipelines made here, on the frame.
+    made: usize,
 }
 
 impl Materials {
@@ -110,10 +165,25 @@ impl Materials {
         Ok(Self {
             target,
             kinds: BTreeMap::from([(kind.key, kind)]),
+            users: BTreeMap::new(),
             standard,
             all: Slots::default(),
             groups: BTreeMap::new(),
+            made: 1,
         })
+    }
+
+    /// Makes the pipelines of `surface` now.
+    fn make(&mut self, gpu: &Gpu, surface: &Surface) -> Result<Arc<Kind>> {
+        self.made += 1;
+        let kind = Kind::new(gpu, surface, surface.source(), self.target)?;
+        surface.share(gpu, self.target, &kind);
+        Ok(kind)
+    }
+
+    /// How many sets of pipelines this renderer made itself, the standard type's with them.
+    pub(crate) fn made(&self) -> usize {
+        self.made
     }
 
     /// The type a [`crate::Material`] is one of.
@@ -135,19 +205,23 @@ impl Materials {
     }
 
     /// Adds a material already validated and returns its id. The pipelines of a type are made
-    /// with its first material.
+    /// with its first material, unless they were made ahead ([`Surface::prepare`]).
     pub(crate) fn add(&mut self, gpu: &Gpu, material: &SurfaceMaterial) -> Result<usize> {
         let surface = &material.surface;
         let kind = if let Some(kind) = self.kinds.get(&surface.key()) {
             Arc::clone(kind)
         } else {
-            let kind = Kind::new(gpu, surface, surface.source(), self.target)?;
+            let kind = match surface.take_made(gpu, self.target) {
+                Some(kind) => kind,
+                None => self.make(gpu, surface)?,
+            };
             self.kinds.insert(kind.key, Arc::clone(&kind));
             kind
         };
         let block = Some(material.block())
             .filter(|bytes| !bytes.is_empty())
             .map(|bytes| gpu.create_buffer_with("material", BufferUsage::UNIFORM, &bytes));
+        *self.users.entry(kind.key).or_default() += 1;
         Ok(self.all.insert(Entry {
             kind,
             block,
@@ -164,15 +238,14 @@ impl Materials {
             return false;
         };
         let key = entry.kind.key;
-        drop(entry);
-        // Only the table still holds the pipelines of a type without materials.
-        if key != self.standard.key()
-            && self
-                .kinds
-                .get(&key)
-                .is_some_and(|k| Arc::strong_count(k) == 1)
-        {
-            self.kinds.remove(&key);
+        let left = self.users.get(&key).map_or(0, |n| n.saturating_sub(1));
+        if left > 0 {
+            self.users.insert(key, left);
+        } else {
+            self.users.remove(&key);
+            if key != self.standard.key() {
+                self.kinds.remove(&key);
+            }
         }
         true
     }

@@ -5,26 +5,27 @@
 //! corners clear, and a frame draws an image whose empty parts are transparent, to lay over the
 //! 3D view.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use atlas_core::{AtlasError, Result};
 use atlas_platform::{ButtonState, InputState, MouseButton, PlatformEvent};
-use atlas_scene::view_name;
 use atlas_text::test_font::TestFontSpec;
 use atlas_text::{default_font, FontSystem, TextStyle, DEFAULT_FONT_FAMILY, DEFAULT_FONT_LICENCE};
 use atlas_ui::layout::{Anchor, Container, Edges, LayoutStyle, Len, PhysRect, Position};
 use atlas_ui::paint::{Filter, Fit, ImageRef, Surface};
-use atlas_ui::{Action, Decl, LocalKey, NodeKind, NodeProps, StyleOverrides, UiNode, WidgetKey};
-use atlas_ui_host::{HostConfig, Ui, UiApp, UiHost, View};
-use atlas_ui_style::{ColorRole, Component, Rgba, Theme};
+use atlas_ui::{Action, Decl, LocalKey, NodeKind, NodeProps, UiNode, WidgetKey};
+use atlas_ui_host::{FrameReport, HostConfig, Root, Ui, UiApp, UiHost, View};
+use atlas_ui_style::{Rgba, Theme};
 use atlas_ui_text::TextBridge;
 
+use crate::cells::Cells;
 use crate::document::{row_command, Element, ElementKind};
 use crate::focus::{self, UiNav};
 use crate::images::{Shown, UiImages};
-use crate::list_view::{self, Ctx, ListSlot, RowRef};
+use crate::list_view::{self, Ctx, Lists};
 use crate::model::{BoundValue, UiState};
+use crate::screens::{screen_key, ScreenRoot};
 use crate::theme::GameTheme;
 
 #[path = "view_shown.rs"]
@@ -37,7 +38,7 @@ const PLACEHOLDER_FAMILY: &str = "Atlas Test"; // fixed: the family the test fon
 const TEXT_SIZE: f32 = 10.0; // fixed: the size the bridge starts from; nodes take their style's
 /// The far edge of a picture in the painter's 16.16 coordinates.
 const UV_ONE: u32 = 1 << 16; // fixed: 1.0 in 16.16 fixed point
-const CLEAR: Rgba = Rgba {
+pub(crate) const CLEAR: Rgba = Rgba {
     r: 0,
     g: 0,
     b: 0,
@@ -213,29 +214,24 @@ fn layout_of(e: &Element) -> LayoutStyle {
     s
 }
 
-/// The declaration of one screen as last built, and the stamp of the state it was built from.
-pub(crate) struct Declared {
-    stamp: u64,
-    pub(crate) decl: Decl,
-}
-
 /// The application of the host: declares the shown screens of the state, lays them out and
-/// collects the commands of clicks. Each screen's declaration is kept and rebuilt only when its
-/// stamp moved (one of its values changed) or that is shown again; only rebuilt screens are
-/// configured. A list whose window of rows moved is declared again on its own.
+/// collects the commands of clicks. Each screen is a declaration root (`screens.rs`): a frame
+/// declares and configures the screens something changed in.
 pub(crate) struct GameApp {
+    /// The state of the run: what focus and the layout of a declared screen read.
     pub(crate) state: UiState,
-    /// The state the tree holds; `None` forces a full declaration (a new theme or pictures).
-    declared: Option<UiState>,
-    /// Per screen, its last declaration.
-    pub(crate) screens: Vec<Option<Declared>>,
+    /// The same state as the declarations read it.
+    pub(crate) cells: Cells,
+    /// The root of the whole: which screens there are.
+    pub(crate) root: Root,
+    /// By screen; a hidden one keeps nothing.
+    pub(crate) screens: Vec<ScreenRoot>,
     /// Screens declared again, to configure.
-    rebuilt: Vec<usize>,
+    pub(crate) rebuilt: Vec<usize>,
     /// Screens declared again in this frame, for [`UiFrame::declared`].
-    reported: Vec<usize>,
-    /// The root's own layout is set again (the first frame after a full declaration).
-    configure_root: bool,
-    theme: Theme,
+    pub(crate) reported: Vec<usize>,
+    /// The root's own layout is set again (the first frame after a load).
+    pub(crate) configure_root: bool,
     images: UiImages,
     /// What each image node shows, with the screen it belongs to.
     pub(crate) image_nodes: BTreeMap<UiNode, (usize, Shown)>,
@@ -244,94 +240,32 @@ pub(crate) struct GameApp {
     nav: Vec<UiNav>,
     /// The screens whose focus scope is open, bottom first.
     modals: Vec<WidgetKey>,
-    /// The declared lists by node.
-    pub(crate) lists: BTreeMap<WidgetKey, ListSlot>,
-    /// The declared list rows by node.
-    pub(crate) rows: BTreeMap<WidgetKey, RowRef>,
-    /// List rows declared again since the last frame report.
-    pub(crate) rows_built: usize,
-    /// Lists declared on their own, to configure, and the rows that are new in a list since its
-    /// last declaration.
-    pub(crate) parts: Vec<WidgetKey>,
-    pub(crate) new_rows: BTreeSet<WidgetKey>,
-    /// The row that holds focus, and the one under a drag.
-    pub(crate) focus_row: Option<WidgetKey>,
-    pub(crate) drag_row: Option<WidgetKey>,
-    /// The node a drag scrolls and the pointer's last position.
-    pub(crate) drag: Option<(WidgetKey, [f32; 2])>,
+    pub(crate) lists: Lists,
+    #[cfg(test)]
+    pace: Pace,
+}
+
+/// What a frame of a test declares.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Pace {
+    /// What changed.
+    #[default]
+    Changed,
+    /// What changed, and in a frame with no change a part of nothing: the tree counts the frames
+    /// with a declaration, and forgets the scroll of a node that is gone after some.
+    Counted,
+    /// Everything: what the parts are compared with.
+    Whole,
 }
 
 impl GameApp {
-    /// The overrides of an element of the screen at `screen`: its colours, and the text size of
-    /// a label or a button (its own, else its theme's).
-    pub(crate) fn overrides(&self, screen: usize, e: &Element) -> StyleOverrides {
-        let mut o = StyleOverrides::NONE;
-        match e.kind {
-            ElementKind::Label => {
-                o.fg = Some(e.color.unwrap_or_else(|| self.theme.color(ColorRole::Text)));
-            }
-            ElementKind::Image => {
-                o.bg = Some(CLEAR);
-                o.border = Some(CLEAR);
-            }
-            ElementKind::Panel
-            | ElementKind::Button
-            | ElementKind::Bar
-            | ElementKind::List
-            | ElementKind::Scroll => o.bg = e.color,
+    /// Takes the state to show.
+    fn take(&mut self, state: UiState) {
+        if self.cells.take(&state) {
+            self.forget_all();
         }
-        if matches!(e.kind, ElementKind::Label | ElementKind::Button) {
-            o.font_size = e.size.or_else(|| {
-                let screen = self.state.screens().get(screen)?;
-                screen.document.theme.size
-            });
-        }
-        o
-    }
-
-    /// The declaration of the element `e` at the joined key path `path` (inside a row: relative
-    /// to the row), node `key`.
-    pub(crate) fn decl(
-        &mut self,
-        view: &View<'_>,
-        ctx: Ctx<'_>,
-        e: &Element,
-        path: &str,
-        key: WidgetKey,
-    ) -> Decl {
-        if e.kind == ElementKind::List {
-            return self.list_decl(view, ctx.screen(), e, path, key);
-        }
-        let state = self.state.clone();
-        let text = match (e.kind, list_view::value(&state, ctx, path)) {
-            (ElementKind::Label, Some(BoundValue::Text(t))) => t.clone(),
-            (ElementKind::Label | ElementKind::Button, _) => e.text.clone(),
-            _ => String::new(),
-        };
-        let mut d = Decl::named(&e.key, node_kind(e.kind)).text(text);
-        if e.kind == ElementKind::Bar {
-            let fill = StyleOverrides {
-                bg: Some(
-                    e.color
-                        .unwrap_or_else(|| self.theme.color(ColorRole::Accent)),
-                ),
-                ..StyleOverrides::NONE
-            };
-            d = d
-                .component(Component::ProgressBar)
-                .child(Decl::named("fill", NodeKind::Panel).overrides(fill));
-        } else {
-            d = d.overrides(self.overrides(ctx.screen(), e));
-        }
-        if e.image.as_deref().is_some_and(|n| view_name(n).is_some()) {
-            d = d.see_through();
-        }
-        for c in &e.children {
-            let child = key.child(LocalKey::named(&c.key), node_kind(c.kind));
-            let decl = self.decl(view, ctx, c, &join_key(path, &c.key), child);
-            d.children.push(decl);
-        }
-        d
+        self.state = state;
     }
 
     /// Lays out the elements `list` under the node `parent` (at the joined key path `path`).
@@ -364,7 +298,6 @@ impl GameApp {
         let Some(node) = ui.tree.find(key) else {
             return;
         };
-        let state = self.state.clone();
         let mut style = layout_of(e);
         if in_scroll {
             // The content of a scroll keeps its size; the scroll shows a part of it.
@@ -381,7 +314,7 @@ impl GameApp {
         if e.press.is_some() || e.focusable.is_some() {
             let mut props = NodeProps::new();
             if let Some(press) = &e.press {
-                props = props.command(match ctx.row_key(&state) {
+                props = props.command(match ctx.row_key(&self.cells) {
                     Some(row) => row_command(&press.command(), row),
                     None => press.command(),
                 });
@@ -395,7 +328,7 @@ impl GameApp {
             self.image_nodes.insert(node, (ctx.screen(), shown));
         }
         if e.kind == ElementKind::Bar {
-            let fraction = match list_view::value(&state, ctx, path) {
+            let fraction = match ctx.value(&self.cells, path) {
                 Some(BoundValue::Fraction(f)) => *f,
                 _ => 0.0,
             };
@@ -412,95 +345,34 @@ impl GameApp {
             self.configure_list(ui, ctx, &e.children, key, path, scroll);
         }
     }
-
-    /// The declaration of the shown screens: a screen whose stamp did not move since its last
-    /// declaration is copied from it, the others are built again (and configured this frame).
-    fn build(&mut self, view: &View<'_>) -> Decl {
-        let fresh = self
-            .declared
-            .as_ref()
-            .is_none_or(|d| !d.same_screens(&self.state));
-        if fresh {
-            self.screens.clear();
-            self.image_nodes.clear();
-            self.forget_lists(None);
-            self.configure_root = true;
-        }
-        let count = self.state.screens().len();
-        self.screens.resize_with(count, || None);
-        let mut children = Vec::new();
-        for i in 0..count {
-            if !self.state.visible_at(i) {
-                // Its nodes go with the reconcile; showing it again declares it anew.
-                self.screens[i] = None;
-                self.image_nodes.retain(|_, (s, _)| *s != i);
-                self.forget_lists(Some(i));
-                continue;
-            }
-            let stamp = self.state.stamp(i);
-            let kept = self.screens[i].take().filter(|d| d.stamp == stamp);
-            let decl = if let Some(d) = kept {
-                d.decl
-            } else {
-                self.rebuilt.push(i);
-                self.reported.push(i);
-                self.screen_decl(view, i)
-            };
-            children.push(decl.clone());
-            self.screens[i] = Some(Declared { stamp, decl });
-        }
-        self.declared = Some(self.state.clone());
-        let mut root = Decl::named("root", NodeKind::Panel).overrides(clear());
-        root.children = children;
-        root
-    }
-
-    /// The declaration of the screen at `index`.
-    fn screen_decl(&mut self, view: &View<'_>, index: usize) -> Decl {
-        let state = self.state.clone();
-        let Some(s) = state.screens().get(index) else {
-            return Decl::named("", NodeKind::Container);
-        };
-        let key = root_key().child(LocalKey::named(&s.document.name), NodeKind::Container);
-        let mut d = Decl::named(&s.document.name, NodeKind::Container).overrides(clear());
-        for e in &s.document.elements {
-            let child = key.child(LocalKey::named(&e.key), node_kind(e.kind));
-            let decl = self.decl(view, Ctx::Screen(index), e, &e.key, child);
-            d.children.push(decl);
-        }
-        d
-    }
-}
-
-/// Overrides that draw nothing (the root and the screen containers).
-fn clear() -> StyleOverrides {
-    StyleOverrides {
-        bg: Some(CLEAR),
-        border: Some(CLEAR),
-        ..StyleOverrides::NONE
-    }
 }
 
 impl UiApp for GameApp {
     fn declare(&mut self, view: &View<'_>) -> Decl {
-        self.declared = None;
-        self.build(view)
+        self.whole(view)
     }
 
     fn declare_if_changed(&mut self, view: &View<'_>) -> Option<Decl> {
-        let same = self
-            .declared
-            .as_ref()
-            .is_some_and(|d| d.shares(&self.state));
-        if same {
-            return None;
+        #[cfg(test)]
+        if self.pace == Pace::Whole {
+            self.root.mark();
+            self.screens.iter_mut().for_each(|s| s.root.mark());
+            self.lists.forget_rows();
         }
-        self.drop_moved(view);
-        Some(self.build(view))
+        let stale = self.root.stale(&self.cells, view.tree);
+        stale.then(|| self.whole(view))
     }
 
     fn declare_parts(&mut self, view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
-        self.list_parts(view)
+        #[cfg_attr(not(test), expect(unused_mut, reason = "a test adds a part"))]
+        let mut parts = self.parts(view);
+        #[cfg(test)]
+        if self.pace == Pace::Counted && parts.is_empty() {
+            let name = "no node has this name";
+            let key = WidgetKey::root(LocalKey::named(name), NodeKind::Panel);
+            parts.push((key, Decl::named(name, NodeKind::Panel)));
+        }
+        parts
     }
 
     fn configure(&mut self, ui: &mut Ui<'_>) {
@@ -521,7 +393,7 @@ impl UiApp for GameApp {
             let Some(s) = state.screens().get(i) else {
                 continue;
             };
-            let key = root.child(LocalKey::named(&s.document.name), NodeKind::Container);
+            let key = screen_key(&s.document.name);
             let Some(node) = ui.tree.find(key) else {
                 continue;
             };
@@ -531,14 +403,14 @@ impl UiApp for GameApp {
             let _ = ui.tree.set_layout_style(node, style);
             self.configure_list(ui, Ctx::Screen(i), &s.document.elements, key, "", false);
         }
-        self.new_rows.clear();
+        self.lists.new_rows.clear();
     }
 
     fn on_action(&mut self, ui: &mut Ui<'_>, action: &Action) {
         if let Action::Command(id) = action {
             self.clicks.push(id.clone());
         }
-        self.follow(ui, action);
+        self.lists.follow(ui, action);
     }
 
     fn after_layout(&mut self, ui: &mut Ui<'_>) -> bool {
@@ -606,25 +478,20 @@ impl GameUiView {
             host,
             app: GameApp {
                 state: UiState::default(),
-                declared: None,
+                cells: Cells::new(theme),
+                root: Root::default(),
                 screens: Vec::new(),
                 rebuilt: Vec::new(),
                 reported: Vec::new(),
-                configure_root: false,
-                theme,
+                configure_root: true,
                 images: UiImages::new(),
                 image_nodes: BTreeMap::new(),
                 clicks: Vec::new(),
                 nav: Vec::new(),
                 modals: Vec::new(),
-                lists: BTreeMap::new(),
-                rows: BTreeMap::new(),
-                rows_built: 0,
-                parts: Vec::new(),
-                new_rows: BTreeSet::new(),
-                focus_row: None,
-                drag_row: None,
-                drag: None,
+                lists: Lists::default(),
+                #[cfg(test)]
+                pace: Pace::default(),
             },
             size: None,
         }
@@ -635,7 +502,7 @@ impl GameUiView {
     pub fn with_images(mut self, images: UiImages) -> Self {
         self.host.set_images(Box::new(images.clone()));
         self.app.images = images;
-        self.app.declared = None;
+        self.app.forget_all();
         self
     }
 
@@ -658,12 +525,11 @@ impl GameUiView {
         let changed = !self.app.state.shares(state);
         if changed {
             let theme = first.map_or_else(|| GameTheme::default().theme(), |d| d.theme.theme());
-            if theme != self.app.theme {
+            if theme != *self.app.cells.theme {
                 self.host.set_theme(theme);
-                self.app.theme = theme;
-                self.app.declared = None;
+                self.app.cells.theme.assign(theme);
             }
-            self.app.state = state.clone();
+            self.app.take(state.clone());
         }
         self.app.reported.clear();
         let mut all = Vec::with_capacity(events.len() + 1);
@@ -677,29 +543,38 @@ impl GameUiView {
         let mut damage = Vec::new();
         if changed && !events.is_empty() {
             // The pointer acts on the screens of this state: lay them out before the events.
-            let report = self.host.frame(&mut self.app, &all, Duration::ZERO);
+            let report = self.run(&all);
             if report.error.is_some() {
                 return UiFrame {
                     clicks: Vec::new(),
                     damage: report.damage,
                     error: report.error,
                     declared: std::mem::take(&mut self.app.reported),
-                    rows: std::mem::take(&mut self.app.rows_built),
+                    rows: std::mem::take(&mut self.app.lists.built),
                 };
             }
             damage = report.damage;
             all.clear();
         }
         all.extend_from_slice(events);
-        let report = self.host.frame(&mut self.app, &all, Duration::ZERO);
+        let report = self.run(&all);
         damage.extend(report.damage);
         UiFrame {
             clicks: std::mem::take(&mut self.app.clicks),
             damage,
             error: report.error,
             declared: std::mem::take(&mut self.app.reported),
-            rows: std::mem::take(&mut self.app.rows_built),
+            rows: std::mem::take(&mut self.app.lists.built),
         }
+    }
+
+    /// One frame of the host.
+    fn run(&mut self, events: &[PlatformEvent]) -> FrameReport {
+        let report = self.host.frame(&mut self.app, events, Duration::ZERO);
+        if report.error.is_some() {
+            self.app.forget_all();
+        }
+        report
     }
 
     /// Queues the focus moves `nav` (the run's, [`UiNav`]) for the next frame, which applies
@@ -712,7 +587,8 @@ impl GameUiView {
     #[must_use]
     pub fn focused(&self) -> Option<(String, String)> {
         let key = self.host.router().focused()?;
-        focus::describe(&self.app.state, key).or_else(|| self.app.describe_row(key))
+        focus::describe(&self.app.state, key)
+            .or_else(|| self.app.lists.describe_row(&self.app.state, key))
     }
 
     /// The picture of the last frame (premultiplied RGBA, transparent where nothing is drawn).
@@ -742,7 +618,7 @@ impl GameUiView {
             .iter()
             .find(|s| s.document.name == screen)?
             .document;
-        let key = root_key().child(LocalKey::named(screen), NodeKind::Container);
+        let key = screen_key(screen);
         Some(list_view::key_path(key, &doc.elements, path))
     }
 
@@ -761,7 +637,7 @@ impl GameUiView {
     /// past the last (the rows kept for focus or a drag are apart).
     #[must_use]
     pub fn list_window(&self, screen: &str, path: &[&str]) -> Option<(usize, usize)> {
-        self.app.window_of(self.key(screen, path)?)
+        self.app.lists.window_of(self.key(screen, path)?)
     }
 
     /// Where the element at the key path `path` of the screen `screen` is laid out, before any
@@ -781,6 +657,10 @@ impl GameUiView {
             .map(str::to_owned)
     }
 }
+
+#[cfg(test)]
+#[path = "screens_tests.rs"]
+mod screens_tests;
 
 #[cfg(test)]
 #[path = "view_tests.rs"]

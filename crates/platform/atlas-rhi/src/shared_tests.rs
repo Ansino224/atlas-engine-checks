@@ -164,3 +164,31 @@ fn a_pipeline_of_the_shared_device_waits_for_the_turn_of_another_handle() {
         assert_eq!(kinds, ["compute", "render"]);
     });
 }
+
+#[test]
+fn a_value_for_another_thread_is_the_same_device_and_outlives_the_first() {
+    let Ok(gpu) = Gpu::headless_software() else {
+        eprintln!("skipping GPU test: no adapter");
+        return;
+    };
+    let worker = gpu.for_worker();
+    assert!(same_device(&gpu, &worker));
+    let id = gpu.device_id();
+    assert_eq!(id, worker.device_id());
+    // An error of the worker's thread is told by the first value.
+    let worker = thread::spawn(move || {
+        misaligned_write(&worker);
+        worker
+    });
+    let worker = worker.join().unwrap();
+    assert_eq!(gpu.take_errors().len(), 1);
+    drop(gpu);
+    let _ = worker.create_buffer_with("after", BufferUsage::UNIFORM, &[0; 16]);
+    assert!(worker.lost().is_none() && worker.take_errors().is_empty());
+    let Ok(other) = Gpu::headless_software() else {
+        return;
+    };
+    assert_ne!(other.device_id(), id);
+    drop(worker);
+    assert_ne!(other.device_id(), id, "a name is not used again");
+}

@@ -34,6 +34,10 @@ mod state_tests;
 mod stress_tests;
 mod surface;
 #[cfg(test)]
+mod surface_tests;
+#[cfg(any(test, feature = "test-device"))]
+mod test_window;
+#[cfg(test)]
 mod tests;
 mod texture;
 mod timing;
@@ -49,7 +53,7 @@ pub use caps::{Capabilities, Features, FormatCaps, Limits};
 pub use compute::{ComputePass, ComputePipeline};
 pub use error_sink::{as_error, GpuError, GpuErrors, GPU_ERRORS_KEPT};
 pub use frame::{Frame, PassDesc, RenderPass};
-pub use gpu::{AdapterInfo, DeviceKind, Gpu, TEXTURE_SIDE_CAP};
+pub use gpu::{AdapterInfo, DeviceId, DeviceKind, Gpu, TEXTURE_SIDE_CAP};
 pub use pipeline::{
     BindGroup, BlendMode, CullMode, DepthMode, PipelineDesc, PrimitiveTopology, RenderPipeline,
     Shader, StepMode, VertexAttribute, VertexFormat, VertexLayout,
@@ -60,5 +64,7 @@ pub use state::{
     LoadOp, PipelineState, RenderPassDesc,
 };
 pub use surface::{PresentMode, Surface, SurfaceFrame, SURFACE_LOSSES_IN_A_ROW};
+#[cfg(any(test, feature = "test-device"))]
+pub use test_window::{SurfaceFault, TestWindow};
 pub use texture::{mip_level_count, Texture, TextureFormat, TextureUsage};
 pub use timing::{PassTimer, PassTiming};

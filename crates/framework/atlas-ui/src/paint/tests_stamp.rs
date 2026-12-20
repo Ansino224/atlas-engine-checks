@@ -211,7 +211,7 @@ fn a_moved_stamp_damages_where_it_was_and_is_alone() {
 }
 
 /// The points of every line of a list.
-fn lines(list: &DrawList) -> Vec<Vec<[f32; 2]>> {
+fn lines(list: &DrawList) -> Vec<Vec<[i32; 2]>> {
     let of = |c: &DrawCmd| match *c {
         DrawCmd::Polyline { first, len, .. } => {
             let first = first as usize;
@@ -235,7 +235,7 @@ fn every_stamp_of_a_list_keeps_its_own_lines() {
         lines(&list)
     };
     let (a, b) = (stamp(0.0), stamp(40.0));
-    let alone = [draw(&[a.clone()]), draw(&[b.clone()])];
+    let alone = [&a, &b].map(|s| draw(std::slice::from_ref(s)));
     assert!(!alone[0].is_empty() && alone[0] != alone[1]);
     assert_eq!(draw(&[a.clone(), b.clone()]), alone.concat());
     // And one inside another.

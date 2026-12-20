@@ -137,6 +137,11 @@ impl PollWatcher {
         Ok(watcher)
     }
 
+    /// Lists the folder every `interval` from the next listing on.
+    pub fn set_interval(&mut self, interval: Duration) {
+        self.options.interval = interval;
+    }
+
     /// Listings of the folder made so far (the baseline counts).
     #[must_use]
     pub fn listings(&self) -> u64 {
