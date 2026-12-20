@@ -1,0 +1,5 @@
+//! atlas material 1
+{
+  id: "mat_mossyrock", type: "materials/rock.material-type.atl",
+  params: { p_moss: 0.55, p_grain: 3 },
+}
