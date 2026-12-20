@@ -6,6 +6,7 @@ use atlas_command::CommandSpec;
 use super::environment::ENVIRONMENT_ADD;
 use super::overlay as bar;
 use super::panel::{BOX_SELECT, FRAME, GIZMO_SIZE, KEYBOARD, PIVOT_TOGGLE, SPACE_TOGGLE, TOOLS};
+use super::pivot;
 use super::snap::{SNAP_STEP, SNAP_TOGGLE};
 use super::surface;
 use crate::commands::spec;
@@ -34,6 +35,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
     );
     specs.extend(surface::specs());
     specs.extend(bar::specs());
+    specs.extend(pivot::specs());
     specs.push(
         spec(
             SPACE_TOGGLE,

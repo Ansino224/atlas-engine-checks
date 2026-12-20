@@ -23,6 +23,7 @@ use crate::panels::hierarchy::{group, several};
 use crate::play::TIME_SCALES;
 use crate::project::{obj, text};
 use crate::shell::leaving::{reason_block, reason_lines, LINE_H};
+use crate::viewport::pivot;
 
 mod file_menu;
 mod fold;
@@ -160,7 +161,11 @@ fn item(
     let live = table.chord_for(id, ctx).map(|s| s.to_string());
     spec.shortcut = live.or_else(registered);
     spec.enabled = catalog.availability(id, ctx) == Availability::Enabled
-        && (shared.selection.primary().is_some() || !needs_selection(id));
+        && (shared.selection.primary().is_some() || !needs_selection(id))
+        && (!pivot::ALL.contains(&id) || pivot::offered(shared, id));
+    if id == pivot::EDIT {
+        spec.checked = Some(shared.view.pivot_edit().is_some());
+    }
     spec.command = Some((id.to_owned(), args));
     MenuEntry::Item(spec)
 }
@@ -181,7 +186,13 @@ const EDIT_GROUPS: [&[&str]; 3] = [
         group::NEW_FOLDER,
         group::ORGANISE,
     ],
-    &group::OVER_SELECTION,
+    &[
+        group::GROUP,
+        group::GROUP_FOLDER,
+        group::UNGROUP,
+        group::SELECT_CHILDREN,
+        pivot::EDIT,
+    ],
 ]; // fixed: the Edit menu of studio-ux-v2, section 6
 
 /// Most versions the File menu lists.

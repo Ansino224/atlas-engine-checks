@@ -90,10 +90,21 @@ fn current(shared: &Shared, size: (f64, f64)) -> Vec<Shown> {
 /// How many icons, the nearest ones, are checked for what stands in front of them.
 const MOST_CHECKED: usize = 64; // fixed: more than a view shows apart; the others are drawn whole
 
+/// The outline colour of `entity`: selected or hovered, itself or with a group it is a part of.
+fn marked(view: &ViewState, entity: &str) -> Option<Rgba> {
+    let groups = view.draw.groups();
+    let hovered = view.hovered().map(str::to_owned);
+    if groups.belongs(entity, view.selected()) {
+        return Some(SELECTED);
+    }
+    groups
+        .belongs(entity, hovered.as_slice())
+        .then_some(HOVERED)
+}
+
 /// Whether something drawn stands in front of the icon; a selected or hovered one is always whole.
 fn is_behind(view: &ViewState, icon: &Shown, size: (f64, f64)) -> bool {
-    !view.selected().contains(&icon.entity)
-        && view.hovered() != Some(icon.entity.as_str())
+    marked(view, &icon.entity).is_none()
         && super::pick::is_behind(
             &view.shown_camera(),
             icon.place,
@@ -106,7 +117,7 @@ fn is_behind(view: &ViewState, icon: &Shown, size: (f64, f64)) -> bool {
 
 /// The entities whose icon is under `point`, the nearest first; empty when none is, and then the
 /// click is on the picture. An icon behind something is not clicked: what is in front is (it is
-/// picked in the hierarchy, or by a box).
+/// picked in the hierarchy, or by a box), and a locked one is not either.
 #[must_use]
 pub(super) fn level_at(shared: &Shared, point: [f64; 2], size: (f64, f64)) -> Vec<String> {
     let reach = f64::from(ICON_SIZE) / 2.0;
@@ -114,12 +125,20 @@ pub(super) fn level_at(shared: &Shared, point: [f64; 2], size: (f64, f64)) -> Ve
         .into_iter()
         .filter(|i| {
             let (dx, dy) = (i.at[0] - point[0], i.at[1] - point[1]);
-            dx * dx + dy * dy <= reach * reach && !is_behind(&shared.view, i, size)
+            let near = dx * dx + dy * dy <= reach * reach;
+            near && !shared.view.draw.is_held(&i.entity) && !is_behind(&shared.view, i, size)
         })
         .map(|i| i.entity)
         .collect();
     out.reverse();
     out
+}
+
+/// The entities whose icon a pick can meet; none while a run is live, as they are away.
+pub(super) fn pickable(shared: &Shared) -> impl Iterator<Item = &str> {
+    let draw = &shared.view.draw;
+    let icons = draw.icons().filter(|_| !shared.play.state().is_live());
+    icons.map(|(id, _, _)| id).filter(|id| !draw.is_held(id))
 }
 
 /// The entities whose icon's middle lies in the rectangle of a box selection, by id.
@@ -171,11 +190,7 @@ pub(super) fn widgets(shared: &Shared, size: (f64, f64), theme: &Theme) -> Vec<W
                 a: if behind { c.a / BEHIND } else { c.a },
                 ..c
             };
-            let marked = if view.selected().contains(&i.entity) {
-                Some(SELECTED)
-            } else {
-                (view.hovered() == Some(i.entity.as_str())).then_some(HOVERED)
-            };
+            let marked = marked(view, &i.entity);
             let mut style = LayoutStyle::row();
             style.position = Position::Absolute(Edges {
                 start: Len::Px(i.at[0] as f32 - ICON_SIZE / 2.0),

@@ -22,6 +22,7 @@ use crate::history::settings;
 use crate::panel::{arg_text, Diagnostic, Shared};
 use crate::panels::add;
 use crate::project::{obj, text};
+use crate::viewport::pivot;
 
 /// Puts the topmost selected entities in a new Group.
 pub const GROUP: &str = "studio.scene.group";
@@ -86,16 +87,29 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         .collect()
 }
 
-/// The items over the selection, in the context menus of the hierarchy and of the viewport.
-pub(super) fn entries(shared: &Shared) -> [MenuEntry; 5] {
+/// The items over the selection, in the context menus of the hierarchy and of the viewport; those
+/// of the pivot are there for one group.
+pub(super) fn entries(shared: &Shared) -> Vec<MenuEntry> {
     let item = |id: &str, command: &str| entry(shared, id, command, obj(&[]));
-    [
+    let mut entries = vec![
         item("group", GROUP),
         item("group_folder", GROUP_FOLDER),
         item("ungroup", UNGROUP),
         item("select_children", SELECT_CHILDREN),
         MenuEntry::Separator,
-    ]
+    ];
+    if pivot::offered(shared, pivot::EDIT) {
+        let mut edit = item("edit_pivot", pivot::EDIT);
+        if let MenuEntry::Item(spec) = &mut edit {
+            spec.checked = Some(shared.view.pivot_edit().is_some());
+        }
+        entries.extend([edit, item("pivot_centre", pivot::CENTRE)]);
+        if pivot::offered(shared, pivot::PRIMARY) {
+            entries.push(item("pivot_primary", pivot::PRIMARY));
+        }
+        entries.push(MenuEntry::Separator);
+    }
+    entries
 }
 
 /// The items of the hierarchy alone.

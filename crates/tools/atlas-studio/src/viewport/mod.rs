@@ -13,6 +13,8 @@
 //! - [`gizmo_solid`]: the solid triangles the gizmo is drawn with.
 //! - [`gizmo_drag`]: one gizmo drag of the panel, on one entity or a group: preview while
 //!   dragging, one command on release; `gizmo_typed` holds the value typed during it.
+//! - [`grouping`]: the folders and groups of the scene as a pick sees them; [`pivot`]: the
+//!   commands that edit the pivot of a group.
 //! - [`surface`]: surface snap, vertex snap and drop to floor (placing the selection on what is
 //!   around it).
 //! - [`navigate`]: how the camera moves over time (the fly, framing), as pure data.
@@ -34,6 +36,7 @@ pub mod gizmo;
 pub mod gizmo_drag;
 pub mod gizmo_solid;
 pub(crate) mod gizmo_typed;
+pub mod grouping;
 pub mod icons;
 mod labels;
 pub mod loader;
@@ -41,6 +44,7 @@ pub mod navigate;
 pub mod overlay;
 pub mod panel;
 pub mod pick;
+pub mod pivot;
 pub mod place;
 pub mod render;
 pub mod snap;
@@ -68,6 +72,8 @@ mod gizmo_panel_tests;
 mod gizmo_tests;
 #[cfg(test)]
 mod grouping_edit_tests;
+#[cfg(test)]
+mod grouping_look_tests;
 #[cfg(test)]
 mod grouping_tests;
 #[cfg(test)]

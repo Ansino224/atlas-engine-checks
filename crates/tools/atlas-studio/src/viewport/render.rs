@@ -27,6 +27,7 @@ use atlas_scene_render::{DrawTable, GpuObjects, Ids, Part, Shading, Uploads};
 use super::bridge::{Shape, ViewItem, MARKER_COLOR, MARKER_SIZE};
 use super::camera::ShadingMode;
 use super::gizmo::solids;
+use super::grouping::entered_box;
 use super::icons::selected_shapes;
 use super::meshes::MeshLibrary;
 use super::overlay::{drop_lines, grid_for, ground_lines, marks};
@@ -310,10 +311,10 @@ impl ViewportRenderer {
     }
 
     /// Queues the outline pass of the selection and the hover ([`marks`]): every mesh item of
-    /// each marked entity, the primary one last. An item whose mesh did not upload has none.
+    /// each marked entity (a group: of all its parts), the primary one last. An item whose mesh did not upload has none.
     fn outline(&mut self, view: &ViewState) {
         for m in marks(view) {
-            for item in view.draw.of(&m.entity) {
+            for item in view.draw.with_under(&m.entity) {
                 let part = self
                     .table
                     .resolve(&view.meshes, std::slice::from_ref(item))
@@ -362,6 +363,7 @@ impl ViewportRenderer {
                 .into_iter()
                 .chain(drop_lines(view))
                 .chain(selected_shapes(view))
+                .chain(entered_box(view))
             {
                 self.renderer.debug_line(line.from, line.to, line.color);
             }
