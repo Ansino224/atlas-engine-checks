@@ -1,0 +1,2373 @@
+//! atlas golden_replay 1
+{
+  scenario: "walk_and_collide",
+  engine: "0.1.0",
+  reason: "the course has a rock with a project surface (SH-4)",
+  every: 30,
+  checkpoints: [
+    {
+      tick: 1040,
+      hash: "926cc5b70a2a8db814f41598e2ec6774f0ff0961f263e6f65c0d83a164352f69",
+      state: [
+        {
+          entity: "ent_audio1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.y",
+          value: 0.25,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 12.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.x",
+          value: 11.99302954903085,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.y",
+          value: 0.24999723899410867,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.z",
+          value: -7.266137722694205,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.z",
+          value: -3.999996992525715,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.z",
+          value: -2.9999969925277297,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -4.499996992527726,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.x",
+          value: 20.00000159741312,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.x",
+          value: -12.014081645913269,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.y",
+          value: 0.24999723899234932,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.z",
+          value: -1.2843178147551142,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.z",
+          value: -9.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.y",
+          value: -3.3306690738754696e-16,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.6666666666667025,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.y",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.x",
+          value: -8.0,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.y",
+          value: 0.42246375,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.z",
+          value: -5.97178808,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.x",
+          value: -4.0,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.y",
+          value: 1.17722401,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.z",
+          value: -5.76118519,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.x",
+          value: 4.0,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.y",
+          value: 1.20897078,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.z",
+          value: -4.59636765,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.x",
+          value: -12.0,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.y",
+          value: 0.93209117,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.z",
+          value: -5.85327988,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.y",
+          value: 0.2,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.z",
+          value: -4.7,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.y",
+          value: 0.3,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.z",
+          value: -4.9,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.y",
+          value: 0.4,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.z",
+          value: -5.1,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.z",
+          value: -5.3,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.y",
+          value: 1.5,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.z",
+          value: -10.5,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.z",
+          value: 0.0,
+        },
+      ],
+    },
+    {
+      tick: 1070,
+      hash: "c9d8b57321cc7de3be9ad7a7facef49319703e079b047a37da101f4104e4d26f",
+      state: [
+        {
+          entity: "ent_audio1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.y",
+          value: 0.25,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 12.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.x",
+          value: 11.99302954903085,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.y",
+          value: 0.24999723899410867,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.z",
+          value: -7.266137722694205,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.z",
+          value: -3.999996992525715,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.z",
+          value: -2.9999969925277297,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -4.499996992527726,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.x",
+          value: 20.00000159741312,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.x",
+          value: -12.014081645913269,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.y",
+          value: 0.24999723899234932,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.z",
+          value: -1.2843178147551142,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.z",
+          value: -9.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.y",
+          value: -3.3306690738754696e-16,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.166666666666704,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.y",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.x",
+          value: -8.0,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.y",
+          value: 0.42246375,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.z",
+          value: -5.97178808,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.x",
+          value: -4.0,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.y",
+          value: 1.17722401,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.z",
+          value: -5.76118519,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.x",
+          value: 4.0,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.y",
+          value: 1.20897078,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.z",
+          value: -4.59636765,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.x",
+          value: -12.0,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.y",
+          value: 0.93209117,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.z",
+          value: -5.85327988,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.y",
+          value: 0.2,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.z",
+          value: -4.7,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.y",
+          value: 0.3,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.z",
+          value: -4.9,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.y",
+          value: 0.4,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.z",
+          value: -5.1,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.z",
+          value: -5.3,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.y",
+          value: 1.5,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.z",
+          value: -10.5,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.z",
+          value: 0.0,
+        },
+      ],
+    },
+    {
+      tick: 1100,
+      hash: "729e301c22067d8c72947a129824861d76226d8aee93ac2e92592a63c189ec2f",
+      state: [
+        {
+          entity: "ent_audio1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.y",
+          value: 0.25,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 12.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.x",
+          value: 11.99302954903085,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.y",
+          value: 0.24999723899410867,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.z",
+          value: -7.266137722694205,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.z",
+          value: -3.999996992525715,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.z",
+          value: -2.9999969925277297,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -4.499996992527726,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.x",
+          value: 20.00000159741312,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.x",
+          value: -12.014081645913269,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.y",
+          value: 0.24999723899234932,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.z",
+          value: -1.2843178147551142,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.z",
+          value: -9.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.y",
+          value: -3.3306690738754696e-16,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.6666666666667056,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.y",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.x",
+          value: -8.0,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.y",
+          value: 0.42246375,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.z",
+          value: -5.97178808,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.x",
+          value: -4.0,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.y",
+          value: 1.17722401,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.z",
+          value: -5.76118519,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.x",
+          value: 4.0,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.y",
+          value: 1.20897078,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.z",
+          value: -4.59636765,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.x",
+          value: -12.0,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.y",
+          value: 0.93209117,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.z",
+          value: -5.85327988,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.y",
+          value: 0.2,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.z",
+          value: -4.7,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.y",
+          value: 0.3,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.z",
+          value: -4.9,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.y",
+          value: 0.4,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.z",
+          value: -5.1,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.z",
+          value: -5.3,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.y",
+          value: 1.5,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.z",
+          value: -10.5,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.z",
+          value: 0.0,
+        },
+      ],
+    },
+    {
+      tick: 1130,
+      hash: "91f8e30118a9d3c744406e159f96c81983cbcffbb9f91729e841f6fcdfa356da",
+      state: [
+        {
+          entity: "ent_audio1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_audio1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.y",
+          value: 0.25,
+        },
+        {
+          entity: "ent_block1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 12.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_cameras1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.x",
+          value: 11.99302954903085,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.y",
+          value: 0.24999723899410867,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.z",
+          value: -7.266137722694205,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate2",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.x",
+          value: 17.00000159741312,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.z",
+          value: -3.999996992525715,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.z",
+          value: -2.9999969925277297,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: 18.500001597412357,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 0.49999723899944987,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -4.499996992527726,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.x",
+          value: 20.00000159741312,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.y",
+          value: 0.2499972389994496,
+        },
+        {
+          entity: "ent_crate6",
+          field: "position.z",
+          value: -2.999996992525715,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.x",
+          value: -12.014081645913269,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.y",
+          value: 0.24999723899234932,
+        },
+        {
+          entity: "ent_crateice",
+          field: "position.z",
+          value: -1.2843178147551142,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_crates1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_finish1",
+          field: "position.z",
+          value: -9.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_finishscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hudscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_interface1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lighting1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.y",
+          value: -3.3306690738754696e-16,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_nosavescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_optionsscreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_pausescreen",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.1666666666667074,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.x",
+          value: 14.000002820508561,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.y",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.z",
+          value: -5.22976751267157,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.x",
+          value: -8.0,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.y",
+          value: 0.42246375,
+        },
+        {
+          entity: "ent_ramp10",
+          field: "position.z",
+          value: -5.97178808,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.x",
+          value: -4.0,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.y",
+          value: 1.17722401,
+        },
+        {
+          entity: "ent_ramp25",
+          field: "position.z",
+          value: -5.76118519,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.x",
+          value: 4.0,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.y",
+          value: 1.20897078,
+        },
+        {
+          entity: "ent_ramp40",
+          field: "position.z",
+          value: -4.59636765,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.x",
+          value: -12.0,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.y",
+          value: 0.93209117,
+        },
+        {
+          entity: "ent_rampice",
+          field: "position.z",
+          value: -5.85327988,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ramps1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.x",
+          value: -14.0,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.y",
+          value: 0.75,
+        },
+        {
+          entity: "ent_rock1",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_stairs1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.y",
+          value: 0.1,
+        },
+        {
+          entity: "ent_step1",
+          field: "position.z",
+          value: -4.5,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.y",
+          value: 0.2,
+        },
+        {
+          entity: "ent_step2",
+          field: "position.z",
+          value: -4.7,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.y",
+          value: 0.3,
+        },
+        {
+          entity: "ent_step3",
+          field: "position.z",
+          value: -4.9,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.y",
+          value: 0.4,
+        },
+        {
+          entity: "ent_step4",
+          field: "position.z",
+          value: -5.1,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.x",
+          value: 8.0,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_step5",
+          field: "position.z",
+          value: -5.3,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.y",
+          value: 1.5,
+        },
+        {
+          entity: "ent_wall1",
+          field: "position.z",
+          value: -10.5,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_world1",
+          field: "position.z",
+          value: 0.0,
+        },
+      ],
+    },
+  ],
+}
