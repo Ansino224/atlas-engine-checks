@@ -220,19 +220,8 @@ impl LayoutEngine for TaffyLayout {
             .set_node_context(id, spec.style.measured.then_some(slot))
             .map_err(fail)?;
         if !same_children {
-            // `set_children` unlinks the old children from this parent; one that another parent
-            // already adopted in this pass must be linked to it again afterwards.
-            let old = self.tree.children(id).map_err(fail)?;
-            let adopters: Vec<NodeId> = old
-                .iter()
-                .filter(|c| !children.contains(c))
-                .filter_map(|c| self.tree.parent(*c).filter(|p| *p != id))
-                .collect();
+            // Takes each child out of the parent it had, and marks that one.
             self.tree.set_children(id, &children).map_err(fail)?;
-            for adopter in adopters {
-                let kept = self.tree.children(adopter).map_err(fail)?;
-                self.tree.set_children(adopter, &kept).map_err(fail)?;
-            }
         }
         self.mark(id)
     }

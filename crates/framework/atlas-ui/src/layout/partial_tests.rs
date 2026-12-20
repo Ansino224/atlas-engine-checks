@@ -438,9 +438,8 @@ fn the_answers_of_a_leaf_are_the_ones_its_size_came_from() {
     engine.set_node(0, &spec(&root, &[1])).unwrap();
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert_eq!(lay(&mut engine, 8.0), (true, 8.0));
-    // The style and the text at once, then the first text again.
-    leaf.margin = Edges::all(Len::Px(1.0));
-    leaf.align_self = Some(Align::Start);
+    // The style and the text at once, with the same questions, then the first text again.
+    leaf.min_height = Len::Px(1.0);
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     assert_eq!(lay(&mut engine, 9.0), (true, 9.0));
     engine.set_node(1, &spec(&leaf, &[])).unwrap();

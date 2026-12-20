@@ -232,4 +232,4 @@ pub use uninstall::{
 #[cfg(feature = "payload")]
 pub use update::{remove_old_hub, rollback, update, Update, UpdateRequest};
 #[cfg(feature = "payload")]
-pub use zip::{Method, ZipEntry, ZipLimits, ZipReader, ZipWriter};
+pub use zip::{Method, Packed, ZipEntry, ZipLimits, ZipReader, ZipWriter};
