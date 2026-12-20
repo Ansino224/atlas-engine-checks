@@ -26,8 +26,8 @@ struct Work {
 
 impl Work {
     /// `None` with a message on a machine without the software adapter.
-    fn new(test: &str) -> Option<Self> {
-        let mut r = Rig::new(test);
+    fn new(tag: &str) -> Option<Self> {
+        let mut r = Rig::new(tag);
         r.click_row("ent_gamma", &[]);
         r.key(Key::Delete, &[]);
         r.settle();
