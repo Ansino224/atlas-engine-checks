@@ -169,7 +169,7 @@ impl<const D: usize> Tree<'_, D> {
 
     fn records(&self, jobs: Option<&JobSystem>) -> Records<D> {
         let shape = self.shape();
-        let bounds = *self.nodes[0].bounds();
+        let bounds = self.nodes[0].bounds;
         let usable = bounds.min.iter().chain(&bounds.max).all(|x| x.abs() <= FAR);
         let zero = if usable { bounds.center() } else { [0.0; D] };
         let mut list = match self.cache.spare.lock() {
@@ -212,7 +212,7 @@ impl<const D: usize> Tree<'_, D> {
             Source::Inner { node, record } => {
                 for lane in 0..LANES {
                     if let Some(n) = self.nodes.get(node[lane] as usize) {
-                        put(lane, n.bounds(), record[lane]);
+                        put(lane, &n.bounds, record[lane]);
                     }
                 }
             }
@@ -238,11 +238,9 @@ impl<const D: usize> Tree<'_, D> {
     /// Appends the record of the node at `index` and those below it; returns the entries the
     /// traversal needs from there.
     fn gather(&self, index: usize, sources: &mut Vec<Source>) -> usize {
-        if let Node::Leaf { first, count, .. } = &self.nodes[index] {
-            sources.push(Source::Leaf {
-                first: *first,
-                count: *count,
-            });
+        let Node { first, count, .. } = self.nodes[index];
+        if self.nodes[index].right == 0 {
+            sources.push(Source::Leaf { first, count });
             return 0;
         }
         // Opens the largest child until the lanes are full or only leaves are left.
@@ -251,11 +249,10 @@ impl<const D: usize> Tree<'_, D> {
         while used < LANES {
             let mut open: Option<(usize, usize, Real)> = None;
             for (lane, &at) in lanes[..used].iter().enumerate() {
-                if let Node::Inner { bounds, right } = &self.nodes[at] {
-                    let size = outline(bounds);
-                    if open.is_none_or(|(_, _, most)| size > most) {
-                        open = Some((lane, *right as usize, size));
-                    }
+                let node = &self.nodes[at];
+                let size = outline(&node.bounds);
+                if node.right > 0 && open.is_none_or(|(_, _, most)| size > most) {
+                    open = Some((lane, node.right as usize, size));
                 }
             }
             let Some((lane, right, _)) = open else {
@@ -337,9 +334,8 @@ impl<const D: usize> Tree<'_, D> {
             let (near, mut hit) = ray.enter(record, limit);
             if record.leaf {
                 while hit != 0 {
-                    let lane = if NEAREST { nearest(&near, hit) } else {hit.trailing_zeros() as usize & (LANES - 1)};
-                    hit &= !(1 << lane);
-                    if near[lane] > limit { continue; }
+                    let lane = hit.trailing_zeros() as usize & (LANES - 1);
+                    hit &= hit - 1;
                     if search.offer(&self.items[record.child[lane] as usize]) {
                         limit = ray.limit(search.limit);
                     }
@@ -369,41 +365,27 @@ impl<const D: usize> Tree<'_, D> {
             if near > search.limit {
                 continue;
             }
-            match &self.nodes[index] {
-                Node::Inner { right, .. } => {
-                    let mut sides = [index + 1, index + *right as usize].map(|at| {
-                        let near = search.ray.enter(self.nodes[at].bounds(), search.limit);
-                        (near, at)
-                    });
-                    if sides[0].0 < sides[1].0 {
-                        sides.swap(0, 1);
-                    }
-                    for (near, at) in sides {
-                        if let Some(near) = near {
-                            stack.push((near, at));
-                        }
-                    }
+            let node = &self.nodes[index];
+            if node.right == 0 {
+                for item in node.boxes(self.items) {
+                    search.offer(item);
                 }
-                Node::Leaf { first, count, .. } => {
-                    for item in &self.items[*first as usize..(first + count) as usize] {
-                        search.offer(item);
-                    }
+                continue;
+            }
+            let mut sides = [index + 1, index + node.right as usize].map(|at| {
+                let near = search.ray.enter(&self.nodes[at].bounds, search.limit);
+                (near, at)
+            });
+            if sides[0].0 < sides[1].0 {
+                sides.swap(0, 1);
+            }
+            for (near, at) in sides {
+                if let Some(near) = near {
+                    stack.push((near, at));
                 }
             }
         }
     }
-}
-
-const NEAREST: bool = true;
-#[inline]
-fn nearest(near: &[f32; LANES], hit: u32) -> usize {
-    let mut best = hit.trailing_zeros() as usize & (LANES - 1);
-    for lane in best + 1..LANES {
-        if hit & (1 << lane) != 0 && near[lane] < near[best] {
-            best = lane;
-        }
-    }
-    best
 }
 
 /// The size that decides which child is opened first: the sum of the sides.

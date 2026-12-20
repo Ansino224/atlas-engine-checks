@@ -120,6 +120,37 @@ impl JobSystem {
         });
     }
 
+    /// Returns `f(index, &src[index])` for every index, in order, computed in parallel in chunks of
+    /// `grain` elements (a grain of 0 is treated as 1). The new list is written by the threads
+    /// themselves, so the page faults of a large one are shared too; where the list lives from
+    /// one call to the next, [`JobSystem::parallel_map_into`] has none.
+    pub fn parallel_map<T, U, F>(&self, src: &[T], grain: usize, f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(usize, &T) -> U + Sync,
+    {
+        atlas_profile::zone!("jobs.parallel_map");
+        let grain = grain.max(1);
+        let perturbation = self.perturbation;
+        let one = |(i, item): (usize, &T)| {
+            if i % grain == 0 {
+                perturbation.before((i / grain) as u64);
+            }
+            f(i, item)
+        };
+        self.pool.install(|| {
+            let items = src.par_iter().with_min_len(grain).enumerate();
+            if perturbation.reversed() {
+                let mut out: Vec<U> = items.rev().map(one).collect();
+                out.reverse();
+                out
+            } else {
+                items.map(one).collect()
+            }
+        })
+    }
+
     /// Sorts the slice by key in parallel (unstable sort: for equal keys the order
     /// is undefined; use a key that includes a tie-breaker if you need a unique order).
     pub fn parallel_sort_by_key<T, K, F>(&self, items: &mut [T], key: F)

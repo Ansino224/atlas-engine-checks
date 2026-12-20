@@ -280,10 +280,11 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
     fn coords(&self, p: [Real; D]) -> [usize; D] {
         let mut c = [0_usize; D];
         for i in 0..D {
-            // The cast truncates towards zero (the floor of a non-negative value) and
-            // saturates negative values and NaN to 0, so neither `floor` nor a branch is needed.
-            let raw = ((p[i] - self.origin[i]) * self.inv) as usize;
-            c[i] = raw.min(self.dims[i] - 1);
+            // The cast truncates towards zero (the floor of a non-negative value), saturates and
+            // takes NaN to 0, so neither `floor` nor a branch is needed. A grid has fewer than
+            // 2^31 cells, and the cast to 32 bits is the cheap one.
+            let raw = ((p[i] - self.origin[i]) * self.inv) as i32;
+            c[i] = (raw.max(0) as usize).min(self.dims[i] - 1);
         }
         c
     }

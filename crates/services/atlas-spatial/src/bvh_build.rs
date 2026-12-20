@@ -22,7 +22,10 @@ const FEW: usize = 4 * LEAF_SIZE;
 /// Range size from which the two halves are built on different threads.
 // tunable: spatial.grain.build (planned)
 const PARALLEL_GRAIN: usize = 2048;
-/// Range size from which one split is measured on several threads.
+/// Keys a split looks at to choose its place; a longer range is sampled evenly.
+// tunable: spatial.bvh.samples (planned)
+const SAMPLES: usize = 512;
+/// Range size from which the centers are measured on several threads.
 // fixed: a range this size is tens of microseconds of work
 const MEASURE_GRAIN: usize = 1 << 15;
 /// Keys and boxes copied per range.
@@ -163,20 +166,10 @@ fn centers<const D: usize>(keys: &[Key<D>], parallel: bool) -> Extent<D> {
     bounds
 }
 
-fn fill_bins<const D: usize>(keys: &[Key<D>], by: Binning, parallel: bool) -> [Bin<D>; BINS] {
-    if parallel && keys.len() > MEASURE_GRAIN {
-        let (left, right) = keys.split_at(keys.len() / 2);
-        let (mut a, b) = join(|| fill_bins(left, by, true), || fill_bins(right, by, true));
-        for (a, b) in a.iter_mut().zip(&b) {
-            a.merge(b);
-        }
-        return a;
-    }
+fn fill_bins<const D: usize>(keys: &[Key<D>], by: Binning) -> [Bin<D>; BINS] {
     let mut bins = [Bin::EMPTY; BINS];
-    for key in keys {
-        let bin = &mut bins[by.of(key)];
-        bin.extent.add(&key.lo, &key.hi);
-        bin.count += 1;
+    for key in keys.iter().step_by((keys.len() / SAMPLES).max(1)) {
+        bins[by.of(key)].add(std::slice::from_ref(key));
     }
     bins
 }
@@ -242,7 +235,7 @@ impl<'a, const D: usize> Range<'a, D> {
                 from: self.centers.lo[axis],
                 scale: BINS as f32 / size(axis),
             };
-            if let Some(first_right) = cheapest(&fill_bins(self.keys, by, parallel)) {
+            if let Some(first_right) = cheapest(&fill_bins(self.keys, by)) {
                 let (at, halves) = partition(self.keys, by, first_right);
                 return self.parts(at, Some(halves), parallel);
             }
@@ -271,28 +264,27 @@ impl<'a, const D: usize> Range<'a, D> {
         ]
     }
 
+    /// The node of the range, without its bounds.
+    fn node(&self, right: usize) -> Node<D> {
+        Node {
+            bounds: BoxN::from_point([0.0; D]),
+            first: small(self.first),
+            count: small(self.keys.len()),
+            right: small(right),
+        }
+    }
+
     /// Appends the subtree of the range to `nodes`, in preorder. The bounds are filled in
     /// afterwards.
     fn grow(self, nodes: &mut Vec<Node<D>>) {
-        let bounds = BoxN::from_point([0.0; D]);
-        if self.keys.len() <= LEAF_SIZE {
-            nodes.push(Node::Leaf {
-                bounds,
-                first: small(self.first),
-                count: small(self.keys.len()),
-            });
-            return;
-        }
-        let [left, right] = self.split(false);
         let at = nodes.len();
-        nodes.push(Node::Inner { bounds, right: 0 });
-        left.grow(nodes);
-        let distance = small(nodes.len() - at);
-        nodes[at] = Node::Inner {
-            bounds,
-            right: distance,
-        };
-        right.grow(nodes);
+        nodes.push(self.node(0));
+        if self.keys.len() > LEAF_SIZE {
+            let [left, right] = self.split(false);
+            left.grow(nodes);
+            nodes[at].right = small(nodes.len() - at);
+            right.grow(nodes);
+        }
     }
 
     /// Like [`Range::grow`] on several threads: the runs of nodes, to put one after another.
@@ -303,13 +295,11 @@ impl<'a, const D: usize> Range<'a, D> {
             self.grow(&mut nodes);
             return vec![nodes];
         }
+        let mut node = self.node(0);
         let [left, right] = self.split(true);
         let (left, right) = join(|| left.grow_parallel(), || right.grow_parallel());
-        let distance = 1 + left.iter().map(Vec::len).sum::<usize>();
-        let mut runs = vec![vec![Node::Inner {
-            bounds: BoxN::from_point([0.0; D]),
-            right: small(distance),
-        }]];
+        node.right = small(1 + left.iter().map(Vec::len).sum::<usize>());
+        let mut runs = vec![vec![node]];
         runs.extend(left);
         runs.extend(right);
         runs
@@ -378,7 +368,7 @@ pub(super) fn build<const D: usize>(
     };
     // Twice the depth of a tree of halves leaves room for uneven splits.
     let levels = 2 * halvings(items.len()) + 4;
-    let Some(jobs) = jobs else {
+    let Some(jobs) = jobs.filter(|_| items.len() >= PARALLEL_GRAIN) else {
         let mut keys: Vec<_> = items.iter().enumerate().map(|(i, x)| key(i, x)).collect();
         let mut nodes = Vec::new();
         whole(&mut keys, levels, false).grow(&mut nodes);
