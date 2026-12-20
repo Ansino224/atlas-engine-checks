@@ -13,7 +13,7 @@ use crate::BoxN;
 // fixed: a leaf fills one record of `bvh_rays.rs`
 const LEAF_SIZE: usize = super::rays::LANES;
 /// Bins of a split.
-// tunable: spatial.bvh.bins (planned)
+// fixed: it changes the shape of the tree and so the time of a query, never its answer
 const BINS: usize = 16;
 /// Up to this many boxes are sorted and split so that the leaves are full, which is quicker than
 /// bins and leaves fewer nodes.
@@ -23,7 +23,7 @@ const FEW: usize = 4 * LEAF_SIZE;
 // tunable: spatial.grain.build (planned)
 const PARALLEL_GRAIN: usize = 2048;
 /// Keys a split looks at to choose its place; a longer range is sampled evenly.
-// tunable: spatial.bvh.samples (planned)
+// fixed: it changes where a long range is split, never the answer of a query
 const SAMPLES: usize = 512;
 /// Range size from which the centers are measured on several threads.
 // fixed: a range this size is tens of microseconds of work
