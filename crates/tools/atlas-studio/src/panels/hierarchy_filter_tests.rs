@@ -403,3 +403,40 @@ fn hierarchy_filter_golden() {
     assert_eq!(chips(&r), ["Rigid", "not Light", "foo:bar"]);
     crate::tests::golden("hierarchy_filter_en_dark", &r.s.png());
 }
+
+#[test]
+fn a_state_filter_makes_the_rows_again_only_when_it_finds_others() {
+    let mut r = rig("ho9-state");
+    r.s.app_mut().shared_mut().toggle_hidden("ent_crate1");
+    r.settle();
+    assert!(!r.studio().shared().changed);
+    let mut panel = hierarchy::Hierarchy {
+        filter: "is:hidden".to_owned(),
+        ..Default::default()
+    };
+    panel.rebuild = true;
+    panel.refresh(r.studio().shared());
+    let shown = |p: &hierarchy::Hierarchy| p.rows.ids().map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(shown(&panel), ["ent_world", "ent_stack1", "ent_crate1"]);
+    // Nothing changed: the list is not made again.
+    panel.list = None;
+    panel.refresh(r.studio().shared());
+    assert!(panel.list.is_none());
+    // Another hidden entity is found with no change of the scene.
+    r.s.app_mut().shared_mut().toggle_hidden("ent_floor1");
+    r.settle();
+    panel.refresh(r.studio().shared());
+    let want = ["ent_world", "ent_stack1", "ent_crate1", "ent_floor1"];
+    assert_eq!(shown(&panel), want);
+    assert!(panel.list.is_some());
+    // A filter with no state is not asked again.
+    panel.filter = "crate".to_owned();
+    panel.list = None;
+    panel.refresh(r.studio().shared());
+    assert!(panel.list.is_none());
+    panel.filter = "is:selected".to_owned();
+    r.s.app_mut().shared_mut().selection.set("ent_lamp02");
+    r.settle();
+    panel.refresh(r.studio().shared());
+    assert_eq!(shown(&panel), ["ent_lights", "ent_lamp02"]);
+}

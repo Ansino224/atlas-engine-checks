@@ -98,6 +98,23 @@ fn old_physics_state_fixtures_load() {
 }
 
 #[test]
+fn the_joints_of_a_section_are_read_back_and_bad_ones_refused() {
+    let mut motion = motion_v2();
+    motion.joints.insert((2, 0), Some(1 << 32));
+    motion.joints.insert((7, 3), None);
+    let bytes = physics_state_bytes(&motion, &[7]).unwrap();
+    let (read, _) = physics_state_of("slot", &bytes).unwrap();
+    assert_eq!(read, motion);
+    let text = String::from_utf8(bytes).unwrap();
+    for bad in ["joint: true", "joint: -1"] {
+        let text = text.replace("joint: 4294967296", bad);
+        assert!(text.contains(bad), "{text}");
+        let error = physics_state_of("slot", text.as_bytes()).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-SAVE-0010", "{error}");
+    }
+}
+
+#[test]
 fn a_physics_state_keeps_every_bit() {
     let mut motion = PhysicsMotion::default();
     let odd = [

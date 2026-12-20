@@ -29,10 +29,10 @@ fn the_engine_shaders_are_checked_without_a_project() {
     let dir = Scratch::new();
     let outcome = run(&dir, &["shader", "check"]);
     assert_eq!(outcome.code, 0, "{outcome:?}");
-    // Nine modules of the renderer and the two presenter shaders, one of them in two forms.
+    // Twelve modules of the renderer and the two presenter shaders, one of them in two forms.
     assert_eq!(
         outcome.stdout,
-        ["atlas shader check: 12 engine and 0 project shaders, all ok"]
+        ["atlas shader check: 15 engine and 0 project shaders, all ok"]
     );
     assert!(dir.snapshot().is_empty() && !dir.path().join(".atlas").exists());
 }
@@ -101,8 +101,52 @@ fn shader_check_reports_every_error_with_file_and_line() {
     );
     assert_eq!(
         outcome.stdout.last().unwrap(),
-        "atlas shader check: 12 engine and 6 project shaders, 3 errors"
+        "atlas shader check: 15 engine and 6 project shaders, 3 errors"
     );
+}
+
+const TYPE: &str = "//! atlas material_type 1\n{ template: \"project::rock\", params: [ { id: \"p_moss\", name: \"moss\", kind: \"f32\" } ] }\n";
+const SURFACE: &str = "import project::noise;\nfn surface(input: SurfaceInput) -> SurfaceOutput {\n    var out = surface_defaults(input);\n    out.roughness = noise(params_moss());\n    return out;\n}\n";
+
+#[test]
+fn a_material_type_is_checked_with_its_surface() {
+    let dir = project();
+    dir.write("game/shaders/noise.wgsl", NOISE);
+    dir.write("game/shaders/rock.wgsl", SURFACE);
+    // Without a type there is nothing to hold the surface against.
+    let outcome = run(&dir, &["shader", "check", "game"]);
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    assert_eq!(
+        outcome.stdout,
+        [
+            "note: shaders/rock.wgsl: not checked, no material type names it",
+            "atlas shader check: 15 engine and 2 project shaders, all ok"
+        ]
+    );
+    dir.write("game/materials/rock.material-type.atl", TYPE);
+    let outcome = run(&dir, &["shader", "check", "game"]);
+    assert_eq!(
+        outcome.stdout,
+        ["atlas shader check: 15 engine and 2 project shaders and 1 material type, all ok"]
+    );
+    // A parameter the type does not declare is an error of the surface, at its line.
+    let broken = SURFACE.replace("params_moss", "params_snow");
+    dir.write("game/shaders/rock.wgsl", &broken);
+    dir.write(
+        "game/materials/bad.material-type.atl",
+        "//! atlas material_type 1\n{}\n",
+    );
+    let outcome = run(&dir, &["shader", "check", "game"]);
+    assert_eq!(outcome.code, 1, "{outcome:?}");
+    let lines = errors(&outcome);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    for (line, start) in lines.iter().zip([
+        "materials/bad.material-type.atl: ATL-MATERIAL-0001",
+        "shaders/rock.wgsl: ATL-SHADER-0002",
+    ]) {
+        assert!(line.starts_with(start), "{lines:?}");
+    }
+    assert!(lines[1].contains("shaders/rock.wgsl:4:"), "{lines:?}");
 }
 
 #[test]

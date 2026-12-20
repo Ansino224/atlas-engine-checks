@@ -91,8 +91,8 @@ fn every_engine_component_has_its_kind() {
         "Group" => Some(Kind::Group),
         // The animator and its root motion move what another component draws: they say nothing
         // by themselves; the render layers say which cameras draw it. An area is a box in the air,
-        // and what follows a path is a character.
-        "Animator" | "RootMotion" | "RenderLayers" | "NavArea" | "PathFollower" => None,
+        // what follows a path is a character, and what a joint holds is a body.
+        "Animator" | "RootMotion" | "RenderLayers" | "NavArea" | "PathFollower" | "Joint" => None,
         other => panic!("a new engine component `{other}`: give it its kind here and in kind.rs"),
     };
     for name in names.0 {

@@ -23,8 +23,8 @@ fn key(entity: Entity) -> Key {
 impl Physics {
     /// What a save keeps of the physics world beside the components (the text of the section
     /// `physics`): the velocities and sleep of every dynamic body, the state of every character
-    /// with the body it stands on named by its entity, the body of every entity, and the
-    /// entities refused one.
+    /// with the body it stands on named by its entity, the body of every entity, the
+    /// entities refused one, and the joint of every `Joint` component.
     ///
     /// # Errors
     /// A body the backend does not know (`ATL-PHYS-0001`).
@@ -43,6 +43,7 @@ impl Physics {
             };
             motion.bodies.insert(key(*entity), body);
         }
+        motion.joints = self.saved_joints();
         motion.refused = self.refused.keys().copied().map(key).collect();
         for (entity, state) in &self.characters {
             let ground = state.ground.and_then(|g| {
@@ -88,6 +89,7 @@ impl Physics {
         self.script.clear();
         self.departed.clear();
         self.queued.clear();
+        self.joints = crate::physics_joints::Joints::default();
         self.synced = None;
         self.statics += 1;
     }
@@ -126,7 +128,8 @@ impl Physics {
     /// saved state. What each body was made from is read again from the components, as the
     /// sync of the run that saved had it. An entity with no saved body (made after the last
     /// sync of that run) gets one at the next sync, as it would have there; a saved body that
-    /// no entity claims, or that the state does not hold, is dropped.
+    /// no entity claims, or that the state does not hold, is dropped. The `Joint` components get
+    /// their joints back the same way.
     ///
     /// # Errors
     /// A failed query of the world; a state of another backend (`ATL-PHYS-0004`).
@@ -176,6 +179,7 @@ impl Physics {
                 self.backend.remove_body(body)?;
             }
         }
+        self.joints_from(world, &motion.joints)?;
         self.characters_from(motion);
         self.backend.refresh_queries();
         Ok(())
@@ -212,7 +216,9 @@ impl Physics {
                 desc.sleeping = saved.sleeping;
             }
         }
+        let jointed = self.joint_scan(world)?;
         let refused = self.sync(world, wanted)?;
+        self.sync_joints(world, jointed)?;
         self.characters_from(motion);
         self.backend.refresh_queries();
         Ok(refused)

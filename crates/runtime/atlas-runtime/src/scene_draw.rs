@@ -19,13 +19,13 @@ use atlas_core::Result;
 use atlas_ecs::{Entity, World};
 use atlas_math::Mat4;
 use atlas_reflect::{Reflect as _, Value};
-use atlas_render::{Material, MeshData};
+use atlas_render::MeshData;
 /// The components that say what an entity made in a run looks like: a box or a sphere, a model,
 /// a point or spot light.
 pub use atlas_scene::{Light, Look, Mesh};
 use atlas_scene_render::{
-    entity_items, marker, mesh_files, stage, Budget, DrawTable, Kind, Loads, MeshLibrary,
-    ModelLoader, Models, Part, ReadyModels, TextureData, Uploads, LOOK, MESH,
+    entity_items, marker, mesh_files, stage, Budget, DrawTable, Kind, Loads, MaterialUpload,
+    MeshLibrary, ModelLoader, Models, Part, ReadyModels, TextureData, Uploads, LOOK, MESH,
 };
 
 use crate::content::ContentSource;
@@ -202,7 +202,7 @@ impl SceneMeshes {
     /// The materials to upload after the textures, in id order (their texture ids are those of
     /// [`SceneMeshes::uploads`]).
     #[must_use]
-    pub fn materials(&self) -> Vec<Material> {
+    pub fn materials(&self) -> Vec<MaterialUpload> {
         self.table.materials(&self.library)
     }
 }
@@ -638,16 +638,13 @@ pub fn load(
 
 #[cfg(feature = "live-reload")]
 impl SceneMeshes {
-    /// The `Mesh` paths (model and texture) of an entity's fields.
-    fn paths(fields: &[(String, Value)]) -> [Option<&str>; 2] {
+    /// The files the `Mesh` of an entity's fields names.
+    fn files(fields: &[(String, Value)]) -> Vec<(&str, Kind)> {
         let mesh = atlas_scene_render::field(fields, atlas_scene_render::MESH);
-        ["path", "texture"].map(|part| match mesh.and_then(|m| m.field(part)) {
-            Some(Value::Str(p)) if !p.is_empty() => Some(p.as_str()),
-            _ => None,
-        })
+        mesh.map(mesh_files).unwrap_or_default()
     }
 
-    /// The library names of the models and textures the entities of `world` draw.
+    /// The library names of the models, textures and materials the entities of `world` draw.
     fn drawn_names(&self, world: &mut World) -> Result<std::collections::BTreeSet<String>> {
         let mut names = std::collections::BTreeSet::new();
         world.for_each::<(&Drawable,)>(|_, (drawable,)| {
@@ -658,23 +655,24 @@ impl SceneMeshes {
                     names.insert(model.clone());
                 }
                 let texture = part.texture.and_then(|t| self.table.texture(t));
-                names.extend(texture.map(str::to_owned));
+                let material = part.material.and_then(|m| self.table.material(m));
+                names.extend(texture.into_iter().chain(material).map(str::to_owned));
             }
         })?;
         Ok(names)
     }
 
-    /// Whether a `Mesh` of the scene reads the file at `path` (its model, its texture, or a
-    /// picture its model names).
+    /// Whether a `Mesh` of the scene reads the file at `path` (its model, its material, its
+    /// texture, or a file one of them names).
     pub(crate) fn uses(&self, path: &str) -> bool {
         !self.loader.dependents(path).is_empty()
             || self
                 .meshed
                 .values()
-                .any(|(_, fields)| Self::paths(fields).contains(&Some(path)))
+                .any(|(_, fields)| Self::files(fields).iter().any(|(p, _)| *p == path))
     }
 
-    /// Live reload of the file at `path`: the models that read it are imported again and the
+    /// Live reload of the file at `path`: the models and materials that read it are read again and the
     /// picture is read again, then every entity whose `Mesh` uses one of them gets its new
     /// [`Drawable`], the versions nothing draws any more leave the run, and the presenters get
     /// the changes. On an error nothing changes (the old version stays drawn).
@@ -686,7 +684,7 @@ impl SceneMeshes {
         let textured = self
             .meshed
             .values()
-            .any(|(_, fields)| Self::paths(fields)[1] == Some(path));
+            .any(|(_, fields)| Self::files(fields).contains(&(path, Kind::Picture)));
         if textured {
             changed.push(path.to_owned());
         }
@@ -697,10 +695,9 @@ impl SceneMeshes {
         let before = self.table.ids();
         let mut problems = Vec::new();
         for (id, (entity, fields)) in &self.meshed {
-            if !Self::paths(fields)
+            if !Self::files(fields)
                 .iter()
-                .flatten()
-                .any(|p| changed.iter().any(|c| c == p))
+                .any(|(p, _)| changed.iter().any(|c| c == p))
             {
                 continue;
             }

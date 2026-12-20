@@ -9,11 +9,11 @@
 use atlas_reflect::{Describe, Reflect};
 
 use crate::look::LOOK_SHAPES;
-use crate::physics::{BODY_KINDS, COLLIDER_SHAPES};
+use crate::physics::{BODY_KINDS, COLLIDER_SHAPES, JOINT_KINDS, JOINT_MOTORS};
 use crate::{
     Animator, AudioListener, AudioSource, Camera, CameraFollow, CameraLayer, CameraShake,
-    CharacterController, Collider, Colliders, CollisionLayers, Environment, Folder, Group, Light,
-    Look, Mesh, NavArea, PathFollower, RenderLayers, RigidBody, RootMotion, UiScreen,
+    CharacterController, Collider, Colliders, CollisionLayers, Environment, Folder, Group, Joint,
+    Light, Look, Mesh, NavArea, PathFollower, RenderLayers, RigidBody, RootMotion, UiScreen,
 };
 
 /// Something that takes component types: a registry, a list of names, a list of defaults.
@@ -58,12 +58,13 @@ pub fn camera_components(sink: &mut impl ComponentSink) {
 }
 
 /// The physics components: `RigidBody`, `Collider`, `Colliders`, `CollisionLayers`,
-/// `CharacterController`.
+/// `Joint`, `CharacterController`.
 pub fn physics_components(sink: &mut impl ComponentSink) {
     sink.component::<RigidBody>();
     sink.component::<Collider>();
     sink.component::<Colliders>();
     sink.component::<CollisionLayers>();
+    sink.component::<Joint>();
     sink.component::<CharacterController>();
 }
 
@@ -136,13 +137,17 @@ pub fn field_meaning(component: &str, field: &str) -> Option<FieldMeaning> {
         ("Look", "shape") => FieldMeaning::OneOf(LOOK_SHAPES),
         ("Light", "kind") => FieldMeaning::OneOf(LIGHT_KINDS),
         ("RigidBody", "kind") => FieldMeaning::OneOf(BODY_KINDS),
+        ("Joint", "kind") => FieldMeaning::OneOf(JOINT_KINDS),
+        ("Joint", "motor") => FieldMeaning::OneOf(JOINT_MOTORS),
         ("Collider", "shape") => FieldMeaning::OneOf(COLLIDER_SHAPES),
         ("Environment", "exposure") => FieldMeaning::OneOf(EXPOSURES),
         ("Environment", "tone_curve") => FieldMeaning::OneOf(TONE_CURVES),
         ("AudioSource", "bus") => FieldMeaning::OneOf(BUSES),
         ("CameraLayer", "clear") => FieldMeaning::OneOf(CameraLayer::CLEARS),
         ("CameraLayer", "sort") => FieldMeaning::OneOf(CameraLayer::SORTS),
-        ("CameraFollow", "target") | ("Group", "primary") => FieldMeaning::Entity,
+        ("CameraFollow", "target") | ("Group", "primary") | ("Joint", "other") => {
+            FieldMeaning::Entity
+        }
         ("Mesh" | "Light", "color")
         | ("Environment", "sky_zenith" | "sky_horizon" | "sky_ground" | "sun_color") => {
             FieldMeaning::Color
@@ -200,6 +205,10 @@ pub fn is_advanced(component: &str, field: &str) -> bool {
                     | "lock_rotation"
             )
             | ("Collider", "density")
+            | (
+                "Joint",
+                "rest_rotation" | "collide" | "motor_force" | "broken"
+            )
             | (
                 "CharacterController",
                 "skin" | "snap" | "gravity" | "up" | "mass" | "depenetration_speed"

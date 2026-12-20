@@ -34,7 +34,7 @@ use atlas_core::{err, AtlasError, Result};
 use atlas_ecs::{ChunkKey, ChunkView, Entity, Timeline, World};
 use atlas_jobs::JobSystem;
 use atlas_math::fnv1a64;
-use atlas_reflect::{ChunkColumn, TypeRegistry};
+use atlas_reflect::{ChunkColumn, TypeRegistration, TypeRegistry};
 
 use crate::errors::{HASH_TYPE_ID_COLLISION, HASH_VERSION_MISMATCH};
 use crate::hash::{finalize, hash_world_v4, MIX};
@@ -79,7 +79,7 @@ fn chunk_bytes(chunk: &ChunkView<'_>, registry: &TypeRegistry) -> usize {
     let registered = |id: &&TypeId| {
         registry
             .get_by_type_id(**id)
-            .is_some_and(|r| r.is_component())
+            .is_some_and(TypeRegistration::is_component)
     };
     let columns = chunk.type_ids().iter().filter(registered);
     std::mem::size_of_val(chunk.entities())
@@ -391,19 +391,14 @@ impl HashCache {
         let mut stale_bytes = 0;
         world.for_each_chunk_view(|chunk| {
             let key = chunk.key();
-            match old
-                .remove(&key)
-                .filter(|partial| partial.is_current(&chunk))
-            {
-                Some(partial) => {
-                    self.partials.insert(key, partial);
-                    stale.push(None);
-                }
-                None => {
-                    stale_bytes += chunk_bytes(&chunk, registry);
-                    let state = (chunk.change_ticks().to_vec(), chunk.disabled_rows());
-                    stale.push(Some((key, state)));
-                }
+            let kept = old.remove(&key);
+            if let Some(partial) = kept.filter(|partial| partial.is_current(&chunk)) {
+                self.partials.insert(key, partial);
+                stale.push(None);
+            } else {
+                stale_bytes += chunk_bytes(&chunk, registry);
+                let read_from = (chunk.change_ticks().to_vec(), chunk.disabled_rows());
+                stale.push(Some((key, read_from)));
             }
         });
         self.stats = HashCacheStats {

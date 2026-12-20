@@ -147,7 +147,7 @@ impl Stretch {
     }
 
     /// A point of the body frame under this stretch.
-    fn point(self, p: Vec3) -> Vec3 {
+    pub(crate) fn point(self, p: Vec3) -> Vec3 {
         match self {
             Self::Uniform(k) => p * k,
             Self::Axes([x, y, z]) => x * p.x + y * p.y + z * p.z,

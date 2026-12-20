@@ -12,6 +12,9 @@ use crate::errors::{FOREIGN_STATE, INVALID_VALUE};
 mod contacts;
 pub use contacts::{ContactEvent, ContactImpulse, ContactPhase, ContactSample};
 
+mod joints;
+pub use joints::{BrokenJoint, JointDesc, JointImpulse, JointKind, Motor};
+
 /// A rigid body of one physics world. The raw value belongs to the backend that made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId(u64);
@@ -470,65 +473,6 @@ pub enum TeleportVelocity {
     Clear,
     /// The body keeps its linear and angular velocity (a portal).
     Keep,
-}
-
-/// A joint motor: drives the joint coordinate towards a target position and velocity.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Motor {
-    /// Target angle (rad) or distance (m).
-    pub target_position: Real,
-    /// Target angular (rad/s) or linear (m/s) velocity.
-    pub target_velocity: Real,
-    /// Spring towards the target position.
-    pub stiffness: Real,
-    /// Damping towards the target velocity.
-    pub damping: Real,
-    /// Largest force or torque the motor applies.
-    pub max_force: Real,
-}
-
-/// The degrees of freedom a joint leaves free.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum JointKind {
-    /// None: the two bodies move as one.
-    Fixed,
-    /// Rotation about the anchor.
-    Spherical,
-    /// Rotation about `axis` (in the frame of body A).
-    Revolute {
-        /// Hinge axis.
-        axis: Vec3,
-        /// Smallest and largest angle, if limited.
-        limits: Option<[Real; 2]>,
-        /// The motor, if driven.
-        motor: Option<Motor>,
-    },
-    /// Translation along `axis` (in the frame of body A).
-    Prismatic {
-        /// Slide axis.
-        axis: Vec3,
-        /// Smallest and largest distance, if limited.
-        limits: Option<[Real; 2]>,
-        /// The motor, if driven.
-        motor: Option<Motor>,
-    },
-}
-
-/// Everything needed to add a joint.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct JointDesc {
-    /// First body.
-    pub body_a: BodyId,
-    /// Second body.
-    pub body_b: BodyId,
-    /// Anchor in the frame of body A.
-    pub anchor_a: Vec3,
-    /// Anchor in the frame of body B.
-    pub anchor_b: Vec3,
-    /// Degrees of freedom.
-    pub kind: JointKind,
-    /// Solve as a reduced-coordinate (multibody) joint; needs [`Capabilities::multibody`].
-    pub multibody: bool,
 }
 
 /// What a backend can do beyond the trait's common part.

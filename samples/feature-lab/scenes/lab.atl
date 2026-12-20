@@ -435,6 +435,31 @@
     { id: "ent_postshiftlock", name: "Sign post: shift lock", transform: { position: [3.5, 0.5, 5.5] },
       Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 1.0, sz: 0.08 } },
 
+    // Zone surfaces: one model with four materials (SH-4). Three are of a type whose surface is
+    // written here (shaders/rock.wgsl, materials/rock.material-type.atl) with other values, the
+    // last is of the engine's standard type.
+    { id: "ent_zonesurfaces", name: "Surfaces", Group: {} },
+    { id: "ent_rockbare", name: "Bare rock", transform: { position: [-12.0, 0.75, 18.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.2, y: 0.75, z: 1.0 } },
+      Mesh: { path: "models/rock.glb", texture: "", color: [], material: "materials/bare_rock.material.atl" } },
+    { id: "ent_rockmossy", name: "Mossy rock", transform: { position: [-16.0, 0.75, 18.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.2, y: 0.75, z: 1.0 } },
+      Mesh: { path: "models/rock.glb", texture: "", color: [], material: "materials/mossy_rock.material.atl" } },
+    { id: "ent_rockred", name: "Red rock", transform: { position: [-20.0, 0.75, 18.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.2, y: 0.75, z: 1.0 } },
+      Mesh: { path: "models/rock.glb", texture: "", color: [], material: "materials/red_rock.material.atl" } },
+    { id: "ent_rockgold", name: "Gold rock", transform: { position: [-24.0, 0.75, 18.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.2, y: 0.75, z: 1.0 } },
+      Mesh: { path: "models/rock.glb", texture: "", color: [], material: "materials/gold.material.atl" } },
+    { id: "ent_signsurfaces", name: "Sign: surfaces", transform: { position: [-18.0, 2.6, 20.5], rotation: [0.0, 0.93584917, 0.0, 0.35240056] },
+      Mesh: { path: "models/signs/surfaces.glb", texture: "", color: [] } },
+    { id: "ent_postsurfaces", name: "Sign post: surfaces", transform: { position: [-18.0, 1.3, 20.5] },
+      Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 2.6, sz: 0.08 } },
+
     // The sky and the sun.
     { id: "ent_environment1", name: "Environment",
       Environment: { sky_zenith: [0.05, 0.2, 0.65], sky_horizon: [0.4, 0.58, 0.85], sky_ground: [0.16, 0.13, 0.1], ambient: 0.4,
@@ -457,6 +482,7 @@
     { kind: "parent", from: "ent_zonemenus", to: "ent_world1" },
     { kind: "parent", from: "ent_zonecrowd", to: "ent_world1" },
     { kind: "parent", from: "ent_zoneshiftlock", to: "ent_world1" },
+    { kind: "parent", from: "ent_zonesurfaces", to: "ent_world1" },
     // Ground.
     { kind: "parent", from: "ent_groundw", to: "ent_ground1" },
     { kind: "parent", from: "ent_grounde", to: "ent_ground1" },
@@ -680,6 +706,13 @@
     // Shift lock.
     { kind: "parent", from: "ent_signshiftlock", to: "ent_zoneshiftlock" },
     { kind: "parent", from: "ent_postshiftlock", to: "ent_zoneshiftlock" },
+    // Surfaces.
+    { kind: "parent", from: "ent_rockbare", to: "ent_zonesurfaces" },
+    { kind: "parent", from: "ent_rockmossy", to: "ent_zonesurfaces" },
+    { kind: "parent", from: "ent_rockred", to: "ent_zonesurfaces" },
+    { kind: "parent", from: "ent_rockgold", to: "ent_zonesurfaces" },
+    { kind: "parent", from: "ent_signsurfaces", to: "ent_zonesurfaces" },
+    { kind: "parent", from: "ent_postsurfaces", to: "ent_zonesurfaces" },
     // The other sections.
     { kind: "parent", from: "ent_environment1", to: "ent_lighting1" },
     { kind: "parent", from: "ent_camera1", to: "ent_cameras1" },

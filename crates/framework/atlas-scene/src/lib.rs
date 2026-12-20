@@ -13,6 +13,8 @@ mod cooked_value;
 mod engine;
 #[cfg(test)]
 mod engine_tests;
+#[cfg(test)]
+mod entity_fields_tests;
 mod environment;
 #[cfg(test)]
 mod environment_tests;
@@ -96,8 +98,8 @@ pub use look::{Look, LOOK_SHAPES};
 pub use mesh::Mesh;
 pub use navigation::{NavArea, PathFollower};
 pub use physics::{
-    CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers,
-    RigidBody, BODY_KINDS, COLLIDER_SHAPES, PART_SHAPES,
+    CharacterController, Collider, ColliderBox, ColliderPart, Colliders, CollisionLayers, Joint,
+    RigidBody, BODY_KINDS, COLLIDER_SHAPES, JOINT_KINDS, JOINT_MOTORS, PART_SHAPES,
 };
 pub use prefab::{
     Entity, Instance, MarkKind, Override, OverrideOp, PathMark, Prefab, Relation, PREFAB_VERSION,

@@ -19,7 +19,7 @@ test = false
 
 [dependencies]
 atlas-anim.workspace = true
-atlas-assets = { workspace = true, features = ["physics"] }
+atlas-assets = { workspace = true, features = ["materials", "physics"] }
 atlas-audio.workspace = true
 atlas-camera.workspace = true
 atlas-cli.workspace = true
