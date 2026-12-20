@@ -134,6 +134,10 @@ pub struct Hierarchy {
     filter_folds: BTreeSet<String>,
     /// What the menu of terms lists.
     facets: filter::Facets,
+    /// What the terms of the filter found last (HO-9).
+    finder: query::Finder,
+    /// The nodes the rows of the filter were made of.
+    found: Vec<usize>,
     /// The text of the search of the targets menu.
     targets_query: String,
     /// The tree index of the scene revision shown and the last filter (HO-3).
@@ -164,10 +168,12 @@ impl Hierarchy {
     fn refresh(&mut self, shared: &Shared) {
         let problems = index::stamp(&shared.diagnostics);
         let same = std::mem::replace(&mut self.problems, problems) == problems;
-        // What is hidden, locked or selected changes with no change of the scene.
-        let follows = self.filtering() && self.query().asks_a_state();
-        if !self.rebuild && !shared.changed && same && !follows {
-            return;
+        if !self.rebuild && !shared.changed && same {
+            // What is hidden, locked or selected changes with no change of the scene.
+            let follows = self.filtering() && self.query().asks_a_state();
+            if !follows || self.find(shared) == self.found {
+                return;
+            }
         }
         self.rows = if shared.project.as_ref().is_some_and(|p| p.scene().is_some()) {
             self.read_index(shared);
@@ -175,8 +181,8 @@ impl Hierarchy {
             self.index.sort(shared.sort());
             self.count_facets(shared);
             if self.filtering() {
-                let found = self.find(shared);
-                self.index.found(&self.filter_folds, &found)
+                self.found = self.find(shared);
+                self.index.found(&self.filter_folds, &self.found)
             } else {
                 self.index.rows(&self.collapsed, "")
             }
@@ -601,7 +607,7 @@ impl Panel for Hierarchy {
                 .rows
                 .iter()
                 .find(|(r, _)| r.id == *id)
-                .map_or_else(String::new, |(r, _)| r.name.clone());
+                .map_or_else(String::new, |(r, _)| r.name.to_owned());
             fields.push(FieldDecl {
                 id: RENAME.to_owned(),
                 path: vec![

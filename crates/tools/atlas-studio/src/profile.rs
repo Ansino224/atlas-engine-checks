@@ -416,12 +416,15 @@ fn fastest<T>(mut work: impl FnMut() -> T) -> Duration {
         .unwrap_or_default()
 }
 
-/// The work of the Hierarchy before its list over the scene's entities (T-166): the tree index
-/// built (a scene change), the rows after a fold of the first root read from it, and a filter
-/// keystroke (`4` then `42`, the second narrowing the first), each the fastest of
-/// [`HIERARCHY_RUNS`].
+/// The work of the Hierarchy before its list over the scene's entities (T-166), each the fastest of
+/// [`HIERARCHY_RUNS`]: the tree index built from nothing, then as an edit builds it, in the buffers
+/// of one before; the rows after a fold of the first root read
+/// from it; a filter keystroke (`4` then `42`, the second narrowing the first); and the terms with
+/// a key: a kind and a component over every entity, a letter typed beside them, and a refresh of
+/// the panel while it asks for a state.
 fn hierarchy_section(entities: &[atlas_project::EntityRow]) -> String {
     use crate::panels::hierarchy::index::{IndexCache, TreeIndex};
+    use crate::panels::hierarchy::query::{Finder, Query};
     use std::collections::{BTreeMap, BTreeSet};
     let none = BTreeMap::new();
     let first = entities.first().map(|e| e.id.clone());
@@ -429,7 +432,15 @@ fn hierarchy_section(entities: &[atlas_project::EntityRow]) -> String {
     let build = fastest(|| TreeIndex::build(entities, &none));
     let mut cache = IndexCache::default();
     let text = atlas_history::Hash::of(b"profile");
-    let _ = cache.index(entities, 0, text, &none);
+    // The first two edits ask for the buffers that the later ones fill in turn.
+    for revision in 0..2 {
+        let _ = cache.index(entities, revision, text, &none);
+    }
+    let mut revision = 2;
+    let edit = fastest(|| {
+        let _ = cache.index(entities, revision, text, &none);
+        revision += 1;
+    });
     let fold = fastest(|| cache.rows(&folded, ""));
     let unfold = fastest(|| cache.rows(&BTreeSet::new(), ""));
     let key = (0..HIERARCHY_RUNS)
@@ -441,15 +452,35 @@ fn hierarchy_section(entities: &[atlas_project::EntityRow]) -> String {
         })
         .min()
         .unwrap_or_default();
+    // Each text asked after the one before it.
+    let index = cache.current();
+    let after = |before: &str, text: &str| {
+        let (before, query) = (Query::parse(before), Query::parse(text));
+        let asked = (0..HIERARCHY_RUNS).map(|_| {
+            let mut finder = Finder::default();
+            let no = |_, _: &str| false;
+            let _ = finder.find(&before, entities, index, 1, &no);
+            let started = Instant::now();
+            std::hint::black_box(finder.find(&query, entities, index, 1, &no));
+            started.elapsed()
+        });
+        asked.min().unwrap_or_default().as_secs_f64() * 1e3
+    };
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
     format!(
-        "hierarchy over {} entities, fastest of {HIERARCHY_RUNS}: index build {:.3} ms, fold {:.3} ms, unfold {:.3} ms, filter keystroke {:.3} ms
+        "hierarchy over {} entities, fastest of {HIERARCHY_RUNS}: index build {:.3} ms, index after an edit {:.3} ms, fold {:.3} ms, unfold {:.3} ms, filter keystroke {:.3} ms
+terms with a key: t:physics {:.3} ms, c:rigid {:.3} ms, c:rigid with 4 then 42 {:.3} ms, is:hidden refresh {:.3} ms
 ",
         entities.len(),
         ms(build),
+        ms(edit),
         ms(fold),
         ms(unfold),
-        ms(key)
+        ms(key),
+        after("4", "t:physics"),
+        after("4", "c:rigid"),
+        after("c:rigid 4", "c:rigid 42"),
+        after("is:hidden", "is:hidden"),
     )
 }
 
@@ -528,6 +559,8 @@ pub(crate) mod scale_flat;
 #[cfg(test)]
 mod scale_tests {
     use std::path::PathBuf;
+
+    use atlas_reflect::Value;
 
     use super::scale_flat as flat;
     use super::ProfileOptions;
@@ -610,6 +643,20 @@ mod scale_tests {
             let line = super::hierarchy_section(scene.entities());
             let _ = std::fs::remove_dir_all(&dir);
             println!("{line}");
+            // The same tree as a person makes it: named entities with components.
+            let mut named = scene.entities().to_vec();
+            for (i, e) in named.iter_mut().enumerate() {
+                let channel = |c: &str| (c.to_owned(), Value::Float((i % 9) as f64 / 8.0));
+                let look = ["r", "g", "b"].map(channel).to_vec();
+                e.name = Some(format!("Crate {i}"));
+                e.fields.push(("Look".to_owned(), Value::Struct(look)));
+                let body = ("RigidBody".to_owned(), Value::Struct(Vec::new()));
+                e.fields.push(body);
+            }
+            println!(
+                "named, with components: {}",
+                super::hierarchy_section(&named)
+            );
         }
     }
 

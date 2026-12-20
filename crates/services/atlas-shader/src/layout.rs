@@ -38,6 +38,22 @@ impl ParamKind {
         }
     }
 
+    /// How many numbers a value has.
+    #[must_use]
+    pub const fn numbers(self) -> usize {
+        match self {
+            Self::F32 | Self::I32 | Self::U32 | Self::Bool => 1,
+            Self::Vec2 => 2,
+            Self::Vec3 => 3,
+            Self::Vec4 => 4,
+        }
+    }
+
+    /// Its type in the block, in WGSL.
+    pub(crate) const fn wgsl(self) -> &'static str {
+        self.declared().name()
+    }
+
     /// What the shader declares for it.
     const fn declared(self) -> ValueKind {
         match self {

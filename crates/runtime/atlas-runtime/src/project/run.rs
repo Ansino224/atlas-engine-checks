@@ -301,10 +301,10 @@ impl ProjectRun {
         self.meshes.uploads()
     }
 
-    /// The PBR materials of the scene in id order, to upload after the textures of
+    /// The materials of the scene in id order, to upload after the textures of
     /// [`ProjectRun::uploads`].
     #[must_use]
-    pub fn materials(&self) -> Vec<atlas_render::Material> {
+    pub fn materials(&self) -> Vec<atlas_scene_render::MaterialUpload> {
         self.meshes.materials()
     }
 

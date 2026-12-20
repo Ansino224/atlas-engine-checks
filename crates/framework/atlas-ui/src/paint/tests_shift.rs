@@ -574,9 +574,7 @@ fn the_pixels_of_a_surface_move_every_way_and_stay_inside() {
 /// Whether one of the rectangles holds the pixel.
 fn covers(rects: &[PhysRect], [x, y]: [i32; 2]) -> bool {
     let at = r(x, y, 1, 1);
-    rects
-        .iter()
-        .any(|d| intersect(*d, at).is_some())
+    rects.iter().any(|d| intersect(*d, at).is_some())
 }
 
 #[test]
@@ -590,11 +588,8 @@ fn a_row_changed_while_it_scrolls_is_painted_where_it_is_now() {
     // The row went from y 60 to y 30: another row, moved, is at its old place.
     assert!(covers(&frame.repaint, [50, 35]), "{:?}", frame.repaint);
     assert!(!covers(&frame.repaint, [50, 65]), "{:?}", frame.repaint);
-    let stats = frame.stats;
-    assert!(
-        0 < stats.emitted && stats.emitted < stats.visited,
-        "{stats:?}"
-    );
+    let (emitted, visited) = (frame.stats.emitted, frame.stats.visited);
+    assert!(0 < emitted && emitted < visited, "{emitted} of {visited}");
     draw(&frame, &mut screen);
     assert_whole(&frame, &screen, "");
 }
@@ -606,11 +601,11 @@ fn a_new_scale_or_a_new_size_builds_the_whole_frame_again() {
     settle(&mut tree);
     let mut state = PaintState::new();
     pass(&mut tree, &mut state);
-    // The same physical pixels at another scale, then more of them at the same scale.
-    for (width, height, scale) in [(40.0, 30.0, 2.0), (50.0, 30.0, 2.0)] {
+    // The same pixels at another scale, then more of them at the same scale.
+    for (width, scale, pixels) in [(80.0, 1.005, 80), (100.0, 1.005, 101)] {
         tree.set_layout_surface(LayoutSurface {
             width,
-            height,
+            height: 60.0,
             scale,
             ..LayoutSurface::default()
         })
@@ -618,8 +613,7 @@ fn a_new_scale_or_a_new_size_builds_the_whole_frame_again() {
         settle(&mut tree);
         let frame = pass(&mut tree, &mut state);
         assert_eq!(frame.stats.emitted, frame.stats.visited);
-        let all = r(0, 0, (width * scale) as i32, (height * scale) as i32);
-        assert_eq!(frame.damage, [all]);
+        assert_eq!(frame.damage, [r(0, 0, pixels, 60)]);
     }
 }
 

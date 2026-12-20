@@ -147,15 +147,21 @@ pub fn quat_from_euler_degrees(e: [f64; 3]) -> [f64; 4] {
     [q.x, q.y, q.z, q.w]
 }
 
+/// A channel of a linear colour as a screen has it (sRGB).
+#[must_use]
+pub fn srgb_channel(linear: f64) -> f64 {
+    if linear <= 0.003_130_8 {
+        12.92 * linear
+    } else {
+        1.055 * linear.powf(1.0 / 2.4) - 0.055
+    }
+}
+
 /// The channels of a linear colour as a screen and a hex text have them (sRGB); the fourth, its
 /// opacity, as it is.
 #[must_use]
 pub fn to_srgb(linear: &[f64]) -> Vec<f64> {
-    let encode = |(i, c): (usize, &f64)| match *c {
-        c if i > 2 => c,
-        c if c <= 0.003_130_8 => 12.92 * c,
-        c => 1.055 * c.powf(1.0 / 2.4) - 0.055,
-    };
+    let encode = |(i, c): (usize, &f64)| if i > 2 { *c } else { srgb_channel(*c) };
     linear.iter().enumerate().map(encode).collect()
 }
 

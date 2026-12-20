@@ -563,6 +563,12 @@ impl UiHost {
         Ok(())
     }
 
+    /// The nodes whose text style is kept.
+    #[cfg(test)]
+    pub(crate) fn styled_nodes(&self) -> impl Iterator<Item = UiNode> + '_ {
+        self.node_text.keys().copied()
+    }
+
     /// Runs one frame: the events in order, then declare, reconcile, style, layout, paint.
     pub fn frame(
         &mut self,
