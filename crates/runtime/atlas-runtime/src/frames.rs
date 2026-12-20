@@ -184,6 +184,7 @@ impl GpuFrames {
     }
 
     /// The GPU errors of these frames.
+    #[cfg(feature = "capture")]
     pub(crate) fn errors(&self) -> &atlas_rhi::GpuErrors {
         &self.errors
     }
@@ -192,6 +193,12 @@ impl GpuFrames {
     #[cfg(test)]
     pub(crate) fn recoveries(&self) -> u64 {
         self.recovery.as_ref().map_or(0, |(_, g)| g.recoveries())
+    }
+
+    /// The device in use.
+    #[cfg(all(test, feature = "window"))]
+    pub(crate) fn gpu(&self) -> &Gpu {
+        &self.gpu
     }
 
     /// Loses the device on purpose (`Gpu::inject_loss`).

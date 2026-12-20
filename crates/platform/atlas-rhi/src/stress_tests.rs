@@ -139,6 +139,51 @@ fn many_threads_compile_and_draw_on_one_software_device() {
     }
 }
 
+/// Many threads make pipelines from the same few shaders on one DirectX 12 device, so the graphics
+/// library answers from its shader cache. The cached blob of the shader compiler counts its
+/// references without atomics: without the turn of `Gpu::pipeline_turn` a lost count frees a blob
+/// the cache still holds, and the process ends with heap corruption or an access violation
+/// (L-test-12). A hardware device makes the same cache, so this is not only about tests.
+#[test]
+#[ignore = "stress test, run by hand (slow on the software adapter)"]
+fn many_threads_make_pipelines_from_the_same_cached_shaders() {
+    let Ok(gpu) = Gpu::shared_headless_software() else {
+        return;
+    };
+    let shaders: Vec<_> = (0..16)
+        .map(|n| {
+            let source = DOUBLE.replace("2u + 1u", &format!("2u + {n}u"));
+            gpu.create_shader("cached", &source).unwrap()
+        })
+        .collect();
+    let layout = gpu
+        .create_bind_layout(
+            "cached",
+            &[Binding::storage(0, false).seen_by(Stages::COMPUTE)],
+        )
+        .unwrap();
+    let started = std::time::Instant::now();
+    thread::scope(|scope| {
+        for t in 0..THREADS {
+            let (shaders, layout) = (&shaders, &layout);
+            scope.spawn(move || {
+                let gpu = Gpu::shared_headless_software().unwrap();
+                for r in 0..ROUNDS * 50 {
+                    let shader = &shaders[(r * 7 + t * 3) % shaders.len()];
+                    gpu.create_compute_pipeline("cached", shader, "main", &[layout])
+                        .unwrap();
+                }
+                assert_eq!(gpu.take_errors(), Vec::<String>::new());
+            });
+        }
+    });
+    eprintln!(
+        "{} pipelines in {:?}",
+        THREADS * ROUNDS * 50,
+        started.elapsed()
+    );
+}
+
 /// Opening the software adapter alone still starts the driver of every graphics card: the library
 /// opens a device on each adapter to read what it can do, then closes it, and the driver's
 /// libraries are loaded and unloaded inside the process each time (L-test-12).
