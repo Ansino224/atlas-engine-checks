@@ -1,6 +1,6 @@
 //! The GPU device: adapter selection, error capture and synchronous readback.
 
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, ThreadId};
 
 use atlas_core::{err, Result};
@@ -68,6 +68,8 @@ pub struct Gpu {
     /// The largest texture side the adapter supports (the device may ask for less).
     adapter_texture_side: u32,
     caps: Capabilities,
+    /// The turn of [`Gpu::pipeline_turn`], on DirectX 12 only; one per device.
+    pipelines: Option<Arc<Mutex<()>>>,
     /// Taken when the device is dropped and released after every field above has dropped
     /// (fields drop in declaration order): the device closes inside the process-wide turn.
     closing: Option<Turn>,
@@ -306,6 +308,8 @@ impl Gpu {
                 timestamps,
                 adapter_texture_side,
                 caps,
+                pipelines: (details.backend == wgpu::Backend::Dx12)
+                    .then(|| Arc::new(Mutex::new(()))),
                 closing: None,
             },
             adapter,
@@ -410,8 +414,24 @@ impl Gpu {
             timestamps: self.timestamps,
             adapter_texture_side: self.adapter_texture_side,
             caps: self.caps.clone(),
+            pipelines: self.pipelines.clone(),
             closing: None,
         }
+    }
+
+    /// The turn to make a pipeline; hold it around every pipeline creation of the library.
+    ///
+    /// On DirectX 12 the library (`wgpu-hal` up to 30.0.2) keeps the compiled shaders of a device
+    /// in a cache and hands out clones of the compiler's blobs, and `d3dcompiler_47` counts the
+    /// references of a blob without atomics. Two threads that make pipelines from one shader lose
+    /// a count, the blob is freed while the cache holds it, and the heap is corrupted (L-test-12,
+    /// gfx-rs/wgpu 10547, fixed in 31.0.0: this turn goes away with that version). Every count
+    /// changes inside the creation call, so one at a time per device is enough. The other
+    /// backends have no such cache and take no turn.
+    pub(crate) fn pipeline_turn(&self) -> Option<MutexGuard<'_, ()>> {
+        self.pipelines
+            .as_ref()
+            .map(|turn| turn.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Returns the selected adapter.

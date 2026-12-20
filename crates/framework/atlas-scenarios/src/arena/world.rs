@@ -136,20 +136,21 @@ pub fn build(params: &ArenaParams, seed: u64, threads: usize) -> Result<Simulati
     sim.add(
         System::new("churn", move |ctx| {
             // Victims are spread evenly over the entities in storage order (a random start, then
-            // a fixed stride): no sort of the whole population is needed, which used to take
+            // a fixed stride): no sort and no list of the whole population, which used to take
             // longer than the rest of the tick put together and ran on one thread. They are
             // distinct, so the population stays constant, and the choice is the same on every
             // run because the storage order is.
-            let ids: Vec<_> = ctx.world.iter_entities().collect();
-            let count = churn.churn.min(ids.len());
+            let population = ctx.world.len();
+            let count = churn.churn.min(population);
             if count == 0 {
                 return Ok(());
             }
-            let stride = ids.len() / count;
+            let stride = population / count;
             let start = ctx.rng.next_u32() as usize % stride;
             for k in 0..count {
-                let victim = ids[start + k * stride];
-                ctx.commands.despawn(victim);
+                if let Some(victim) = ctx.world.nth_entity(start + k * stride) {
+                    ctx.commands.despawn(victim);
+                }
                 let (x, y) = (
                     ctx.rng.next_f64() * churn.size,
                     ctx.rng.next_f64() * churn.size,
@@ -195,7 +196,7 @@ pub fn apply_input(world: &mut World, input: &Value) -> bool {
         return false;
     }
     let slot = usize::try_from(*pick % population as u64).unwrap_or(0);
-    let Some(entity) = world.iter_entities().nth(slot) else {
+    let Some(entity) = world.nth_entity(slot) else {
         return false;
     };
     world.get_mut::<Agent>(entity).is_some_and(|agent| {

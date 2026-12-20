@@ -192,3 +192,12 @@ fn a_despawned_world_keeps_at_most_one_open_chunk_allocated_and_can_be_refilled(
     }
     assert_eq!(world.len(), CHUNK_CAPACITY + 5);
 }
+
+#[test]
+fn the_index_takes_seventeen_bytes_per_identifier() {
+    let mut world = World::new();
+    let bundles: Vec<(Tag,)> = (0..CHUNK_CAPACITY).map(|_| (Tag(0),)).collect();
+    world.spawn_bulk(bundles).unwrap();
+    // Generation 4, alive flag 1, place 12.
+    assert_eq!(world.memory_report().index_bytes, 17 * CHUNK_CAPACITY);
+}

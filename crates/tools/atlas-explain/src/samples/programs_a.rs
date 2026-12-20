@@ -558,3 +558,16 @@ pub(super) fn ecs_0006() -> AtlasError {
         .err()
         .unwrap_or_else(unexpected)
 }
+
+pub(super) fn ecs_0007() -> AtlasError {
+    #[derive(Clone, Copy)]
+    struct Tag;
+    let mut world = World::new();
+    let _ = world.spawn((Tag,));
+    // One more than fit; a value without size takes no memory.
+    let every: Box<[(Tag,)]> = Box::new([(Tag,); u32::MAX as usize]);
+    world
+        .spawn_bulk(every.into_vec())
+        .err()
+        .unwrap_or_else(unexpected)
+}
