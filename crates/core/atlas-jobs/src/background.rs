@@ -182,11 +182,10 @@ impl Background {
             ready: Condvar::new(),
         });
         let queued = Arc::clone(&slot);
-        lock(&self.shared.queue).jobs[priority.rank()]
-            .push_back(Box::new(move || {
-                queued.run_if_queued();
-                let _ = catch_unwind(AssertUnwindSafe(then));
-            }));
+        lock(&self.shared.queue).jobs[priority.rank()].push_back(Box::new(move || {
+            queued.run_if_queued();
+            let _ = catch_unwind(AssertUnwindSafe(then));
+        }));
         self.shared.wake.notify_one();
         Ticket { slot }
     }

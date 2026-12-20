@@ -143,8 +143,8 @@ fn viewport_and_run_upload_the_same_objects() {
 
 /// RO-2 with RO-1: an entity removed from the scene frees its mesh, texture and material once:
 /// the next passes free nothing again (a second free would be a coded problem), and the entity
-/// put back is uploaded again and drawn as before. A texture whose decoded pixels the window
-/// released stays on the GPU (it is the only copy) and is used again when the entity returns.
+/// put back is uploaded again and drawn as before. So does a texture whose decoded pixels the
+/// window released: a scene opened anew holds no file of the last one (open-async, 2026-12-20).
 #[test]
 fn a_removed_entity_frees_its_upload_once() {
     let Some(gpu) = gpu() else { return };
@@ -161,8 +161,7 @@ fn a_removed_entity_frees_its_upload_once() {
         }
         sync(&mut view, &folder, BOXES);
         let without = draw(&gpu, &mut view, &mut r);
-        let kept = usize::from(release);
-        assert_eq!(without, [start[0] - 1, kept, 0], "released {release}");
+        assert_eq!(without, [start[0] - 1, 0, 0], "released {release}");
         assert_eq!(draw(&gpu, &mut view, &mut r), without, "freed once");
         sync(&mut view, &folder, FULL);
         assert_eq!(draw(&gpu, &mut view, &mut r), start, "uploaded again");
