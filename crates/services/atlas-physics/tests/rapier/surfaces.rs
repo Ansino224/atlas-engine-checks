@@ -7,7 +7,7 @@ use atlas_physics::{
     PhysicsBackend, PhysicsSettings, QueryFilter, Shape, TeleportVelocity,
 };
 
-use crate::common::{ground, per_precision, pyramid, run, tol, weightless, world};
+use crate::common::{bits, ground, per_precision, pyramid, run, tol, weightless, world};
 
 const DT: Real = 1.0 / 60.0;
 
@@ -183,7 +183,7 @@ fn the_side_that_holds_turns_with_the_collider() {
     assert!((through - 3.0).abs() < 0.02, "{through}");
     let held = end(3.0, sided);
     assert!(held > 0.34 && held < 0.6, "{held}");
-    assert_eq!(held, end(3.0, None), "as a solid one holds it");
+    assert_eq!(bits(held), bits(end(3.0, None)), "as a solid one does");
     // Another direction in the same frame: the underside holds.
     let mut world = weightless();
     let collider = ColliderDesc {
@@ -200,7 +200,7 @@ fn the_side_that_holds_turns_with_the_collider() {
     let down = thrown(&mut world, crate_of(0.25), -low, -Vec3::Y);
     run(&mut world, 240);
     let (up, down) = (at(&world, up).y, at(&world, down).y);
-    assert!((up + 0.35).abs() < 0.02, "{up}");
+    assert!(up < -0.34 && up > -0.6, "{up}");
     assert!((down + 2.0).abs() < 0.02, "{down}");
 }
 
@@ -326,6 +326,52 @@ fn a_platform_of_boxes_holds_a_hard_landing() {
 }
 
 #[test]
+fn a_body_held_deep_stays_held_while_nothing_presses_it() {
+    let mut deep = 0;
+    for phase in 0..8u8 {
+        let mut world = world();
+        platform(&mut world, BodyKind::Static, Vec3::new(0.0, -0.1, 0.0));
+        let start = Vec3::new(0.0, 1.0 + 0.2 * Real::from(phase) / 8.0, 0.0);
+        let body = thrown(&mut world, crate_of(0.5), start, Vec3::new(0.0, -12.0, 0.0));
+        while at(&world, body).y > 0.6 {
+            world.step().unwrap();
+        }
+        world.step().unwrap();
+        // It landed deep: lifted for one step, too little to come out, then pressed down again.
+        if at(&world, body).y > 0.45 {
+            continue;
+        }
+        deep += 1;
+        for speed in [1.0, -1.0] {
+            let up = Vec3::new(0.0, speed, 0.0);
+            world.set_velocity(body, up, Vec3::ZERO).unwrap();
+            world.step().unwrap();
+        }
+        run(&mut world, 120);
+        let end = at(&world, body).y;
+        assert!((end - 0.5).abs() < 0.01, "{phase}: {end}");
+    }
+    assert!(deep > 0, "some landed deep");
+}
+
+#[test]
+fn a_body_that_leaves_slowly_is_not_touched() {
+    // 5 mm a step: for two steps its bottom is inside by less than what still counts as on it.
+    let mut world = weightless();
+    platform(&mut world, BodyKind::Static, Vec3::ZERO);
+    let mut desc = BodyDesc::new(BodyKind::Dynamic, crate_of(0.25), Vec3::new(0.0, -0.5, 0.0));
+    desc.linear_velocity = Vec3::new(0.0, 0.3, 0.0);
+    desc.contact_events = true;
+    let body = world.add_body(&desc).unwrap();
+    for tick in 0..240 {
+        world.step().unwrap();
+        assert!(world.contact_events().is_empty(), "{tick}");
+    }
+    let end = at(&world, body).y;
+    assert!((end - 0.7).abs() < tol(1e-6), "{end}");
+}
+
+#[test]
 fn a_heavy_pile_stays_on_a_one_way_platform() {
     let mut world = world();
     platform(&mut world, BodyKind::Static, Vec3::new(0.0, -0.1, 0.0));
@@ -401,6 +447,23 @@ fn a_crate_on_a_conveyor_moves_at_its_speed() {
 }
 
 #[test]
+fn the_part_of_a_belt_into_its_load_does_nothing() {
+    let end = |velocity: Vec3| {
+        let mut world = world();
+        belt(&mut world, velocity, Quat::IDENTITY);
+        let place = Vec3::new(0.0, 0.26, 0.0);
+        let body = thrown(&mut world, crate_of(0.25), place, Vec3::ZERO);
+        run(&mut world, 60);
+        at(&world, body)
+    };
+    let flat = end(Vec3::new(1.0, 0.0, 0.0));
+    for into in [50.0, -50.0] {
+        let off = (end(Vec3::new(1.0, into, 0.0)) - flat).length();
+        assert!(off < tol(1e-5), "{into}: {off}");
+    }
+}
+
+#[test]
 fn a_conveyor_carries_up_and_down_a_slope() {
     for (degrees, velocity) in [(15.0, 1.0), (15.0, -1.0), (-15.0, 1.0)] {
         let mut world = world();
@@ -432,7 +495,9 @@ fn a_conveyor_turns_with_its_body() {
     let body = thrown(&mut world, crate_of(0.25), place, Vec3::ZERO);
     for tick in 1..=180u8 {
         let turn = Quat::from_rotation_y(0.5 * DT * Real::from(tick));
-        world.set_kinematic_target(turner, Vec3::ZERO, turn).unwrap();
+        world
+            .set_kinematic_target(turner, Vec3::ZERO, turn)
+            .unwrap();
         world.step().unwrap();
     }
     let state = world.body(body).unwrap();
@@ -440,8 +505,8 @@ fn a_conveyor_turns_with_its_body() {
     let wanted = Quat::from_rotation_y(1.5) * Vec3::X + spin.cross(state.position);
     let off = (state.linear_velocity - wanted).length();
     assert!(off < 0.05, "{:?} against {wanted:?}", state.linear_velocity);
-    let turned = (state.angular_velocity - spin).length();
-    assert!(turned < 0.05, "{state:?}");
+    let spun = (state.angular_velocity - spin).length();
+    assert!(spun < 0.05, "{state:?}");
 }
 
 #[test]

@@ -90,6 +90,9 @@ mod slots;
 mod stack;
 #[cfg(test)]
 mod stack_tests;
+mod surface;
+#[cfg(test)]
+mod surface_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -124,11 +127,12 @@ pub use null::NullRenderer;
 pub use outline::{Outline, MAX_OUTLINE_WIDTH};
 pub use plan::FrameStats;
 pub use renderer::{DrawItem, Renderer};
-pub use shaders::shader_modules;
+pub use shaders::{is_material_part, shader_modules};
 pub use shadow::{Cascades, ShadowView, SunShadow, MAX_CASCADES};
 pub use skin::{SkinPath, SkinStats};
 pub use slots::{slot_of, Slots};
 pub use stack::{CameraClear, CameraStack, StackCamera};
+pub use surface::{Surface, SurfaceMaterial};
 pub use textures::Mips;
 pub use tonemap::{Exposure, Grade, ToneMap};
 pub use views::{ViewRect, ViewSize, ViewTexture, MAX_VIEW_SIDE};

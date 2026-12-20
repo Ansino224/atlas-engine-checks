@@ -172,6 +172,22 @@ fn the_side_follows_the_mirror_and_the_scale_of_the_entity() {
 }
 
 #[test]
+fn a_part_of_colliders_carries_what_lies_on_it() {
+    let belt = "    { id: \"ent_belt1\", transform: { position: [0.0, 2.0, 0.0] }, \
+                RigidBody: { kind: \"static\", ccd: false }, Colliders: { parts: [ \
+                { shape: \"box\", half_extents: { x: 5.0, y: 0.1, z: 2.0 }, \
+                surface_velocity: { x: 1.0, y: 0.0, z: 0.0 } } ] } },\n";
+    let load = body("ent_crate1", "dynamic", &at(0.0, 2.35, 0.0), [0.25; 3], "", "");
+    let folder = Folder::new(&(belt.to_owned() + &load), &[]);
+    let mut run = open(&folder, 1);
+    hashes(&mut run, 60);
+    let start = place(&run, "ent_crate1").x;
+    hashes(&mut run, 60);
+    let moved = place(&run, "ent_crate1").x - start;
+    assert!((moved - 1.0).abs() < 0.01, "{moved}");
+}
+
+#[test]
 fn a_crate_drops_through_when_its_mask_leaves_the_shelf_out() {
     let layer = ", CollisionLayers: { layers: \"3\", mask: \"\", contact_events: false }";
     let scene = body(

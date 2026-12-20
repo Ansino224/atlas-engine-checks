@@ -1,8 +1,15 @@
-//! Property tests: the world behaves like a naive model under random operations.
+//! Property tests: the world behaves like a naive model under random operations. Also the cases of
+//! the `ecs` bench: they build and move what they say.
 #![expect(clippy::unwrap_used, reason = "a test may unwrap")]
 
-use atlas_ecs::{Entity, SimLod, World};
+use atlas_ecs::{Entity, SimLod, World, CHUNK_CAPACITY};
+use atlas_jobs::JobSystem;
 use proptest::prelude::*;
+
+#[path = "../benches/cases/mod.rs"]
+mod cases;
+
+use cases::{CopyCase, Mass, Number, Pos, Vel, UPDATE_BYTES};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct A(u32);
@@ -155,4 +162,91 @@ proptest! {
         }
         check(&mut world, &rows);
     }
+}
+
+fn bodies(world: &World) -> Vec<(Entity, Pos, Vel, Mass)> {
+    world
+        .iter_entities()
+        .map(|e| {
+            (
+                e,
+                *world.get::<Pos>(e).unwrap(),
+                *world.get::<Vel>(e).unwrap(),
+                *world.get::<Mass>(e).unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn three_component_spawn_bench_builds_the_same_world_as_the_iterator() {
+    let count = CHUNK_CAPACITY * 2 + 17;
+    let mut plain = World::new();
+    for i in 0..count {
+        plain.spawn(cases::body(i)).unwrap();
+    }
+    let expected = bodies(&plain);
+    for mut built in [
+        cases::spawn_batch(count).unwrap(),
+        cases::spawn_bulk(count).unwrap(),
+    ] {
+        assert_eq!(built.len(), count);
+        assert!(bodies(&built) == expected, "another world");
+        let sum = (count * (count - 1) / 2) as u64;
+        assert_eq!(cases::total_mass(&mut built).unwrap(), sum);
+    }
+}
+
+#[test]
+fn bandwidth_case_moves_the_bytes_it_reports() {
+    let count = CHUNK_CAPACITY * 2 + 2;
+    let mut case = CopyCase::new(count);
+    assert_eq!(UPDATE_BYTES, 72, "two columns read, one written");
+    assert_eq!(case.bytes(), count * UPDATE_BYTES);
+    // Every byte read and every byte written counts once, and no word starts with its final value.
+    assert_eq!((case.from.len() + case.to.len()) * 8, case.bytes());
+    assert!(case
+        .from
+        .iter()
+        .zip(&case.to)
+        .all(|(a, b)| a.to_bits() != b.to_bits()));
+    let jobs = JobSystem::new(4).unwrap();
+    cases::copy(&jobs, &mut case.parts());
+    assert!(case.from == case.to, "some bytes were not moved");
+}
+
+fn all_move<T: Number + PartialEq>() {
+    // Over two rounds of the spawn, with a chunk that is not full.
+    let count = (1 << 20) + 5;
+    let mut world = cases::movers::<T>(count).unwrap();
+    assert_eq!(world.len(), count);
+    let asked = cases::movers_bytes::<T>(count);
+    let used = world.memory_report().total_bytes() as u64;
+    assert!(used <= asked, "{used} bytes used, {asked} asked for");
+    let dt = T::from(0.5);
+    world
+        .for_each_chunk::<(&mut Pos<T>, &Vel<T>)>(|_, (p, v)| cases::step(p, v, dt))
+        .unwrap();
+    let mut moved = 0;
+    world
+        .for_each::<(&Pos<T>,)>(|_, (p,)| {
+            moved += usize::from(p.0 == [T::from(0.5), T::from(1.0), T::from(1.5)]);
+        })
+        .unwrap();
+    assert_eq!(moved, count);
+}
+
+#[test]
+fn every_mover_of_the_large_case_moves_and_fits_in_the_memory_it_asks_for() {
+    all_move::<f64>();
+    all_move::<f32>();
+}
+
+#[test]
+fn the_large_case_is_refused_without_enough_free_memory() {
+    let spare = cases::SPARE_BYTES;
+    assert_eq!(cases::refusal(Some(100 + spare), 100), None);
+    let short = cases::refusal(Some(99 + spare), 100).unwrap();
+    assert!(short.contains("not run"), "{short}");
+    assert!(cases::refusal(None, 100).is_some(), "unknown is not enough");
 }
