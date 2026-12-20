@@ -327,31 +327,31 @@ fn a_platform_of_boxes_holds_a_hard_landing() {
 
 #[test]
 fn a_body_held_deep_stays_held_while_nothing_presses_it() {
-    let mut deep = 0;
+    let mut seen: Vec<Real> = Vec::new();
     for phase in 0..8u8 {
         let mut world = world();
         platform(&mut world, BodyKind::Static, Vec3::new(0.0, -0.1, 0.0));
         let start = Vec3::new(0.0, 1.0 + 0.2 * Real::from(phase) / 8.0, 0.0);
         let body = thrown(&mut world, crate_of(0.5), start, Vec3::new(0.0, -12.0, 0.0));
-        while at(&world, body).y > 0.6 {
+        while at(&world, body).y > 0.5 {
             world.step().unwrap();
         }
+        // The step that stops it, one in which it leaves faster than it is pushed out, and then
+        // it is pressed down again.
         world.step().unwrap();
-        // It landed deep: lifted for one step, too little to come out, then pressed down again.
-        if at(&world, body).y > 0.45 {
-            continue;
-        }
-        deep += 1;
-        for speed in [1.0, -1.0] {
-            let up = Vec3::new(0.0, speed, 0.0);
-            world.set_velocity(body, up, Vec3::ZERO).unwrap();
-            world.step().unwrap();
-        }
+        world.set_velocity(body, Vec3::Y, Vec3::ZERO).unwrap();
+        world.step().unwrap();
+        let depth = 0.5 - at(&world, body).y;
+        world
+            .set_velocity(body, -Vec3::Y * 0.1, Vec3::ZERO)
+            .unwrap();
+        seen.push(depth);
         run(&mut world, 120);
         let end = at(&world, body).y;
         assert!((end - 0.5).abs() < 0.01, "{phase}: {end}");
     }
-    assert!(deep > 0, "some landed deep");
+    // More than 1 cm and the way of a step: what would not be held if it came so.
+    assert!(seen.iter().any(|depth| *depth > 0.02), "{seen:?}");
 }
 
 #[test]

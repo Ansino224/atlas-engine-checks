@@ -177,7 +177,14 @@ fn a_part_of_colliders_carries_what_lies_on_it() {
                 RigidBody: { kind: \"static\", ccd: false }, Colliders: { parts: [ \
                 { shape: \"box\", half_extents: { x: 5.0, y: 0.1, z: 2.0 }, \
                 surface_velocity: { x: 1.0, y: 0.0, z: 0.0 } } ] } },\n";
-    let load = body("ent_crate1", "dynamic", &at(0.0, 2.35, 0.0), [0.25; 3], "", "");
+    let load = body(
+        "ent_crate1",
+        "dynamic",
+        &at(0.0, 2.35, 0.0),
+        [0.25; 3],
+        "",
+        "",
+    );
     let folder = Folder::new(&(belt.to_owned() + &load), &[]);
     let mut run = open(&folder, 1);
     hashes(&mut run, 60);
