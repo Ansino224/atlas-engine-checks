@@ -1,0 +1,23 @@
+//! atlas scenario 1
+// Zone joints: nothing is pressed. The shelf holds itself until the crate falls on it; after ten
+// seconds the door is open, the lift is up with its crate, and the chain and the weight hang.
+{
+  name: "joints",
+  tags: ["feature-lab", "physics"],
+  threads: [1, 4],
+  steps: [
+    { id: "before_the_crate", wait: { ticks: 50 } },
+    { id: "the_shelf_holds", check: { entity: "ent_shelf1", field: "Joint.broken", equals: false } },
+    { id: "in_its_place", check: { entity: "ent_shelf1", field: "position.y", equals: 1.5, within: 0.01 } },
+    { id: "the_crate_lands", wait: { ticks: 550 } },
+    { id: "the_shelf_broke", check: { entity: "ent_shelf1", field: "Joint.broken", equals: true } },
+    { id: "it_fell", check: { entity: "ent_shelf1", field: "position.y", equals: 0.1, within: 0.4 } },
+    { id: "the_door_is_open", check: { entity: "ent_door1", field: "position.z", equals: -0.591, within: 0.01 } },
+    { id: "on_its_post", check: { entity: "ent_door1", field: "position.x", equals: -4.896, within: 0.01 } },
+    { id: "the_lift_is_up", check: { entity: "ent_lift1", field: "position.y", equals: 1.77, within: 0.04 } },
+    { id: "with_its_crate", check: { entity: "ent_cargo1", field: "position.y", equals: 2.27, within: 0.05 } },
+    { id: "the_chain_hangs", check: { entity: "ent_bead4", field: "position.y", equals: 2.0, within: 0.05 } },
+    { id: "the_weight_hangs", check: { entity: "ent_weight1", field: "position.y", equals: 2.8365, within: 0.01 } },
+    { id: "replay", golden: { file: "tests/replays/joints.atl", ticks: 30, every: 30 } },
+  ],
+}
