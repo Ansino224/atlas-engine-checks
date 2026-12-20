@@ -1,0 +1,18 @@
+[package]
+name = "atlas-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[package.metadata.atlas]
+tier = 0
+family = "core"
+status = "experimental"
+
+[lints]
+workspace = true
