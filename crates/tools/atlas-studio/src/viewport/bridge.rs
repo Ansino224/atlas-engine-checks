@@ -293,18 +293,18 @@ impl SceneDraw {
             Vec::new()
         };
         let at = world.w_axis.truncate();
-        if !ready {
-            self.waiting.insert(row.id.clone());
-            self.icons.insert(row.id.clone(), (StudioIcon::Spinner, at));
-        } else {
+        let stands = || row_field(row, TRANSFORM).is_some();
+        let icon = if ready {
             self.waiting.remove(&row.id);
-            if items.is_empty() && row_field(row, TRANSFORM).is_some() {
-                let icon = icon_of(&row.fields);
-                self.icons.insert(row.id.clone(), (icon, at));
-            } else {
-                self.icons.remove(&row.id);
-            }
-        }
+            (items.is_empty() && stands()).then(|| icon_of(&row.fields))
+        } else {
+            self.waiting.insert(row.id.clone());
+            Some(StudioIcon::Spinner)
+        };
+        match icon {
+            Some(icon) => self.icons.insert(row.id.clone(), (icon, at)),
+            None => self.icons.remove(&row.id),
+        };
         self.shapes.insert(row.id.clone(), shape_lines(row, &world));
         self.items.insert(row.id.clone(), items);
     }

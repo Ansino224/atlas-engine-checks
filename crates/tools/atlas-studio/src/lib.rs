@@ -125,7 +125,7 @@ mod multi_edit_tests;
 #[cfg(test)]
 mod narrow_tests;
 #[cfg(test)]
-mod open_tests;
+mod open_load_tests;
 #[cfg(test)]
 mod open_tests;
 #[cfg(test)]
