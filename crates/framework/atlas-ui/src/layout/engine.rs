@@ -29,7 +29,8 @@ pub type MeasureFn<'a> = dyn FnMut(u32, &Constraint) -> Size + 'a;
 /// A layout engine over slots. Results are logical pixels, unrounded, relative to the parent.
 pub trait LayoutEngine: fmt::Debug {
     /// Sets or replaces the style and the children of a node, creating it when new. A node
-    /// named as a child before its own `set_node` exists with a default style until then.
+    /// named as a child before its own `set_node` exists with a default style until then. Giving a
+    /// measured node again as it was says that its content may measure another size now.
     ///
     /// # Errors
     /// The engine refused the style.
@@ -42,7 +43,7 @@ pub trait LayoutEngine: fmt::Debug {
     fn clear(&mut self);
 
     /// Lays out the tree under `root` in the room offered. Only what changed since the last
-    /// call is recomputed.
+    /// call is recomputed; returns whether anything was.
     ///
     /// # Errors
     /// The engine failed.
@@ -51,7 +52,7 @@ pub trait LayoutEngine: fmt::Debug {
         root: u32,
         available: [Avail; 2],
         measure: &mut MeasureFn<'_>,
-    ) -> Result<()>;
+    ) -> Result<bool>;
 
     /// The rectangle of a node relative to its parent, `None` for an unknown slot.
     fn layout(&self, slot: u32) -> Option<Rect>;

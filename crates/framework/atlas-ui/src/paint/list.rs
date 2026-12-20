@@ -251,6 +251,14 @@ impl DrawList {
         Self::default()
     }
 
+    /// The glyph runs drawn, in order (one drawn twice is there twice).
+    pub fn runs(&self) -> impl Iterator<Item = GlyphRunId> + '_ {
+        self.cmds.iter().filter_map(|c| match c {
+            DrawCmd::GlyphRun { run, .. } => Some(*run),
+            _ => None,
+        })
+    }
+
     /// Appends a command.
     pub fn push(&mut self, cmd: DrawCmd) {
         self.cmds.push(cmd);
