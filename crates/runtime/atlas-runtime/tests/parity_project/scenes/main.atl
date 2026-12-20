@@ -1,0 +1,11 @@
+//! atlas scene 1
+{
+  entities: [
+    { id: "ent_crate1", transform: { position: [0.0, 0.0, 0.0] }, Look: { r: 0.9, g: 0.4, b: 0.1, sx: 1.0, sy: 1.0, sz: 1.0 } },
+    { id: "ent_floor", transform: { position: [0.0, -0.6, 0.0] }, Look: { r: 0.2, g: 0.5, b: 0.8, sx: 6.0, sy: 0.2, sz: 6.0 } },
+    { id: "ent_skyone", Environment: {} },
+    { id: "ent_camera", transform: { position: [0.0, 1.0, 4.0] }, Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 100.0, ortho_height: 0.0 } },
+    { id: "ent_mapcam", transform: { position: [0.0, 8.0, 0.0], rotation: [-0.70710678, 0.0, 0.0, 0.70710678] }, Camera: { priority: 0, ortho_height: 4.0 }, CameraLayer: { target: "map", view_width: 64, view_height: 64 } },
+    { id: "ent_hudscreen", UiScreen: { document: "ui/hud.atl", visible: true } },
+  ],
+}
