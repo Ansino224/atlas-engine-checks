@@ -10,7 +10,7 @@ use atlas_reflect::{reflect, TypeRegistry, WordDigest};
 
 use super::{build, random_specs, registry, Hp, Pos};
 use crate::hash::{finalize, MIX};
-use crate::{hash_world, hash_world_on, HashCache, StateHasher};
+use crate::{hash_world, HashCache, StateHasher};
 
 /// A component with every kind of value the reflection streams.
 #[derive(Debug, Default, Clone)]
@@ -178,7 +178,7 @@ fn parallel_hash_equals_serial_hash_on_1_2_4_8_threads() {
         assert_eq!(HashCache::new().hash(&world, &r), serial);
         for jobs in &pools {
             assert_eq!(
-                hash_world_on(jobs, &world, &r),
+                super::super::hash_world_from(Some((jobs, 0)), &world, &r),
                 serial,
                 "seed {seed}, {} threads, {:?}",
                 jobs.threads(),

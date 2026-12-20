@@ -46,6 +46,54 @@ pub const HASH_VERSION: u32 = 5;
 /// Mixed into the contribution of a disabled component ("disabled" in ASCII).
 const DISABLED: u64 = 0x6469_7361_626C_6564;
 
+/// The bytes ([`hashed_bytes`]) from which the job threads are used. Measured on a hosted machine
+/// (2026-12-19): waking 4 threads costs what hashing 1.2 MB on one thread does (160 us), 12 threads
+/// less; below it the threads only add to the time, at twice the size they take half of it.
+const JOBS_FROM_BYTES: usize = 1280 * 1024;
+
+/// A job system and the bytes from which a hash uses its threads; `None` is the calling thread.
+type Share<'a> = Option<(&'a JobSystem, usize)>;
+
+/// Runs `map(part, parts)` for every part and merges the results: one part on the calling thread,
+/// or one per thread of the job system when the work has at least its bytes.
+fn in_parts<T: Send>(
+    share: Share<'_>,
+    bytes: usize,
+    identity: T,
+    map: impl Fn(usize, usize) -> T + Sync,
+    merge: impl Fn(T, T) -> T,
+) -> T {
+    match share {
+        Some((jobs, from)) if bytes >= from => {
+            let parts = jobs.threads();
+            jobs.parallel_reduce(parts, 1, identity, |part| map(part.start, parts), merge)
+        }
+        _ => map(0, 1),
+    }
+}
+
+/// The bytes of a chunk that the hash reads: its identifiers and its registered components,
+/// without what the values own elsewhere.
+fn chunk_bytes(chunk: &ChunkView<'_>, registry: &TypeRegistry) -> usize {
+    let registered = |id: &&TypeId| {
+        registry
+            .get_by_type_id(**id)
+            .is_some_and(|r| r.is_component())
+    };
+    let columns = chunk.type_ids().iter().filter(registered);
+    std::mem::size_of_val(chunk.entities())
+        + columns
+            .filter_map(|id| chunk.column_bytes(*id))
+            .sum::<usize>()
+}
+
+/// [`chunk_bytes`] of the whole world.
+fn hashed_bytes(world: &World, registry: &TypeRegistry) -> usize {
+    let mut bytes = 0;
+    world.for_each_chunk_view(|chunk| bytes += chunk_bytes(&chunk, registry));
+    bytes
+}
+
 /// Sums that summarise one column independently of the order of its rows.
 #[derive(Clone, Copy, Default)]
 struct Column {
@@ -229,21 +277,24 @@ pub fn check_hash_registry(registry: &TypeRegistry) -> Result<()> {
 /// call [`check_hash_registry`] once.
 #[must_use]
 pub fn hash_world(world: &World, registry: &TypeRegistry) -> u64 {
-    let names: Vec<&'static str> = registry.names().collect();
-    Totals::of_part(world, registry, &names, 0, 1).finish(&names)
+    hash_world_from(None, world, registry)
 }
 
 /// [`hash_world`] with the chunks shared out between the threads of `jobs`: the same value on any
-/// number of threads, because the sums of the columns can be added in any order.
+/// number of threads, because the sums of the columns can be added in any order. A world too small
+/// for the threads to pay is hashed on the calling one.
 #[must_use]
 pub fn hash_world_on(jobs: &JobSystem, world: &World, registry: &TypeRegistry) -> u64 {
+    hash_world_from(Some((jobs, JOBS_FROM_BYTES)), world, registry)
+}
+
+fn hash_world_from(share: Share<'_>, world: &World, registry: &TypeRegistry) -> u64 {
     let names: Vec<&'static str> = registry.names().collect();
-    let parts = jobs.threads();
-    jobs.parallel_reduce(
-        parts,
-        1,
+    in_parts(
+        share,
+        share.map_or(0, |_| hashed_bytes(world, registry)),
         Totals::new(names.len()),
-        |part| Totals::of_part(world, registry, &names, part.start, parts),
+        |part, parts| Totals::of_part(world, registry, &names, part, parts),
         Totals::merge,
     )
     .finish(&names)
@@ -308,6 +359,16 @@ impl HashCache {
 
     /// The value of [`hash_world`] for this world and registry.
     pub fn hash(&mut self, world: &World, registry: &TypeRegistry) -> u64 {
+        self.hash_from(None, world, registry)
+    }
+
+    /// [`hash`](Self::hash) with the changed chunks shared out between the threads of `jobs`, when
+    /// they are enough for the threads to pay.
+    pub fn hash_on(&mut self, jobs: &JobSystem, world: &World, registry: &TypeRegistry) -> u64 {
+        self.hash_from(Some((jobs, JOBS_FROM_BYTES)), world, registry)
+    }
+
+    fn hash_from(&mut self, share: Share<'_>, world: &World, registry: &TypeRegistry) -> u64 {
         let names: Vec<&'static str> = registry.names().collect();
         let registered: Vec<_> = names
             .iter()
@@ -326,6 +387,7 @@ impl HashCache {
         // Keeps the partials of unchanged chunks; those of changed and gone chunks are dropped.
         let mut old = std::mem::take(&mut self.partials);
         let mut stale = Vec::new();
+        let mut stale_bytes = 0;
         world.for_each_chunk_view(|chunk| {
             let key = chunk.key();
             match old
@@ -336,11 +398,11 @@ impl HashCache {
                     self.partials.insert(key, partial);
                     stale.push(None);
                 }
-                None => stale.push(Some((
-                    key,
-                    chunk.change_ticks().to_vec(),
-                    chunk.disabled_rows(),
-                ))),
+                None => {
+                    stale_bytes += chunk_bytes(&chunk, registry);
+                    let state = (chunk.change_ticks().to_vec(), chunk.disabled_rows());
+                    stale.push(Some((key, state)));
+                }
             }
         });
         self.stats = HashCacheStats {
@@ -348,20 +410,37 @@ impl HashCache {
             reused: self.partials.len(),
         };
         if self.stats.rehashed != 0 {
-            let mut scratch = Scratch::default();
-            let mut stale = stale.into_iter();
-            // The registry visits the same chunks in the same order as the pass above.
-            registry.for_each_chunk(world, |entities, columns| {
-                if let Some((key, change_ticks, disabled)) = stale.next().flatten() {
+            let of_part = |part, parts| {
+                let mut scratch = Scratch::default();
+                let mut sums = Vec::new();
+                // The registry visits the same chunks in the same order as the pass above, and a
+                // part takes every `parts`-th of them.
+                let mut place = part;
+                registry.for_each_chunk_of_part(world, part, parts, |entities, columns| {
+                    if stale.get(place).is_some_and(Option::is_some) {
+                        let of = ChunkSums::of(&names, entities, columns, &mut scratch);
+                        sums.push((place, of));
+                    }
+                    place += parts;
+                });
+                sums
+            };
+            let join = |mut all: Vec<_>, more| {
+                all.extend(more);
+                all
+            };
+            let hashed = in_parts(share, stale_bytes, Vec::new(), of_part, join);
+            for (place, sums) in hashed {
+                if let Some((key, (change_ticks, disabled))) = stale[place].take() {
                     let partial = Partial {
                         tick: world.tick(),
                         change_ticks,
                         disabled,
-                        sums: ChunkSums::of(&names, entities, columns, &mut scratch),
+                        sums,
                     };
                     self.partials.insert(key, partial);
                 }
-            });
+            }
         }
         let mut totals = Totals::new(names.len());
         for partial in self.partials.values() {
@@ -376,8 +455,31 @@ impl HashCache {
     /// # Errors
     /// `ATL-CORE-0007` when they differ; the cache is cleared, so the next hash is right.
     pub fn hash_compared(&mut self, world: &World, registry: &TypeRegistry) -> Result<u64> {
-        let cached = self.hash(world, registry);
-        let full = hash_world(world, registry);
+        self.compared_from(None, world, registry)
+    }
+
+    /// [`hash_compared`](Self::hash_compared) on the threads of `jobs`, as
+    /// [`hash_on`](Self::hash_on).
+    ///
+    /// # Errors
+    /// As [`hash_compared`](Self::hash_compared).
+    pub fn hash_compared_on(
+        &mut self,
+        jobs: &JobSystem,
+        world: &World,
+        registry: &TypeRegistry,
+    ) -> Result<u64> {
+        self.compared_from(Some((jobs, JOBS_FROM_BYTES)), world, registry)
+    }
+
+    fn compared_from(
+        &mut self,
+        share: Share<'_>,
+        world: &World,
+        registry: &TypeRegistry,
+    ) -> Result<u64> {
+        let cached = self.hash_from(share, world, registry);
+        let full = hash_world_from(share, world, registry);
         if cached != full {
             self.clear();
             return Err(AtlasError::Internal(format!(
@@ -494,3 +596,7 @@ pub fn hash_coverage(world: &World, registry: &TypeRegistry) -> HashCoverage {
 #[cfg(test)]
 #[path = "world_hash_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "world_hash_jobs_tests.rs"]
+mod jobs_tests;

@@ -397,9 +397,10 @@ impl ProjectRun {
             None => 0,
             Some(service) => {
                 if cfg!(debug_assertions) {
-                    self.hashes.hash_compared(&sim.world, &service.types)?
+                    self.hashes
+                        .hash_compared_on(sim.jobs(), &sim.world, &service.types)?
                 } else {
-                    self.hashes.hash(&sim.world, &service.types)
+                    self.hashes.hash_on(sim.jobs(), &sim.world, &service.types)
                 }
             }
         };
