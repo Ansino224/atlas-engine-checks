@@ -241,9 +241,22 @@ pub(crate) struct GameApp {
     /// The screens whose focus scope is open, bottom first.
     modals: Vec<WidgetKey>,
     pub(crate) lists: Lists,
-    /// Every frame declares everything: what the parts are compared with.
     #[cfg(test)]
-    always: bool,
+    pace: Pace,
+}
+
+/// What a frame of a test declares.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Pace {
+    /// What changed.
+    #[default]
+    Changed,
+    /// What changed, and in a frame with no change a part of nothing: the tree counts the frames
+    /// with a declaration, and forgets the scroll of a node that is gone after some.
+    Counted,
+    /// Everything: what the parts are compared with.
+    Whole,
 }
 
 impl GameApp {
@@ -335,7 +348,7 @@ impl UiApp for GameApp {
 
     fn declare_if_changed(&mut self, view: &View<'_>) -> Option<Decl> {
         #[cfg(test)]
-        if self.always {
+        if self.pace == Pace::Whole {
             self.root.mark();
             self.screens.iter_mut().for_each(|s| s.root.mark());
             self.lists.forget_rows();
@@ -345,7 +358,15 @@ impl UiApp for GameApp {
     }
 
     fn declare_parts(&mut self, view: &View<'_>) -> Vec<(WidgetKey, Decl)> {
-        self.parts(view)
+        #[cfg_attr(not(test), expect(unused_mut, reason = "a test adds a part"))]
+        let mut parts = self.parts(view);
+        #[cfg(test)]
+        if self.pace == Pace::Counted && parts.is_empty() {
+            let name = "no node has this name";
+            let key = WidgetKey::root(LocalKey::named(name), NodeKind::Panel);
+            parts.push((key, Decl::named(name, NodeKind::Panel)));
+        }
+        parts
     }
 
     fn configure(&mut self, ui: &mut Ui<'_>) {
@@ -464,7 +485,7 @@ impl GameUiView {
                 modals: Vec::new(),
                 lists: Lists::default(),
                 #[cfg(test)]
-                always: false,
+                pace: Pace::default(),
             },
             size: None,
         }

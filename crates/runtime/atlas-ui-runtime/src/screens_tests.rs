@@ -396,7 +396,8 @@ fn declared_by_screen_equals_declared_whole() {
         let mut game = Game::all();
         let mut size = SIZE;
         let mut views = [view_of(&game), view_of(&game)];
-        views[1].app.always = true;
+        views[0].app.pace = Pace::Counted;
+        views[1].app.pace = Pace::Whole;
         for step in 0..60 {
             // Several changes may come between two frames, and none.
             let picks: Vec<u64> = (0..rng.below(3)).map(|_| rng.below(15)).collect();
