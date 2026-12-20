@@ -1,0 +1,38 @@
+[package]
+name = "atlas-project"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-assets.workspace = true
+atlas-collision.workspace = true
+atlas-command.workspace = true
+atlas-config.workspace = true
+atlas-core.workspace = true
+atlas-format.workspace = true
+atlas-history.workspace = true
+atlas-input.workspace = true
+atlas-math.workspace = true
+atlas-reflect.workspace = true
+atlas-scene.workspace = true
+
+[dev-dependencies]
+atlas-ecs.workspace = true
+atlas-platform.workspace = true
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true
