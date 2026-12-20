@@ -322,18 +322,21 @@ fn a_node_that_stops_being_a_grid_places_an_absolute_child_by_its_box() {
     assert_eq!((free.w, free.h), (400.0, 300.0));
 }
 
+fn spec<'a>(style: &'a LayoutStyle, children: &'a [u32]) -> NodeSpec<'a> {
+    NodeSpec {
+        style,
+        shift: 0,
+        children,
+        hidden: false,
+    }
+}
+
 /// The engine alone: what it remembers of a leaf is bounded and goes with the leaf.
 #[test]
 fn the_engine_remembers_a_bounded_number_of_answers() {
     let mut engine = TaffyLayout::new();
     let leaf = LayoutStyle::for_kind(NodeKind::Label);
     let root = |w: f32| LayoutStyle::column().sized(Len::Px(w), Len::Px(50.0));
-    let spec = |style, children| NodeSpec {
-        style,
-        shift: 0,
-        children,
-        hidden: false,
-    };
     let compute = |engine: &mut TaffyLayout, w: f32, h: f32| {
         let mut calls = 0;
         let mut measure = |_: u32, c: &Constraint| {
