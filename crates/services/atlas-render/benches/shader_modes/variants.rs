@@ -221,7 +221,7 @@ impl Variant {
     /// The variant composed and ready to draw with `textures`, one per slot of the standard type.
     pub fn material(self, salt: u32, textures: [Option<usize>; 5]) -> Result<SurfaceMaterial> {
         Ok(SurfaceMaterial {
-            surface: Surface::compile(material_type()?, self.modules(salt)?)?,
+            surface: Surface::compile(material_type()?, &self.modules(salt)?)?,
             params: self.params(),
             textures: textures.to_vec(),
         })

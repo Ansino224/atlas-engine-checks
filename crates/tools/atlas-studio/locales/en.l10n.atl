@@ -290,6 +290,7 @@
   { key: "console.search", text: "Search" },
    { key: "console.unhide", text: "Remove" },
   { key: "console.skipped", one: "{count} more line of the run is not shown", other: "{count} more lines of the run are not shown" },
+  { key: "console.gpu_others", text: "Other GPU errors" },
   { key: "cmd.console.search", text: "Search the Console" },
   { key: "cmd.studio.problems.show", text: "Show Problems" },
   { key: "bar.more", text: "More" },

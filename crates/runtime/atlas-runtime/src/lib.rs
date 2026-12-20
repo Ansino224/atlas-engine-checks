@@ -77,6 +77,10 @@ mod game_ui_tests;
 mod game_ui_view_tests;
 #[cfg(all(feature = "window", feature = "game-ui"))]
 mod game_ui_window;
+#[cfg(all(test, feature = "window", feature = "project"))]
+mod gpu_errors_tests;
+#[cfg(any(feature = "window", feature = "capture"))]
+mod gpu_lines;
 #[cfg(feature = "sim-host")]
 mod host;
 #[cfg(feature = "live-reload")]

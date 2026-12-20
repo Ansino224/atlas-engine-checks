@@ -59,8 +59,8 @@ fn lights() -> Vec<LocalLight> {
 }
 
 impl Stage {
-    /// The scene drawn at `size`, with textures of `side` texels a side.
-    pub fn new(gpu: &Gpu, size: (u32, u32), side: u32) -> Result<Self> {
+    /// The scene drawn at `size`, with textures of `detail` texels a side.
+    pub fn new(gpu: &Gpu, size: (u32, u32), detail: u32) -> Result<Self> {
         let mut renderer = Renderer::new(gpu, FORMAT)?;
         renderer.set_lighting(Some(SceneLighting::default()));
         renderer.set_grade(Grade {
@@ -72,13 +72,13 @@ impl Stage {
         let wave = |v: f32| 0.5 + 0.5 * v.sin();
         let bumps = |x: f32, y: f32| [0.5 + 0.2 * x.sin(), 0.5 + 0.2 * y.sin(), 0.95];
         let mut upload =
-            |texels: Vec<u8>, srgb| renderer.add_texture(gpu, side, side, &texels, srgb);
+            |texels: Vec<u8>, srgb| renderer.add_texture(gpu, detail, detail, &texels, srgb);
         let textures = [
-            upload(pattern(side, |x, y| [wave(x), wave(y), 0.6]), true)?,
-            upload(pattern(side, |x, y| [1.0, wave(x + y), wave(x)]), false)?,
-            upload(pattern(side, bumps), false)?,
-            upload(pattern(side, |x, y| [wave(x) * wave(y), 1.0, 1.0]), false)?,
-            upload(pattern(side, |x, y| [wave(2.0 * x), wave(y), 0.2]), true)?,
+            upload(pattern(detail, |x, y| [wave(x), wave(y), 0.6]), true)?,
+            upload(pattern(detail, |x, y| [1.0, wave(x + y), wave(x)]), false)?,
+            upload(pattern(detail, bumps), false)?,
+            upload(pattern(detail, |x, y| [wave(x) * wave(y), 1.0, 1.0]), false)?,
+            upload(pattern(detail, |x, y| [wave(2.0 * x), wave(y), 0.2]), true)?,
         ];
         let tile = renderer.add_mesh(gpu, &MeshData::cuboid([2.0, 0.1, 2.0]))?;
         let sphere = renderer.add_mesh(gpu, &MeshData::uv_sphere(0.8, 24))?;
