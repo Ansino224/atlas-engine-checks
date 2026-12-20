@@ -67,7 +67,7 @@ pub fn launch_args(
 }
 
 /// A run process seen from the Studio.
-pub trait RunChild {
+pub trait RunChild: Send {
     /// Writes one control line (`pause`, `resume`, `step`); `false` when the input is closed.
     fn send(&mut self, line: &str) -> bool;
     /// Closes the input: the runner stops at the end of its input.
@@ -80,8 +80,8 @@ pub trait RunChild {
     fn kill(&mut self);
 }
 
-/// Starts runs.
-pub trait Launcher {
+/// Starts runs, on the thread of a launch in the window.
+pub trait Launcher: Send {
     /// Starts a run of the project copy in `folder`.
     ///
     /// # Errors
@@ -237,7 +237,7 @@ pub struct ProcessLauncher {
     /// How the runner is asked its version ([`probe`]; a test's answers in tests).
     probe: fn(&Path, Duration) -> Answer,
     /// The runner's file (length and time) when it last answered well: the same file is not
-    /// asked again, so Play does not wait for a process on the interface's thread.
+    /// asked again, so a Play does not wait for a process that answers it.
     accepted: Option<Stamp>,
 }
 

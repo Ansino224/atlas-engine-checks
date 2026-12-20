@@ -24,6 +24,9 @@ const SENSOR_BIT: u128 = 1 << 32; // fixed: the user data layout of this backend
 /// The flag of a collider whose body asked for contact events.
 const ASKS_BIT: u128 = 1 << 33; // fixed: the user data layout of this backend
 
+/// The flag of a collider whose surface is one-way or moves (`surfaces`).
+const SURFACE_BIT: u128 = 1 << 34; // fixed: the user data layout of this backend
+
 /// What the backend keeps in a collider's user data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Tag {
@@ -33,6 +36,8 @@ pub(super) struct Tag {
     pub(super) sensor: bool,
     /// Its body asked for contact events.
     pub(super) asks: bool,
+    /// Its surface is one-way or moves: `surfaces` has it.
+    pub(super) surface: bool,
 }
 
 impl Tag {
@@ -45,6 +50,9 @@ impl Tag {
         if self.asks {
             data |= ASKS_BIT;
         }
+        if self.surface {
+            data |= SURFACE_BIT;
+        }
         data
     }
 
@@ -55,6 +63,7 @@ impl Tag {
             layers: u32::try_from(data & u128::from(u32::MAX)).unwrap_or(0),
             sensor: data & SENSOR_BIT != 0,
             asks: data & ASKS_BIT != 0,
+            surface: data & SURFACE_BIT != 0,
         }
     }
 }
