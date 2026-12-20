@@ -320,7 +320,7 @@ fn a_node_that_stops_being_a_grid_places_an_absolute_child_by_its_box() {
     set(&mut tree, &["root", "free"], free);
     tree.layout_pass(&mut FakeText::default()).unwrap();
     // From the second line of the grid to the edge.
-    assert_eq!(abs(&tree, &["root", "free"]).w, 295.0);
+    assert_eq!(abs(&tree, &["root", "free"]).w.to_bits(), 295f32.to_bits());
     set(&mut tree, &["root"], LayoutStyle::row());
     tree.layout_pass(&mut FakeText::default()).unwrap();
     let free = abs(&tree, &["root", "free"]);
@@ -340,6 +340,7 @@ fn spec<'a>(style: &'a LayoutStyle, children: &'a [u32]) -> NodeSpec<'a> {
 /// flow and out of it (the engine's cache has no height of the parent in its key).
 #[test]
 fn a_part_of_the_height_of_the_parent_follows_it() {
+    let height = |tree: &UiTree| abs(tree, &["root", "panel", "part"]).h.to_bits();
     for free in [false, true] {
         let decl = boxed("root").child(
             boxed("panel")
@@ -357,11 +358,11 @@ fn a_part_of_the_height_of_the_parent_follows_it() {
         let mut panel = LayoutStyle::row().sized(Len::Auto, Len::Px(20.0));
         set(&mut tree, &["root", "panel"], panel.clone());
         tree.layout_pass(&mut FakeText::default()).unwrap();
-        assert_eq!(abs(&tree, &["root", "panel", "part"]).h, 10.0);
+        assert_eq!(height(&tree), 10f32.to_bits());
         panel.height = Len::Px(28.0);
         set(&mut tree, &["root", "panel"], panel);
         tree.layout_pass(&mut FakeText::default()).unwrap();
-        assert_eq!(abs(&tree, &["root", "panel", "part"]).h, 14.0);
+        assert_eq!(height(&tree), 14f32.to_bits());
     }
 }
 
@@ -381,8 +382,8 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
             }
         };
         let room = [Avail::Definite(w), Avail::Definite(50.0)];
-        let computed = engine.compute(0, room, &mut measure).unwrap();
-        (computed, calls)
+        let ran = engine.compute(0, room, &mut measure).unwrap();
+        (ran, calls)
     };
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     for step in 0..100 {
