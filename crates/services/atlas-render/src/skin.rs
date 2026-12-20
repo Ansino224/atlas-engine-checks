@@ -79,10 +79,30 @@ pub(crate) struct SkinnedMesh {
     moved: bool,
 }
 
-/// The compute side of the GPU path, made with the first skinned mesh.
+/// The compute side of the GPU path, made with the first palette: a view that only shows meshes
+/// at rest never pays for it.
 struct Compute {
     layout: BindLayout,
     pipeline: ComputePipeline,
+}
+
+impl Compute {
+    fn new(gpu: &Gpu) -> Result<Self> {
+        let layout = gpu.create_bind_layout(
+            "atlas-render skin",
+            &[
+                Binding::storage(0, true),
+                Binding::storage(1, true),
+                Binding::storage(2, true),
+                Binding::uniform(3).seen_by(Stages::COMPUTE),
+                Binding::storage(4, false),
+            ],
+        )?;
+        let shader = gpu.create_shader("atlas-render skin", SHADER)?;
+        let pipeline =
+            gpu.create_compute_pipeline("atlas-render skin", &shader, "skin", &[&layout])?;
+        Ok(Self { layout, pipeline })
+    }
 }
 
 /// The skinned meshes of a renderer, by mesh id.
@@ -168,22 +188,6 @@ impl Skins {
         let Some(skin) = &mesh.skin else {
             return Ok(None);
         };
-        if self.compute.is_none() {
-            let layout = gpu.create_bind_layout(
-                "atlas-render skin",
-                &[
-                    Binding::storage(0, true),
-                    Binding::storage(1, true),
-                    Binding::storage(2, true),
-                    Binding::uniform(3).seen_by(Stages::COMPUTE),
-                    Binding::storage(4, false),
-                ],
-            )?;
-            let shader = gpu.create_shader("atlas-render skin", SHADER)?;
-            let pipeline =
-                gpu.create_compute_pipeline("atlas-render skin", &shader, "skin", &[&layout])?;
-            self.compute = Some(Compute { layout, pipeline });
-        }
         let offset = self.palette.len() / MATRIX_FLOATS;
         let influences: Vec<u8> = skin
             .joints
@@ -242,10 +246,15 @@ impl Skins {
             .drain(start..start + gone.joint_count * MATRIX_FLOATS);
         for mesh in self.meshes.values_mut().filter(|m| m.offset > gone.offset) {
             mesh.offset -= gone.joint_count;
-            // Skinned again from its new place.
+            // Its vertices stay as they are; the next palette is read from the new place.
             mesh.moved = true;
-            mesh.dirty = true;
         }
+    }
+
+    /// Whether the compute pipeline was made.
+    #[cfg(test)]
+    pub(crate) fn has_pipeline(&self) -> bool {
+        self.compute.is_some()
     }
 
     /// The matrices of every palette.
@@ -387,6 +396,9 @@ impl Skins {
             gpu.write_buffer(buffer, 0, &bytes(&self.palette));
         }
         self.stats.palette_uploads = 1;
+        if self.compute.is_none() {
+            self.compute = Some(Compute::new(gpu)?);
+        }
         let (Some((palette, _)), Some(compute)) = (&self.gpu_palette, &self.compute) else {
             return Ok(());
         };

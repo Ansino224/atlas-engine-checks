@@ -46,6 +46,13 @@ fn the_frames_of_an_open() {
         s.app_mut().set_device(Some(&gpu));
         s.app_mut().set_components(components());
         let mut renderer = ViewportRenderer::new(&gpu).unwrap();
+        // What the first pass of a session costs whatever it draws: the engine's own pipelines.
+        let at = Instant::now();
+        s.frame(&[], FRAME);
+        let first = at.elapsed();
+        let at = Instant::now();
+        renderer.draw(&gpu, &s.app().shared().view, (640, 360)).unwrap();
+        let empty = at.elapsed();
         let start = Instant::now();
         s.app_mut().open(&dir).unwrap();
         let open = start.elapsed();
@@ -69,7 +76,7 @@ fn the_frames_of_an_open() {
         frames.sort();
         let items = s.app().shared().view.draw.len();
         println!(
-            "open {sample}: open {open:?}, longest frames {:?}, passes {passes:?}, last change drawn at {last:?}, {items} items",
+            "open {sample}: before it frame {first:?} and empty pass {empty:?}; open {open:?}, longest frames {:?}, passes {passes:?}, last change drawn at {last:?}, {items} items",
             &frames[frames.len().saturating_sub(3)..],
         );
         drop(s);

@@ -19,7 +19,7 @@ use crate::cli::SetupOptions;
 use crate::session::Session;
 
 const PACE: Duration = Duration::from_millis(16); // fixed: 60 looks a second, for a bar that moves
-const MOST_LOST: u32 = 120; // fixed: frames in a row not shown before it gives up, two seconds at PACE
+const MOST_LOST: u32 = 120; // fixed: losses with no picture between them before it gives up, two seconds at PACE
 
 struct Gfx {
     gpu: Gpu,
@@ -56,7 +56,8 @@ struct SetupWindow {
 }
 
 impl SetupWindow {
-    /// Shows the frame; a lost device or surface is made again on the next one.
+    /// Shows the frame; a lost device or surface is made again on the next one. A picture that
+    /// was shown ends the row of lost ones.
     fn present(&mut self, size: (u32, u32), damage: &[PhysRect]) -> Result<()> {
         if self.gfx.is_none() {
             self.gfx = self.window.as_ref().map(open).transpose()?;
@@ -66,7 +67,7 @@ impl SetupWindow {
             return Ok(());
         };
         if gfx.surface.size() != size {
-            gfx.surface.resize(&gfx.gpu, size.0, size.1);
+            gfx.surface.resize(size.0, size.1);
             self.redraw = true;
         }
         let image = self.session.host().surface();
@@ -75,6 +76,9 @@ impl SetupWindow {
                 .present(&gfx.gpu, &mut gfx.surface, image, damage, self.redraw)?;
         if shown.presented || shown.retry {
             self.redraw = shown.retry;
+        }
+        if shown.presented {
+            self.lost = 0;
         }
         Ok(())
     }
@@ -101,13 +105,10 @@ impl App for SetupWindow {
         self.frame += 1;
         let mut failure = report.error;
         if ctx.size.0 > 0 && ctx.size.1 > 0 {
-            match self.present(ctx.size, &report.damage) {
-                Ok(()) => self.lost = 0,
-                Err(error) => {
-                    self.gfx = None;
-                    self.lost += 1;
-                    failure = failure.or((self.lost > MOST_LOST).then(|| error.to_string()));
-                }
+            if let Err(error) = self.present(ctx.size, &report.damage) {
+                self.gfx = None;
+                self.lost += 1;
+                failure = failure.or((self.lost > MOST_LOST).then(|| error.to_string()));
             }
         }
         let app = self.session.app();

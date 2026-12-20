@@ -10,7 +10,8 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use crate::caps::{format_caps, limits_of, Capabilities, Features};
 use crate::error_sink::{GpuError, GpuErrors, Sink};
 use crate::errors::{
-    DEVICE_LOST, DEVICE_REQUEST_FAILED, NO_ADAPTER, READBACK_FAILED, SURFACE_FAILED,
+    DEVICE_LOST, DEVICE_REQUEST_FAILED, NO_ADAPTER, PIPELINE_FAILED, READBACK_FAILED,
+    SURFACE_FAILED,
 };
 use crate::{Buffer, PresentMode, Surface, TextureFormat};
 
@@ -67,6 +68,9 @@ pub struct Gpu {
     caps: Capabilities,
     /// The turn of [`Gpu::pipeline_turn`], on DirectX 12 only; one per device.
     pipelines: Option<Arc<Mutex<()>>>,
+    /// Every pipeline made through this value is refused ([`Gpu::inject_pipeline_failure`]).
+    #[cfg(any(test, feature = "test-device"))]
+    refuse_pipelines: std::sync::atomic::AtomicBool,
     /// Taken when the device is dropped and released after every field above has dropped
     /// (fields drop in declaration order): the device closes inside the process-wide turn.
     closing: Option<Turn>,
@@ -227,7 +231,7 @@ impl Gpu {
 
     /// Opens the device; the caller holds the turn at the gate (`_turn`) until the instance and
     /// the adapters it does not keep have dropped.
-    fn with_instance(
+    pub(crate) fn with_instance(
         _turn: &Turn,
         instance: &wgpu::Instance,
         compatible_surface: Option<&wgpu::Surface<'_>>,
@@ -271,12 +275,7 @@ impl Gpu {
                 .max(defaults.max_texture_dimension_2d),
             ..defaults
         };
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features,
-            required_limits,
-            ..Default::default()
-        }))
-        .map_err(|e| err!(DEVICE_REQUEST_FAILED, reason = e))?;
+        let (device, queue) = request_device(&adapter, required_features, required_limits)?;
         let details = adapter.get_info();
         let info = AdapterInfo {
             name: details.name,
@@ -301,11 +300,15 @@ impl Gpu {
         let errors = GpuErrors::default();
         let routes = Arc::new(Routes::default());
         routes.add(None, &errors);
-        let handler = Arc::clone(&routes);
-        device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-            handler.deliver(&error.to_string());
-        }));
         let lost = Arc::new(Mutex::new(None));
+        let (handler, gone) = (Arc::clone(&routes), Arc::clone(&lost));
+        device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
+            // What a device refuses after it was lost follows from the loss, which has its own
+            // code: counted, it would end a run that went on (gpu-interface-v1 section 16.1).
+            if !is_lost(&gone) {
+                handler.deliver(&error.to_string());
+            }
+        }));
         let record = Arc::clone(&lost);
         device.set_device_lost_callback(move |reason, message| {
             let mut lost = record.lock().unwrap_or_else(PoisonError::into_inner);
@@ -325,6 +328,8 @@ impl Gpu {
                 caps,
                 pipelines: (details.backend == wgpu::Backend::Dx12)
                     .then(|| Arc::new(Mutex::new(()))),
+                #[cfg(any(test, feature = "test-device"))]
+                refuse_pipelines: std::sync::atomic::AtomicBool::new(false),
                 closing: None,
             },
             adapter,
@@ -361,9 +366,10 @@ impl Gpu {
             let remake: crate::surface::Remake = Box::new(move || {
                 again
                     .create_surface(window.clone())
+                    .map(|surface| Box::new(surface) as Box<dyn crate::surface::Images>)
                     .map_err(|e| err!(SURFACE_FAILED, reason = e))
             });
-            let surface = Surface::new((surface, remake), &adapter, &gpu, size, present);
+            let surface = Surface::new((surface, remake), &adapter, size, present);
             (gpu, surface)
         };
         // Outside the turn: on an error the device drops here, and its drop takes the turn.
@@ -450,6 +456,8 @@ impl Gpu {
             adapter_texture_side: self.adapter_texture_side,
             caps: self.caps.clone(),
             pipelines: self.pipelines.clone(),
+            #[cfg(any(test, feature = "test-device"))]
+            refuse_pipelines: std::sync::atomic::AtomicBool::new(false),
             closing: None,
         }
     }
@@ -467,6 +475,54 @@ impl Gpu {
         self.pipelines
             .as_ref()
             .map(|turn| turn.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Runs `work` and catches the first error it makes on this thread, which then is not one of
+    /// the device's errors ([`Gpu::take_errors`]). A lost device is not an error here: it is
+    /// [`Gpu::lost`] when `work` ends.
+    pub(crate) fn caught<T>(&self, work: impl FnOnce() -> T) -> (T, Option<wgpu::Error>) {
+        use wgpu::ErrorFilter as Filter;
+        let scopes = [Filter::Validation, Filter::OutOfMemory, Filter::Internal]
+            .map(|filter| self.device.push_error_scope(filter));
+        let done = work();
+        // The last one pushed goes first.
+        let error = scopes.into_iter().rev().fold(None, |error, scope| {
+            pollster::block_on(scope.pop()).or(error)
+        });
+        (done, error)
+    }
+
+    /// The pipeline `label` made by `work`.
+    ///
+    /// # Errors
+    /// `ATL-RHI-0011` when the device refused it: the description is wrong, or the driver could
+    /// not build it.
+    pub(crate) fn pipeline<T>(&self, label: &str, work: impl FnOnce() -> T) -> Result<T> {
+        let (made, error) = self.caught(work);
+        #[cfg(any(test, feature = "test-device"))]
+        let error = if self
+            .refuse_pipelines
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            Some(wgpu::Error::Internal {
+                source: "injected".into(),
+                description: "a test refused the pipeline".to_owned(),
+            })
+        } else {
+            error
+        };
+        match error {
+            Some(error) => Err(err!(PIPELINE_FAILED, label = label, reason = error)),
+            None => Ok(made),
+        }
+    }
+
+    /// Refuses every pipeline made through this value from now on, as a driver that cannot build
+    /// them does.
+    #[cfg(any(test, feature = "test-device"))]
+    pub fn inject_pipeline_failure(&self) {
+        self.refuse_pipelines
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Returns the selected adapter.
@@ -620,6 +676,30 @@ impl Gpu {
         staging.unmap();
         Ok(bytes)
     }
+}
+
+/// A device of `adapter` with exactly these features and limits.
+///
+/// # Errors
+/// `ATL-RHI-0002`, naming what is missing, when the adapter is below them.
+pub(crate) fn request_device(
+    adapter: &wgpu::Adapter,
+    required_features: wgpu::Features,
+    required_limits: wgpu::Limits,
+) -> Result<(wgpu::Device, wgpu::Queue)> {
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features,
+        required_limits,
+        ..Default::default()
+    }))
+    .map_err(|e| err!(DEVICE_REQUEST_FAILED, reason = e))
+}
+
+/// Whether the device-lost callback ran.
+fn is_lost(lost: &Mutex<Option<String>>) -> bool {
+    lost.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_some()
 }
 
 /// The reason line of a lost device: the library's message, or its reason when it gives none.
