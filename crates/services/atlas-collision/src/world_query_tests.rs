@@ -511,24 +511,23 @@ fn rays_answer_the_same_with_a_fresh_structure_and_without_one() {
         assert!(stale.is_stale() && !fresh.is_stale());
         let mut rays = Vec::new();
         for (i, c) in colliders.iter().enumerate() {
-            let b = c.aabb();
-            let p = c.position;
+            let (bounds, center) = (c.aabb(), c.position);
             // Along an axis through the centre, on the faces of the box (a ball is touched in one
             // point), and aslant.
             for axis in 0..3 {
-                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                for side in [p[u], b.min[u], b.max[u]] {
-                    let mut o = p;
-                    o[u] = side;
-                    o[axis] -= 9.0;
-                    let mut d = [0.0; 3];
-                    d[axis] = 1.0;
-                    rays.push((o, d));
-                    d[v] = real(u32::try_from(i % 7).unwrap()) * 0.01;
-                    rays.push((o, d));
+                let (across, third) = ((axis + 1) % 3, (axis + 2) % 3);
+                for face in [center[across], bounds.min[across], bounds.max[across]] {
+                    let mut from = center;
+                    from[across] = face;
+                    from[axis] -= 9.0;
+                    let mut dir = [0.0; 3];
+                    dir[axis] = 1.0;
+                    rays.push((from, dir));
+                    dir[third] = real(u32::try_from(i % 7).unwrap()) * 0.01;
+                    rays.push((from, dir));
                 }
             }
-            rays.push((p, [0.0; 3]));
+            rays.push((center, [0.0; 3]));
         }
         let batches: Vec<_> = [1, 4]
             .map(|threads| {
@@ -547,7 +546,11 @@ fn rays_answer_the_same_with_a_fresh_structure_and_without_one() {
                 fresh.raycast_all(*o, *d, max_t, filter, &mut all);
                 stale.raycast_all(*o, *d, max_t, filter, &mut all_stale);
                 assert_eq!(all, all_stale, "{o:?} {d:?} max_t {max_t}");
-                assert_eq!(all.first().copied(), want, "the first of all is the closest");
+                assert_eq!(
+                    all.first().copied(),
+                    want,
+                    "the first of all is the closest"
+                );
             }
             assert_eq!(*batch, stale.raycast(*o, *d, 20.0, QueryFilter::default()));
             grazing += usize::from(batch.is_some());

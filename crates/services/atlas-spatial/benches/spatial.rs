@@ -322,15 +322,15 @@ fn scene(n: usize, knots: bool) -> Vec<(BoxN<3>, u32)> {
     (0..n)
         .map(|i| {
             let mut p = point(i).map(|x| x * side / 1000.0);
-            let mut size = [2.0; 3];
+            let mut extent = [2.0; 3];
             if knots {
                 let knot = point(i % 40 + 7).map(|x| x * side / 1000.0);
                 p = [0, 1, 2].map(|k| knot[k] + p[k] * 0.02);
                 if i % 1000 == 0 {
-                    (p, size) = ([0.0; 3], [side, 1.0, side]);
+                    (p, extent) = ([0.0; 3], [side, 1.0, side]);
                 }
             }
-            let b = BoxN::new(p, [0, 1, 2].map(|k| p[k] + size[k]));
+            let b = BoxN::new(p, [0, 1, 2].map(|k| p[k] + extent[k]));
             (b, u32::try_from(i).unwrap_or(u32::MAX))
         })
         .collect()

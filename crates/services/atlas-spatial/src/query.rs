@@ -117,14 +117,14 @@ const REACH_ZERO: Real = if Real::MAX_EXP > f32::MAX_EXP {
 
 /// A box that holds every point whose computed distance to `center` is at most `radius`: a
 /// little larger than the exact one, because that distance is rounded.
+#[inline]
 pub(crate) fn reach<const D: usize>(center: [Real; D], radius: Real) -> BoxN<D> {
-    let (mut min, mut max) = (center, center);
-    for i in 0..D {
-        let far = radius + (center[i].abs() + radius) * REACH + REACH_ZERO;
-        min[i] -= far;
-        max[i] += far;
+    let wide = radius + radius * REACH + REACH_ZERO;
+    let far = center.map(|c| c.abs() * REACH + wide);
+    BoxN {
+        min: std::array::from_fn(|i| center[i] - far[i]),
+        max: std::array::from_fn(|i| center[i] + far[i]),
     }
-    BoxN { min, max }
 }
 
 /// Returns the squared distance between two points.

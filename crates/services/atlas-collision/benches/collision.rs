@@ -155,7 +155,11 @@ fn step_small_moving_world_with_rays(bencher: divan::Bencher<'_, '_>, n: usize) 
         }
         let _ = world.step(&jobs);
         rays.iter()
-            .filter(|(o, d)| world.raycast(*o, *d, 30.0, QueryFilter::default()).is_some())
+            .filter(|(o, d)| {
+                world
+                    .raycast(*o, *d, 30.0, QueryFilter::default())
+                    .is_some()
+            })
             .count()
     });
 }

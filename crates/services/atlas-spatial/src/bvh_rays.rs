@@ -4,11 +4,6 @@
 //! of an extreme length and a tree without an end walk the exact nodes instead; every way gives
 //! the answer of a scan of all the boxes, bit for bit.
 
-#![expect(
-    clippy::needless_range_loop,
-    reason = "The loops walk the dimensions and the lanes of several arrays at once"
-)]
-
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -342,8 +337,9 @@ impl<const D: usize> Tree<'_, D> {
             let (near, mut hit) = ray.enter(record, limit);
             if record.leaf {
                 while hit != 0 {
-                    let lane = hit.trailing_zeros() as usize & (LANES - 1);
-                    hit &= hit - 1;
+                    let lane = if NEAREST { nearest(&near, hit) } else {hit.trailing_zeros() as usize & (LANES - 1)};
+                    hit &= !(1 << lane);
+                    if near[lane] > limit { continue; }
                     if search.offer(&self.items[record.child[lane] as usize]) {
                         limit = ray.limit(search.limit);
                     }
@@ -396,6 +392,18 @@ impl<const D: usize> Tree<'_, D> {
             }
         }
     }
+}
+
+const NEAREST: bool = true;
+#[inline]
+fn nearest(near: &[f32; LANES], hit: u32) -> usize {
+    let mut best = hit.trailing_zeros() as usize & (LANES - 1);
+    for lane in best + 1..LANES {
+        if hit & (1 << lane) != 0 && near[lane] < near[best] {
+            best = lane;
+        }
+    }
+    best
 }
 
 /// The size that decides which child is opened first: the sum of the sides.

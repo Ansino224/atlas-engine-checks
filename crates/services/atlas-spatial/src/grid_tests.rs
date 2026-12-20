@@ -547,18 +547,12 @@ fn radius_queries_keep_points_that_rounding_puts_on_the_boundary() {
     let jobs = JobSystem::new(2).unwrap();
     let mut on_the_edge = 0;
     for i in 1..4000_u32 {
-        let (center, radius) = (real(i) * 0.37, real(i % 13 + 1) * 0.1);
+        let (center, radius) = (real(i) * 0.000_37, real(1 << (i % 4)) * 0.5);
         let edges = [center - radius, center + radius];
-        let points = [
-            edges[0].next_down(),
-            edges[0],
-            edges[1],
-            edges[1].next_up(),
-        ]
-        .map(|x| [x]);
+        let points = [edges[0].next_down(), edges[0], edges[1], edges[1].next_up()].map(|x| [x]);
         for origin in [edges[0], edges[1].next_up()] {
             let items: Vec<(usize, [Real; 1])> = points.iter().copied().enumerate().collect();
-            let domain = BoxN::new([origin - 4.0], [origin + 4.0]);
+            let domain = BoxN::new([origin - 1.0], [origin + 7.0]);
             let grid = UniformGrid::build(domain, 1.0, &items).unwrap();
             let want: Vec<usize> = (0..4)
                 .filter(|&k| {

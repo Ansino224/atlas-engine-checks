@@ -63,10 +63,7 @@ fn worlds() -> Vec<(&'static str, Vec<Item>)> {
             .collect();
         out.push(("random", numbered(boxes)));
     }
-    out.push((
-        "coincident",
-        numbered(vec![sized([1.0; 3], [2.0; 3]); 60]),
-    ));
+    out.push(("coincident", numbered(vec![sized([1.0; 3], [2.0; 3]); 60])));
     let touching = (0..216_u32)
         .map(|i| {
             let at = [real(i % 6), real(i / 6 % 6), real(i / 36)];
@@ -152,7 +149,11 @@ fn rays_for(items: &[Item], seed: u64) -> Vec<Cast> {
                 thin
             }
         };
-        let back = if i % 7 == 0 { 0.0 } else { r.between(0.0, 12.0) };
+        let back = if i % 7 == 0 {
+            0.0
+        } else {
+            r.between(0.0, 12.0)
+        };
         let origin = [0, 1, 2].map(|k| aim[k] - dir[k] * back);
         let length = real(lengths[r.below(lengths.len())]);
         dir = dir.map(|d| d * length);
@@ -169,8 +170,9 @@ fn scan(items: &[Item], (o, d): Cast, max_t: Real) -> Option<RayHit> {
         .min_by(|a, b| a.t.total_cmp(&b.t).then(a.id.cmp(&b.id)))
 }
 
-fn bits(hit: Option<RayHit>) -> Option<(u32, u64)> {
-    hit.map(|h| (h.id, f64::from(h.t).to_bits()))
+/// A hit to compare bit for bit, in either precision.
+fn bits(hit: Option<RayHit>) -> Option<(u32, Vec<u8>)> {
+    hit.map(|h| (h.id, h.t.to_ne_bytes().to_vec()))
 }
 
 /// Checks one tree against the scan: the batch on 1 and on 4 threads and the single rays, both
@@ -355,7 +357,10 @@ fn rays_that_are_not_numbers_or_not_finite_never_hit() {
         assert_eq!(bvh.raycast(*o, *d, 10.0), None, "{o:?} {d:?}");
         assert_eq!(bvh.raycast_with(*o, *d, 10.0, |_, _| Some(0.0)), None);
     }
-    assert!(bvh.raycast_batch(&jobs, &rays, 10.0).iter().all(Option::is_none));
+    assert!(bvh
+        .raycast_batch(&jobs, &rays, 10.0)
+        .iter()
+        .all(Option::is_none));
     let good = ([0.0; 3], [1.0, 0.0, 0.0]);
     assert_eq!(bvh.raycast(good.0, good.1, Real::NAN), None);
     assert_eq!(bvh.raycast(good.0, good.1, 10.0).map(|h| h.id), Some(0));
@@ -363,7 +368,11 @@ fn rays_that_are_not_numbers_or_not_finite_never_hit() {
 
 #[test]
 fn boxes_that_are_not_numbers_are_left_out() {
-    let mut items = numbered((0..20_u32).map(|i| sized([real(i) * 3.0, 0.0, 0.0], [1.0; 3])).collect());
+    let mut items = numbered(
+        (0..20_u32)
+            .map(|i| sized([real(i) * 3.0, 0.0, 0.0], [1.0; 3]))
+            .collect(),
+    );
     let whole = items.clone();
     items[7].0.min[1] = Real::NAN;
     let mut bvh = Bvh::build(&items);
@@ -384,9 +393,18 @@ fn boxes_that_are_not_numbers_are_left_out() {
         }
         b
     });
-    assert_eq!(bvh.raycast(down(3).0, down(3).1, 10.0).map(|h| h.id), Some(3));
-    items.truncate(0);
-    items.push((BoxN { min: [Real::NAN; 3], max: [0.0; 3] }, 1));
+    assert_eq!(
+        bvh.raycast(down(3).0, down(3).1, 10.0).map(|h| h.id),
+        Some(3)
+    );
+    items.clear();
+    items.push((
+        BoxN {
+            min: [Real::NAN; 3],
+            max: [0.0; 3],
+        },
+        1,
+    ));
     assert!(Bvh::build(&items).is_empty());
 }
 
