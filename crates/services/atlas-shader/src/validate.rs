@@ -8,7 +8,7 @@ use atlas_core::{AtlasError, Diagnostic, Location, Result};
 use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 use naga::{Module, SourceLocation};
 
-use crate::compose::{Composed, Library, Options};
+use crate::compose::{is_whole, Composed, Library, Options};
 use crate::errors;
 
 /// Validates a composed shader: the WGSL front end of `naga`, then its full validator, with
@@ -30,7 +30,9 @@ pub(crate) fn checked(composed: &Composed) -> Result<(Module, ModuleInfo)> {
                 let _ = write!(reason, " ({label})");
             }
         }
-        invalid(composed, e.location(text), reason)
+        let at = e.location(text);
+        at.and_then(|at| cut_short(composed, at))
+            .unwrap_or_else(|| invalid(composed, at, reason))
     })?;
     let info = Validator::new(ValidationFlags::all(), Capabilities::default())
         .validate(&module)
@@ -65,16 +67,48 @@ fn invalid(composed: &Composed, at: Option<SourceLocation>, reason: String) -> A
         Some((origin, at)) => (origin.file, origin.line, at.line_position),
         None => (map.origin(last).map(|o| o.file).unwrap_or_default(), 0, 0),
     };
+    invalid_at(&file, line, column, reason)
+}
+
+/// The error at the end of a module that stops inside a declaration: the parser only notices it
+/// at `at`, in a module after it. `None` when every module before that one is whole.
+fn cut_short(composed: &Composed, at: SourceLocation) -> Option<AtlasError> {
+    let map = composed.source_map();
+    let noticed = map.origin(at.line_number)?.file;
+    let (mut module, mut text, mut end) = (String::new(), String::new(), (0, 0));
+    for (number, line) in (1..).zip(composed.text().split_inclusive('\n')) {
+        let origin = map.origin(number)?;
+        if origin.file != module {
+            if !is_whole(&text) {
+                let reason = "the file ends inside a declaration".to_owned();
+                return Some(invalid_at(&module, end.0, end.1, reason));
+            }
+            text.clear();
+            module = origin.file;
+        }
+        if module == noticed {
+            return None;
+        }
+        text.push_str(line);
+        let width = line.trim_end().chars().count();
+        if width > 0 {
+            end = (origin.line, u32::try_from(width).unwrap_or(u32::MAX));
+        }
+    }
+    None
+}
+
+fn invalid_at(file: &str, line: u32, column: u32, reason: String) -> AtlasError {
     AtlasError::coded(
         Diagnostic::new(
             &errors::INVALID,
             &[
-                ("file", file.clone()),
+                ("file", file.to_owned()),
                 ("line", line.to_string()),
                 ("column", column.to_string()),
                 ("reason", reason),
             ],
         )
-        .at(Location::new(&file, line, column)),
+        .at(Location::new(file, line, column)),
     )
 }

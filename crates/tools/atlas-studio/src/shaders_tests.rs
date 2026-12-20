@@ -34,7 +34,7 @@ const SURFACE: &str = "import project::noise;\n\nfn surface(input: SurfaceInput)
 const SCENE: &str = "//! atlas scene 1
 {
   entities: [
-    { id: \"ent_rock\", name: \"Rock\", Mesh: { path: \"assets/tri.gltf\", material: \"materials/stone.atl\", color: [] } },
+    { id: \"ent_rock1\", name: \"Rock\", Mesh: { path: \"assets/tri.gltf\", material: \"materials/stone.atl\", color: [] } },
   ],
 }
 ";
@@ -340,10 +340,10 @@ fn a_save_during_a_build_replaces_it_and_the_last_save_wins() {
         assert!(!b.steps("dropped").is_empty());
         assert_eq!(b.asset().unwrap().state(), State::Built);
         assert_eq!(b.errors(), [""; 0], "the version replaced is not spoken of");
-        if b.gpu.is_some() {
+        if let Some(gpu) = &b.gpu {
             assert!(shows(sums(&picture(&b).rgba), 2));
             if scene == SCENE {
-                let mut viewport = ViewportRenderer::new(b.gpu.as_ref().unwrap()).unwrap();
+                let mut viewport = ViewportRenderer::new(gpu).unwrap();
                 assert!(shows(b.view(&mut viewport), 2));
             }
         }
@@ -498,7 +498,7 @@ fn a_click_in_files_shows_the_asset_and_a_click_on_an_entity_the_entity() {
     let console = b.r.panel(console::ID).unwrap();
     assert!(find(&b.r, console, console::OPEN).is_some(), "its line");
     // The entity already selected before takes the inspector back too.
-    b.r.click_row("ent_rock", &[]);
+    b.r.click_row("ent_rock1", &[]);
     assert!(b.asset().is_none());
     assert!(at(&b, inspector::HEAD).is_some());
 }

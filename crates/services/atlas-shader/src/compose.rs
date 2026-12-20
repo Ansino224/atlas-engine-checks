@@ -505,6 +505,19 @@ fn item_end(b: &[u8], from: usize) -> Option<usize> {
     None
 }
 
+/// Whether `text` ends where a declaration does.
+pub(crate) fn is_whole(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut k = next_token(b, 0);
+    while k < b.len() {
+        match item_end(b, k) {
+            Some(end) => k = next_token(b, end),
+            None => return false,
+        }
+    }
+    true
+}
+
 /// The offset of the next byte that is not space or comment.
 fn next_token(b: &[u8], mut k: usize) -> usize {
     while k < b.len() {

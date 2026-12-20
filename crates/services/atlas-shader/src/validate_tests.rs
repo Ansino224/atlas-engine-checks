@@ -88,3 +88,30 @@ fn a_parse_error_is_atl_shader_0002_at_its_line() {
     assert_eq!((at.file.as_str(), at.line), ("one.wgsl", 2));
     validate_wgsl("one.wgsl", "const A: f32 = 1.0;\n").unwrap();
 }
+
+/// A file saved half written is the one named, not the next module, where the parser stops.
+#[test]
+fn a_module_cut_short_is_named_at_its_end() {
+    for (cut, line, column) in [
+        ("fn one(", 1, 7),
+        ("fn one() -> f32 {\n    return 1.0;\n\n", 2, 15),
+        ("const ONE: f32 = 1.0 // no end\n", 1, 30),
+    ] {
+        let mut library = Library::new();
+        library.add("m::cut", "cut.wgsl", cut);
+        library.add("m::root", "root.wgsl", "import m::cut;\nfn root() {}\n");
+        let composed = library.compose("m::root", &Options::new()).unwrap();
+        let error = crate::validate(&composed).unwrap_err().to_diagnostic();
+        let at = error.location.unwrap();
+        let found = (at.file.as_str(), at.line, at.column);
+        assert_eq!(found, ("cut.wgsl", line, column), "{cut}");
+    }
+    // A whole module before a wrong one is not blamed.
+    let mut library = Library::new();
+    library.add("m::good", "good.wgsl", "fn good() {}\n// the end");
+    library.add("m::root", "root.wgsl", "import m::good;\nwrong root;\n");
+    let composed = library.compose("m::root", &Options::new()).unwrap();
+    let error = crate::validate(&composed).unwrap_err().to_diagnostic();
+    let at = error.location.unwrap();
+    assert_eq!((at.file.as_str(), at.line), ("root.wgsl", 2));
+}

@@ -477,6 +477,16 @@ impl Inspector {
     }
 }
 
+impl Inspector {
+    /// The inspected asset's rows, unless the inspector is locked on an entity.
+    fn asset(&mut self, view: &PanelView<'_>) -> Option<PanelDecl> {
+        let asset = view.shared.shaders.asset();
+        let asset = asset.filter(|_| self.locked.is_none())?;
+        self.names.clear();
+        Some(super::asset::declare(asset, view))
+    }
+}
+
 impl Panel for Inspector {
     fn id(&self) -> &'static str {
         ID
@@ -487,14 +497,8 @@ impl Panel for Inspector {
     }
 
     fn declare(&mut self, view: &PanelView<'_>) -> PanelDecl {
-        if let Some(asset) = view
-            .shared
-            .shaders
-            .asset()
-            .filter(|_| self.locked.is_none())
-        {
-            self.names.clear();
-            return super::asset::declare(asset, view);
+        if let Some(decl) = self.asset(view) {
+            return decl;
         }
         self.refresh(view.shared);
         let m = Metrics::default();
