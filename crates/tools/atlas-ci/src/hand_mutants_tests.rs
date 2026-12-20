@@ -221,6 +221,34 @@ fn a_mutant_that_changes_nothing_is_refused() {
     assert!(error.unwrap_err().contains("is not changed"));
 }
 
+/// A T2 of 2026-12-20 called two good mutants "does not compile": the linker found the program of
+/// the run before still held.
+#[test]
+fn a_build_whose_program_is_held_is_tried_again_and_a_wrong_text_is_not() {
+    let held = "error: linking with `link.exe` failed: exit code: 1104\nLINK : fatal error LNK1104: cannot open file 'a.exe'";
+    for (why, builds) in [(held, 3), ("error[E0308]: mismatched types", 1)] {
+        let tries = RefCell::new(0);
+        let (lines, _) = judge(&fixture(), &|file, only_builds| {
+            if file == FILE {
+                return (Some(true), GREEN.to_string());
+            }
+            if !only_builds {
+                return (Some(false), red("t"));
+            }
+            *tries.borrow_mut() += 1;
+            let good = why == held && *tries.borrow() % 3 == 0;
+            (Some(good), why.to_string())
+        })
+        .unwrap();
+        assert_eq!(*tries.borrow(), builds * 2, "two mutants: {why}");
+        let caught = if why == held { 2 } else { 0 };
+        assert!(
+            lines[3].starts_with(&format!("hand mutants: {caught} of 2 caught")),
+            "{lines:?}"
+        );
+    }
+}
+
 /// The whole command with real programs on a small crate. The mutants live in a copy of the tree,
 /// so stopping the command at any moment leaves the repository as it is: no file of it is written.
 #[test]

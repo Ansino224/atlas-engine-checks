@@ -12,6 +12,7 @@ use atlas_reflect::Value;
 use atlas_ui::commands::Context;
 use atlas_ui::containers::{DockLayout, DockTree};
 use atlas_ui::layout::Len;
+use atlas_ui::paint::Stamp;
 use atlas_ui::widgets::{Widget, WidgetEvent};
 use atlas_ui::{Action, LocalKey, NodeKind, UiNode, UiTree, WidgetKey};
 use atlas_ui_host::{Seen, Watched};
@@ -142,6 +143,29 @@ pub trait Panel {
     /// The content of this frame.
     fn declare(&mut self, view: &PanelView<'_>) -> PanelDecl;
 
+    /// The names under its content of the canvas its [`marks`](Panel::marks) are drawn in; a
+    /// panel without one has no marks.
+    fn layer(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// What it draws in that canvas over the layout of this frame, in order. It is asked again
+    /// when something it read changed, and after an event; nothing is declared for it.
+    fn marks(&self, _view: &PanelView<'_>) -> Vec<Stamp> {
+        Vec::new()
+    }
+
+    /// Places its nodes that move by themselves (with a camera), before the layout of every
+    /// frame; `node` is its content.
+    fn turn(&self, _shared: &Shared, _tree: &mut UiTree, _node: UiNode) {}
+
+    /// A number that differs whenever what it keeps to itself would be declared otherwise: an
+    /// event or a command that leaves it the same declares nothing but what the model asks for.
+    /// `None`: nobody says, so each declares it again.
+    fn face(&self) -> Option<u32> {
+        None
+    }
+
     /// What a drag inside it asks of the shell; nothing when none is on its way.
     fn dragging(&self) -> Dragging {
         Dragging::default()
@@ -172,7 +196,7 @@ pub const ON_DEMAND: [&str; 1] = [crate::panels::game::ID]; // fixed: the panels
 
 #[path = "panel_dock.rs"]
 mod dock;
-pub(crate) use dock::{cut, label_width, ELLIPSIS};
+pub(crate) use dock::{cut, label_size, label_width, ELLIPSIS};
 #[path = "panel_drag.rs"]
 pub mod drag;
 #[path = "panel_layout.rs"]
@@ -447,7 +471,7 @@ impl PanelHost {
             return Requests::default();
         };
         let mut cx = Self::cx(shared, tree, node, time_ms);
-        panel.touch().on_event(&mut cx, event);
+        panel.react(|p| p.on_event(&mut cx, event));
         Requests {
             panel: index,
             open_menu: cx.open_menu,
@@ -498,7 +522,7 @@ impl PanelHost {
         for i in order {
             let node = self.node_of(tree, i);
             let mut cx = Self::cx(shared, tree, node, time_ms);
-            if self.panels[i].touch().on_command(&mut cx, id, args) {
+            if self.panels[i].react(|p| p.on_command(&mut cx, id, args)) {
                 return Some(Requests {
                     panel: i,
                     open_menu: cx.open_menu,

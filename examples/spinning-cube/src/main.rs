@@ -167,7 +167,7 @@ impl Demo {
             return Ok(false);
         };
         if g.surface.size() != size {
-            g.surface.resize(&g.gpu, size.0, size.1);
+            g.surface.resize(size.0, size.1);
         }
         let Some(frame) = g.surface.acquire(&g.gpu)? else {
             return Ok(false);

@@ -8,11 +8,10 @@ use atlas_math::{Mat4, Vec3};
 use atlas_project::EntityRow;
 use atlas_reflect::Reflect;
 use atlas_render::LightKind;
-use atlas_ui::input::HitMode;
-use atlas_ui::layout::{Align, Container, Edges, Justify, LayoutStyle, Len, Position};
-use atlas_ui::widgets::Widget;
-use atlas_ui::{Decl, NodeProps, StyleOverrides};
-use atlas_ui_style::{ColorRole, Component, Rgba, StudioIcon, Theme};
+use atlas_ui::layout::Rect;
+use atlas_ui::paint::Stamp;
+use atlas_ui::{Decl, StyleOverrides};
+use atlas_ui_style::{ColorRole, Component, Rgba, StudioIcon};
 
 use super::bridge::{field, SceneDraw};
 use super::camera::ViewportCamera;
@@ -20,7 +19,7 @@ use super::gizmo::project;
 use super::labels::MARK;
 use super::overlay::{plate, LineKind, OverlayLine, OUTLINE};
 use super::state::ViewState;
-use crate::panel::Shared;
+use crate::panel::{PanelView, Shared};
 
 /// The side of an icon's round plate, logical pixels.
 pub const ICON_SIZE: f32 = 24.0; // fixed: the smallest pointer target of studio-ux-v2
@@ -29,7 +28,7 @@ const BEHIND: u8 = 4; // fixed: still found, out of the way of what is in front
 /// The side of the icon on it, logical pixels.
 const GLYPH: f32 = 16.0; // fixed: the canvas's small icons
 
-/// The name of the icon's node under the view node.
+/// The name of the icon of `entity` among the marks of the view.
 #[must_use]
 pub fn icon_name(entity: &str) -> String {
     format!("icon_{entity}")
@@ -175,10 +174,12 @@ const SELECTED: Rgba = Rgba::rgb(0xff, 0x9a, 0x3c); // fixed: the token
 /// The `viewport.hover` token (`#ffd84a`).
 const HOVERED: Rgba = Rgba::rgb(0xff, 0xd8, 0x4a); // fixed: the token
 
-/// The icons as marks of the view node, each on a round plate; the selected and the hovered ones
-/// in the colours of the outlines, one behind something faint.
-pub(super) fn widgets(shared: &Shared, size: (f64, f64), theme: &Theme) -> Vec<Widget> {
-    let view = &shared.view;
+/// The icons over the view at `at` on the surface, each on a round plate; the selected and the
+/// hovered ones in the colours of the outlines, one behind something faint.
+pub(super) fn stamps(on: &PanelView<'_>, at: Rect) -> Vec<Stamp> {
+    let (shared, styles) = (on.shared, on.tree.style_context());
+    let (view, theme) = (&shared.view, styles.theme());
+    let size = (f64::from(at.w), f64::from(at.h));
     let icons = current(shared, size);
     let unchecked = icons.len().saturating_sub(MOST_CHECKED);
     icons
@@ -191,33 +192,24 @@ pub(super) fn widgets(shared: &Shared, size: (f64, f64), theme: &Theme) -> Vec<W
                 ..c
             };
             let marked = marked(view, &i.entity);
-            let mut style = LayoutStyle::row();
-            style.position = Position::Absolute(Edges {
-                start: Len::Px(i.at[0] as f32 - ICON_SIZE / 2.0),
-                end: Len::Auto,
-                top: Len::Px(i.at[1] as f32 - ICON_SIZE / 2.0),
-                bottom: Len::Auto,
-            });
-            style.width = Len::Px(ICON_SIZE);
-            style.height = Len::Px(ICON_SIZE);
-            style.padding = Edges::all(Len::Px(0.0));
-            if let Container::Stack(s) = &mut style.container {
-                s.align = Align::Center;
-                s.justify = Justify::Center;
-            }
+            // A square of this side about the icon's place.
+            let square = |side: f32| Rect {
+                x: at.x + (i.at[0] as f32 - side / 2.0),
+                y: at.y + (i.at[1] as f32 - side / 2.0),
+                w: side,
+                h: side,
+            };
             let color = shade(marked.unwrap_or_else(|| theme.color(ColorRole::Text)));
-            Widget::new(
-                Decl::named(&icon_name(&i.entity), MARK)
-                    .component(Component::Badge)
-                    .overrides(StyleOverrides {
-                        bg: Some(shade(plate(theme))),
-                        border: Some(shade(marked.unwrap_or_else(|| plate(theme)))),
-                        ..StyleOverrides::NONE
-                    }),
-            )
-            .with_layout(style)
-            .with_props(NodeProps::new().hit(HitMode::Pass))
-            .child(crate::look::icon_in("glyph", i.icon, GLYPH, color))
+            let decl = Decl::named(&icon_name(&i.entity), MARK)
+                .component(Component::Badge)
+                .overrides(StyleOverrides {
+                    bg: Some(shade(plate(theme))),
+                    border: Some(shade(marked.unwrap_or_else(|| plate(theme)))),
+                    ..StyleOverrides::NONE
+                });
+            let glyph = crate::look::icon_in("glyph", i.icon, GLYPH, color).decl;
+            let glyph = Stamp::new(&glyph, square(GLYPH), styles);
+            Stamp::new(&decl, square(ICON_SIZE), styles).with(glyph)
         })
         .collect()
 }

@@ -19,6 +19,7 @@ use crate::project::{obj, text};
 use crate::session::{Session, ThemeChoice};
 use crate::strings::Lang;
 use crate::studio_support::{components, options, Folder, Rig, FRAME};
+use crate::viewport::layer_tests as marks;
 use crate::viewport::render::ViewportRenderer;
 
 /// How long a test waits for a load before it calls it hung: a guard, never a speed claim.
@@ -253,6 +254,36 @@ fn a_scene_opens_before_its_files_are_read() {
     let reads = b.reads.0.lock().unwrap();
     assert_eq!(reads.log.len(), 3, "{:?}", reads.log);
     assert!(reads.log.iter().all(|(_, by)| *by != here));
+}
+
+#[test]
+fn the_marks_follow_the_camera_while_parts_arrive() {
+    let mut b = Bench::open("marks", SCENE, &[MODEL], None);
+    b.r.settle();
+    let rocks = ["ent_rock1", "ent_rock2", "ent_rock3"];
+    let turn = marks::orbit(&mut b.r);
+    for i in 2..8_u8 {
+        let before = marks::place(&b.r, rocks[0]).unwrap();
+        let report = b.r.s.frame(&[turn(i)], FRAME);
+        assert_eq!(report.declared, 0, "move {i}: {:?}", report.parts);
+        let now = marks::place(&b.r, rocks[0]).unwrap();
+        assert!((now.0 - before.0).abs() > 0.1, "move {i}: the view turned");
+        for rock in rocks {
+            let at = marks::place(&b.r, rock).unwrap();
+            let plate = (at.0 - 9.0, at.1);
+            assert!(marks::alpha(&b.r, plate) > 0, "move {i}: {rock} at {at:?}");
+        }
+    }
+    marks::let_go(&mut b.r);
+    let at = rocks.map(|rock| marks::place(&b.r, rock).unwrap());
+    let eye = b.view().shown_camera();
+    b.release(MODEL);
+    b.arrive();
+    assert_eq!(b.view().shown_camera(), eye, "the person moved it: it stays");
+    for (rock, at) in rocks.iter().zip(at) {
+        assert_eq!(marks::place(&b.r, rock), None, "{rock} is drawn");
+        assert_eq!(marks::alpha(&b.r, at), 0, "nothing of its mark is left");
+    }
 }
 
 #[test]

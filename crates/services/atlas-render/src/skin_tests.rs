@@ -462,7 +462,7 @@ fn meshes_at_rest_make_no_skinning_pipeline() {
         let light = front_light();
         r.render(&gpu, &target, &camera(), &light, &[item(id, 0.0)], CLEAR)
             .unwrap();
-        (r.skins.has_pipeline(), r.skin_stats().meshes)
+        (r.has_skin_pipeline(), r.skin_stats().meshes)
     };
     assert_eq!(draw(&mut r, ids[0]), (false, 0));
     r.remove_mesh(ids[0]).unwrap();
