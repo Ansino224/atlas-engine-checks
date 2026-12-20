@@ -303,6 +303,12 @@ impl GameApp {
             // The content of a scroll keeps its size; the scroll shows a part of it.
             style.shrink = 0.0;
         }
+        if matches!(e.kind, ElementKind::Label | ElementKind::Button) {
+            // The host gives a text its padding; setting another would touch the node each time.
+            if let Some(old) = ui.tree.layout_style(node) {
+                style.padding = old.padding;
+            }
+        }
         // A refused style keeps the default: the document's lengths were checked at load.
         let _ = ui.tree.set_layout_style(node, style);
         if e.press.is_some() || e.focusable.is_some() {
@@ -655,3 +661,7 @@ impl GameUiView {
 #[cfg(test)]
 #[path = "screens_tests.rs"]
 mod screens_tests;
+
+#[cfg(test)]
+#[path = "view_tests.rs"]
+mod tests;
