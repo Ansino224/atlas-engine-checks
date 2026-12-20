@@ -591,7 +591,7 @@ impl Renderer {
             BufferUsage::VERTEX
         };
         let bounds = (mesh_centre(mesh), mesh_radius(mesh));
-        let skin = self.skins.make(gpu, mesh, bounds)?;
+        let skin = self.skins.make(gpu, mesh, bounds);
         let id = self.meshes.insert(GpuMesh {
             vertices: gpu.create_buffer_with("mesh vertices", usage, &bytes(&interleaved)),
             indices: gpu.create_buffer_with("mesh indices", BufferUsage::INDEX, &indices),

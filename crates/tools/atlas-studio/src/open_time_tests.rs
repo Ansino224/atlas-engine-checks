@@ -51,7 +51,9 @@ fn the_frames_of_an_open() {
         s.frame(&[], FRAME);
         let first = at.elapsed();
         let at = Instant::now();
-        renderer.draw(&gpu, &s.app().shared().view, (640, 360)).unwrap();
+        renderer
+            .draw(&gpu, &s.app().shared().view, (640, 360))
+            .unwrap();
         let empty = at.elapsed();
         let start = Instant::now();
         s.app_mut().open(&dir).unwrap();

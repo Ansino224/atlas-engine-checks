@@ -279,7 +279,11 @@ fn the_marks_follow_the_camera_while_parts_arrive() {
     let eye = b.view().shown_camera();
     b.release(MODEL);
     b.arrive();
-    assert_eq!(b.view().shown_camera(), eye, "the person moved it: it stays");
+    assert_eq!(
+        b.view().shown_camera(),
+        eye,
+        "the person moved it: it stays"
+    );
     for (rock, at) in rocks.iter().zip(at) {
         assert_eq!(marks::place(&b.r, rock), None, "{rock} is drawn");
         assert_eq!(marks::alpha(&b.r, at), 0, "nothing of its mark is left");
@@ -423,7 +427,10 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
         b.run(PROJECT_CLOSE, None);
         // The window makes the project's picture of the view as it was, then it goes.
         assert_eq!(b.view().draw.len(), 4, "round {round}");
-        assert!(b.r.s.app_mut().take_picture(true).is_some(), "round {round}");
+        assert!(
+            b.r.s.app_mut().take_picture(true).is_some(),
+            "round {round}"
+        );
         b.r.settle();
         let view = b.view();
         assert!(view.draw.is_empty());
