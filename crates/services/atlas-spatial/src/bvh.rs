@@ -1,0 +1,400 @@
+//! BVH: bounding volume hierarchy for static or semi-static boxes.
+
+#[path = "bvh_build.rs"]
+mod build;
+#[path = "bvh_rays.rs"]
+mod rays;
+
+use atlas_jobs::{join, JobSystem};
+use atlas_math::Real;
+
+use crate::BoxN;
+use rays::{RayCache, Tree};
+
+/// Rays per range in batches.
+// tunable: spatial.grain.rays (planned)
+const RAY_GRAIN: usize = 1024;
+/// Nodes from which the two halves are updated on different threads.
+// fixed: a range this size is tens of microseconds of work
+const BOUNDS_GRAIN: usize = 4096;
+
+/// The `f32` nearest to a scalar of either precision; with `precision-f32` it is the identity
+/// (a cast there would be an `unnecessary_cast`).
+trait Single {
+    fn single(self) -> f32;
+}
+
+impl Single for f32 {
+    #[inline]
+    fn single(self) -> f32 {
+        self
+    }
+}
+
+impl Single for f64 {
+    #[inline]
+    fn single(self) -> f32 {
+        self as f32
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Node<const D: usize> {
+    /// Inner node: the left child is the next node and the right one is `right` nodes further on.
+    Inner { bounds: BoxN<D>, right: u32 },
+    /// Leaf: `count` boxes starting at `first` in the box list.
+    Leaf {
+        bounds: BoxN<D>,
+        first: u32,
+        count: u32,
+    },
+}
+
+impl<const D: usize> Node<D> {
+    fn bounds(&self) -> &BoxN<D> {
+        match self {
+            Self::Inner { bounds, .. } | Self::Leaf { bounds, .. } => bounds,
+        }
+    }
+}
+
+/// Result of casting a ray: the nearest box it hits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RayHit {
+    /// Identifier of the box.
+    pub id: u32,
+    /// Distance along the ray until it enters the box.
+    pub t: Real,
+}
+
+/// Box hierarchy (BVH) in `D` dimensions, split where the surface of both halves is smallest. The
+/// nodes are in a flat vector in preorder. With the same input data the tree is identical
+/// whether it is built with one thread or many. Boxes may have no end (an infinite coordinate,
+/// which only makes rays slower), but one with a `NaN` is never in the tree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bvh<const D: usize> {
+    nodes: Vec<Node<D>>,
+    items: Vec<(BoxN<D>, u32)>,
+    /// What rays read, made when enough of them ask: trees nobody casts rays against pay nothing.
+    rays: RayCache<D>,
+}
+
+fn union_all<const D: usize>(items: &[(BoxN<D>, u32)]) -> BoxN<D> {
+    items
+        .iter()
+        .skip(1)
+        .fold(items[0].0, |acc, (b, _)| acc.union(b))
+}
+
+fn is_a_number<const D: usize>(b: &BoxN<D>) -> bool {
+    !b.min.iter().chain(&b.max).any(|x| x.is_nan())
+}
+
+fn replace<const D: usize>(item: &mut (BoxN<D>, u32), new_box: impl Fn(u32) -> BoxN<D>) {
+    let b = new_box(item.1);
+    if is_a_number(&b) {
+        item.0 = b;
+    }
+}
+
+/// Recomputes the bounds of a subtree from the boxes of its leaves, bottom-up (children always
+/// come after their parent).
+fn recompute<const D: usize>(nodes: &mut [Node<D>], items: &[(BoxN<D>, u32)], parallel: bool) {
+    if parallel && nodes.len() > BOUNDS_GRAIN {
+        if let Some((Node::Inner { bounds, right }, below)) = nodes.split_first_mut() {
+            let (left, right) = below.split_at_mut(*right as usize - 1);
+            join(
+                || recompute(left, items, true),
+                || recompute(right, items, true),
+            );
+            *bounds = left[0].bounds().union(right[0].bounds());
+        }
+        return;
+    }
+    for index in (0..nodes.len()).rev() {
+        let merged = match &nodes[index] {
+            Node::Leaf { first, count, .. } => {
+                union_all(&items[*first as usize..(first + count) as usize])
+            }
+            Node::Inner { right, .. } => nodes[index + 1]
+                .bounds()
+                .union(nodes[index + *right as usize].bounds()),
+        };
+        match &mut nodes[index] {
+            Node::Leaf { bounds, .. } | Node::Inner { bounds, .. } => *bounds = merged,
+        }
+    }
+}
+
+impl<const D: usize> Bvh<D> {
+    /// Builds the tree with a single thread. Each item is a box with its identifier.
+    #[must_use]
+    pub fn build(items: &[(BoxN<D>, u32)]) -> Self {
+        Self::from_items(None, items)
+    }
+
+    /// Builds the tree splitting the work across the threads of `jobs`; the result is identical
+    /// to that of [`Bvh::build`].
+    #[must_use]
+    pub fn build_parallel(jobs: &JobSystem, items: &[(BoxN<D>, u32)]) -> Self {
+        Self::from_items(Some(jobs), items)
+    }
+
+    fn from_items(jobs: Option<&JobSystem>, items: &[(BoxN<D>, u32)]) -> Self {
+        if !items.iter().all(|(b, _)| is_a_number(b)) {
+            let mut kept = items.to_vec();
+            kept.retain(|(b, _)| is_a_number(b));
+            return Self::from_items(jobs, &kept);
+        }
+        let (nodes, items) = if items.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            build::build(jobs, items)
+        };
+        let mut tree = Self {
+            nodes,
+            items,
+            rays: RayCache::default(),
+        };
+        tree.recompute_bounds(jobs);
+        tree
+    }
+
+    fn recompute_bounds(&mut self, jobs: Option<&JobSystem>) {
+        self.rays.boxes_changed();
+        let (nodes, items) = (&mut self.nodes, &self.items);
+        match jobs {
+            Some(jobs) => jobs.run(|| recompute(nodes, items, true)),
+            None => recompute(nodes, items, false),
+        }
+    }
+
+    /// Returns the number of boxes.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Returns whether there are no boxes.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Returns the box that contains all of them.
+    #[must_use]
+    pub fn bounds(&self) -> Option<BoxN<D>> {
+        self.nodes.first().map(|n| *n.bounds())
+    }
+
+    /// Returns the depth of the tree (a lone leaf has depth 1).
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        let mut deepest = 0;
+        let mut stack = if self.nodes.is_empty() {
+            Vec::new()
+        } else {
+            vec![(0_usize, 1_usize)]
+        };
+        while let Some((index, depth)) = stack.pop() {
+            deepest = deepest.max(depth);
+            if let Node::Inner { right, .. } = &self.nodes[index] {
+                stack.push((index + 1, depth + 1));
+                stack.push((index + *right as usize, depth + 1));
+            }
+        }
+        deepest
+    }
+
+    /// Updates the boxes (`new_box` gives the current box of each identifier) and recomputes the
+    /// node bounds without changing the shape of the tree (refit). It is much cheaper than
+    /// rebuilding when the items move little; if they move a lot, the tree loses quality and
+    /// should be rebuilt. A new box with a `NaN` is refused: the item keeps the box it had.
+    pub fn refit(&mut self, new_box: impl Fn(u32) -> BoxN<D>) {
+        for item in &mut self.items {
+            replace(item, &new_box);
+        }
+        self.recompute_bounds(None);
+    }
+
+    /// Same as [`Bvh::refit`], but updates the boxes of the items on the threads of `jobs` (the
+    /// tree is in spatial order and the data the closure reads is usually not, so most of the
+    /// time goes to cache misses that threads can overlap). The result is the same tree.
+    pub fn refit_parallel(&mut self, jobs: &JobSystem, new_box: impl Fn(u32) -> BoxN<D> + Sync) {
+        jobs.parallel_for_each_mut(&mut self.items, |item| replace(item, &new_box));
+        self.recompute_bounds(Some(jobs));
+    }
+
+    fn leaf_items(&self, first: u32, count: u32) -> &[(BoxN<D>, u32)] {
+        &self.items[first as usize..(first + count) as usize]
+    }
+
+    /// Appends to `out` the identifiers of the boxes that overlap `query` (tree order).
+    ///
+    /// A node whose box lies entirely inside the query adds its whole subtree without testing a
+    /// single box (the `fully_within` shortcut of the Godot BVH); the leaves of a subtree are
+    /// contiguous in the box list, so the order is the same as without the shortcut.
+    pub fn query_box(&self, query: &BoxN<D>, out: &mut Vec<u32>) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = vec![0_u32];
+        while let Some(index) = stack.pop() {
+            match &self.nodes[index as usize] {
+                Node::Inner { bounds, right } => {
+                    if query.contains_box(bounds) {
+                        out.extend(self.subtree_items(index).iter().map(|(_, id)| *id));
+                    } else if bounds.intersects(query) {
+                        stack.push(index + right);
+                        stack.push(index + 1);
+                    }
+                }
+                Node::Leaf {
+                    bounds,
+                    first,
+                    count,
+                } => {
+                    let items = self.leaf_items(*first, *count);
+                    if query.contains_box(bounds) {
+                        out.extend(items.iter().map(|(_, id)| *id));
+                    } else if bounds.intersects(query) {
+                        out.extend(
+                            items
+                                .iter()
+                                .filter(|(b, _)| b.intersects(query))
+                                .map(|(_, id)| *id),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The boxes under the node at `index`: from the first box of its leftmost leaf to the end
+    /// of its rightmost leaf (nodes are stored depth first, left child next, so the leaves of a
+    /// subtree are consecutive).
+    fn subtree_items(&self, index: u32) -> &[(BoxN<D>, u32)] {
+        let mut left = index;
+        let first = loop {
+            match &self.nodes[left as usize] {
+                Node::Inner { .. } => left += 1,
+                Node::Leaf { first, .. } => break *first,
+            }
+        };
+        let mut right = index;
+        let end = loop {
+            match &self.nodes[right as usize] {
+                Node::Inner { right: r, .. } => right += r,
+                Node::Leaf { first, count, .. } => break first + count,
+            }
+        };
+        &self.items[first as usize..end as usize]
+    }
+
+    /// Appends to `out` the identifiers of the boxes that contain the point.
+    pub fn query_point(&self, p: [Real; D], out: &mut Vec<u32>) {
+        self.visit(|b| b.contains_point(p), |b| b.contains_point(p), out);
+    }
+
+    fn visit(
+        &self,
+        node_test: impl Fn(&BoxN<D>) -> bool,
+        item_test: impl Fn(&BoxN<D>) -> bool,
+        out: &mut Vec<u32>,
+    ) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = vec![0_u32];
+        while let Some(index) = stack.pop() {
+            match &self.nodes[index as usize] {
+                Node::Inner { bounds, right } => {
+                    if node_test(bounds) {
+                        stack.push(index + right);
+                        stack.push(index + 1);
+                    }
+                }
+                Node::Leaf {
+                    bounds,
+                    first,
+                    count,
+                } => {
+                    if node_test(bounds) {
+                        out.extend(
+                            self.leaf_items(*first, *count)
+                                .iter()
+                                .filter(|(b, _)| item_test(b))
+                                .map(|(_, id)| *id),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn tree(&self) -> Tree<'_, D> {
+        Tree {
+            nodes: &self.nodes,
+            items: &self.items,
+            cache: &self.rays,
+        }
+    }
+
+    /// Returns the nearest box the ray hits before `max_t` (on equal distance, the one with the
+    /// lowest identifier). A ray of length zero, one that is not finite and a `max_t` that is `NaN`
+    /// hit nothing; `max_t` may be infinite.
+    #[must_use]
+    pub fn raycast(&self, origin: [Real; D], dir: [Real; D], max_t: Real) -> Option<RayHit> {
+        self.tree()
+            .cast(origin, dir, max_t, |_, entry, _| Some(entry))
+    }
+
+    /// Like [`Bvh::raycast`], but each box the ray hits is refined with `exact(id, limit)`: the
+    /// exact distance to the shape the box contains, or `None` if it does not hit it within
+    /// `limit` (the best distance found so far, or `max_t`). A distance below the one to the box
+    /// counts as the one to the box.
+    #[must_use]
+    pub fn raycast_with(
+        &self,
+        origin: [Real; D],
+        dir: [Real; D],
+        max_t: Real,
+        mut exact: impl FnMut(u32, Real) -> Option<Real>,
+    ) -> Option<RayHit> {
+        self.tree()
+            .cast(origin, dir, max_t, |id, _, limit| exact(id, limit))
+    }
+
+    /// Tells the tree that about `rays` rays are coming, so it prepares for them on the threads of
+    /// `jobs` if that pays. It changes no answer, only their speed.
+    pub fn prepare_rays(&self, jobs: &JobSystem, rays: usize) {
+        if !self.is_empty() {
+            self.tree().prepare(jobs, rays);
+        }
+    }
+
+    /// Casts many `(origin, direction)` rays spread across the threads of `jobs`; result `i`
+    /// corresponds to ray `i`.
+    #[must_use]
+    pub fn raycast_batch(
+        &self,
+        jobs: &JobSystem,
+        rays: &[([Real; D], [Real; D])],
+        max_t: Real,
+    ) -> Vec<Option<RayHit>> {
+        self.prepare_rays(jobs, rays.len());
+        let mut hits = vec![None; rays.len()];
+        jobs.parallel_map_into(rays, &mut hits, RAY_GRAIN, |_, (origin, dir)| {
+            self.raycast(*origin, *dir, max_t)
+        });
+        hits
+    }
+}
+
+#[cfg(test)]
+#[path = "bvh_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "bvh_sah_tests.rs"]
+mod sah_tests;
