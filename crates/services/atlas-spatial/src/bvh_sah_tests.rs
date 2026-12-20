@@ -170,8 +170,9 @@ fn scan(items: &[Item], (o, d): Cast, max_t: Real) -> Option<RayHit> {
         .min_by(|a, b| a.t.total_cmp(&b.t).then(a.id.cmp(&b.id)))
 }
 
-fn bits(hit: Option<RayHit>) -> Option<(u32, u64)> {
-    hit.map(|h| (h.id, f64::from(h.t).to_bits()))
+/// A hit to compare bit for bit, in either precision.
+fn bits(hit: Option<RayHit>) -> Option<(u32, Vec<u8>)> {
+    hit.map(|h| (h.id, h.t.to_ne_bytes().to_vec()))
 }
 
 /// Checks one tree against the scan: the batch on 1 and on 4 threads and the single rays, both
