@@ -1,0 +1,6 @@
+//! atlas material 1
+{
+  id: "mat_wet00001", type: "materials/rock.material-type.atl",
+  params: { p_moss: 0.75, p_wet: false, p_wind: [1, 0, -2.5] },
+  textures: { t_base: "textures/rock.png" },
+}
