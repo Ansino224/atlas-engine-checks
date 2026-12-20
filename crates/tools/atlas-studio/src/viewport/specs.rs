@@ -34,8 +34,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         .when("project.open"),
     );
     specs.extend(surface::specs());
-    specs.extend(bar::specs());
-    specs.extend(pivot::specs());
+    specs.extend(bar::specs().into_iter().chain(pivot::specs()));
     specs.push(
         spec(
             SPACE_TOGGLE,
