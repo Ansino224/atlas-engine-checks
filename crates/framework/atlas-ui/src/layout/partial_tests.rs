@@ -403,6 +403,8 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
     assert!(engine.compute(0, room, &mut measure).unwrap());
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 9f32.to_bits());
     assert_eq!(compute(&mut engine, 199.0, 9.0), (false, 0));
+    engine.set_node(1, &spec(&leaf, &[])).unwrap();
+    compute(&mut engine, 199.0, 9.0);
     // Few answers, the same ones: nothing to compute. Another one: the leaf is laid out again.
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     let (again, calls) = compute(&mut engine, 199.0, 9.0);
