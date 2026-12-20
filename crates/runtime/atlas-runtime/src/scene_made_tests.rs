@@ -80,8 +80,8 @@ fn red_box() -> Look {
 fn blue_model() -> Mesh {
     Mesh {
         path: "assets/nodes.gltf".to_owned(),
-        texture: String::new(),
         color: vec![0.0, 0.0, 1.0],
+        ..Mesh::default()
     }
 }
 

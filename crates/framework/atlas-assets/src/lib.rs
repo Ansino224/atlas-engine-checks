@@ -29,6 +29,9 @@
 //!
 //! - `sound_asset_of` (feature `audio`): the `sound_asset` document, several clips and how a play
 //!   chooses among them.
+//! - `material_type_of` and `material_of` (feature `materials`): the documents of a material type
+//!   with its own surface and of a material of it (SH-4); `MaterialRules` is what they need in an
+//!   export.
 //! - `physics_material_of` and `physics_material_text` (feature `physics`): the
 //!   `physics_material` document, the surface a collider names (PX-2).
 //!
@@ -49,6 +52,10 @@ mod fuzz_tests;
 mod index;
 #[cfg(test)]
 mod index_tests;
+#[cfg(feature = "materials")]
+mod material;
+#[cfg(feature = "materials")]
+mod material_rules;
 mod pack;
 mod pack_manifest;
 #[cfg(test)]
@@ -84,6 +91,13 @@ pub use cook::{
 pub use index::{
     declared_id, read_documents, read_documents_with, scan, AssetEntry, AssetIndex, Documents, Scan,
 };
+#[cfg(feature = "materials")]
+pub use material::{
+    material_of, material_type_of, MaterialDocument, MaterialValues, MATERIAL_TYPE,
+    MATERIAL_TYPE_TYPE, MATERIAL_TYPE_VERSION, MATERIAL_VERSION, STANDARD,
+};
+#[cfg(feature = "materials")]
+pub use material_rules::MaterialRules;
 pub use pack::{
     clip_path, product_path, refusal_in, Codec, EntryKind, Pack, PackEntry, PackReader, PackWriter,
     MANIFEST_PATH, PACK_VERSION,

@@ -29,6 +29,7 @@ SIGNS = {
     "bodies": "BODIES",
     "menu": "MENU",
     "shiftlock": "SHIFT LOCK",
+    "surfaces": "SURFACES",
 }
 
 # A 5 by 7 font, top row first; "#" is a raised block.

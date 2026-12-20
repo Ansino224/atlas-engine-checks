@@ -284,6 +284,58 @@ fn texture_reload_swaps_at_a_frame_boundary() {
     );
 }
 
+/// The name of the material the drawn item of the run has.
+fn drawn_material(run: &ProjectRun) -> String {
+    let snapshot = run.host().extract();
+    let item = snapshot.draw_items().into_iter().next().unwrap();
+    let name = run.draw_table().material(item.material.unwrap());
+    name.unwrap().to_owned()
+}
+
+/// The code of a material's surface is reloaded as its model and its pictures are (SH-4).
+#[test]
+fn surface_code_reloads_and_a_fault_keeps_the_old_surface() {
+    let shader = |value: &str| {
+        format!("fn surface(input: SurfaceInput) -> SurfaceOutput {{\n    var out = surface_defaults(input);\n    out.roughness = {value};\n    return out;\n}}\n")
+    };
+    let scene = MESH_SCENE.replace(
+        "texture: \"assets/paint.png\"",
+        "material: \"assets/stone.material.atl\"",
+    );
+    let p = Folder::new(
+        &scene,
+        &[
+            ("assets/nodes.gltf", NODES),
+            (
+                "assets/stone.material.atl",
+                b"//! atlas material 1\n{ type: \"assets/stone.material-type.atl\" }\n",
+            ),
+            (
+                "assets/stone.material-type.atl",
+                b"//! atlas material_type 1\n{ template: \"project::stone\" }\n",
+            ),
+            ("shaders/stone.wgsl", shader("0.5").as_bytes()),
+        ],
+    );
+    let mut run = watched(&p);
+    run.step().unwrap();
+    let first = drawn_material(&run);
+    assert!(first.starts_with("material/"), "{first}");
+    p.write("shaders/stone.wgsl", shader("0.25").as_bytes());
+    assert_eq!(settle(&mut run, 100), 1);
+    run.step().unwrap();
+    let second = drawn_material(&run);
+    assert_ne!(first, second);
+    assert_eq!(run.meshes.all().materials.len(), 1, "the old one went");
+    p.write("shaders/stone.wgsl", shader("missing").as_bytes());
+    settle(&mut run, 300);
+    run.step().unwrap();
+    assert_eq!(drawn_material(&run), second);
+    let lines = run.diagnostic_lines().unwrap();
+    let told = |l: &String| l.contains("ATL-ASSET-0010") && l.contains("shaders/stone.wgsl:3");
+    assert!(lines.iter().any(told), "{lines:?}");
+}
+
 #[test]
 fn reload_is_recorded_in_a_replay() {
     let v1: &[u8] = b"int n = 0;\nvoid tick(LocalTransform& t) { n++; t.translation.x = n; }\n";

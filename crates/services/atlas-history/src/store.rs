@@ -1,7 +1,9 @@
 //! Content-addressed object store with atomic writes.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use atlas_core::{err, AtlasError, Result};
 
@@ -24,6 +26,52 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(parent).map_err(|e| io_error(parent, &e))?;
     atlas_core::fs::write_atomically(path, bytes).map_err(|e| io_error(path, &e))
+}
+
+/// Does `work` for every item on up to `threads` threads (the caller's is one of them) and
+/// returns the results in the order of the items, so the number of threads changes only the
+/// time. An error stops the work that is left; the one returned is that of the first item that
+/// failed, as one thread would give.
+pub(crate) fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    threads: usize,
+    work: impl Fn(&T) -> Result<R> + Sync,
+) -> Result<Vec<R>> {
+    let next = AtomicUsize::new(0);
+    let worker = || {
+        let mut done = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(index) else {
+                return done;
+            };
+            let result = work(item);
+            if result.is_err() {
+                // Every item before this one was already taken, so the first error is found.
+                next.store(items.len(), Ordering::Relaxed);
+            }
+            done.push((index, result));
+        }
+    };
+    let mut done = std::thread::scope(|scope| {
+        // A thread the system refuses is one helper less, never a failed save.
+        let others: Vec<_> = (1..threads.min(items.len()))
+            .map_while(|_| {
+                let builder = std::thread::Builder::new();
+                builder.spawn_scoped(scope, worker).ok()
+            })
+            .collect();
+        let mut done = worker();
+        for other in others {
+            match other.join() {
+                Ok(part) => done.extend(part),
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
+        }
+        done
+    });
+    done.sort_unstable_by_key(|(index, _)| *index);
+    done.into_iter().map(|(_, result)| result).collect()
 }
 
 /// Object store: each content is stored once, with its hash as the name.
@@ -75,6 +123,38 @@ impl Store {
     #[must_use]
     pub fn contains(&self, hash: &Hash) -> bool {
         self.object_path(hash).is_file()
+    }
+
+    /// Returns whether the object is in the store with that size: a cut may leave an object with
+    /// its name and without its bytes.
+    fn is_whole(&self, hash: &Hash, size: u64) -> bool {
+        fs::metadata(self.object_path(hash)).is_ok_and(|m| m.is_file() && m.len() == size)
+    }
+
+    /// Returns the size of every object in the folders that would hold the `wanted` ones, so the
+    /// caller learns which of those are stored: listing at most 256 folders costs far less than
+    /// asking the system about each object. A folder that cannot be listed counts as empty.
+    pub(crate) fn sizes(&self, wanted: &[Hash], threads: usize) -> BTreeMap<Hash, u64> {
+        let folders: BTreeSet<u8> = wanted.iter().map(|hash| hash.as_bytes()[0]).collect();
+        let folders: Vec<u8> = folders.into_iter().collect();
+        in_parallel(&folders, threads, |folder| Ok(self.folder_sizes(*folder)))
+            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    fn folder_sizes(&self, folder: u8) -> Vec<(Hash, u64)> {
+        let head = format!("{folder:02x}");
+        let Ok(entries) = fs::read_dir(self.root.join("objects").join(&head)) else {
+            return Vec::new();
+        };
+        let object = |entry: fs::DirEntry| {
+            let hash = Hash::from_hex(&format!("{head}{}", entry.file_name().to_str()?))?;
+            let metadata = entry.metadata().ok().filter(fs::Metadata::is_file)?;
+            Some((hash, metadata.len()))
+        };
+        entries.flatten().filter_map(object).collect()
     }
 
     /// Returns the hashes of all stored objects (temporary and foreign files are ignored).
@@ -130,9 +210,12 @@ impl Store {
             ));
         }
         let hash = Hash::of(bytes);
-        let path = self.object_path(&hash);
-        if !path.is_file() {
-            atomic_write(&path, bytes)?;
+        if !self.is_whole(&hash, size) {
+            let written = atomic_write(&self.object_path(&hash), bytes);
+            // Another thread or program may have stored the same content at the same time.
+            if !self.is_whole(&hash, size) {
+                written?;
+            }
         }
         Ok(hash)
     }

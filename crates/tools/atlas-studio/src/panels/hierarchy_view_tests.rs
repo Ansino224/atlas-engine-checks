@@ -124,7 +124,7 @@ fn sort_orders_siblings_only() {
     cache.sort(Sort::Name);
     let _ = cache.index(s.entities(), 0, s.content_hash(), &none);
     let found = cache.rows(&BTreeSet::new(), "heel");
-    let found: Vec<String> = found.iter().map(|(r, _)| r.name.clone()).collect();
+    let found: Vec<String> = found.iter().map(|(r, _)| r.name.to_owned()).collect();
     let want = ["World", "Cart", "Wheel 1", "Wheel 2"];
     assert_eq!(found, want, "the matches and what is above them");
     for mode in [Sort::Kind, Sort::Scene, Sort::Name] {
@@ -253,7 +253,7 @@ fn first_open_uses_the_fold_defaults() {
     let p = r.studio().shared().project.as_ref().unwrap();
     let index = TreeIndex::build(p.scene().unwrap().entities(), &BTreeMap::new());
     let opens: Vec<(&str, bool)> = holders(&index)
-        .map(|n| (n.row.id.as_str(), opens_first(n)))
+        .map(|n| (index.id(n), opens_first(n)))
         .collect();
     let want = [
         ("ent_many1", false),

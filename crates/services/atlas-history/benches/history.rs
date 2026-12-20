@@ -1,15 +1,19 @@
 //! Cost of project versions: the first save of N files, a save after a one-file change, and a
-//! restore, plus the SHA-256 throughput that bounds them (documented target T-31: a 10 GB
-//! version with a small change saved in under 1 s, data loss after a crash under 2 s).
+//! restore, plus the SHA-256 throughput that bounds them (documented target T-08: a small change
+//! in a project of up to 100 000 files saved in under 1 s; data loss after a crash under 2 s).
 //!
 //! ```text
 //! cargo bench -p atlas-history --bench history
+//! cargo bench -p atlas-history --bench history -- snapshot_one_change   (the numbers of T-08)
 //! ```
 //!
 //! Every file is 4 KiB of distinct content in a folder of the system temporary directory (so the
 //! numbers include that disk and its antivirus). `first_snapshot` stores all N files;
 //! `snapshot_one_change` and `restore_one_change` start from a project already saved once, which
-//! is what the target describes (setup is not timed). Files get a modification time one hour old (setup, not
+//! is what the target describes (setup is not timed). Since TG-5 `snapshot_one_change` times the
+//! save alone (it also timed the check that one file differs) and makes its project once: each
+//! sample changes the same file again; `snapshot_one_change_one_thread` is the same on one
+//! thread. Making the project of 100 000 files takes minutes. Files get a modification time one hour old (setup, not
 //! timed), like a project not edited today, so the stat fast path of `Repo::snapshot` can trust
 //! them: a save after one change then costs a stat per file, not a read of every byte (before
 //! the fast path it read and hashed every file, 1.52 s for 10 000). `restore_one_change` still
@@ -31,6 +35,7 @@ fn main() {
 const FILE_BYTES: usize = 4096; // fixed: "a few KB" per object
 const OLD: Duration = Duration::from_hours(1); // fixed: well past the 2 s settle time of the stat table
 const SIZES: [usize; 2] = [1_000, 10_000];
+const SAVE_SIZES: [usize; 3] = [1_000, 10_000, 100_000]; // fixed: the last is the size of T-08
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -67,16 +72,16 @@ fn project(n: usize) -> Project {
     for i in 0..n {
         let path = file(&root, i);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, content(i, 0)).unwrap();
-        // Old enough for the stat fast path to trust, like a project that was not edited today.
-        fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_modified(SystemTime::now() - OLD)
-            .unwrap();
+        write_old(&path, &content(i, 0));
     }
     Project(root)
+}
+
+/// Writes a file old enough for the stat fast path to trust, like one not edited today.
+fn write_old(path: &Path, bytes: &[u8]) {
+    fs::write(path, bytes).unwrap();
+    let file = fs::OpenOptions::new().write(true).open(path).unwrap();
+    file.set_modified(SystemTime::now() - OLD).unwrap();
 }
 
 /// A project saved once.
@@ -106,19 +111,31 @@ fn first_snapshot(bencher: divan::Bencher<'_, '_>, n: usize) {
         });
 }
 
-#[divan::bench(args = SIZES, sample_count = 5, sample_size = 1)]
-fn snapshot_one_change(bencher: divan::Bencher<'_, '_>, n: usize) {
+/// Saves a project already saved once after a change of one file; `repo` may change its settings.
+fn one_change(bencher: divan::Bencher<'_, '_>, n: usize, repo: impl FnOnce(Repo) -> Repo) {
+    let (project, saved, _) = saved(n);
+    let repo = repo(saved);
+    let mut salt = 0;
     bencher
         .with_inputs(|| {
-            let (project, repo, first) = saved(n);
-            fs::write(file(&project.0, n / 2), content(n / 2, 1)).unwrap();
-            (project, repo, first)
+            salt += 1;
+            write_old(&file(&project.0, n / 2), &content(n / 2, salt));
         })
-        .bench_local_refs(|(_, repo, first)| {
-            let second = repo.snapshot("second", "", 2).unwrap();
-            let changes = repo.diff(first, &second).unwrap();
-            assert_eq!(changes.len(), 1, "exactly the changed file differs");
-        });
+        .bench_local_values(|()| repo.snapshot("next", "", 2).unwrap());
+    for pair in repo.versions().unwrap().windows(2) {
+        let changes = repo.diff(&pair[1].0, &pair[0].0).unwrap();
+        assert_eq!(changes.len(), 1, "exactly the changed file differs");
+    }
+}
+
+#[divan::bench(args = SAVE_SIZES, sample_count = 5, sample_size = 1)]
+fn snapshot_one_change(bencher: divan::Bencher<'_, '_>, n: usize) {
+    one_change(bencher, n, |repo| repo);
+}
+
+#[divan::bench(args = SIZES, sample_count = 5, sample_size = 1)]
+fn snapshot_one_change_one_thread(bencher: divan::Bencher<'_, '_>, n: usize) {
+    one_change(bencher, n, |repo| repo.with_threads(1));
 }
 
 #[divan::bench(args = SIZES, sample_count = 5, sample_size = 1)]

@@ -30,7 +30,9 @@ pub(crate) const GAME: &str = "fallgame";
 /// release product (stripped and LTO-built; not measured yet, see the limitations of atlas-cli).
 /// Raised 2026-12-18 (lead) after SV-3 (the clock, animation graphs and resources in a save) took the
 /// runner to 27 689 472 bytes: that size plus about 8 percent, so the next large growth is seen again.
-const EXE_BUDGET: u64 = 30_000_000; // fixed: the measured 27.7 MB debug runner plus about 8 percent
+/// Raised 2026-12-20 (lead) after SH-4 (materials with code of the project): 30 109 184 bytes, plus
+/// about 6 percent. The goal of the release product is T-49 (TG-10 measures what each crate adds).
+const EXE_BUDGET: u64 = 32_000_000; // fixed: the measured 30.1 MB debug runner plus about 6 percent
 /// The pack of the fixture: three documents and one script.
 const PACK_BUDGET: u64 = 4_096; // fixed: the measured 2 166 bytes plus room for a manifest field or two
 /// The notices: the runner's crates and their licence texts.

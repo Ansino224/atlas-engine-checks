@@ -1,8 +1,9 @@
 //! The engine's shader modules and the programs composed from them (`atlas-shader`).
 //!
 //! The lit common module (`shader.wgsl`, `atlas::lit_common`) is also the plain lit program; the
-//! PBR, post and sky programs start with `import atlas::lit_common;` instead of being appended to
-//! it by hand. Every program here is validated offline by `every_engine_shader_validates_without_a_gpu`.
+//! casters, post and sky programs start with `import atlas::lit_common;` instead of being appended
+//! to it by hand. The lit template of the material types (`atlas::pbr`) calls a function it does
+//! not have, the type's `surface`, so it is composed by [`crate::Surface`] only. Every program here is validated offline by `every_engine_shader_validates_without_a_gpu`.
 
 use atlas_core::Result;
 use atlas_shader::{Library, Options};
@@ -11,7 +12,7 @@ use atlas_shader::{Library, Options};
 type Module = (&'static str, &'static str, &'static str);
 
 /// Every engine module, in no particular order (the composer orders them by import).
-const MODULES: [Module; 9] = [
+const MODULES: [Module; 12] = [
     (
         "atlas::lit_common",
         "atlas-render/src/shader.wgsl",
@@ -21,6 +22,21 @@ const MODULES: [Module; 9] = [
         "atlas::pbr",
         "atlas-render/src/pbr.wgsl",
         include_str!("pbr.wgsl"),
+    ),
+    (
+        "atlas::surface",
+        "atlas-render/src/surface.wgsl",
+        include_str!("surface.wgsl"),
+    ),
+    (
+        "atlas::standard",
+        "atlas-render/src/standard.wgsl",
+        include_str!("standard.wgsl"),
+    ),
+    (
+        "atlas::casters",
+        "atlas-render/src/casters.wgsl",
+        include_str!("casters.wgsl"),
     ),
     (
         "atlas::post",
@@ -66,11 +82,18 @@ pub fn shader_modules() -> &'static [(&'static str, &'static str, &'static str)]
     &MODULES
 }
 
+/// Whether the engine module `name` is a part of a material type: it is whole only in the
+/// shader of one, as [`crate::Surface::standard`] composes it.
+#[must_use]
+pub fn is_material_part(name: &str) -> bool {
+    matches!(name, "atlas::pbr" | "atlas::standard")
+}
+
 /// A shader program the renderer builds pipelines from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Program {
-    /// The PBR material and the sun's shadow pass.
-    Pbr,
+    /// The passes that only write depth: the sun's shadow and the contact prepass.
+    Casters,
     /// The post chain.
     Post,
     /// The gradient sky.
@@ -81,7 +104,7 @@ impl Program {
     /// The root module of the program.
     pub(crate) const fn module(self) -> &'static str {
         match self {
-            Self::Pbr => "atlas::pbr",
+            Self::Casters => "atlas::casters",
             Self::Post => "atlas::post",
             Self::Sky => "atlas::sky",
         }

@@ -22,6 +22,7 @@ use atlas_reflect::Value;
 
 use crate::errors::{MODEL_LOAD, WRONG_FILE_KIND};
 use crate::items::{ModelSource, ViewItem};
+use crate::material::{read_material, Broken, ReadMaterial, Surfaces};
 use crate::meshes::{MeshLibrary, TextureData};
 use crate::model::{self, Converted};
 use crate::product;
@@ -46,8 +47,9 @@ impl Default for LoadCodes {
     }
 }
 
-/// A model file as last imported: the hash of its bytes, its name in the library and the
-/// project paths of the files it read (its pictures), for live reload.
+/// A model or material file as last read: the hash of its bytes, its name in the library and the
+/// project paths of the files it read (the pictures; the type and the shaders of a material), for
+/// live reload.
 #[derive(Clone, Debug)]
 pub(crate) struct Loaded {
     pub(crate) bytes: Hash,
@@ -64,8 +66,13 @@ pub struct ModelLoader {
     set: ImporterSet,
     pub(crate) imports: usize,
     pub(crate) codes: LoadCodes,
-    /// The models imported, by path.
+    /// The models and materials read, by path.
     models: BTreeMap<String, Loaded>,
+    /// What the materials that could not be made read, by path: a change to one of those files
+    /// makes the material again.
+    broken: BTreeMap<String, BTreeSet<String>>,
+    /// The material types made, shared with the worker.
+    pub(crate) surfaces: Surfaces,
     /// The library name of each picture read, by path.
     pictures: BTreeMap<String, String>,
     /// The library names a path no longer has, until [`ModelLoader::forget_replaced`].
@@ -97,6 +104,8 @@ impl Clone for ModelLoader {
             imports: self.imports,
             codes: self.codes,
             models: self.models.clone(),
+            broken: self.broken.clone(),
+            surfaces: self.surfaces.clone(),
             pictures: self.pictures.clone(),
             replaced: self.replaced.clone(),
             products: self.products.clone(),
@@ -128,7 +137,10 @@ pub fn model_load(codes: &LoadCodes, entity: &str, path: &str, reason: &AtlasErr
         Some(format!(
             "The model `{path}` is found, but the file `{file}` it names is not next to it: copy `{file}` into the folder of the model, or export the model with its files embedded (a .glb)."
         ))
-    } else if cause.code.to_string().starts_with("ATL-IMPORT-") {
+    } else if ["ATL-IMPORT-", "ATL-MATERIAL-", "ATL-SHADER-"]
+        .iter()
+        .any(|domain| cause.code.to_string().starts_with(domain))
+    {
         cause.hints.first().cloned()
     } else {
         None
@@ -170,6 +182,8 @@ impl ModelLoader {
             imports: 0,
             codes,
             models: BTreeMap::new(),
+            broken: BTreeMap::new(),
+            surfaces: Surfaces::default(),
             pictures: BTreeMap::new(),
             replaced: BTreeSet::new(),
             products: None,
@@ -252,12 +266,69 @@ impl ModelLoader {
         self.import(library, &files, &source, name, bytes)
     }
 
-    /// The name in `library` of the model or picture at `path`, when it was loaded and is still
+    /// Brings the `material` document at `path` into `library` with its type, the shader modules
+    /// and the pictures it names, and returns its name there. One already read whose document is
+    /// the same is not read again ([`ModelLoader::reload`] does).
+    ///
+    /// # Errors
+    /// `ATL-ASSET-0003` for a path that is not inside the project; `ATL-MATERIAL-0001` to `0003`
+    /// for a document that cannot be used; `ATL-SHADER-0001` to `0004` for a surface that cannot
+    /// be drawn, at its file and line.
+    pub fn material(&mut self, library: &mut MeshLibrary, path: &str) -> Result<String> {
+        let seen = self.models.get(path);
+        if let Some(seen) = seen.filter(|seen| library.surface(&seen.name).is_some()) {
+            let text = self.origin()?.text(&ProjectPath::new(path)?)?;
+            if Hash::of(text.as_bytes()) == seen.bytes {
+                return Ok(seen.name.clone());
+            }
+        }
+        Ok(self.read_material(path)?.add(library, false))
+    }
+
+    /// Reads the material at `path` now and records it.
+    fn read_material(&mut self, path: &str) -> Result<ReadMaterial> {
+        let source = ProjectPath::new(path)?;
+        let read = read_material(&self.origin()?, &source, &self.codes, &self.surfaces);
+        self.accept_material(path, read)
+    }
+
+    /// Where the files are read from.
+    pub(crate) fn origin(&self) -> Result<Origin> {
+        match (&self.products, &self.root) {
+            (Some(read), _) => Ok(Origin::Products(Arc::clone(read))),
+            (None, Some(root)) => Ok(Origin::Folder(root.clone())),
+            (None, None) => {
+                let reason = "the loader has no project folder".to_owned();
+                Err(AtlasError::Internal(reason))
+            }
+        }
+    }
+
+    /// Records the material read at `path`, or what one that could not be made read.
+    pub(crate) fn accept_material(
+        &mut self,
+        path: &str,
+        read: std::result::Result<ReadMaterial, Broken>,
+    ) -> Result<ReadMaterial> {
+        match read {
+            Ok(material) => {
+                self.broken.remove(path);
+                self.keep_model(path, material.loaded.clone());
+                Ok(material)
+            }
+            Err(broken) => {
+                self.broken.insert(path.to_owned(), broken.reads);
+                Err(broken.error)
+            }
+        }
+    }
+
+    /// The name in `library` of the model, material or picture at `path`, when it was loaded and is still
     /// there: what an entity made later uses without reading the file again (BL-1).
     #[must_use]
     pub fn known(&self, library: &MeshLibrary, path: &str) -> Option<String> {
         if let Some(seen) = self.models.get(path) {
-            return library.has_model(&seen.name).then(|| seen.name.clone());
+            return library.holds(&seen.name).then(|| seen.name.clone());
         }
         let name = self.pictures.get(path)?;
         library.texture(name).is_some().then(|| name.clone())
@@ -291,10 +362,10 @@ impl ModelLoader {
             if drawn(name) {
                 return true;
             }
-            if library.has_model(name) {
-                library.remove_model(name);
-            } else {
+            if library.texture(name).is_some() {
                 library.remove_texture(name);
+            } else {
+                library.remove_model(name);
             }
             false
         });
@@ -350,25 +421,30 @@ impl ModelLoader {
         Ok(name)
     }
 
-    /// The model files that read `path` (a model itself, or a picture a model names), sorted:
-    /// what a reload of `path` must import again.
+    /// The model and material files that read `path` (the file itself, a picture one names, the
+    /// type or a shader of a material), sorted: what a reload of `path` must read again.
     #[must_use]
     pub fn dependents(&self, path: &str) -> Vec<String> {
-        self.models
-            .iter()
-            .filter(|(model, seen)| *model == path || seen.reads.contains(path))
-            .map(|(model, _)| model.clone())
-            .collect()
+        let read = self.models.iter().map(|(file, seen)| (file, &seen.reads));
+        let all: BTreeSet<&String> = read
+            .chain(&self.broken)
+            .filter(|(file, reads)| *file == path || reads.contains(path))
+            .map(|(file, _)| file)
+            .collect();
+        all.into_iter().cloned().collect()
     }
 
     /// Live reload of the file at `path`: a model is imported again (with the files it names)
-    /// under a new name, a picture is read again; returns the new name. On an error the
+    /// under a new name, a material or a picture is read again; returns the new name. On an error the
     /// library is not changed, so the old version stays in use. The old version stays in the
     /// library until [`ModelLoader::forget_replaced`].
     ///
     /// # Errors
     /// As [`ModelLoader::load`] and [`ModelLoader::texture`].
     pub fn reload(&mut self, library: &mut MeshLibrary, path: &str) -> Result<String> {
+        if is_document(path) {
+            return Ok(self.read_material(path)?.add(library, false));
+        }
         let Some(seen) = self.models.get(path) else {
             return self.picture(library, path, false);
         };
@@ -418,6 +494,17 @@ impl ModelLoader {
         if atlas_scene::view_name(path).is_some() {
             return self.picture(library, path, true);
         }
+        if is_document(path) {
+            let name = self.models.get(path).map(|seen| seen.name.clone());
+            let source = ProjectPath::new(path)?;
+            let read = read_material(&self.origin()?, &source, &self.codes, &self.surfaces);
+            // The version drawn keeps its name, as a model does.
+            let read = read.map(|material| match &name {
+                Some(name) => material.renamed(name),
+                None => material,
+            });
+            return Ok(self.accept_material(path, read)?.add(library, true));
+        }
         let files = self.files()?;
         let source = ProjectPath::new(path)?;
         let bytes = Hash::of(&files.read_bytes(&source)?);
@@ -461,6 +548,79 @@ impl ModelLoader {
         }
         self.keep_picture(path, &name);
         Ok(name)
+    }
+}
+
+/// Whether `path` is a document: of the files a `Mesh` names, only a material is one.
+fn is_document(path: &str) -> bool {
+    Path::new(path).extension().is_some_and(|e| e == "atl")
+}
+
+/// Where a load reads from: the project folder, or the products of a pack.
+#[derive(Clone)]
+pub(crate) enum Origin {
+    Folder(PathBuf),
+    Products(ReadProduct),
+}
+
+impl Origin {
+    /// The text of the file at `source`: in a pack, its entry of that path.
+    pub(crate) fn text(&self, source: &ProjectPath) -> Result<String> {
+        match self {
+            Self::Folder(root) => Files::open(root)?.read(source),
+            Self::Products(read) => {
+                let missing = || err!(PACK_NOT_IMPORTED, path = source);
+                let data = read(source.as_str());
+                let data = data.map_err(|e| refusal_in(&e).unwrap_or_else(missing))?;
+                String::from_utf8(data).map_err(|_| missing())
+            }
+        }
+    }
+
+    /// The picture at `source`.
+    pub(crate) fn picture(&self, source: &ProjectPath, codes: &LoadCodes) -> Result<TextureData> {
+        match self {
+            Self::Folder(root) => {
+                let set = ImporterSet::standard();
+                let asset = import_picture(&Files::open(root)?, &set, source, codes)?;
+                Ok(model::texture_data(&asset))
+            }
+            Self::Products(read) => {
+                let (entry, bytes) = read_product(read, source, EntryKind::Picture)?;
+                product::decode_picture(&entry, &bytes)
+            }
+        }
+    }
+}
+
+/// What a `Mesh` value changes in the items of its model: a material says their whole look, then
+/// the colour and the texture of the component go over it.
+pub(crate) fn dress(
+    items: &mut [ViewItem],
+    mesh: &Value,
+    material: Option<&str>,
+    texture: Option<&str>,
+) {
+    let rgba = color(mesh);
+    for item in items {
+        if let Some(material) = material {
+            item.material = Some(material.to_owned());
+            (item.color, item.texture) = ([1.0; 4], None);
+        }
+        if let Some(rgba) = rgba {
+            item.color = rgba;
+        }
+        if let Some(texture) = texture {
+            item.texture = Some(texture.to_owned());
+        }
+    }
+}
+
+/// The file the field `name` of a `Mesh` value names, if it names one.
+pub(crate) fn named<'a>(mesh: &'a Value, name: &str) -> Option<&'a str> {
+    match mesh.field(name) {
+        Some(Value::Str(path)) if !path.is_empty() => Some(path),
+        _ => None,
     }
 }
 
@@ -542,7 +702,7 @@ impl<'a> Models<'a> {
     clippy::cast_possible_truncation,
     reason = "colours are stored as f32 for the GPU"
 )]
-pub(crate) fn color(mesh: &Value) -> Option<[f32; 4]> {
+fn color(mesh: &Value) -> Option<[f32; 4]> {
     let Some(Value::List(list)) = mesh.field("color") else {
         return None;
     };
@@ -561,33 +721,27 @@ pub(crate) fn color(mesh: &Value) -> Option<[f32; 4]> {
 
 impl ModelSource for Models<'_> {
     fn items(&mut self, entity: &str, mesh: &Value, world: Mat4) -> Result<Vec<ViewItem>> {
-        let path = match mesh.field("path") {
-            Some(Value::Str(p)) => p.as_str(),
-            _ => "",
-        };
+        let path = named(mesh, "path").unwrap_or_default();
         let codes = self.loader.codes;
-        let name = self
-            .loader
-            .load(self.library, path)
-            .map_err(|reason| model_load(&codes, entity, path, &reason))?;
+        let fail = |file: &str, reason: &AtlasError| model_load(&codes, entity, file, reason);
+        let model = self.loader.load(self.library, path);
+        let name = model.map_err(|reason| fail(path, &reason))?;
         let mut items = model::items(self.library, entity, &name, world);
-        if let Some(rgba) = color(mesh) {
-            for item in &mut items {
-                item.color = rgba;
+        let material = match named(mesh, "material") {
+            Some(file) => {
+                let made = self.loader.material(self.library, file);
+                Some(made.map_err(|reason| fail(file, &reason))?)
             }
-        }
-        if let Some(Value::Str(texture)) = mesh
-            .field("texture")
-            .filter(|t| *t != &Value::Str(String::new()))
-        {
-            let texture = self
-                .loader
-                .texture(self.library, texture)
-                .map_err(|reason| model_load(&codes, entity, texture, &reason))?;
-            for item in &mut items {
-                item.texture = Some(texture.clone());
+            None => None,
+        };
+        let texture = match named(mesh, "texture") {
+            Some(file) => {
+                let made = self.loader.texture(self.library, file);
+                Some(made.map_err(|reason| fail(file, &reason))?)
             }
-        }
+            None => None,
+        };
+        dress(&mut items, mesh, material.as_deref(), texture.as_deref());
         Ok(items)
     }
 }

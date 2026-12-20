@@ -632,3 +632,38 @@ proptest! {
         prop_assert!(drawn == repainted(&mut view, &state, size));
     }
 }
+
+#[test]
+fn two_lists_lay_their_rows_out_each_with_its_own_template() {
+    let list = |key: &str, left: u32, width: u32| {
+        format!(
+            "{{ kind: \"list\", key: \"{key}\", anchor: {{ left: {left}, top: 10 }}, width: 120, height: 100,\n\
+             row_height: 20, bind: {{ {BIND} }}{KEYED},\n\
+             template: {{ kind: \"panel\", key: \"row\", direction: \"row\", gap: 4, children: [\n\
+               {{ kind: \"label\", key: \"name\", width: {width}, bind: {{ field: \"name\" }} }} ] }} }}"
+        )
+    };
+    let text = format!(
+        "//! atlas ui 1\n{{ name: \"menu\", reference: [320, 180], elements: [\n{},\n{} ] }}\n",
+        list("a", 10, 80),
+        list("b", 150, 50)
+    );
+    let game = Game::load(&text, items(100)).unwrap();
+    let mut view = GameUiView::new(test_text().unwrap());
+    frame(&mut view, &game.state(), &[]);
+    let width = |view: &GameUiView, list: &str, row: &str| {
+        view.rect("menu", &[list, row, "name"]).map(|r| r.w)
+    };
+    assert_eq!(width(&view, "a", "i1"), Some(80));
+    assert_eq!(width(&view, "b", "i1"), Some(50));
+    // The rows that come in with a scroll of one of them too.
+    let (x, y) = centre(&view, &["b"]);
+    let wheel = PlatformEvent::Scroll { dx: 0.0, dy: -4.0 };
+    frame(
+        &mut view,
+        &game.state(),
+        &[PlatformEvent::MouseMove { x, y }, wheel],
+    );
+    assert_eq!(width(&view, "a", "i1"), Some(80));
+    assert_eq!(width(&view, "b", "i9"), Some(50));
+}
