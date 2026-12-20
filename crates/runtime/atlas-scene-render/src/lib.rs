@@ -70,8 +70,8 @@ pub use environment::{
     apply, default_shading, scene_environment, scene_shading, shading, Shading, ENVIRONMENT,
 };
 pub use items::{
-    entity_items, field, local_transform, look_items, marker, names_nothing, ModelSource, Shape, ViewItem, LOOK,
-    MARKER_COLOR, MARKER_SIZE, MESH, TRANSFORM,
+    entity_items, field, local_transform, look_items, marker, names_nothing, ModelSource, Shape,
+    ViewItem, LOOK, MARKER_COLOR, MARKER_SIZE, MESH, TRANSFORM,
 };
 pub use lights::{apply_lights, entity_light, light, LIGHT};
 pub use loader::{is_document, FolderImport, LoadCodes, ModelLoader, ReadProduct};

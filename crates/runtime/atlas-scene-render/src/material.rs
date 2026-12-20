@@ -13,9 +13,9 @@ use atlas_history::Hash;
 use atlas_render::{Mips, Surface};
 use atlas_shader::{bad_material_reference, imports_of, project_module_file};
 
-use crate::work::mips_of;
 use crate::loader::{LoadCodes, Loaded, ModelLoader, Origin};
 use crate::meshes::{MeshLibrary, SurfaceData, TextureData};
+use crate::work::mips_of;
 
 /// The surfaces in use by the hash of what they were made from, so the materials of one type
 /// compose its shader once. Clones share the table.
