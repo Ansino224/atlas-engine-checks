@@ -194,7 +194,7 @@ fn surface_edit_reaches_the_preview_under_budget() {
     b.inspect(FACE);
     assert_eq!(b.asset().unwrap().state(), State::Built);
     assert_eq!(
-        b.asset().unwrap().users(),
+        b.asset().unwrap().facts().map(|f| f.variants),
         Some(1),
         "the types drawn with it"
     );
@@ -323,7 +323,7 @@ fn an_editor_that_does_not_start_is_a_line_and_none_shows_the_file() {
 fn a_save_during_a_build_replaces_it_and_the_last_save_wins() {
     // With the material on an entity the scene's build is the one replaced, else the preview.
     for scene in [SCENE, "//! atlas scene 1\n{ entities: [] }\n"] {
-        let mut b = Bench::of("saves", scene, None);
+        let mut b = Bench::of("saves", scene, gpu());
         b.inspect(FACE);
         let gate = Arc::new(Mutex::new(()));
         let held = b.hold(&gate);
@@ -340,10 +340,12 @@ fn a_save_during_a_build_replaces_it_and_the_last_save_wins() {
         assert!(!b.steps("dropped").is_empty());
         assert_eq!(b.asset().unwrap().state(), State::Built);
         assert_eq!(b.errors(), [""; 0], "the version replaced is not spoken of");
-        let view = &b.r.studio().shared().view;
-        if let Some(name) = view.loader.known(&view.meshes, STONE) {
-            let shown = view.meshes.surface(&name).unwrap();
-            assert!(shown.surface.source().contains("0.0, 0.0, 1.0"));
+        if b.gpu.is_some() {
+            assert!(shows(sums(&picture(&b).rgba), 2));
+            if scene == SCENE {
+                let mut viewport = ViewportRenderer::new(b.gpu.as_ref().unwrap()).unwrap();
+                assert!(shows(b.view(&mut viewport), 2));
+            }
         }
     }
 }
