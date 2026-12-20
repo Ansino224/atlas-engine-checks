@@ -5,7 +5,9 @@ use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 
 use atlas_jobs::JobSystem;
 
+use super::{header, Record, DEFLATE, LOCAL_SIG};
 use crate::test_support::rel;
+use crate::zip::CENTRAL_SIG;
 use crate::{Method, Packed, ZipLimits, ZipReader, ZipWriter};
 
 /// A fixed generator (SplitMix64): the same bytes on every machine.
@@ -106,6 +108,60 @@ fn any_number_of_threads_gives_the_same_bytes() {
     for threads in [2, 3, 8] {
         assert!(zipped(&files, threads).0 == one, "{threads} threads");
     }
+}
+
+/// A game's executable is longer than what is read at once, which one thread does in parts of
+/// four pieces and eight threads in one.
+#[test]
+fn a_file_longer_than_one_reading_is_one_stream() {
+    let data = [text(5_000_000), random(5, 300_000), text(5_000_000)].concat();
+    let files = [("game.exe", data)];
+    let (one, packed) = zipped(&files, 1);
+    assert!(zipped(&files, 8).0 == one, "8 threads");
+    let stream = atlas_image::deflate::deflate(&files[0].1);
+    assert_eq!(packed[0].packed, stream.len() as u64);
+    let start = 30 + "game.exe".len();
+    assert!(one[start..].starts_with(&stream));
+    let mut zip = ZipReader::open("test.zip", Cursor::new(&one), ZipLimits::default()).unwrap();
+    let mut read = Vec::new();
+    zip.extract(0, &mut read).unwrap();
+    assert!(read == files[0].1, "the file is not what was read");
+}
+
+/// The fields of a header at the last value 32 bits hold and at the first they do not.
+#[test]
+fn a_size_has_its_zip64_field_from_the_first_that_needs_it() {
+    let last = u64::from(u32::MAX) - 1;
+    let record = |size, offset| Record {
+        method: DEFLATE,
+        crc: 7,
+        compressed: 9,
+        size,
+        offset,
+    };
+    for signature in [LOCAL_SIG, CENTRAL_SIG] {
+        let plain = header(signature, "a", &record(last, last));
+        let fixed = if signature == LOCAL_SIG { 30 } else { 46 };
+        assert_eq!(plain.len(), fixed + 1);
+    }
+    // A local header says both sizes or none; where it stands is not in it.
+    assert_eq!(header(LOCAL_SIG, "a", &record(1, last + 1)).len(), 31);
+    let local = header(LOCAL_SIG, "a", &record(last + 1, 0));
+    assert_eq!(
+        (u32_at(&local, 18), u32_at(&local, 22)),
+        (u32::MAX, u32::MAX)
+    );
+    assert_eq!((u16_at(&local, 28), local.len()), (20, 31 + 20));
+    assert_eq!((u16_at(&local, 31), u16_at(&local, 33)), (1, 16));
+    assert_eq!((u64_at(&local, 35), u64_at(&local, 43)), (last + 1, 9));
+    // A central record says only what does not fit: here the size, then the place.
+    let central = header(CENTRAL_SIG, "a", &record(last + 1, last + 2));
+    assert_eq!((u32_at(&central, 20), u32_at(&central, 24)), (9, u32::MAX));
+    assert_eq!((u16_at(&central, 30), u32_at(&central, 42)), (20, u32::MAX));
+    assert_eq!(
+        (u64_at(&central, 51), u64_at(&central, 59)),
+        (last + 1, last + 2)
+    );
 }
 
 #[test]

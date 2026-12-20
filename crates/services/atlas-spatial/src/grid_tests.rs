@@ -494,3 +494,84 @@ fn an_empty_grid_answers_every_query_with_nothing() {
     assert!(batch.items.is_empty() && batch.results(0).is_empty());
     assert!(g.query_radius_all(&jobs, 5.0).is_empty());
 }
+
+/// Reproducible pseudo-random position inside a cube of side `side`.
+fn scattered(i: usize, side: Real) -> [Real; 3] {
+    let h = (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    [0, 16, 32].map(|shift| real(u16::try_from((h >> shift) & 0xFFFF).unwrap()) / 65_535.0 * side)
+}
+
+#[test]
+fn presorted_batch_returns_the_same_results_in_query_order() {
+    let items: Vec<(usize, [Real; 3])> = (0..6000).map(|i| (i, scattered(i, 30.0))).collect();
+    let cell = UniformGrid::<3, usize>::cell_size_for_radius(1.5);
+    let grid = UniformGrid::build(BoxN::new([0.0; 3], [30.0; 3]), cell, &items).unwrap();
+    let mut centers: Vec<[Real; 3]> = (0..3000).map(|i| scattered(i * 3 + 1, 33.0)).collect();
+    centers.push([Real::NAN, 1.0, 1.0]);
+    centers.push([Real::INFINITY, 1.0, 1.0]);
+    let mut by_cell = centers.clone();
+    by_cell.sort_by_key(|c| grid.cell_index(grid.coords(*c)));
+    for order in [&centers, &by_cell] {
+        for radius in [0.0, 1.5, 7.0, Real::INFINITY, -1.0, Real::NAN] {
+            let single: Vec<Vec<usize>> = order
+                .iter()
+                .take(if radius > 7.0 { 20 } else { 3002 })
+                .map(|c| {
+                    let mut out = Vec::new();
+                    grid.query_radius(*c, radius, &mut out);
+                    out
+                })
+                .collect();
+            for threads in [1, 2, 8] {
+                let jobs = JobSystem::new(threads).unwrap();
+                let batch = grid.query_radius_batch(&jobs, &order[..single.len()], radius);
+                assert_eq!(batch.len(), single.len());
+                for (i, want) in single.iter().enumerate() {
+                    assert_eq!(batch.results(i), want, "query {i} radius {radius}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cell_size_for_radius_is_three_radii() {
+    assert_eq!(UniformGrid::<3, u32>::cell_size_for_radius(4.0), 12.0);
+    assert_eq!(UniformGrid::<2, u32>::cell_size_for_radius(0.5), 1.5);
+}
+
+#[test]
+fn radius_queries_keep_points_that_rounding_puts_on_the_boundary() {
+    // Points a rounding step outside the radius: the distance rounds to the radius, so they count,
+    // and the cell border falls between them and the box of the query.
+    let jobs = JobSystem::new(2).unwrap();
+    let mut on_the_edge = 0;
+    for i in 1..4000_u32 {
+        let (center, radius) = (real(i) * 0.000_37, real(1 << (i % 4)) * 0.5);
+        let edges = [center - radius, center + radius];
+        let points = [edges[0].next_down(), edges[0], edges[1], edges[1].next_up()].map(|x| [x]);
+        for origin in [edges[0], edges[1].next_up()] {
+            let items: Vec<(usize, [Real; 1])> = points.iter().copied().enumerate().collect();
+            let domain = BoxN::new([origin - 1.0], [origin + 7.0]);
+            let grid = UniformGrid::build(domain, 1.0, &items).unwrap();
+            let want: Vec<usize> = (0..4)
+                .filter(|&k| {
+                    let d = points[k][0] - center;
+                    d * d <= radius * radius
+                })
+                .collect();
+            on_the_edge += usize::from(want.contains(&0) || want.contains(&3));
+            let mut got = Vec::new();
+            grid.query_radius([center], radius, &mut got);
+            assert_eq!(sorted(got), want, "{center} {radius}");
+            let batch = grid.query_radius_batch(&jobs, &[[center]], radius);
+            assert_eq!(sorted(batch.results(0).to_vec()), want);
+            let mut hash = crate::SpatialHash::new(1.0).unwrap();
+            hash.extend(items);
+            let mut got = Vec::new();
+            hash.query_radius([center], radius, &mut got);
+            assert_eq!(sorted(got), want, "hash {center} {radius}");
+        }
+    }
+    assert!(on_the_edge > 0, "the test must include such points");
+}

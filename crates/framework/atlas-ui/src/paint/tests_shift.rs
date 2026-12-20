@@ -8,10 +8,11 @@ use crate::layout::{Edges, LayoutStyle, LayoutSurface, Len, PhysRect, Position};
 use crate::paint::geom::{area, intersect};
 use crate::paint::pass::TextPlacement;
 use crate::paint::testfont::run_id;
+use crate::paint::tests_bands::banded;
 use crate::paint::tests_pass::{build, child, colored, settle, sized};
 use crate::paint::tests_soft::{painter, r};
 use crate::paint::{
-    add_damage, DrawCmd, Fill, PaintFrame, PaintHooks, PaintState, Surface, UiPainter,
+    add_damage, DrawCmd, Fill, PaintFrame, PaintHooks, PaintState, SoftPainter, Surface, UiPainter,
     MAX_DAMAGE_RECTS,
 };
 use crate::test_support::Rng;
@@ -239,10 +240,14 @@ fn pass(tree: &mut UiTree, state: &mut PaintState) -> PaintFrame {
 
 /// Draws the frame over the pixels of the last one, the way a host does.
 fn draw(frame: &PaintFrame, screen: &mut Surface) {
+    draw_with(painter(), frame, screen);
+}
+
+fn draw_with(mut painter: SoftPainter, frame: &PaintFrame, screen: &mut Surface) {
     if let Some(shift) = &frame.shift {
         screen.shift(shift.to, shift.by);
     }
-    painter().paint(&frame.list, screen, &frame.repaint);
+    painter.paint(&frame.list, screen, &frame.repaint);
 }
 
 fn full(frame: &PaintFrame, like: &Surface) -> Surface {
@@ -311,7 +316,7 @@ fn edit(rng: &mut Rng, s: &mut Scene, next: &mut u64) {
 
 #[test]
 fn scroll_blit_equals_full_repaint() {
-    let (mut shifted, mut sideways) = (0, 0);
+    let (mut shifted, mut sideways, mut bands) = (0, 0, 0);
     for seed in 0..SEEDS {
         let mut rng = Rng(seed + 31_000);
         let mut s = scene(&mut rng);
@@ -321,6 +326,8 @@ fn scroll_blit_equals_full_repaint() {
         let mut state = PaintState::new();
         let mut screen = blank(&s);
         draw(&pass(&mut tree, &mut state), &mut screen);
+        // The same frames, each split into another number of row bands.
+        let mut split = screen.clone();
         for step in 0..STEPS {
             if rng.below(2) == 0 {
                 edit(&mut rng, &mut s, &mut next);
@@ -338,10 +345,18 @@ fn scroll_blit_equals_full_repaint() {
             let frame = pass(&mut tree, &mut state);
             let size = blank(&s);
             if (size.width, size.height) != (screen.width, screen.height) {
+                split = size.clone();
                 screen = size;
             }
             draw(&frame, &mut screen);
             assert_whole(&frame, &screen, &format!("seed {seed} step {step}"));
+            let threads = 2 + (seed as usize + step) % 7;
+            let (banded, seen) = banded(threads);
+            draw_with(banded, &frame, &mut split);
+            assert!(split == screen, "seed {seed} step {step}: {threads} bands");
+            if frame.shift.is_some() {
+                bands += seen.take().len();
+            }
             if let Some(shift) = frame.shift {
                 shifted += 1;
                 sideways += usize::from(shift.by[0] != 0);
@@ -350,6 +365,7 @@ fn scroll_blit_equals_full_repaint() {
     }
     // The property is worth something only when the shift really runs.
     assert!(shifted > 200, "only {shifted} frames moved their pixels");
+    assert!(bands > 100, "only {bands} of them were split");
     assert!(sideways > 10, "only {sideways} frames moved them sideways");
 }
 

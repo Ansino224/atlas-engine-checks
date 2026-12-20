@@ -22,6 +22,18 @@ fn put(root: &Path, rel: &str, text: &str, age: u64) {
     set_age(&path, age);
 }
 
+/// A file no save takes for settled, however slow the machine: its time is an hour ahead.
+fn put_fresh(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    fs::write(&path, text).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(SystemTime::now() + Duration::from_hours(1))
+        .unwrap();
+}
+
 fn table_path(repo: &Repo) -> PathBuf {
     repo.store().root().join("stat.txt")
 }
@@ -62,7 +74,7 @@ fn an_edited_file_with_a_new_time_is_read_again() {
 #[test]
 fn a_file_modified_just_now_is_never_trusted() {
     let dir = Scratch::new();
-    fs::write(dir.path().join("a.txt"), "alpha").unwrap();
+    put_fresh(dir.path(), "a.txt", "alpha");
     let repo = Repo::open(dir.path()).unwrap();
     repo.snapshot("one", "", 1).unwrap();
     repo.snapshot("two", "", 2).unwrap();
@@ -156,7 +168,7 @@ fn snapshot_hashes_are_identical_with_and_without_the_table() {
         put(root, "a.txt", "alpha", 100);
         put(root, "deep/er/b.txt", "beta", 100);
         put(root, "c.txt", "", 100);
-        fs::write(root.join("fresh.txt"), "now").unwrap();
+        put_fresh(root, "fresh.txt", "now");
     }
     let plain = Repo::open(other.path()).unwrap();
     let expected = plain.snapshot("s", "n", 7).unwrap();

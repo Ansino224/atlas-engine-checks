@@ -20,6 +20,7 @@ profile = ["atlas-profile/enabled"]
 
 [dependencies]
 atlas-core.workspace = true
+atlas-jobs.workspace = true
 atlas-profile.workspace = true
 atlas-platform.workspace = true
 atlas-rhi = { workspace = true, optional = true }

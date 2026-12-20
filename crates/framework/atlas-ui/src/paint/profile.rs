@@ -90,12 +90,13 @@ impl PaintProfile {
         self.pixels[i] += pixels;
     }
 
-    /// Moves time from one phase to another (the part of a call that belongs elsewhere).
-    pub fn shift(&mut self, from: Phase, to: Phase, time: Duration) {
-        let ns = u64::try_from(time.as_nanos()).unwrap_or(u64::MAX);
-        self.ns[from as usize] = self.ns[from as usize].saturating_sub(ns);
-        self.ns[to as usize] = self.ns[to as usize].saturating_add(ns);
-        self.calls[to as usize] += 1;
+    /// Adds the rows of another profile (another band of the same paint).
+    pub fn merge(&mut self, other: &Self) {
+        for i in 0..PHASES {
+            self.ns[i] = self.ns[i].saturating_add(other.ns[i]);
+            self.calls[i] += other.calls[i];
+            self.pixels[i] += other.pixels[i];
+        }
     }
 
     /// Sets the replay row to what the whole paint took minus every other row.

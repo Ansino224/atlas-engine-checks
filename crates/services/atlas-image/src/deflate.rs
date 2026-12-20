@@ -46,6 +46,7 @@ const END: usize = 256; // fixed: RFC 1951 3.2.5
 const SYMBOLS: (usize, usize) = (286, 30); // fixed: RFC 1951 3.2.5
 
 /// The length symbol, less 257, of each match length less 3.
+// fixed: RFC 1951 3.2.5, made from the base lengths
 const LENGTH_SYMBOL: [u8; 256] = {
     let mut table = [0; 256];
     let mut length = 0;
@@ -135,7 +136,7 @@ pub fn deflate_chunk(bytes: &[u8], start: usize, last: bool) -> Vec<u8> {
 
 /// Whether `data` is as good as random: every byte value comes about as often as any other, so
 /// no code makes it smaller. What is already compressed is like that, and it is the slowest to
-/// search. (The sum of the squared counts is at its least, `length² / 256`, when all are equal.)
+/// search. (The sum of the squared counts is at its least, `length * length / 256`, when all are equal.)
 fn is_noise(data: &[u8]) -> bool {
     const LEAST: usize = 4096; // fixed: the encoder's choice, part of the output
     if data.len() < LEAST {

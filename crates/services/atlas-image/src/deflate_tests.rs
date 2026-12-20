@@ -71,6 +71,8 @@ fn what_does_not_shrink_grows_by_its_block_headers_only() {
         let blocks = count.div_ceil(65_535) + count.div_ceil(CHUNK);
         assert!(size <= count + 6 * blocks, "{size} of {count}");
     }
+    // Too short to be told from its counts: the block is stored because that is the least.
+    assert_eq!(round_trip(&random(8, 2_000)), 2_000 + 5);
 }
 
 #[test]

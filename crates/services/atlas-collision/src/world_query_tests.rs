@@ -10,7 +10,7 @@ use proptest::prelude::*;
 
 use super::tests::{ball, jobs, scene3, world};
 use super::{CollisionWorld, QueryFilter};
-use crate::{Broadphase, Collider, Shape};
+use crate::{Broadphase, Collider, Rotation, Shape};
 
 #[test]
 fn raycast_all_returns_every_hit_ordered_by_distance() {
@@ -471,5 +471,106 @@ fn rays_stay_exact_after_steps_that_move_colliders_and_refit_the_structure() {
                 ],
             );
         }
+    }
+}
+
+/// Colliders in contact, coincident, turned, tiny, huge and far from the origin.
+fn awkward_world(offset: Real) -> Vec<Collider<3>> {
+    (0..240_u32)
+        .map(|i| {
+            let cell = [real(i % 6), real(i / 6 % 6), real(i / 36)];
+            let mut at = cell.map(|c| c * 1.1 + offset);
+            if i % 17 == 0 {
+                at = [offset + 1.1; 3];
+            }
+            let shape = match i % 5 {
+                0 | 1 => Shape::ball(0.55),
+                2 => Shape::cuboid([0.55, 0.3, 0.55]),
+                3 => Shape::capsule(0.3, 0.25),
+                _ => Shape::ball(if i % 2 == 0 { 1e-3 } else { 3.0 }),
+            };
+            let collider = Collider::new(i * 3, shape, at);
+            if i % 4 == 0 {
+                let turn = real(i % 11) * 0.1;
+                collider.rotated(Rotation::from_quaternion([turn, 0.2, -turn, 1.0]))
+            } else {
+                collider
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn rays_answer_the_same_with_a_fresh_structure_and_without_one() {
+    let mut grazing = 0;
+    for offset in [0.0, 0.3, 12_345.678] {
+        let colliders = awkward_world(offset);
+        let mut fresh = world(Broadphase::Bvh, &colliders);
+        let stale = world(Broadphase::Bvh, &colliders);
+        fresh.refresh(&jobs());
+        assert!(stale.is_stale() && !fresh.is_stale());
+        let mut rays = Vec::new();
+        for (i, c) in colliders.iter().enumerate() {
+            let (bounds, center) = (c.aabb(), c.position);
+            // Along an axis through the centre, on the faces of the box (a ball is touched in one
+            // point), and aslant.
+            for axis in 0..3 {
+                let (across, third) = ((axis + 1) % 3, (axis + 2) % 3);
+                for face in [center[across], bounds.min[across], bounds.max[across]] {
+                    let mut from = center;
+                    from[across] = face;
+                    from[axis] -= 9.0;
+                    let mut dir = [0.0; 3];
+                    dir[axis] = 1.0;
+                    rays.push((from, dir));
+                    dir[third] = real(u32::try_from(i % 7).unwrap()) * 0.01;
+                    rays.push((from, dir));
+                }
+            }
+            rays.push((center, [0.0; 3]));
+        }
+        let batches: Vec<_> = [1, 4]
+            .map(|threads| {
+                let jobs = JobSystem::new(threads).unwrap();
+                fresh.raycast_batch(&jobs, &rays, 20.0, QueryFilter::default())
+            })
+            .into();
+        assert_eq!(batches[0], batches[1]);
+        for ((o, d), batch) in rays.iter().zip(&batches[0]) {
+            for max_t in [20.0, 8.45, Real::INFINITY] {
+                let filter = QueryFilter::default();
+                let want = stale.raycast(*o, *d, max_t, filter);
+                let got = fresh.raycast(*o, *d, max_t, filter);
+                assert_eq!(got, want, "{o:?} {d:?} max_t {max_t}");
+                let (mut all, mut all_stale) = (Vec::new(), Vec::new());
+                fresh.raycast_all(*o, *d, max_t, filter, &mut all);
+                stale.raycast_all(*o, *d, max_t, filter, &mut all_stale);
+                assert_eq!(all, all_stale, "{o:?} {d:?} max_t {max_t}");
+                assert_eq!(
+                    all.first().copied(),
+                    want,
+                    "the first of all is the closest"
+                );
+            }
+            assert_eq!(*batch, stale.raycast(*o, *d, 20.0, QueryFilter::default()));
+            grazing += usize::from(batch.is_some());
+        }
+    }
+    assert!(grazing > 1000);
+}
+
+#[test]
+fn a_batch_into_a_used_list_gives_only_its_own_hits() {
+    let mut w = world(Broadphase::Bvh, &awkward_world(0.0));
+    w.refresh(&jobs());
+    let rays = vec![([-5.0, 0.1, 0.2], [1.0, 0.0, 0.0]); 2500];
+    let mut out = vec![None; 7];
+    for n in [2500, 3, 0] {
+        w.raycast_batch_into(&jobs(), &rays[..n], 30.0, QueryFilter::default(), &mut out);
+        assert_eq!(
+            out,
+            w.raycast_batch(&jobs(), &rays[..n], 30.0, QueryFilter::default())
+        );
+        assert_eq!(out.len(), n);
     }
 }

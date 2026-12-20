@@ -205,7 +205,7 @@ pub fn partial_name(zip: &str) -> String {
     format!(".{zip}.partial")
 }
 
-/// Writes the zip `zip` of the files `names` of the folder `out` into it, in name order, each
+/// Writes the zip `zip` of the files `names` of the folder `out` into it, in that order, each
 /// compressed on `threads` threads unless that does not make it smaller, and gives its size.
 /// The zip gets its name when it is whole: a failure leaves the one that was there before.
 ///
@@ -232,11 +232,9 @@ fn write_partial(
 ) -> Result<u64> {
     let failed =
         |path: &Path, e: std::io::Error| err!(WRITE_FAILED, path = path.display(), reason = e);
-    let mut sorted: Vec<&String> = names.iter().collect();
-    sorted.sort();
     let file = File::create(partial).map_err(|e| failed(partial, e))?;
     let mut writer = ZipWriter::new(zip, BufWriter::new(file));
-    for name in sorted {
+    for name in names {
         let from = out.join(name);
         let mut data = File::open(&from).map_err(|e| failed(&from, e))?;
         writer.add_deflated(&RelPath::parse(zip, name)?, &mut data, jobs)?;
