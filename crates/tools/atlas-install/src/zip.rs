@@ -10,8 +10,15 @@
 //! `0008` to `0011`), never a panic.
 //!
 //! Not read: zip64, archives over several disks, encryption, methods other than stored and deflate,
-//! and a name that is not ASCII unless its entry says UTF-8. The writer writes only stored
-//! entries, with a fixed date, so the same files give the same bytes.
+//! and a name that is not ASCII unless its entry says UTF-8.
+//!
+//! The writer has two kinds of entry, both with a fixed date, so the same files give the same
+//! bytes: [`ZipWriter::add`] stores a file of the payload and keeps the zip one this reader takes
+//! (no zip64); [`ZipWriter::add_deflated`] compresses a file of a zip that is sent to people, of
+//! any size.
+
+#[path = "zip_deflate.rs"]
+mod zip_deflate;
 
 use std::collections::BTreeSet;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
@@ -22,6 +29,8 @@ use atlas_image::inflate::{inflate, Crc32};
 
 use crate::errors::{BAD_ZIP, ENTRY_REFUSED, ENTRY_TOO_LARGE, FILE_CHANGED, INSTALL_IO};
 use crate::manifest::{FileEntry, RelPath};
+
+pub use zip_deflate::Packed;
 
 const LOCAL_SIG: u32 = 0x0403_4b50; // fixed: APPNOTE 4.3.7, the local file header's signature
 const CENTRAL_SIG: u32 = 0x0201_4b50; // fixed: APPNOTE 4.3.12, a central directory record's
@@ -37,9 +46,13 @@ const FLAG_DESCRIPTOR: u16 = 1 << 3; // fixed: APPNOTE 4.4.4, bit 3: the sizes f
 const FLAG_UTF8: u16 = 1 << 11; // fixed: APPNOTE 4.4.4, bit 11: the name is UTF-8
 const STORED: u16 = 0; // fixed: APPNOTE 4.4.5, method 0
 const DEFLATE: u16 = 8; // fixed: APPNOTE 4.4.5, method 8
+const VERSION_ZIP64: u16 = 45; // fixed: APPNOTE 4.4.3, 4.5: the record has zip64 fields
+const EXTRA_ZIP64: u16 = 1; // fixed: APPNOTE 4.5.3, the zip64 extra field
+const END64_SIG: u32 = 0x0606_4b50; // fixed: APPNOTE 4.3.14, the zip64 end record's signature
+const LOCATOR_SIG: u32 = 0x0706_4b50; // fixed: APPNOTE 4.3.15, the zip64 locator's
 const ZIP64: u64 = 0xffff_ffff; // fixed: a 32-bit field at its maximum means zip64
 const MAX_SIZE: u64 = 0xffff_fffe; // fixed: the largest size or offset a zip without zip64 holds
-const MAX_ENTRIES: usize = 65_535; // fixed: the end record's count is 16 bits without zip64
+const MAX_ENTRIES: usize = 65_534; // fixed: the end record's count is 16 bits, its maximum zip64
 const BLOCK: usize = 64 * 1024; // fixed: a copy block that keeps the hashes ahead of the disk
 const DEVICES: [&str; 4] = ["CON", "PRN", "AUX", "NUL"]; // fixed: names Windows keeps for devices
 
@@ -524,33 +537,75 @@ impl<R: Read + Seek> ZipReader<R> {
     }
 }
 
-/// The local header of a stored entry named `text` (with its name), or with `CENTRAL_SIG` the
-/// start of its central record (up to the comment length; the caller adds the rest).
-fn header(signature: u32, text: &str, crc: u32, size: u32) -> Vec<u8> {
+/// What the two headers of an entry say of it.
+struct Record {
+    method: u16,
+    crc: u32,
+    compressed: u64,
+    size: u64,
+    /// Where its local header starts.
+    offset: u64,
+}
+
+/// `value` in a 32-bit field, or the mark that the zip64 extra field has it.
+fn field32(value: u64) -> [u8; 4] {
+    (value.min(ZIP64) as u32).to_le_bytes()
+}
+
+/// The local header of the entry named `text`, or with `CENTRAL_SIG` its central record. What
+/// does not fit 32 bits is in a zip64 extra field (APPNOTE 4.5.3); a local header has both sizes
+/// there when the file itself does not fit.
+fn header(signature: u32, text: &str, record: &Record) -> Vec<u8> {
     let central = signature == CENTRAL_SIG;
+    let wide: Vec<u64> = if central {
+        let fields = [record.size, record.compressed, record.offset];
+        fields.into_iter().filter(|&v| v > MAX_SIZE).collect()
+    } else if record.size > MAX_SIZE {
+        vec![record.size, record.compressed]
+    } else {
+        Vec::new()
+    };
+    let (version, extra) = if wide.is_empty() {
+        (VERSION, 0)
+    } else {
+        (VERSION_ZIP64, 4 + 8 * wide.len() as u16)
+    };
+    let compressed = if !central && extra > 0 {
+        ZIP64
+    } else {
+        record.compressed
+    };
     let flags = if text.is_ascii() { 0 } else { FLAG_UTF8 };
-    let mut out = Vec::with_capacity(CENTRAL_LEN + text.len());
+    let mut out = Vec::with_capacity(CENTRAL_LEN + text.len() + usize::from(extra));
     out.extend_from_slice(&signature.to_le_bytes());
     if central {
-        out.extend_from_slice(&VERSION.to_le_bytes());
+        out.extend_from_slice(&version.to_le_bytes());
     }
-    for field in [VERSION, flags, STORED, 0, DOS_DATE] {
+    for field in [version, flags, record.method, 0, DOS_DATE] {
         out.extend_from_slice(&field.to_le_bytes());
     }
-    for field in [crc, size, size] {
-        out.extend_from_slice(&field.to_le_bytes());
-    }
+    out.extend_from_slice(&record.crc.to_le_bytes());
+    out.extend_from_slice(&field32(compressed));
+    out.extend_from_slice(&field32(record.size));
     out.extend_from_slice(&(text.len() as u16).to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&extra.to_le_bytes());
     if central {
-        out.extend_from_slice(&0u16.to_le_bytes());
-    } else {
-        out.extend_from_slice(text.as_bytes());
+        // No comment, the first disk, no attributes.
+        out.extend_from_slice(&[0; 10]);
+        out.extend_from_slice(&field32(record.offset));
+    }
+    out.extend_from_slice(text.as_bytes());
+    if extra > 0 {
+        out.extend_from_slice(&EXTRA_ZIP64.to_le_bytes());
+        out.extend_from_slice(&(extra - 4).to_le_bytes());
+        for value in wide {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
     }
     out
 }
 
-/// Writes a zip of stored entries into any seekable output (a file, or memory in tests): each
+/// Writes a zip into any seekable output (a file, or memory in tests): each
 /// local header is written first and its CRC-32 and sizes filled in once the data is through, so
 /// a file is read once.
 pub struct ZipWriter<W> {
@@ -559,6 +614,8 @@ pub struct ZipWriter<W> {
     central: Vec<u8>,
     count: usize,
     names: Names,
+    /// The zip may pass what 32-bit places and a 16-bit count say.
+    zip64: bool,
 }
 
 impl<W: Write + Seek> ZipWriter<W> {
@@ -570,6 +627,7 @@ impl<W: Write + Seek> ZipWriter<W> {
             central: Vec::new(),
             count: 0,
             names: Names::default(),
+            zip64: false,
         }
     }
 
@@ -582,23 +640,38 @@ impl<W: Write + Seek> ZipWriter<W> {
         )
     }
 
+    /// Takes `name` for an entry.
+    fn admit(&mut self, name: &RelPath) -> Result<()> {
+        let refused = |reason| refused(&self.file, name.as_str(), reason);
+        if is_device(name) {
+            return Err(refused("a part of its name is a device name of Windows"));
+        }
+        self.names.file(name).map_err(refused)
+    }
+
+    /// Writes the local header of an entry whose data ends at `end`, and keeps its central record.
+    fn record(&mut self, text: &str, record: &Record, end: u64) -> Result<()> {
+        self.out
+            .seek(SeekFrom::Start(record.offset))
+            .and_then(|_| self.out.write_all(&header(LOCAL_SIG, text, record)))
+            .and_then(|()| self.out.seek(SeekFrom::Start(end)))
+            .map_err(|error| self.write_error(&error))?;
+        self.central
+            .extend_from_slice(&header(CENTRAL_SIG, text, record));
+        self.count += 1;
+        Ok(())
+    }
+
     /// Adds the file `name` with the bytes of `data`, stored, and returns its path, size and
     /// SHA-256. After an error other than a refused name, the zip is not usable.
     ///
     /// # Errors
     /// `ATL-INSTALL-0009` for a name already used (letter case aside), used as a folder, or a
-    /// device name, or a 65 536th entry; `0011` for a file of 4 GiB or more or a zip that would
+    /// device name, or a 65 535th entry; `0011` for a file of 4 GiB or more or a zip that would
     /// pass 4 GiB; `0007` when `data` cannot be read or the zip cannot be written.
     pub fn add(&mut self, name: &RelPath, data: &mut impl Read) -> Result<FileEntry> {
         let file = self.file.clone();
         let text = name.as_str();
-        if is_device(name) {
-            return Err(refused(
-                &file,
-                text,
-                "a part of its name is a device name of Windows",
-            ));
-        }
         if self.count == MAX_ENTRIES {
             return Err(refused(
                 &file,
@@ -606,9 +679,7 @@ impl<W: Write + Seek> ZipWriter<W> {
                 "the zip holds the most entries it can without zip64",
             ));
         }
-        self.names
-            .file(name)
-            .map_err(|reason| refused(&file, text, reason))?;
+        self.admit(name)?;
         let offset = self
             .out
             .stream_position()
@@ -617,8 +688,15 @@ impl<W: Write + Seek> ZipWriter<W> {
         if data_start > MAX_SIZE {
             return Err(too_large(&file, text, MAX_SIZE));
         }
+        let mut record = Record {
+            method: STORED,
+            crc: 0,
+            compressed: 0,
+            size: 0,
+            offset,
+        };
         self.out
-            .write_all(&header(LOCAL_SIG, text, 0, 0))
+            .write_all(&header(LOCAL_SIG, text, &record))
             .map_err(|error| self.write_error(&error))?;
         let (mut sha, mut crc, mut size) = (Sha256::new(), Crc32::new(), 0u64);
         let mut buffer = vec![0; BLOCK];
@@ -649,24 +727,8 @@ impl<W: Write + Seek> ZipWriter<W> {
                 .write_all(block)
                 .map_err(|error| self.write_error(&error))?;
         }
-        let crc = crc.finish();
-        let end = data_start + size;
-        self.out
-            .seek(SeekFrom::Start(offset))
-            .and_then(|_| {
-                self.out
-                    .write_all(&header(LOCAL_SIG, text, crc, size as u32))
-            })
-            .and_then(|()| self.out.seek(SeekFrom::Start(end)))
-            .map_err(|error| self.write_error(&error))?;
-        self.central
-            .extend_from_slice(&header(CENTRAL_SIG, text, crc, size as u32));
-        // Disk, internal and external attributes, then where the local header is.
-        self.central.extend_from_slice(&[0; 8]);
-        self.central
-            .extend_from_slice(&(offset as u32).to_le_bytes());
-        self.central.extend_from_slice(text.as_bytes());
-        self.count += 1;
+        (record.crc, record.compressed, record.size) = (crc.finish(), size, size);
+        self.record(text, &record, data_start + size)?;
         Ok(FileEntry {
             path: name.clone(),
             size,
@@ -684,17 +746,34 @@ impl<W: Write + Seek> ZipWriter<W> {
             .stream_position()
             .map_err(|error| self.write_error(&error))?;
         let size = self.central.len() as u64;
-        if start + size > MAX_SIZE {
+        let wide = start + size > MAX_SIZE || self.count > MAX_ENTRIES;
+        if wide && !self.zip64 {
             return Err(too_large(&self.file, "the central directory", MAX_SIZE));
         }
-        let count = self.count as u16;
         let mut end = Vec::with_capacity(END_LEN);
+        if wide {
+            let count = self.count as u64;
+            end.extend_from_slice(&END64_SIG.to_le_bytes());
+            // The bytes after this field.
+            end.extend_from_slice(&44_u64.to_le_bytes());
+            end.extend_from_slice(&VERSION_ZIP64.to_le_bytes());
+            end.extend_from_slice(&VERSION_ZIP64.to_le_bytes());
+            end.extend_from_slice(&[0; 8]);
+            for field in [count, count, size, start] {
+                end.extend_from_slice(&field.to_le_bytes());
+            }
+            end.extend_from_slice(&LOCATOR_SIG.to_le_bytes());
+            end.extend_from_slice(&[0; 4]);
+            end.extend_from_slice(&(start + size).to_le_bytes());
+            end.extend_from_slice(&1_u32.to_le_bytes());
+        }
+        let count = self.count.min(usize::from(u16::MAX)) as u16;
         end.extend_from_slice(&END_SIG.to_le_bytes());
         end.extend_from_slice(&[0; 4]);
         end.extend_from_slice(&count.to_le_bytes());
         end.extend_from_slice(&count.to_le_bytes());
-        end.extend_from_slice(&(size as u32).to_le_bytes());
-        end.extend_from_slice(&(start as u32).to_le_bytes());
+        end.extend_from_slice(&field32(size));
+        end.extend_from_slice(&field32(start));
         end.extend_from_slice(&0u16.to_le_bytes());
         self.out
             .write_all(&self.central)

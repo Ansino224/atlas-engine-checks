@@ -19,7 +19,7 @@ const FOLDER: &str = "Folder"; // fixed: scene-grouping 2.1
 const GROUP: &str = "Group"; // fixed: scene-grouping 2.1
 
 /// The folders and groups of a scene and what is under what; empty for a scene with neither.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Groups {
     whole: BTreeSet<String>,
     folders: BTreeSet<String>,

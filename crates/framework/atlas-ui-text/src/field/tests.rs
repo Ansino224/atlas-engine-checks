@@ -479,6 +479,26 @@ fn the_caret_blinks_on_input_time_and_not_under_reduced_motion() {
 }
 
 #[test]
+fn a_caret_that_comes_back_has_its_place_in_the_same_frame() {
+    let mut s = plain("ab");
+    focus(&mut s);
+    let place = |s: &mut Surface, at: u64| {
+        let mut host = s.host.borrow_mut();
+        host.sync(&mut s.tree, &mut s.run.widgets, at);
+    };
+    place(&mut s, 0);
+    let mut bridge = s.host.borrow().bridge.clone();
+    s.tree.layout_pass(&mut bridge).unwrap();
+    let caret = s.part("caret").expect("a visible caret");
+    place(&mut s, super::BLINK_MS);
+    assert_eq!(s.part("caret"), None, "it blinks");
+    // The layout of the next frame: what is hidden is laid out empty.
+    s.tree.layout_pass(&mut bridge).unwrap();
+    place(&mut s, 2 * super::BLINK_MS);
+    assert_eq!(s.part("caret"), Some(caret));
+}
+
+#[test]
 fn a_composition_shows_inline_and_enters_the_text_only_on_commit() {
     let mut s = plain("ab");
     focus(&mut s);

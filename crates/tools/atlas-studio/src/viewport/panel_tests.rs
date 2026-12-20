@@ -289,8 +289,8 @@ fn stats_text(r: &Rig, name: &str) -> Option<String> {
 /// and 1 234 567 triangles.
 fn feed_stats(r: &mut Rig) {
     let shared = r.s.app_mut().shared_mut();
-    shared.frame = Some(crate::chrome::FrameRate { fps: 60, ms: 16.4 });
-    shared.scene_stats = Some(atlas_render::FrameStats {
+    *shared.frame = Some(crate::chrome::FrameRate { fps: 60, ms: 16.4 });
+    *shared.scene_stats = Some(atlas_render::FrameStats {
         draw_calls: 412,
         instances: 900,
         line_vertices: 0,
@@ -353,8 +353,8 @@ fn scene_stats_plate_shows_draws_and_triangles() {
     );
     // Without a window there are no numbers: dashes, never a made-up value.
     let shared = r.s.app_mut().shared_mut();
-    shared.frame = None;
-    shared.scene_stats = None;
+    *shared.frame = None;
+    *shared.scene_stats = None;
     r.settle();
     for name in ROWS {
         let text = stats_text(&r, name).unwrap();
@@ -374,8 +374,8 @@ fn stats_plate_keeps_its_size_while_the_numbers_change() {
         [(9, 111.1, 7, 8, 950), (144, 6.9, 412, 900, 1_234_567)]
     {
         let shared = r.s.app_mut().shared_mut();
-        shared.frame = Some(crate::chrome::FrameRate { fps, ms });
-        shared.scene_stats = Some(atlas_render::FrameStats {
+        *shared.frame = Some(crate::chrome::FrameRate { fps, ms });
+        *shared.scene_stats = Some(atlas_render::FrameStats {
             draw_calls: draws,
             instances,
             line_vertices: 0,

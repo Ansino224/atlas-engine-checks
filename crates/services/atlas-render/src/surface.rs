@@ -9,6 +9,7 @@ use atlas_math::fnv1a64;
 use atlas_rhi::{BindingKind as Bound, Gpu, TextureFormat};
 use atlas_shader::{compile_material, Binding, BindingKind, MaterialType, PassContract, Stage};
 
+use crate::aa::ResolvedAa;
 use crate::errors::INVALID_MATERIAL;
 use crate::pbr::{lit_bindings, Kind, Made, PBR};
 use crate::shaders::library;
@@ -88,8 +89,8 @@ impl Surface {
         Ok(Arc::clone(STANDARD.get_or_init(|| made)))
     }
 
-    /// Makes the pipelines of the type for renderers of `color_format` and `samples` on the device
-    /// of `gpu`, on the thread that calls it ([`Gpu::for_worker`]): the first
+    /// Makes the pipelines of the type for the renderers of [`crate::Renderer::with_samples`] with
+    /// `color_format` and `samples` on the device of `gpu`, on the thread that calls it ([`Gpu::for_worker`]): the first
     /// [`crate::Renderer::add_surface_material`] there takes them instead of making its own, which
     /// costs the frame milliseconds. Does nothing when there are some; those no renderer takes go
     /// with the surface.
@@ -97,7 +98,11 @@ impl Surface {
     /// # Errors
     /// The errors of making the pipelines; the surface is as before.
     pub fn prepare(&self, gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<()> {
-        let target = (color_format, samples);
+        let aa = ResolvedAa {
+            samples,
+            ..ResolvedAa::OFF
+        };
+        let target = (aa.scene_format(color_format), samples);
         if self.made().as_ref().is_some_and(|m| m.serves(gpu, target)) {
             return Ok(());
         }

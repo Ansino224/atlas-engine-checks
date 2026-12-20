@@ -28,14 +28,14 @@ fn window_feeds_the_frame_rate_every_frame() {
         crate::tests::bridge(),
         &crate::studio_support::options((640, 360), Lang::En, ThemeChoice::Dark),
     );
-    assert_eq!(s.app().shared().frame, None, "no rate before a frame");
+    assert_eq!(*s.app().shared().frame, None, "no rate before a frame");
     let (interval, work) = (Duration::from_millis(16), Duration::from_millis(4));
     super::feed_frame_rate(&mut s, interval, work);
-    assert_eq!(s.app().shared().frame, Some(FrameRate::of(interval, work)));
+    assert_eq!(*s.app().shared().frame, Some(FrameRate::of(interval, work)));
     // The next frame replaces it: the rate of the last interval, not the first.
     super::feed_frame_rate(&mut s, Duration::from_millis(8), Duration::from_millis(3));
     assert_eq!(
-        s.app().shared().frame,
+        *s.app().shared().frame,
         Some(FrameRate { fps: 125, ms: 3.0 })
     );
 }
