@@ -1522,10 +1522,10 @@ index 3de040bbc..000000000
 -}
 diff --git a/crates/runtime/atlas-ui-runtime/src/screens_tests.rs b/crates/runtime/atlas-ui-runtime/src/screens_tests.rs
 deleted file mode 100644
-index 4dc385712..000000000
+index 1cbc42b25..000000000
 --- a/crates/runtime/atlas-ui-runtime/src/screens_tests.rs
 +++ /dev/null
-@@ -1,495 +0,0 @@
+@@ -1,503 +0,0 @@
 -//! Each screen is a declaration root: a frame declares the screens something changed in and
 -//! leaves the others alone, and what comes out is what declaring everything gives.
 -
@@ -1997,10 +1997,18 @@ index 4dc385712..000000000
 -        game.sync();
 -    };
 -    reload(&mut game, twice);
--    for _ in 0..2 {
--        let out = view.frame(&game.model.state(), SIZE, &[]);
--        assert!(out.error.is_some(), "two elements with one key");
--    }
+-    let refused = |view: &mut GameUiView, game: &Game| {
+-        for _ in 0..2 {
+-            let out = view.frame(&game.model.state(), SIZE, &[]);
+-            assert!(out.error.is_some(), "two elements with one key");
+-        }
+-    };
+-    refused(&mut view, &game);
+-    // The same when the screen is not in the tree yet.
+-    assert!(game.model.set_visible("hud", false));
+-    assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
+-    assert!(game.model.set_visible("hud", true));
+-    refused(&mut view, &game);
 -    let good = parse_document("ui/hud.atl", &hud("Go", "dark")).unwrap();
 -    reload(&mut game, good);
 -    assert_eq!(view.frame(&game.model.state(), SIZE, &[]).error, None);
@@ -2022,7 +2030,7 @@ index 4dc385712..000000000
 -    assert!(rows("a") && rows("a#2") && rows("a#2#2"));
 -}
 diff --git a/crates/runtime/atlas-ui-runtime/src/view.rs b/crates/runtime/atlas-ui-runtime/src/view.rs
-index 390e2943b..512e673d7 100644
+index ff194f5ac..482ffe0b4 100644
 --- a/crates/runtime/atlas-ui-runtime/src/view.rs
 +++ b/crates/runtime/atlas-ui-runtime/src/view.rs
 @@ -5,27 +5,26 @@
@@ -2171,7 +2179,8 @@ index 390e2943b..512e673d7 100644
 +            | ElementKind::Bar
 +            | ElementKind::List
 +            | ElementKind::Scroll => o.bg = e.color,
-+        }
+         }
+-        self.state = state;
 +        if matches!(e.kind, ElementKind::Label | ElementKind::Button) {
 +            o.font_size = e.size.or_else(|| {
 +                let screen = self.state.screens().get(screen)?;
@@ -2217,8 +2226,7 @@ index 390e2943b..512e673d7 100644
 +        }
 +        if e.image.as_deref().is_some_and(|n| view_name(n).is_some()) {
 +            d = d.see_through();
-         }
--        self.state = state;
++        }
 +        for c in &e.children {
 +            let child = key.child(LocalKey::named(&c.key), node_kind(c.kind));
 +            let decl = self.decl(view, ctx, c, &join_key(path, &c.key), child);
@@ -2236,7 +2244,7 @@ index 390e2943b..512e673d7 100644
          let mut style = layout_of(e);
          if in_scroll {
              // The content of a scroll keeps its size; the scroll shows a part of it.
-@@ -308,7 +375,7 @@ impl GameApp {
+@@ -314,7 +381,7 @@ impl GameApp {
          if e.press.is_some() || e.focusable.is_some() {
              let mut props = NodeProps::new();
              if let Some(press) = &e.press {
@@ -2245,7 +2253,7 @@ index 390e2943b..512e673d7 100644
                      Some(row) => row_command(&press.command(), row),
                      None => press.command(),
                  });
-@@ -322,7 +389,7 @@ impl GameApp {
+@@ -328,7 +395,7 @@ impl GameApp {
              self.image_nodes.insert(node, (ctx.screen(), shown));
          }
          if e.kind == ElementKind::Bar {
@@ -2254,7 +2262,7 @@ index 390e2943b..512e673d7 100644
                  Some(BoundValue::Fraction(f)) => *f,
                  _ => 0.0,
              };
-@@ -339,34 +406,95 @@ impl GameApp {
+@@ -345,34 +412,95 @@ impl GameApp {
              self.configure_list(ui, ctx, &e.children, key, path, scroll);
          }
      }
@@ -2367,7 +2375,7 @@ index 390e2943b..512e673d7 100644
      }
  
      fn configure(&mut self, ui: &mut Ui<'_>) {
-@@ -387,7 +515,7 @@ impl UiApp for GameApp {
+@@ -393,7 +521,7 @@ impl UiApp for GameApp {
              let Some(s) = state.screens().get(i) else {
                  continue;
              };
@@ -2376,7 +2384,7 @@ index 390e2943b..512e673d7 100644
              let Some(node) = ui.tree.find(key) else {
                  continue;
              };
-@@ -397,14 +525,14 @@ impl UiApp for GameApp {
+@@ -403,14 +531,14 @@ impl UiApp for GameApp {
              let _ = ui.tree.set_layout_style(node, style);
              self.configure_list(ui, Ctx::Screen(i), &s.document.elements, key, "", false);
          }
@@ -2393,7 +2401,7 @@ index 390e2943b..512e673d7 100644
      }
  
      fn after_layout(&mut self, ui: &mut Ui<'_>) -> bool {
-@@ -472,20 +600,25 @@ impl GameUiView {
+@@ -478,20 +606,25 @@ impl GameUiView {
              host,
              app: GameApp {
                  state: UiState::default(),
@@ -2425,7 +2433,7 @@ index 390e2943b..512e673d7 100644
              },
              size: None,
          }
-@@ -496,7 +629,7 @@ impl GameUiView {
+@@ -502,7 +635,7 @@ impl GameUiView {
      pub fn with_images(mut self, images: UiImages) -> Self {
          self.host.set_images(Box::new(images.clone()));
          self.app.images = images;
@@ -2434,7 +2442,7 @@ index 390e2943b..512e673d7 100644
          self
      }
  
-@@ -519,11 +652,12 @@ impl GameUiView {
+@@ -525,11 +658,12 @@ impl GameUiView {
          let changed = !self.app.state.shares(state);
          if changed {
              let theme = first.map_or_else(|| GameTheme::default().theme(), |d| d.theme.theme());
@@ -2450,7 +2458,7 @@ index 390e2943b..512e673d7 100644
          }
          self.app.reported.clear();
          let mut all = Vec::with_capacity(events.len() + 1);
-@@ -537,38 +671,29 @@ impl GameUiView {
+@@ -543,38 +677,29 @@ impl GameUiView {
          let mut damage = Vec::new();
          if changed && !events.is_empty() {
              // The pointer acts on the screens of this state: lay them out before the events.
@@ -2493,7 +2501,7 @@ index 390e2943b..512e673d7 100644
      }
  
      /// Queues the focus moves `nav` (the run's, [`UiNav`]) for the next frame, which applies
-@@ -581,8 +706,7 @@ impl GameUiView {
+@@ -587,8 +712,7 @@ impl GameUiView {
      #[must_use]
      pub fn focused(&self) -> Option<(String, String)> {
          let key = self.host.router().focused()?;
@@ -2503,7 +2511,7 @@ index 390e2943b..512e673d7 100644
      }
  
      /// The picture of the last frame (premultiplied RGBA, transparent where nothing is drawn).
-@@ -612,7 +736,7 @@ impl GameUiView {
+@@ -618,7 +742,7 @@ impl GameUiView {
              .iter()
              .find(|s| s.document.name == screen)?
              .document;
@@ -2512,7 +2520,7 @@ index 390e2943b..512e673d7 100644
          Some(list_view::key_path(key, &doc.elements, path))
      }
  
-@@ -631,7 +755,7 @@ impl GameUiView {
+@@ -637,7 +761,7 @@ impl GameUiView {
      /// past the last (the rows kept for focus or a drag are apart).
      #[must_use]
      pub fn list_window(&self, screen: &str, path: &[&str]) -> Option<(usize, usize)> {
@@ -2521,11 +2529,27 @@ index 390e2943b..512e673d7 100644
      }
  
      /// Where the element at the key path `path` of the screen `screen` is laid out, before any
-@@ -651,7 +775,3 @@ impl GameUiView {
-             .map(str::to_owned)
+@@ -658,10 +782,6 @@ impl GameUiView {
      }
  }
--
+ 
 -#[cfg(test)]
 -#[path = "screens_tests.rs"]
 -mod screens_tests;
+-
+ #[cfg(test)]
+ #[path = "view_tests.rs"]
+ mod tests;
+diff --git a/crates/runtime/atlas-ui-runtime/src/view_tests.rs b/crates/runtime/atlas-ui-runtime/src/view_tests.rs
+index eb8e28251..975b25802 100644
+--- a/crates/runtime/atlas-ui-runtime/src/view_tests.rs
++++ b/crates/runtime/atlas-ui-runtime/src/view_tests.rs
+@@ -43,7 +43,7 @@ fn a_value_that_changed_touches_its_label_alone() {
+     for now in 2..5 {
+         resources.get_mut::<Score>().unwrap().now = now;
+         model.sync(&sources, &world, &resources);
+-        view.app.take(model.state());
++        view.app.state = model.state();
+         let report = view.host.frame(&mut view.app, &[], Duration::ZERO);
+         assert_eq!(report.error, None);
+         assert_eq!(report.walked, 1, "the label of the value and no other");
