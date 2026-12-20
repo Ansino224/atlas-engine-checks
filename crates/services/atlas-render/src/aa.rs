@@ -335,6 +335,15 @@ impl ResolvedAa {
         tone_map_pass: false,
     }; // fixed: the anti-aliasing-off contract
 
+    /// The format the scene is drawn in on its way to a target of `color_format`.
+    pub(crate) fn scene_format(&self, color_format: TextureFormat) -> TextureFormat {
+        if self.post_chain() {
+            SCENE_FORMAT
+        } else {
+            color_format
+        }
+    }
+
     /// Whether the frame needs the post chain: the scene drawn in linear light into a float
     /// target, resolved, then tone-mapped in its own pass.
     #[must_use]

@@ -80,6 +80,16 @@ impl Drop for Gpu {
     }
 }
 
+/// Names a device ([`Gpu::device_id`]); holding it keeps nothing of the device.
+#[derive(Clone, Debug)]
+pub struct DeviceId(Weak<Mutex<Option<String>>>);
+
+impl PartialEq for DeviceId {
+    fn eq(&self, other: &Self) -> bool {
+        Weak::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// One error sink and the thread it listens on (`None`: every thread).
 type Route = (Option<ThreadId>, Weak<Sink>);
 
@@ -408,6 +418,26 @@ impl Gpu {
     fn handle(&self) -> Self {
         let errors = GpuErrors::default();
         self.routes.add(Some(thread::current().id()), &errors);
+        self.another(errors, true)
+    }
+
+    /// A value on the same device for work on another thread: a pipeline made or a picture drawn
+    /// there does not hold the thread that shows frames. What it makes is used with this one too,
+    /// and its errors are this one's ([`Gpu::take_errors`]). The device closes with the last of
+    /// them, in whatever order they go.
+    #[must_use]
+    pub fn for_worker(&self) -> Self {
+        self.another(self.errors.clone(), self.shared)
+    }
+
+    /// What names the device: equal for every value on it, and never for a device made later.
+    #[must_use]
+    pub fn device_id(&self) -> DeviceId {
+        DeviceId(Arc::downgrade(&self.lost))
+    }
+
+    /// Another value on the device.
+    fn another(&self, errors: GpuErrors, shared: bool) -> Self {
         Self {
             device: self.device.clone(),
             queue: self.queue.clone(),
@@ -415,7 +445,7 @@ impl Gpu {
             errors,
             routes: Arc::clone(&self.routes),
             lost: Arc::clone(&self.lost),
-            shared: true,
+            shared,
             timestamps: self.timestamps,
             adapter_texture_side: self.adapter_texture_side,
             caps: self.caps.clone(),

@@ -132,3 +132,22 @@ fn a_cause_with_a_line_names_it() {
         d.message
     );
 }
+
+#[test]
+fn a_cause_in_another_file_does_not_give_its_line_to_the_reloaded_one() {
+    let cause = |file: &str| {
+        let args = [
+            ("file", file.to_owned()),
+            ("line", "7".to_owned()),
+            ("reason", "no such function".to_owned()),
+        ];
+        AtlasError::coded(Diagnostic::new(&IO, &args).at(Location::new(file, 7, 3)))
+    };
+    let place = |file: &str| {
+        let error = kept_old("stone.atl", None, &cause(file)).to_diagnostic();
+        let place = error.args.iter().find(|(k, _)| k == "place");
+        place.unwrap().1.clone()
+    };
+    assert_eq!(place("shaders/face.wgsl"), "stone.atl");
+    assert_eq!(place("stone.atl"), "stone.atl:7");
+}

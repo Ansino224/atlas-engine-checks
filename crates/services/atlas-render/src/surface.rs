@@ -2,15 +2,16 @@
 //! (`pbr.wgsl`) joined with the type's `surface` function and its generated declarations,
 //! validated and checked against the pass without a graphics card, and a material of such a type.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use atlas_core::{err, Result};
 use atlas_math::fnv1a64;
-use atlas_rhi::BindingKind as Bound;
+use atlas_rhi::{BindingKind as Bound, Gpu, TextureFormat};
 use atlas_shader::{compile_material, Binding, BindingKind, MaterialType, PassContract, Stage};
 
+use crate::aa::ResolvedAa;
 use crate::errors::INVALID_MATERIAL;
-use crate::pbr::{lit_bindings, PBR};
+use crate::pbr::{lit_bindings, Kind, Made, PBR};
 use crate::shaders::library;
 
 /// The module that calls the `surface` function.
@@ -23,6 +24,8 @@ pub struct Surface {
     ty: MaterialType,
     source: String,
     key: u64,
+    /// The pipelines of the type last made: renderers of one device and target share them.
+    made: Mutex<Option<Made>>,
 }
 
 /// What the lit pass calls and sets, the type's own bindings aside.
@@ -68,6 +71,7 @@ impl Surface {
             key: fnv1a64(source.as_bytes()),
             ty,
             source,
+            made: Mutex::default(),
         }))
     }
 
@@ -83,6 +87,47 @@ impl Surface {
         }
         let made = Self::compile(MaterialType::standard(), &[])?;
         Ok(Arc::clone(STANDARD.get_or_init(|| made)))
+    }
+
+    /// Makes the pipelines of the type for the renderers of [`crate::Renderer::with_samples`] with
+    /// `color_format` and `samples` on the device of `gpu`, on the thread that calls it ([`Gpu::for_worker`]): the first
+    /// [`crate::Renderer::add_surface_material`] there takes them instead of making its own, which
+    /// costs the frame milliseconds. Does nothing when there are some; those no renderer takes go
+    /// with the surface.
+    ///
+    /// # Errors
+    /// The errors of making the pipelines; the surface is as before.
+    pub fn prepare(&self, gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<()> {
+        let aa = ResolvedAa {
+            samples,
+            ..ResolvedAa::OFF
+        };
+        let target = (aa.scene_format(color_format), samples);
+        if self.made().as_ref().is_some_and(|m| m.serves(gpu, target)) {
+            return Ok(());
+        }
+        let kind = Kind::new(gpu, self, &self.source, target)?;
+        *self.made() = Some(Made::ahead(gpu, target, &kind));
+        Ok(())
+    }
+
+    /// Lets go of the pipelines made ahead that no renderer took.
+    pub fn forget_made(&self) {
+        *self.made() = None;
+    }
+
+    /// The pipelines for this device and target, made ahead or by another renderer.
+    pub(crate) fn take_made(&self, gpu: &Gpu, target: (TextureFormat, u32)) -> Option<Arc<Kind>> {
+        self.made().as_mut()?.take(gpu, target)
+    }
+
+    /// Lets other renderers of the device and target use `kind` while it lives.
+    pub(crate) fn share(&self, gpu: &Gpu, target: (TextureFormat, u32), kind: &Arc<Kind>) {
+        *self.made() = Some(Made::of(gpu, target, kind));
+    }
+
+    fn made(&self) -> MutexGuard<'_, Option<Made>> {
+        self.made.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The type.

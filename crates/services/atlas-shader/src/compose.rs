@@ -318,13 +318,19 @@ fn prepare<'a>(file: &'a str, text: &str, options: &Options) -> Result<Prepared<
         if import_lines.contains(&number) {
             continue;
         }
-        let erased = keep[range.clone()].iter().any(|k| !k);
-        let kept: Vec<u8> = range.filter(|&k| keep[k]).map(|k| b[k]).collect();
-        let kept = String::from_utf8_lossy(&kept).into_owned();
-        if erased && kept.trim().is_empty() {
+        if keep[range.clone()].iter().all(|&k| k) {
+            kept_lines.push((original.to_owned(), number));
             continue;
         }
-        kept_lines.push((kept, number));
+        // What an `@if` removed before the rest of its line leaves its width, so a column of the
+        // composed line is the one of the file.
+        let kept: Vec<u8> = range.map(|k| if keep[k] { b[k] } else { b' ' }).collect();
+        let kept = String::from_utf8_lossy(&kept);
+        let kept = kept.trim_end();
+        if !kept.is_empty() {
+            let end = if original.ends_with('\n') { "\n" } else { "" };
+            kept_lines.push((format!("{kept}{end}"), number));
+        }
     }
     Ok(Prepared {
         file,
@@ -497,6 +503,19 @@ fn item_end(b: &[u8], from: usize) -> Option<usize> {
         k += 1;
     }
     None
+}
+
+/// Whether `text` ends where a declaration does.
+pub(crate) fn is_whole(text: &str) -> bool {
+    let b = text.as_bytes();
+    let mut k = next_token(b, 0);
+    while k < b.len() {
+        match item_end(b, k) {
+            Some(end) => k = next_token(b, end),
+            None => return false,
+        }
+    }
+    true
 }
 
 /// The offset of the next byte that is not space or comment.

@@ -75,8 +75,18 @@ pub(super) fn source_of(shared: &Shared, d: &Diagnostic) -> Option<Source> {
             .collect(),
         None => Vec::new(),
     };
-    if let Some((place, _)) = files.iter().find(|(_, place)| *place) {
-        return Some(place.clone());
+    let place = files.iter().find(|(_, place)| *place);
+    if let Some((Source::File { path, label }, _)) = place {
+        // The cause of a kept version names the same line with its column.
+        let nearer = format!("{label}:");
+        let fuller = files.iter().find_map(|(s, _)| match s {
+            Source::File { label, .. } if label.starts_with(&nearer) => Some(label),
+            _ => None,
+        });
+        return Some(Source::File {
+            path: path.clone(),
+            label: fuller.unwrap_or(label).clone(),
+        });
     }
     let words = || d.message.split_whitespace();
     let named = words()
@@ -91,7 +101,8 @@ pub(super) fn source_of(shared: &Shared, d: &Diagnostic) -> Option<Source> {
     entity.or_else(|| files.into_iter().next().map(|(s, _)| s))
 }
 
-/// Opens `source`: the entity is selected, a scene opens, another file is shown in Files.
+/// Opens `source`: the entity is selected, a scene opens, another file opens in the code editor
+/// at its place, or is shown in Files without one.
 pub(super) fn open(shared: &mut Shared, source: &Source) {
     match source {
         Source::Entity { id, .. } => {
@@ -99,14 +110,20 @@ pub(super) fn open(shared: &mut Shared, source: &Source) {
             shared.reveal(id);
             shared.changed = true;
         }
-        Source::File { path, .. } => {
+        Source::File { path, label } => {
             let scene = path.starts_with("scenes/") && file_type(path) == Some("atl");
-            let command = if scene {
-                crate::commands::SCENE_OPEN
-            } else {
-                crate::commands::FILE_SHOW
+            let mut args = vec![("path", text(path))];
+            let mut place = label[path.len()..].split(':').skip(1);
+            let command = match place.next() {
+                _ if scene => crate::commands::SCENE_OPEN,
+                None => crate::commands::FILE_SHOW,
+                Some(line) => {
+                    args.push(("line", text(line)));
+                    args.extend(place.next().map(|column| ("column", text(column))));
+                    crate::commands::FILE_EDIT
+                }
             };
-            let _ = shared.run(command, obj(&[("path", text(path))]));
+            let _ = shared.run(command, obj(&args));
         }
     }
 }

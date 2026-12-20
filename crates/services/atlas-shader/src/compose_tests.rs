@@ -130,12 +130,12 @@ fn option_if_on_statements_and_expressions() {
     let a = lib.compose("s::m", &Options::new().with("a")).unwrap();
     assert_eq!(
         a.text(),
-        "fn f() -> f32 {\n    var x = 1.0;\n     x = 2.0;\n     { x = x + 1.0; }\n    return x;\n}\n"
+        "fn f() -> f32 {\n    var x = 1.0;\n                 x = 2.0;\n                { x = x + 1.0; }\n    return x;\n}\n"
     );
     let b = lib.compose("s::m", &Options::new().with("b")).unwrap();
     assert_eq!(
         b.text(),
-        "fn f() -> f32 {\n    var x = 1.0;\n     { x = x + 1.0; }\n     if x > 0.0 { x = 0.0; } else { x = 5.0; }\n    return x;\n}\n"
+        "fn f() -> f32 {\n    var x = 1.0;\n                { x = x + 1.0; }\n             if x > 0.0 { x = 0.0; } else { x = 5.0; }\n    return x;\n}\n"
     );
 }
 
@@ -152,9 +152,12 @@ fn option_if_takes_a_whole_for_loop_and_keeps_blank_lines() {
 fn option_if_keeps_the_rest_of_a_line() {
     let lib = library(&[("r::m", "@if(x) const A: f32 = 1.0; const B: f32 = 2.0;\n")]);
     let off = lib.compose("r::m", &Options::new()).unwrap();
-    assert_eq!(off.text(), " const B: f32 = 2.0;\n");
+    assert_eq!(off.text(), format!("{:27}const B: f32 = 2.0;\n", ""));
     let on = lib.compose("r::m", &Options::new().with("x")).unwrap();
-    assert_eq!(on.text(), " const A: f32 = 1.0; const B: f32 = 2.0;\n");
+    assert_eq!(
+        on.text(),
+        "       const A: f32 = 1.0; const B: f32 = 2.0;\n"
+    );
 }
 
 #[test]
@@ -162,7 +165,21 @@ fn a_removed_item_over_two_lines_keeps_the_line_break_before_it() {
     let text = "const A: f32 = 1.0; @if(x) const B: f32 =\n    2.0;\n";
     let lib = library(&[("n::m", text)]);
     let off = lib.compose("n::m", &Options::new()).unwrap();
-    assert_eq!(off.text(), "const A: f32 = 1.0; \n");
+    assert_eq!(off.text(), "const A: f32 = 1.0;\n");
+}
+
+/// L-shader-03: the column of an error is the one in the file, after a removed `@if` too.
+#[test]
+fn an_error_after_a_removed_if_has_the_column_of_the_file() {
+    let text = "@if(x) const A: f32 = 1.0; const B: f32 = nothing;\n";
+    let lib = library(&[("r::m", text)]);
+    for options in [Options::new(), Options::new().with("x")] {
+        let composed = lib.compose("r::m", &options).unwrap();
+        let error = crate::validate(&composed).unwrap_err().to_diagnostic();
+        let at = error.location.unwrap();
+        let column = text.find("nothing").unwrap() + 1;
+        assert_eq!((at.line, at.column as usize), (1, column));
+    }
 }
 
 #[test]

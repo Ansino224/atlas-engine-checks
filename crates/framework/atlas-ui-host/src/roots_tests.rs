@@ -300,6 +300,20 @@ fn a_root_that_read_the_clock_is_stale_but_asks_for_no_frame() {
 }
 
 #[test]
+fn a_settled_root_is_declared_once_for_a_change() {
+    let (host, mut app) = rest();
+    let mut root = Root::default();
+    for title in ["One", "Two"] {
+        app.data.title.assign(title.to_owned());
+        assert!(root.stale(&app.data, host.tree()));
+        root.declare(&app.data, host.tree(), 0, |_| app.data.title.len());
+        assert!(root.stale(&app.data, host.tree()), "once more by itself");
+        root.settle();
+        assert!(!root.stale(&app.data, host.tree()));
+    }
+}
+
+#[test]
 fn a_cell_that_is_gone_is_a_change() {
     let (host, _) = rest();
     let mut models = vec![Data::default(), Data::default()];

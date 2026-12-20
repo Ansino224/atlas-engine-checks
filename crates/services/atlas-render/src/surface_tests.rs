@@ -464,3 +464,51 @@ fn a_material_that_does_not_fit_its_type_is_refused() {
     known.textures[4] = Some(3);
     known.validate(&|id| id == 3).unwrap();
 }
+
+#[test]
+fn pipelines_made_ahead_on_another_thread_are_the_ones_drawn_with() {
+    let Some(gpu) = gpu() else { return };
+    let format = TextureFormat::Rgba8Unorm;
+    let mut r = Renderer::new(&gpu, format).unwrap();
+    let mesh = r.add_mesh(&gpu, &square(1.0, AlphaMode::Opaque)).unwrap();
+    assert_eq!(r.surfaces_made(), 1, "the standard type");
+    let edit = |n: u32| {
+        let text = PAINT.replace("0.0)", &format!("0.0{n})"));
+        Surface::compile(paint_type(), &modules(&text)).unwrap()
+    };
+    let ahead = |surface: &Arc<Surface>, samples: u32| {
+        let (worker, surface) = (gpu.for_worker(), Arc::clone(surface));
+        let work = move || surface.prepare(&worker, format, samples).unwrap();
+        std::thread::spawn(work).join().unwrap();
+    };
+    let shown = |r: &mut Renderer, surface: &Arc<Surface>| {
+        let red = painted(surface, [1.0, 0.0, 0.0, 1.0], 0.5);
+        let id = r.add_surface_material(&gpu, &red).unwrap();
+        (id, centre(&picture(&gpu, r, &[item(mesh, Vec3::ZERO, id)])))
+    };
+    let first = edit(1);
+    ahead(&first, 1);
+    let (id, red) = shown(&mut r, &first);
+    assert!(red[0] > 100 && red[1] < 20, "{red:?}");
+    assert_eq!(r.surfaces_made(), 1, "none were made on the frame");
+    // They are the renderer's now, and go with its last material.
+    r.remove_material(id).unwrap();
+    assert_eq!(r.surface_count(), 1);
+    let (id, _) = shown(&mut r, &first);
+    assert_eq!(r.surfaces_made(), 2, "made again: nothing was kept aside");
+    r.remove_material(id).unwrap();
+    // Those of another target are not taken.
+    let second = edit(2);
+    ahead(&second, 4);
+    let _ = shown(&mut r, &second);
+    assert_eq!(r.surfaces_made(), 3);
+    // A renderer with samples draws the scene in another format than its target's.
+    let mut smooth = Renderer::with_samples(&gpu, format, 4).unwrap();
+    let before = smooth.surfaces_made();
+    let third = edit(3);
+    ahead(&third, 4);
+    let red = painted(&third, [1.0, 0.0, 0.0, 1.0], 0.5);
+    smooth.add_surface_material(&gpu, &red).unwrap();
+    assert_eq!(smooth.surfaces_made(), before);
+    assert!(gpu.take_errors().is_empty());
+}

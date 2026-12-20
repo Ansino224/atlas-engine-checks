@@ -28,6 +28,7 @@ pub mod chrome;
 pub mod cli;
 pub mod commands;
 pub mod demo;
+pub mod editor;
 pub mod errors;
 pub mod fonts;
 #[cfg(feature = "window")]
@@ -48,6 +49,7 @@ pub mod project;
 pub mod selection;
 pub mod session;
 pub mod setup;
+pub mod shaders;
 pub mod shared;
 pub mod shell;
 pub mod start;
@@ -154,6 +156,8 @@ mod selection_commands_tests;
 mod selection_tests;
 #[cfg(test)]
 mod setup_tests;
+#[cfg(test)]
+mod shaders_tests;
 #[cfg(test)]
 mod shell_tests;
 #[cfg(test)]

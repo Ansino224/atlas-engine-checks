@@ -298,3 +298,50 @@ fn the_table_gives_a_surface_its_texture_ids_and_frees_it_with_its_pictures() {
     let after = table.uploads(&library);
     assert!(after.textures.is_empty() && after.materials.is_empty());
 }
+
+#[test]
+fn a_job_reads_a_material_on_another_thread_and_the_loader_takes_it() {
+    let dir = project("job");
+    let (mut here, mut library) = loader(dir.path());
+    let expected = here.material(&mut library, PATH).unwrap();
+    let (mut loader, mut library) = loader(dir.path());
+    let job = loader.material_job(PATH).unwrap();
+    let files = job.reads();
+    let read = std::thread::spawn(move || job.run()).join().unwrap();
+    assert_eq!((read.path(), read.error().is_none()), (PATH, true));
+    assert!(read.surface().is_some());
+    for file in [PATH, "stone.material-type.atl", "shaders/noise.wgsl"] {
+        assert!(
+            files.contains(file) && read.reads().contains(file),
+            "{file}"
+        );
+    }
+    let name = loader.take_material(&mut library, read).unwrap();
+    assert_eq!(name, expected);
+    assert!(library.mips(&format!("{name}/t_mask")).is_some());
+    // A fault leaves the library as it was; the file that comes back makes it again.
+    std::fs::remove_file(dir.path().join("shaders/noise.wgsl")).unwrap();
+    let read = loader.material_job(PATH).unwrap().run();
+    assert!(read.surface().is_none() && read.error().is_some());
+    assert!(loader.take_material(&mut library, read).is_err());
+    assert!(library.surface(&name).is_some());
+    assert_eq!(loader.dependents("shaders/noise.wgsl"), [PATH]);
+}
+
+#[test]
+fn a_type_is_read_as_a_material_that_says_nothing() {
+    const FILE: &str = "stone.material-type.atl";
+    let dir = project("bare");
+    let (mut loader, mut library) = loader(dir.path());
+    let job = loader.type_job(FILE).unwrap();
+    assert!(job.reads().contains("shaders/noise.wgsl"));
+    assert!(!job.reads().contains("face.png"));
+    let name = loader.take_material(&mut library, job.run()).unwrap();
+    let data = library.surface(&name).unwrap();
+    assert_eq!(data.params, [[1.0, 1.0, 1.0, 0.0]]);
+    assert_eq!(data.textures, [None, None]);
+    dir.write("shaders/noise.wgsl", b"fn grain(");
+    let read = loader.type_job(FILE).unwrap().run();
+    let error = read.error().unwrap().to_string();
+    assert!(error.contains("shaders/noise.wgsl:1"), "{error}");
+}

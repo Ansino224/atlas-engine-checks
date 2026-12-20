@@ -12,7 +12,8 @@
 //! default font, moving right and left in turn. `list_10000_scroll` (GUI1-3) is one wheel line
 //! over a list of 10 000 rows (20 rows of 30 show, at 1280x720 with the default font) and the
 //! frame that draws it, down and up in turn; `list_10000_sync` is one tick's sync of that list
-//! with nothing changed. `world_panels_4` joins when its slice lands; until then `main` prints
+//! with nothing changed; `list_10000_under_a_clock` (GUI1-7) is a tick and its frame when another
+//! screen over that list shows a value that changed. `world_panels_4` joins when its slice lands; until then `main` prints
 //! it as not built.
 
 use std::fmt::Write as _;
@@ -378,8 +379,12 @@ reflect!(Item {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Catalog {
     items: Vec<Item>,
+    clock: i64,
 }
-reflect!(Catalog { items: Vec<Item> });
+reflect!(Catalog {
+    items: Vec<Item>,
+    clock: i64
+});
 
 /// A 1280x720 screen with one list of rows 30 high in a viewport 600 high: a name, a count and
 /// a button per row.
@@ -393,7 +398,14 @@ const LIST_DOCUMENT: &str = "//! atlas ui 1
         { kind: \"button\", key: \"use\", text: \"Use\", width: 80, height: 26, event: \"use\" } ] } } ] }
 "; // fixed: the bench screen
 
-/// A game showing the list of 10 000 rows, synced once.
+/// A screen over the list with one label.
+const CLOCK_DOCUMENT: &str = "//! atlas ui 1
+{ name: \"clock\", reference: [1280, 720], elements: [
+    { kind: \"label\", key: \"time\", anchor: { right: 10, top: 10 }, width: 100, height: 20,
+      format: \"T {}\", bind: { resource: \"Catalog\", field: \"clock\" } } ] }
+"; // fixed: the bench screen
+
+/// A game showing the list of 10 000 rows and the clock, synced once.
 fn catalog() -> Option<Game> {
     let world = World::new();
     let mut resources = Resources::default();
@@ -404,19 +416,24 @@ fn catalog() -> Option<Game> {
             count: i64::try_from(i).unwrap_or(0),
         })
         .collect();
-    resources.insert(Catalog { items });
+    resources.insert(Catalog { items, clock: 0 });
     let mut types = TypeRegistry::new();
     types.register::<Item>().ok()?;
     let mut sources = UiSources::new(Arc::new(types));
     sources.resource::<Catalog>().ok()?;
-    let doc = match parse_document("ui/catalog.atl", LIST_DOCUMENT) {
-        Ok(doc) => doc,
-        Err(error) => {
-            eprintln!("the list document does not load: {error}");
-            return None;
+    let mut screens = Vec::new();
+    for (path, text) in [
+        ("ui/catalog.atl", LIST_DOCUMENT),
+        ("ui/clock.atl", CLOCK_DOCUMENT),
+    ] {
+        match parse_document(path, text) {
+            Ok(doc) => screens.push((path.to_owned(), doc)),
+            Err(error) => {
+                eprintln!("the document {path} does not load: {error}");
+                return None;
+            }
         }
-    };
-    let screens = vec![("ui/catalog.atl".to_owned(), doc)];
+    }
     let mut model = UiModel::load(screens, &sources, &world).ok()?;
     model.sync(&sources, &world, &resources);
     Some(Game {
@@ -428,8 +445,26 @@ fn catalog() -> Option<Game> {
 }
 
 #[divan::bench(sample_count = 20, sample_size = 10)]
+fn list_10000_under_a_clock(bencher: divan::Bencher<'_, '_>) {
+    let (Some(mut game), Some(text)) = (catalog(), default_text().ok()) else {
+        return;
+    };
+    let mut view = GameUiView::new(text);
+    view.frame(&game.model.state(), HUD_SIZE, &[]);
+    bencher.bench_local(|| {
+        if let Some(catalog) = game.resources.get_mut::<Catalog>() {
+            catalog.clock += 1;
+        }
+        game.sync();
+        view.frame(&game.model.state(), HUD_SIZE, &[])
+    });
+}
+
+#[divan::bench(sample_count = 20, sample_size = 10)]
 fn list_10000_scroll(bencher: divan::Bencher<'_, '_>) {
-    let Some(game) = catalog() else { return };
+    let Some(mut game) = catalog() else { return };
+    // The clock is hidden: the frame is the list's.
+    game.model.set_visible("clock", false);
     let state = game.model.state();
     let Some(text) = default_text().ok() else {
         return;

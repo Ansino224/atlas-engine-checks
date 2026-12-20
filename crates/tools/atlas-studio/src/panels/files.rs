@@ -499,6 +499,7 @@ impl Files {
         match edit::rename(shared, path, name) {
             Ok(to) => {
                 self.renaming = None;
+                crate::shaders::renamed(shared, path, &to);
                 if self.made.remove(path) {
                     self.made.insert(to);
                 }
@@ -537,6 +538,9 @@ impl Files {
                     };
                     let order = self.order();
                     files.click(&row.path, pick, &order);
+                    if pick == Pick::Replace {
+                        crate::shaders::inspect(cx.shared, Some(&row.path));
+                    }
                 }
                 self.pressed = Some(row);
             }

@@ -343,6 +343,12 @@ impl Root {
         self.fresh = false;
     }
 
+    /// Says that its owner keeps nothing from one declaration to the next that the layout could
+    /// change: the declaration just made shows its change whole, and is not made once more.
+    pub fn settle(&mut self) {
+        self.again = false;
+    }
+
     /// How many times it was declared.
     #[must_use]
     pub fn declared(&self) -> u64 {

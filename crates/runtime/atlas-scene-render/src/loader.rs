@@ -584,7 +584,8 @@ impl ModelLoader {
 }
 
 /// Whether `path` is a document: of the files a `Mesh` names, only a material is one.
-fn is_document(path: &str) -> bool {
+#[must_use]
+pub fn is_document(path: &str) -> bool {
     Path::new(path).extension().is_some_and(|e| e == "atl")
 }
 
