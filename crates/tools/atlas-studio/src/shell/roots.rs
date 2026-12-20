@@ -46,12 +46,16 @@ impl ShellRoots {
     }
 
     /// Whether everything is declared and drawn in every frame: what the parts are compared with.
+    #[cfg(test)]
     pub(super) fn every_frame(&self) -> bool {
-        #[cfg(test)]
-        let always = self.always;
-        #[cfg(not(test))]
-        let always = false;
-        always
+        self.always
+    }
+
+    /// Only a test declares and draws everything in every frame.
+    #[cfg(not(test))]
+    #[expect(clippy::unused_self, reason = "the form a test has reads its field")]
+    pub(super) fn every_frame(&self) -> bool {
+        false
     }
 
     pub(super) fn take_parts(&mut self) -> Vec<(WidgetKey, Decl)> {
