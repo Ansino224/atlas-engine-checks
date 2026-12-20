@@ -239,13 +239,15 @@ impl Twins {
         );
     }
 
-    /// The first node that differs between the two trees, or the two focused nodes.
+    /// The two focused nodes, and the first node that differs between the two trees.
     fn apart(&self) -> String {
         let trees = [self.parted.tree(), self.whole.tree()];
+        let focus = [&self.parted, &self.whole].map(|r| r.s.host().router().focused());
+        let focus = [0, 1].map(|i| focus[i].and_then(|k| trees[i].kind(trees[i].find(k)?)));
         let mut stack = vec![(trees.map(UiTree::root), String::new())];
         while let Some((pair, path)) = stack.pop() {
             let [Some(a), Some(b)] = pair else {
-                return format!("a node is in one tree only: {path}");
+                return format!("focus {focus:?}, a node is in one tree only: {path}");
             };
             let seen = |tree: &UiTree, n: UiNode| {
                 let rect = tree.scrolled_rect(n);
@@ -254,9 +256,9 @@ impl Twins {
                 format!("{rect:?} {text:?} {shown:?}")
             };
             let [was, is] = [seen(trees[0], a), seen(trees[1], b)];
-            let path = format!("{path}/{:?}", trees[1].local_key(b));
+            let path = format!("{path}/{:?}", trees[1].kind(b));
             if was != is {
-                return format!("{path}: {was} against {is}");
+                return format!("focus {focus:?}, {path}: {was} against {is}");
             }
             let mut below = [trees[0].children(a), trees[1].children(b)];
             loop {
@@ -267,7 +269,6 @@ impl Twins {
                 stack.push((next, path.clone()));
             }
         }
-        let focus = [&self.parted, &self.whole].map(|r| r.s.host().router().focused());
         format!("the trees are the same, the focus {focus:?}")
     }
 
