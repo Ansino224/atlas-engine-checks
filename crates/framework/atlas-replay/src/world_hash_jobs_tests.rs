@@ -17,7 +17,7 @@ struct Wide {
 reflect!(Wide { a: u64, b: f64 });
 
 /// Present in the world and not registered.
-struct Unseen([u64; 16]);
+type Unseen = [u64; 16];
 
 fn registry() -> TypeRegistry {
     let mut registry = TypeRegistry::new();
@@ -33,10 +33,12 @@ fn world() -> (World, Vec<Entity>) {
         b: -(i as f64),
     };
     let rows = 4 * CHUNK_CAPACITY + 9;
-    let mut ids = world.spawn_bulk((0..rows).map(|i| (wide(i),)).collect()).unwrap();
+    let mut ids = world
+        .spawn_bulk((0..rows).map(|i| (wide(i),)).collect())
+        .unwrap();
     ids.extend(
         world
-            .spawn_bulk((0..700).map(|i| (wide(i), Unseen([0; 16]))).collect())
+            .spawn_bulk((0..700).map(|i| (wide(i), [0; 16] as Unseen)).collect())
             .unwrap(),
     );
     world.advance_tick();
@@ -64,7 +66,13 @@ fn the_threads_are_used_from_their_size_on() {
     let jobs = JobSystem::new(4).unwrap();
     let parts_of = |share, bytes| {
         let parts = Mutex::new(Vec::new());
-        in_parts(share, bytes, (), |p, n| parts.lock().unwrap().push((p, n)), |(), ()| ());
+        in_parts(
+            share,
+            bytes,
+            (),
+            |p, n| parts.lock().unwrap().push((p, n)),
+            |(), ()| (),
+        );
         let mut parts = parts.into_inner().unwrap();
         parts.sort_unstable();
         parts

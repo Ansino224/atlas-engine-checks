@@ -34,7 +34,7 @@ use atlas_core::{err, AtlasError, Result};
 use atlas_ecs::{ChunkKey, ChunkView, Entity, Timeline, World};
 use atlas_jobs::JobSystem;
 use atlas_math::fnv1a64;
-use atlas_reflect::{ChunkColumn, TypeRegistry};
+use atlas_reflect::{ChunkColumn, TypeRegistration, TypeRegistry};
 
 use crate::errors::{HASH_TYPE_ID_COLLISION, HASH_VERSION_MISMATCH};
 use crate::hash::{finalize, hash_world_v4, MIX};
@@ -46,10 +46,11 @@ pub const HASH_VERSION: u32 = 5;
 /// Mixed into the contribution of a disabled component ("disabled" in ASCII).
 const DISABLED: u64 = 0x6469_7361_626C_6564;
 
-/// The bytes ([`hashed_bytes`]) from which the job threads are used. Measured on a hosted machine
-/// (2026-12-19): waking 4 threads costs what hashing 1.2 MB on one thread does (160 us), 12 threads
-/// less; below it the threads only add to the time, at twice the size they take half of it.
-const JOBS_FROM_BYTES: usize = 1280 * 1024;
+/// The bytes ([`hashed_bytes`]) from which the job threads are used. Measured on hosted machines
+/// (2026-12-20): with 4 threads the two ways take the same time between 1.2 and 1.6 MB, because
+/// waking the threads costs what they save; at 3.1 MB the threads take 0.6 of the time, and less
+/// from there on. The limit is above the tie, so that no world loses.
+const JOBS_FROM_BYTES: usize = 2560 * 1024;
 
 /// A job system and the bytes from which a hash uses its threads; `None` is the calling thread.
 type Share<'a> = Option<(&'a JobSystem, usize)>;
@@ -78,7 +79,7 @@ fn chunk_bytes(chunk: &ChunkView<'_>, registry: &TypeRegistry) -> usize {
     let registered = |id: &&TypeId| {
         registry
             .get_by_type_id(**id)
-            .is_some_and(|r| r.is_component())
+            .is_some_and(TypeRegistration::is_component)
     };
     let columns = chunk.type_ids().iter().filter(registered);
     std::mem::size_of_val(chunk.entities())
@@ -390,19 +391,14 @@ impl HashCache {
         let mut stale_bytes = 0;
         world.for_each_chunk_view(|chunk| {
             let key = chunk.key();
-            match old
-                .remove(&key)
-                .filter(|partial| partial.is_current(&chunk))
-            {
-                Some(partial) => {
-                    self.partials.insert(key, partial);
-                    stale.push(None);
-                }
-                None => {
-                    stale_bytes += chunk_bytes(&chunk, registry);
-                    let state = (chunk.change_ticks().to_vec(), chunk.disabled_rows());
-                    stale.push(Some((key, state)));
-                }
+            let kept = old.remove(&key);
+            if let Some(partial) = kept.filter(|partial| partial.is_current(&chunk)) {
+                self.partials.insert(key, partial);
+                stale.push(None);
+            } else {
+                stale_bytes += chunk_bytes(&chunk, registry);
+                let read_from = (chunk.change_ticks().to_vec(), chunk.disabled_rows());
+                stale.push(Some((key, read_from)));
             }
         });
         self.stats = HashCacheStats {

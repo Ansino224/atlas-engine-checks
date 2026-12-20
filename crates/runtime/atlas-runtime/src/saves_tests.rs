@@ -472,7 +472,7 @@ fn a_large_run_hashes_and_saves_the_same_at_one_and_four_threads() {
         // Enough transforms that the hash uses the threads (`atlas_replay::hash_world_on`).
         let world = &mut run.host.sim_mut().world;
         world
-            .spawn_bulk(vec![(LocalTransform::default(),); 30_000])
+            .spawn_bulk(vec![(LocalTransform::default(),); 40_000])
             .unwrap();
         let hashes: Vec<u64> = (0..3)
             .map(|_| {

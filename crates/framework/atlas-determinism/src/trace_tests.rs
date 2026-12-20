@@ -173,7 +173,7 @@ fn a_trace_is_the_same_at_one_and_four_threads() {
     let build = |threads| {
         let mut sim = churning(threads)?;
         sim.world
-            .spawn_batch((0..100_000).map(|value| (Counter { value },)))?;
+            .spawn_batch((0..200_000).map(|value| (Counter { value },)))?;
         Ok(sim)
     };
     let registry = registry();

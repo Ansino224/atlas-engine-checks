@@ -448,7 +448,6 @@ impl World {
         let arch = &mut self.archetypes[arch_id];
         let chunk = &mut arch.chunks[chunk_id];
         let (rows, first_row, first) = (run.len(), chunk.entities.len(), spawned.len());
-        chunk.reserve(rows);
         B::write_run(run, &mut chunk.columns, map).ok_or_else(|| {
             AtlasError::Internal("an archetype lacks a column of its own bundle".into())
         })?;
