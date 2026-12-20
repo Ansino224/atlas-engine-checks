@@ -392,10 +392,18 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
         assert!(compute(&mut engine, width, 8.0).0);
         assert!(engine.answers(1) <= 16, "the answers of a leaf are bounded");
     }
-    // Too many answers to check: the leaf is laid out again, rightly, and starts over.
+    // Too many answers to check: the leaf is laid out again, rightly, and starts over. Here only
+    // an answer that was not remembered is another one.
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
-    assert!(compute(&mut engine, 199.0, 9.0).0);
+    let mut measure = |_: u32, c: &Constraint| Size {
+        w: c.known_w.unwrap_or(10.0),
+        h: if c.known_w == Some(199.0) { 9.0 } else { 8.0 },
+    };
+    let room = [Avail::Definite(199.0), Avail::Definite(50.0)];
+    assert!(engine.compute(0, room, &mut measure).unwrap());
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 9f32.to_bits());
+    assert_eq!(compute(&mut engine, 199.0, 9.0), (false, 0));
+    assert!(compute(&mut engine, 198.0, 9.0).0, "another room");
     // Few answers, the same ones: nothing to compute. Another one: the leaf is laid out again.
     engine.set_node(1, &spec(&leaf, &[])).unwrap();
     let (again, calls) = compute(&mut engine, 199.0, 9.0);
@@ -405,4 +413,106 @@ fn the_engine_remembers_a_bounded_number_of_answers() {
     assert_eq!(engine.layout(1).unwrap().h.to_bits(), 12f32.to_bits());
     engine.remove_node(1);
     assert_eq!(engine.answers(1), 0);
+}
+
+/// The size a one-leaf tree gives its leaf, whose text is `h` high now.
+fn lay(engine: &mut TaffyLayout, h: f32) -> (bool, f32) {
+    let mut measure = |_: u32, c: &Constraint| Size {
+        w: c.known_w.unwrap_or(10.0),
+        h,
+    };
+    let room = [Avail::Definite(100.0), Avail::Definite(50.0)];
+    let ran = engine.compute(0, room, &mut measure).unwrap();
+    (ran, engine.layout(1).unwrap().h)
+}
+
+/// The answers remembered are the ones behind the sizes held: a new style forgets them, and a
+/// question asked again is remembered once.
+#[test]
+fn the_answers_of_a_leaf_are_the_ones_its_size_came_from() {
+    let mut engine = TaffyLayout::new();
+    let root = LayoutStyle::column().sized(Len::Px(100.0), Len::Px(50.0));
+    let mut leaf = LayoutStyle::for_kind(NodeKind::Label);
+    engine.set_node(0, &spec(&root, &[1])).unwrap();
+    engine.set_node(1, &spec(&leaf, &[])).unwrap();
+    assert_eq!(lay(&mut engine, 8.0), (true, 8.0));
+    // The style and the text at once, then the first text again.
+    leaf.margin = Edges::all(Len::Px(1.0));
+    leaf.align_self = Some(Align::Start);
+    engine.set_node(1, &spec(&leaf, &[])).unwrap();
+    assert_eq!(lay(&mut engine, 9.0), (true, 9.0));
+    engine.set_node(1, &spec(&leaf, &[])).unwrap();
+    assert_eq!(lay(&mut engine, 8.0), (true, 8.0));
+    // Measured again every time, with the same questions.
+    leaf.max_height = Len::Pct(1.0);
+    engine.set_node(1, &spec(&leaf, &[])).unwrap();
+    lay(&mut engine, 8.0);
+    let asked = engine.answers(1);
+    for step in 0..20 {
+        let mut root = root.clone();
+        root.min_height = Len::Px(step as f32);
+        engine.set_node(0, &spec(&root, &[1])).unwrap();
+        assert!(lay(&mut engine, 8.0).0);
+    }
+    assert_eq!(engine.answers(1), asked);
+    // A leaf that stops having a text is empty.
+    leaf.measured = false;
+    engine.set_node(1, &spec(&leaf, &[])).unwrap();
+    assert_eq!(lay(&mut engine, 8.0), (true, 0.0));
+}
+
+/// A child given to another parent leaves the first one, whichever parent is given first.
+#[test]
+fn a_child_that_moves_leaves_its_parent_smaller() {
+    let root = LayoutStyle::column().sized(Len::Px(100.0), Len::Px(50.0));
+    let (stack, leaf) = (
+        LayoutStyle::column(),
+        LayoutStyle::for_kind(NodeKind::Label),
+    );
+    for first in [1, 2] {
+        let mut engine = TaffyLayout::new();
+        engine.set_node(0, &spec(&root, &[1, 2])).unwrap();
+        engine.set_node(1, &spec(&stack, &[3])).unwrap();
+        engine.set_node(2, &spec(&stack, &[])).unwrap();
+        engine.set_node(3, &spec(&leaf, &[])).unwrap();
+        let heights = |engine: &mut TaffyLayout| {
+            lay(engine, 8.0);
+            [1, 2, 3].map(|n| engine.layout(n).unwrap().h.to_bits())
+        };
+        let (none, text) = (0f32.to_bits(), 8f32.to_bits());
+        assert_eq!(heights(&mut engine), [text, none, text]);
+        for parent in [first, 3 - first] {
+            let children: &[u32] = if parent == 2 { &[3] } else { &[] };
+            engine.set_node(parent, &spec(&stack, children)).unwrap();
+        }
+        assert_eq!(heights(&mut engine), [none, text, text]);
+    }
+}
+
+/// A node shown again takes its room, and a change made while it was hidden is seen then.
+#[test]
+fn a_node_shown_again_takes_its_room() {
+    let root = LayoutStyle::column().sized(Len::Px(100.0), Len::Px(50.0));
+    let (stack, leaf) = (
+        LayoutStyle::column(),
+        LayoutStyle::for_kind(NodeKind::Label),
+    );
+    let mut engine = TaffyLayout::new();
+    let show = |engine: &mut TaffyLayout, hidden: bool| {
+        let node = NodeSpec {
+            hidden,
+            ..spec(&stack, &[2])
+        };
+        engine.set_node(1, &node).unwrap();
+    };
+    engine.set_node(0, &spec(&root, &[1])).unwrap();
+    engine.set_node(2, &spec(&leaf, &[])).unwrap();
+    show(&mut engine, false);
+    assert_eq!(lay(&mut engine, 8.0), (true, 8.0));
+    show(&mut engine, true);
+    assert_eq!(lay(&mut engine, 8.0), (true, 0.0));
+    engine.set_node(2, &spec(&leaf, &[])).unwrap();
+    lay(&mut engine, 9.0);
+    show(&mut engine, false);
+    assert_eq!(lay(&mut engine, 9.0), (true, 9.0));
 }

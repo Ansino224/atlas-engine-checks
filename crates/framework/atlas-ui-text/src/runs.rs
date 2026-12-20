@@ -41,6 +41,11 @@ pub(crate) struct Runs {
 }
 
 impl Runs {
+    #[cfg(test)]
+    pub(crate) fn surfaces(&self) -> usize {
+        self.surfaces.len()
+    }
+
     pub(crate) fn get(&self, run: GlyphRunId) -> Option<(&str, &TextStyle)> {
         let run = self.texts.get(&run.0)?;
         Some((&run.text, &run.style))
@@ -49,7 +54,6 @@ impl Runs {
     /// Drops the texts that no surface draws and that were last asked before the sweep before
     /// this one (a run asked for now is drawn by a frame still to come).
     fn sweep(&mut self) {
-        self.surfaces.retain(|s| s.strong_count() > 0);
         let mut drawn: Vec<u64> = Vec::new();
         for surface in self.surfaces.iter().filter_map(Weak::upgrade) {
             drawn.extend(
@@ -105,7 +109,10 @@ impl TextBridge {
     #[must_use]
     pub fn surface_runs(&self) -> KeptRuns {
         let drawn = Arc::new(Drawn::default());
-        self.lock().runs.surfaces.push(Arc::downgrade(&drawn));
+        let mut g = self.lock();
+        g.runs.surfaces.retain(|s| s.strong_count() > 0);
+        g.runs.surfaces.push(Arc::downgrade(&drawn));
+        drop(g);
         KeptRuns(drawn)
     }
 
