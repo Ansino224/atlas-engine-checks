@@ -1,0 +1,77 @@
+[package]
+name = "atlas-explain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[[bin]]
+name = "atlas-explain"
+path = "src/main.rs"
+# No tests in the binary: cargo test builds and links no harness for it (atlas-ci doctests).
+test = false
+
+[dependencies]
+atlas-anim.workspace = true
+atlas-assets = { workspace = true, features = ["materials", "physics"] }
+atlas-audio.workspace = true
+atlas-camera.workspace = true
+atlas-cli.workspace = true
+atlas-collision.workspace = true
+atlas-command.workspace = true
+atlas-config.workspace = true
+atlas-core.workspace = true
+atlas-determinism.workspace = true
+atlas-ecs.workspace = true
+atlas-format.workspace = true
+atlas-handles.workspace = true
+atlas-history.workspace = true
+atlas-image.workspace = true
+atlas-import.workspace = true
+atlas-input.workspace = true
+atlas-install.workspace = true
+atlas-jobs.workspace = true
+atlas-l10n.workspace = true
+atlas-lang.workspace = true
+atlas-math.workspace = true
+atlas-mcp.workspace = true
+atlas-nav.workspace = true
+atlas-physics.workspace = true
+atlas-platform.workspace = true
+atlas-profile.workspace = true
+atlas-project.workspace = true
+atlas-reflect.workspace = true
+atlas-render.workspace = true
+atlas-replay.workspace = true
+atlas-scene.workspace = true
+atlas-scene-render.workspace = true
+atlas-script-as.workspace = true
+atlas-script-lua.workspace = true
+atlas-shader.workspace = true
+atlas-rhi.workspace = true
+atlas-sim.workspace = true
+atlas-spatial.workspace = true
+atlas-spline.workspace = true
+atlas-studio.workspace = true
+atlas-test.workspace = true
+atlas-text.workspace = true
+atlas-ui.workspace = true
+atlas-ui-runtime.workspace = true
+atlas-ui-style.workspace = true
+atlas-vm.workspace = true
+atlas-wire.workspace = true
+atlas-save.workspace = true
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true
