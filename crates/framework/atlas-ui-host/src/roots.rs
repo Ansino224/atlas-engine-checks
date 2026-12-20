@@ -22,8 +22,7 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 use atlas_ui::layout::Rect;
-use atlas_ui::style::StyleContext;
-use atlas_ui::{LocalKey, UiNode, UiTree, WidgetKey};
+use atlas_ui::{LocalKey, StyleContext, UiNode, UiTree, WidgetKey};
 
 /// One state of a cell: a copy equals it until the cell changes. The copy keeps its address
 /// taken, so a later state never has the same one.
@@ -159,7 +158,9 @@ impl<M: Model + ?Sized> Model for &M {
 
 impl<M: Model> Model for [M] {
     fn inputs(&self, each: &mut dyn FnMut(&dyn Input)) {
-        self.iter().for_each(|m| m.inputs(each));
+        for m in self {
+            m.inputs(each);
+        }
     }
 }
 
@@ -171,11 +172,14 @@ enum Asked {
     Child(UiNode, LocalKey, Option<UiNode>),
     Parent(UiNode, Option<UiNode>),
     Rect(UiNode, Option<Rect>),
+    Size(UiNode, Option<[f32; 2]>),
     AbsRect(UiNode, Option<Rect>),
     Scroll(UiNode, Option<[f32; 2]>),
     Style(u64),
-    /// The clock: no frame has the answer of the one before.
-    Time,
+}
+
+fn size_of(tree: &UiTree, of: UiNode) -> Option<[f32; 2]> {
+    tree.layout_rect(of).map(|r| [r.w, r.h])
 }
 
 fn child_of(tree: &UiTree, of: UiNode, key: LocalKey) -> Option<UiNode> {
@@ -191,10 +195,10 @@ impl Asked {
             Self::Child(of, key, was) => child_of(tree, *of, *key) != *was,
             Self::Parent(of, was) => tree.parent(*of) != *was,
             Self::Rect(of, was) => tree.layout_rect(*of) != *was,
+            Self::Size(of, was) => size_of(tree, *of) != *was,
             Self::AbsRect(of, was) => tree.layout_abs_rect(*of) != *was,
             Self::Scroll(of, was) => tree.scroll_offset(*of) != *was,
             Self::Style(was) => tree.style_context().version() != *was,
-            Self::Time => true,
         }
     }
 }
@@ -206,6 +210,7 @@ pub struct Seen<'a> {
     tree: &'a UiTree,
     time_ms: u64,
     asked: RefCell<Vec<Asked>>,
+    timed: Cell<bool>,
 }
 
 impl<'a> Seen<'a> {
@@ -216,6 +221,7 @@ impl<'a> Seen<'a> {
             tree,
             time_ms,
             asked: RefCell::default(),
+            timed: Cell::new(false),
         }
     }
 
@@ -273,6 +279,14 @@ impl<'a> Seen<'a> {
         rect
     }
 
+    /// The width and the height of a node: no change when it only moves.
+    #[must_use]
+    pub fn size(&self, of: UiNode) -> Option<[f32; 2]> {
+        let size = size_of(self.tree, of);
+        self.keep(Asked::Size(of, size));
+        size
+    }
+
     /// The rectangle of a node on the surface ([`UiTree::layout_abs_rect`]).
     #[must_use]
     pub fn layout_abs_rect(&self, of: UiNode) -> Option<Rect> {
@@ -297,11 +311,11 @@ impl<'a> Seen<'a> {
         style
     }
 
-    /// The input clock in milliseconds. A root that reads it is declared every frame, so it is
-    /// read only while something moves by itself.
+    /// The input clock in milliseconds. A root that reads it is declared in every frame there is
+    /// (the app asks for the frames), so it is read only while something moves by itself.
     #[must_use]
     pub fn time_ms(&self) -> u64 {
-        self.keep(Asked::Time);
+        self.timed.set(true);
         self.time_ms
     }
 }
@@ -317,6 +331,8 @@ pub struct Root {
     /// The cells it read, by their place in the model.
     cells: Vec<(usize, Mark)>,
     asked: Vec<Asked>,
+    /// It read the clock: no frame has the answer of the one before.
+    timed: bool,
     declared: u64,
 }
 
@@ -354,6 +370,13 @@ impl Root {
     /// `model` is the one of its declaration.
     #[must_use]
     pub fn stale(&self, model: &dyn Model, tree: &UiTree) -> bool {
+        self.timed || self.unsettled(model, tree)
+    }
+
+    /// [`Root::stale`] but for the clock: whether it waits for a frame that nothing else asks for
+    /// (after the layout of a frame, the next one has to come at once).
+    #[must_use]
+    pub fn unsettled(&self, model: &dyn Model, tree: &UiTree) -> bool {
         self.again || self.changed(model, tree)
     }
 
@@ -372,6 +395,7 @@ impl Root {
         });
         let seen = Seen::new(tree, time_ms);
         let result = work(&seen);
+        self.timed = seen.timed.get();
         self.asked = seen.asked.into_inner();
         self.cells.clear();
         let mut at = 0;

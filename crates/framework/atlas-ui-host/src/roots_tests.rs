@@ -78,7 +78,7 @@ fn pane(name: &str, data: &Data, seen: &Seen<'_>) -> Decl {
     let label = |name: &str, text: String| Decl::named(name, NodeKind::Label).text(text);
     let decl = Decl::named(name, NodeKind::Scroll);
     match name {
-        "title" => decl.child(label("text", data.title.clone())),
+        "title" => decl.child(label("text", data.title.to_string())),
         // What it reads follows what it finds: the title only for an odd count.
         "counter" => {
             let said = if *data.count % 2 == 1 {
@@ -99,7 +99,11 @@ fn pane(name: &str, data: &Data, seen: &Seen<'_>) -> Decl {
             let first = (offset / ROW) as usize;
             decl.children(data.rows.iter().enumerate().map(|(i, v)| {
                 let near = i >= first && i <= first + shown;
-                let text = if near { format!("row {v}") } else { String::new() };
+                let text = if near {
+                    format!("row {v}")
+                } else {
+                    String::new()
+                };
                 label(&format!("r{i}"), text)
             }))
         }
@@ -143,9 +147,8 @@ impl UiApp for Panes {
         let mut parts = Vec::new();
         for (name, root) in PANES.iter().zip(&mut self.roots) {
             if root.stale(data, view.tree) {
-                let decl = root.declare(data, view.tree, view.time_ms, |seen| {
-                    pane(name, data, seen)
-                });
+                let decl =
+                    root.declare(data, view.tree, view.time_ms, |seen| pane(name, data, seen));
                 parts.push((pane_key(name), decl));
             }
         }
