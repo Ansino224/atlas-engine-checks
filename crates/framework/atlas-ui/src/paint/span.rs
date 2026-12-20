@@ -8,7 +8,7 @@
 
 use crate::layout::PhysRect;
 use crate::paint::geom::{bottom, right};
-use crate::paint::raster::{over, scale4, RRect};
+use crate::paint::raster::{over, over_byte, scale4, RRect};
 
 /// Where pixels go: a buffer, its row stride in bytes and the position of its first pixel.
 pub(super) struct Target<'a> {
@@ -32,21 +32,16 @@ fn blend(span: &mut [u8], src: [u8; 4]) {
             px.copy_from_slice(&src);
         }
     } else {
-        // Four pixels at a time in 16-bit lanes, which the compiler turns into vector code: the
-        // sums of `div255` of a product of two bytes stay below 65536.
+        // Eight pixels at a time as one array: the compiler turns that into vector code, and
+        // writes a loop over four bytes or over a slice of sixteen one byte after another
+        // (5.2 to 0.33 ns a pixel, TG-7).
         let inv = 255 - u16::from(src[3]);
-        let mut lanes = [0; 16];
-        lanes
-            .chunks_exact_mut(4)
-            .for_each(|c| c.copy_from_slice(&src));
-        let mut groups = span.chunks_exact_mut(16);
-        for group in &mut groups {
-            for (d, s) in group.iter_mut().zip(&lanes) {
-                let x = u16::from(*d) * inv + 128;
-                *d = (((x + (x >> 8)) >> 8) as u8).saturating_add(*s);
-            }
+        let lanes: [u8; 32] = std::array::from_fn(|i| src[i % 4]);
+        let (groups, rest) = span.as_chunks_mut::<32>();
+        for g in groups {
+            *g = std::array::from_fn(|i| over_byte(g[i], lanes[i], inv));
         }
-        for px in groups.into_remainder().chunks_exact_mut(4) {
+        for px in rest.chunks_exact_mut(4) {
             over(px, src);
         }
     }
@@ -187,4 +182,28 @@ pub(super) fn round_border_parts(
             part(right, bottom),
         ],
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::raster::div255;
+
+    #[test]
+    fn a_translucent_row_is_the_pixel_rule_for_every_byte_and_alpha() {
+        // Every destination byte, then three pixels that fill no group of eight.
+        let row: Vec<u8> = (0..=255).chain(0..12).collect();
+        for a in 0..=255u8 {
+            for src in [[0, a / 2, a, a], [255, 1, 254, a]] {
+                let mut fast = row.clone();
+                blend(&mut fast, src);
+                let rule = |(i, d): (usize, &u8)| {
+                    let kept = div255(u32::from(*d) * (255 - u32::from(a)));
+                    (u32::from(src[i % 4]) + kept).min(255) as u8
+                };
+                let slow: Vec<u8> = row.iter().enumerate().map(rule).collect();
+                assert_eq!(fast, slow, "{src:?}");
+            }
+        }
+    }
 }

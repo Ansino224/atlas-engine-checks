@@ -156,8 +156,8 @@ fn glyph_table_is_resolved_before_the_bands() {
     assert_eq!(asked.get(), 2, "the bands ask nothing");
     let mut whole = Surface::new(60, 80, 1.0);
     painter().paint(&list, &mut whole, &[r(0, 0, 60, 45)]);
-    assert!(s == whole);
-    assert!(s.data.iter().any(|b| *b == 255), "the text is drawn");
+    assert_eq!(s.data, whole.data);
+    assert!(s.data.contains(&255), "the text is drawn");
 }
 
 #[test]
