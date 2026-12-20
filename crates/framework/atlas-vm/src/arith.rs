@@ -1,0 +1,234 @@
+//! What each typed operation computes, on slot bits (script-vm-and-runtime section 9).
+//!
+//! Integers wrap; division truncates toward zero, and division or remainder by zero and
+//! `MIN / -1` are arithmetic errors (`MIN % -1` is 0); shift counts are masked to the width;
+//! `>>` shifts in zeros and `>>>` the sign bit; `**` on integers wraps and refuses a negative
+//! exponent. Floats are IEEE 754 with round to nearest even and no fused operations (Rust never
+//! contracts `a * b + c`); `%` on floats is the exact remainder of truncated division (its result
+//! is always representable, so every correct implementation gives the same bits).
+//! Conversions: integers wrap, float to integer saturates and NaN gives 0, the rest rounds to
+//! nearest even. No platform maths function is called.
+
+use atlas_lang::{BinOp, CmpOp, Type, UnOp, Value};
+
+/// Why an operation has no result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Trap {
+    /// An integer division or remainder by zero.
+    DivideByZero,
+    /// `MIN / -1`.
+    Overflow,
+    /// An integer `**` with a negative exponent.
+    NegativeExponent,
+}
+
+impl Trap {
+    /// The text of the diagnostic.
+    pub(crate) fn text(self) -> &'static str {
+        match self {
+            Self::DivideByZero => "integer division by zero",
+            Self::Overflow => "the integer division overflows (the minimum divided by -1)",
+            Self::NegativeExponent => "an integer power with a negative exponent",
+        }
+    }
+}
+
+/// `base ** exponent` for a non-negative exponent, wrapping, by squaring.
+macro_rules! power {
+    ($base:expr, $exponent:expr, $t:ty) => {{
+        let mut result: $t = 1;
+        let mut base = $base;
+        let mut exponent = $exponent;
+        while exponent != 0 {
+            if exponent & 1 == 1 {
+                result = result.wrapping_mul(base);
+            }
+            base = base.wrapping_mul(base);
+            exponent >>= 1;
+        }
+        result
+    }};
+}
+
+/// The operations every integer type shares; the shifts are given by the caller.
+macro_rules! common {
+    ($op:expr, $x:expr, $y:expr) => {{
+        let (x, y) = ($x, $y);
+        match $op {
+            BinOp::Add => Some(x.wrapping_add(y)),
+            BinOp::Sub => Some(x.wrapping_sub(y)),
+            BinOp::Mul => Some(x.wrapping_mul(y)),
+            BinOp::Div | BinOp::Rem if y == 0 => return Err(Trap::DivideByZero),
+            BinOp::Div => Some(x.checked_div(y).ok_or(Trap::Overflow)?),
+            BinOp::Rem => Some(x.wrapping_rem(y)),
+            BinOp::BitAnd => Some(x & y),
+            BinOp::BitOr => Some(x | y),
+            BinOp::BitXor => Some(x ^ y),
+            _ => None,
+        }
+    }};
+}
+
+fn op_i32(op: BinOp, x: i32, y: i32) -> Result<i32, Trap> {
+    if let Some(v) = common!(op, x, y) {
+        return Ok(v);
+    }
+    let count = y & 31;
+    Ok(match op {
+        BinOp::Pow if y < 0 => return Err(Trap::NegativeExponent),
+        BinOp::Pow => power!(x, y, i32),
+        BinOp::Shl => x << count,
+        BinOp::Shr => (x.cast_unsigned() >> count).cast_signed(),
+        _ => x >> count,
+    })
+}
+
+fn op_i64(op: BinOp, x: i64, y: i64) -> Result<i64, Trap> {
+    if let Some(v) = common!(op, x, y) {
+        return Ok(v);
+    }
+    let count = y & 63;
+    Ok(match op {
+        BinOp::Pow if y < 0 => return Err(Trap::NegativeExponent),
+        BinOp::Pow => power!(x, y, i64),
+        BinOp::Shl => x << count,
+        BinOp::Shr => (x.cast_unsigned() >> count).cast_signed(),
+        _ => x >> count,
+    })
+}
+
+fn op_u32(op: BinOp, x: u32, y: u32) -> Result<u32, Trap> {
+    if let Some(v) = common!(op, x, y) {
+        return Ok(v);
+    }
+    let count = y & 31;
+    Ok(match op {
+        BinOp::Pow => power!(x, y, u32),
+        BinOp::Shl => x << count,
+        BinOp::Shr => x >> count,
+        _ => (x.cast_signed() >> count).cast_unsigned(),
+    })
+}
+
+fn op_u64(op: BinOp, x: u64, y: u64) -> Result<u64, Trap> {
+    if let Some(v) = common!(op, x, y) {
+        return Ok(v);
+    }
+    let count = y & 63;
+    Ok(match op {
+        BinOp::Pow => power!(x, y, u64),
+        BinOp::Shl => x << count,
+        BinOp::Shr => x >> count,
+        _ => (x.cast_signed() >> count).cast_unsigned(),
+    })
+}
+
+/// A float operation; the verifier admits only `+ - * / %` on floats.
+macro_rules! float {
+    ($op:expr, $x:expr, $y:expr) => {{
+        let (x, y) = ($x, $y);
+        match $op {
+            BinOp::Add => x + y,
+            BinOp::Sub => x - y,
+            BinOp::Mul => x * y,
+            BinOp::Div => x / y,
+            _ => x % y,
+        }
+    }};
+}
+
+/// The result of `a op b` on slots of type `ty` (the verifier checked that `op` accepts `ty`).
+pub(crate) fn binary(op: BinOp, ty: Type, a: u64, b: u64) -> Result<u64, Trap> {
+    let value = match (Value::from_bits(ty, a), Value::from_bits(ty, b)) {
+        (Value::I32(x), Value::I32(y)) => Value::I32(op_i32(op, x, y)?),
+        (Value::I64(x), Value::I64(y)) => Value::I64(op_i64(op, x, y)?),
+        (Value::U32(x), Value::U32(y)) => Value::U32(op_u32(op, x, y)?),
+        (Value::U64(x), Value::U64(y)) => Value::U64(op_u64(op, x, y)?),
+        (Value::F32(x), Value::F32(y)) => Value::F32(float!(op, x, y)),
+        (Value::F64(x), Value::F64(y)) => Value::F64(float!(op, x, y)),
+        (x, _) => x,
+    };
+    Ok(value.to_bits())
+}
+
+/// `op a` on a slot of type `ty`.
+pub(crate) fn unary(op: UnOp, ty: Type, a: u64) -> u64 {
+    let value = match (op, Value::from_bits(ty, a)) {
+        (UnOp::Neg, Value::I32(x)) => Value::I32(x.wrapping_neg()),
+        (UnOp::Neg, Value::I64(x)) => Value::I64(x.wrapping_neg()),
+        (UnOp::Neg, Value::U32(x)) => Value::U32(x.wrapping_neg()),
+        (UnOp::Neg, Value::U64(x)) => Value::U64(x.wrapping_neg()),
+        (UnOp::Neg, Value::F32(x)) => Value::F32(-x),
+        (UnOp::Neg, Value::F64(x)) => Value::F64(-x),
+        (UnOp::Not, Value::Bool(x)) => Value::Bool(!x),
+        (UnOp::Not, Value::I32(x)) => Value::I32(!x),
+        (UnOp::Not, Value::I64(x)) => Value::I64(!x),
+        (UnOp::Not, Value::U32(x)) => Value::U32(!x),
+        (UnOp::Not, Value::U64(x)) => Value::U64(!x),
+        (_, x) => x,
+    };
+    value.to_bits()
+}
+
+fn order<T: PartialOrd + Copy>(op: CmpOp, x: T, y: T) -> bool {
+    match op {
+        CmpOp::Eq => x == y,
+        CmpOp::Ne => x != y,
+        CmpOp::Lt => x < y,
+        CmpOp::Le => x <= y,
+        CmpOp::Gt => x > y,
+        CmpOp::Ge => x >= y,
+    }
+}
+
+/// `a op b` on slots of type `ty`; floats compare as IEEE 754 (NaN is unordered and unequal).
+pub(crate) fn compare(op: CmpOp, ty: Type, a: u64, b: u64) -> bool {
+    match (Value::from_bits(ty, a), Value::from_bits(ty, b)) {
+        (Value::Bool(x), Value::Bool(y)) => order(op, x, y),
+        (Value::I32(x), Value::I32(y)) => order(op, x, y),
+        (Value::I64(x), Value::I64(y)) => order(op, x, y),
+        (Value::U32(x), Value::U32(y)) => order(op, x, y),
+        (Value::U64(x), Value::U64(y)) => order(op, x, y),
+        (Value::F32(x), Value::F32(y)) => order(op, x, y),
+        (Value::F64(x), Value::F64(y)) => order(op, x, y),
+        _ => false,
+    }
+}
+
+/// A number on the way between two types: an exact integer or a float.
+enum Number {
+    Int(i128),
+    Real(f64),
+}
+
+/// The slot `a` of type `from` converted to `to` (both numeric, or both `bool`).
+pub(crate) fn convert(from: Type, to: Type, a: u64) -> u64 {
+    let number = match Value::from_bits(from, a) {
+        Value::Bool(x) => return u64::from(x),
+        Value::I32(x) => Number::Int(i128::from(x)),
+        Value::I64(x) => Number::Int(i128::from(x)),
+        Value::U32(x) => Number::Int(i128::from(x)),
+        Value::U64(x) => Number::Int(i128::from(x)),
+        // Exact: every f32 is an f64.
+        Value::F32(x) => Number::Real(f64::from(x)),
+        Value::F64(x) => Number::Real(x),
+    };
+    // `as` from a float saturates and maps NaN to 0; from an integer it wraps or rounds to
+    // nearest even, both defined by the language.
+    let value = match (to, number) {
+        (Type::I32, Number::Int(x)) => Value::I32(x as i32),
+        (Type::I32, Number::Real(x)) => Value::I32(x as i32),
+        (Type::I64, Number::Int(x)) => Value::I64(x as i64),
+        (Type::I64, Number::Real(x)) => Value::I64(x as i64),
+        (Type::U32, Number::Int(x)) => Value::U32(x as u32),
+        (Type::U32, Number::Real(x)) => Value::U32(x as u32),
+        (Type::U64, Number::Int(x)) => Value::U64(x as u64),
+        (Type::U64, Number::Real(x)) => Value::U64(x as u64),
+        (Type::F32, Number::Int(x)) => Value::F32(x as f32),
+        (Type::F32, Number::Real(x)) => Value::F32(x as f32),
+        (Type::F64, Number::Int(x)) => Value::F64(x as f64),
+        (Type::F64, Number::Real(x)) => Value::F64(x),
+        (Type::Bool, _) => Value::Bool(false),
+    };
+    value.to_bits()
+}
