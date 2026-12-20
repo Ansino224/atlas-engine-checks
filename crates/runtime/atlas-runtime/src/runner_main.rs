@@ -20,6 +20,10 @@
 //! 6. **A panic on any thread** is a report in `reports` and that message: the `main` of a game
 //!    installs the one panic hook of its process ([`PanicReports`]); [`run_runner`] and the other
 //!    library entries install none.
+//! 7. **An end no hook sees** (a stack overflow, an abort, a native crash) is a report and the
+//!    message too: the process a person starts is the [`watcher`](crate::watcher), and the game is
+//!    the same program started again by it. `--no-watch` (a debugger) or the project's
+//!    `runtime.crash_watcher: false` plays in one process; `--watch` watches a tool's run.
 //!
 //! [`project_main`]: crate::project_main
 
@@ -40,6 +44,7 @@ use crate::project::{run_source, Project, ProjectRun, RunReport};
 use crate::project_main::{run_loaded_reported, RunArgs, DEFAULT_FRAMES, ERROR_PREFIX};
 use crate::report::{now_s, panic_text, PanicReports, Reports, LOG_LINES};
 use crate::shown_failure::{self, Crash};
+use crate::watcher;
 
 /// The extension of a pack beside its executable.
 pub const PACK_EXTENSION: &str = "atlaspack"; // fixed: build-system design section 6.2, contract item 1
@@ -48,6 +53,10 @@ pub(crate) const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION"); // fixed: the
 
 /// The arguments of a runner.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent switch of the command line"
+)]
 pub struct RunnerArgs {
     /// The pack to play, instead of the one beside the executable.
     pub pack: Option<PathBuf>,
@@ -59,9 +68,22 @@ pub struct RunnerArgs {
     pub result: bool,
     /// Print the versions and stop.
     pub version: bool,
+    /// Whether a second process reports a crash; without it a person's run is watched when the
+    /// project does not say no.
+    pub watch: Option<bool>,
+    /// This is the game of a watcher, which alone gives `--watched`.
+    pub watched: bool,
 }
 
-/// Reads `[--pack <file>] [--headless] [--frames N] [--result] [--version]`.
+impl RunnerArgs {
+    /// Whether a person plays: in a window, for as long as they want. Only they see messages.
+    #[must_use]
+    pub fn is_a_persons(&self) -> bool {
+        !self.headless && self.frames.is_none()
+    }
+}
+
+/// Reads `[--pack <file>] [--headless] [--frames N] [--result] [--version] [--watch | --no-watch]`.
 ///
 /// # Errors
 /// `InvalidArgument` naming the bad argument.
@@ -74,6 +96,9 @@ pub fn parse_runner_args(args: &[String]) -> Result<RunnerArgs> {
             "--headless" => out.headless = true,
             "--result" => out.result = true,
             "--version" => out.version = true,
+            "--watch" => out.watch = Some(true),
+            "--no-watch" => out.watch = Some(false),
+            watcher::WATCHED => out.watched = true,
             "--pack" => match args.next() {
                 Some(file) if !file.starts_with('-') => out.pack = Some(PathBuf::from(file)),
                 _ => return Err(bad("`--pack` needs a file".into())),
@@ -104,6 +129,13 @@ pub fn pack_path(args: &RunnerArgs, exe: &Path) -> PathBuf {
     args.pack
         .clone()
         .unwrap_or_else(|| exe.with_extension(PACK_EXTENSION))
+}
+
+/// The name of a game before its project is read: an export names the pack by the project.
+pub(crate) fn pack_name(pack: &Path) -> String {
+    pack.file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// Opens and checks the pack `file`, and loads its run writing to the user's data folder.
@@ -224,17 +256,8 @@ fn run_pack(
             project.load_in_background();
         }
     };
-    let stem = || {
-        pack.file_stem()
-            .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
-    if let (Some(panics), Ok(base)) = (&panics, &env.user_base) {
-        // Until the project is read: its settings and its log are not known yet.
-        let keep = atlas_project::ProjectReports::default().keep;
-        let tail = Arc::new(LogTail::new(1));
-        let reports = Reports::at(&user_reports(base, &stem()), keep, tail);
-        panics.write_to(Arc::new(reports));
+    if let Some(panics) = &panics {
+        early_reports(panics, env, &pack);
     }
     let loaded =
         catch_unwind(AssertUnwindSafe(|| start(&pack, env, setup))).unwrap_or_else(|payload| {
@@ -244,12 +267,19 @@ fn run_pack(
     // An export names the pack by the project: the same log folder when the project is not read.
     let game = match &loaded {
         Ok(run) => run.name().to_owned(),
-        Err(_) => stem(),
+        Err(_) => pack_name(&pack),
     };
     let tail = Arc::new(match shown_failure::open_log(&env.user_base, &game) {
         Some(file) => LogTail::with_file(LOG_LINES, file),
         None => LogTail::new(LOG_LINES),
     });
+    if args.watched {
+        let reports = match &loaded {
+            Ok(run) => run.report_settings,
+            Err(_) => atlas_project::ProjectReports::default(),
+        };
+        watcher::tell(&game, reports.keep, tail.log_path().as_deref());
+    }
     let run_args = RunArgs {
         frames: match (args.frames, args.headless) {
             (None, true) => Some(DEFAULT_FRAMES),
@@ -266,16 +296,9 @@ fn run_pack(
         }
         Err(error) => (false, Err(error)),
     };
-    let log = tail.log_path();
-    let person = !args.headless && args.frames.is_none();
-    // What the threads of the game left, when one panicked.
+    // What the threads of the game left, when one panicked; and whether a person is to know.
     let broken = panics.filter(|panics| panics.any());
-    let hide = |hidden: Result<()>| {
-        if let Err(hidden) = hidden {
-            let line = format!("{ERROR_PREFIX}{hidden}");
-            tail.push(LogLine::run_line(now_s(), &line));
-        }
-    };
+    let person = args.is_a_persons();
     let error = match result {
         Ok(report) => {
             if let (true, Some(report)) = (args.result, report) {
@@ -284,16 +307,8 @@ fn run_pack(
                     report.ticks, report.hash
                 ));
             }
-            if let Some(broken) = broken.filter(|_| person) {
-                let places = (broken.folder(), log);
-                let places = (places.0.as_deref(), places.1.as_deref());
-                hide(shown_failure::show_crash(
-                    dialogs,
-                    &game,
-                    Crash::Part,
-                    None,
-                    places,
-                ));
+            if person && broken.is_some() {
+                show_end(dialogs, &game, &pack, None, broken.as_deref(), &tail);
             }
             return 0;
         }
@@ -309,21 +324,54 @@ fn run_pack(
     tail.push(logged);
     out(line);
     if person {
-        let shown = match broken.filter(|_| !shown_failure::is_graphics(&error)) {
-            Some(broken) => {
-                let folder = broken.folder();
-                let places = (folder.as_deref(), log.as_deref());
-                let code = error.code().to_string();
-                shown_failure::show_crash(dialogs, &game, Crash::Stopped, Some(&code), places)
-            }
-            None => shown_failure::show(dialogs, &game, &pack, (&error, started), log.as_deref()),
-        };
-        hide(shown);
+        let failed = Some((&error, started));
+        show_end(dialogs, &game, &pack, failed, broken.as_deref(), &tail);
+        if args.watched {
+            watcher::tell_shown();
+        }
     }
     if started {
         1
     } else {
         2
+    }
+}
+
+/// Where the panics of a game go until its project is read: its settings and its log are not known
+/// yet, and its name is the pack's.
+fn early_reports(panics: &PanicReports, env: &RunnerEnv, pack: &Path) {
+    if let Ok(base) = &env.user_base {
+        let keep = atlas_project::ProjectReports::default().keep;
+        let folder = user_reports(base, &pack_name(pack));
+        let tail = Arc::new(LogTail::new(1));
+        panics.write_to(Arc::new(Reports::at(&folder, keep, tail)));
+    }
+}
+
+/// Tells the person how the game ended: the error that ended it, if one `failed` it (and whether it
+/// had started), and the panics of its threads, if it is `broken`. A message that cannot be shown
+/// is a line of the log.
+fn show_end(
+    dialogs: &mut Dialogs,
+    game: &str,
+    pack: &Path,
+    failed: Option<(&AtlasError, bool)>,
+    broken: Option<&PanicReports>,
+    tail: &LogTail,
+) {
+    let (report, log) = (broken.and_then(PanicReports::folder), tail.log_path());
+    let places = (report.as_deref(), log.as_deref());
+    let shown = match failed {
+        None => shown_failure::show_crash(dialogs, game, Crash::Part, None, places),
+        Some((error, _)) if broken.is_some() && !shown_failure::is_graphics(error) => {
+            let code = error.code().to_string();
+            shown_failure::show_crash(dialogs, game, Crash::Stopped, Some(&code), places)
+        }
+        Some(failed) => shown_failure::show(dialogs, game, pack, failed, log.as_deref()),
+    };
+    if let Err(hidden) = shown {
+        let line = format!("{ERROR_PREFIX}{hidden}");
+        tail.push(LogLine::run_line(now_s(), &line));
     }
 }
 
@@ -358,15 +406,34 @@ pub(crate) fn runner_process(args: &[String], setup: impl FnOnce(&mut Project)) 
         exe: std::env::current_exe().unwrap_or_default(),
         user_base: process_user_base(),
     };
+    if let Ok(parsed) = parse_runner_args(args) {
+        if watcher::wanted(&parsed, &pack_path(&parsed, &env.exe)) {
+            let game = watcher::game_command(&env.exe, std::env::args_os().skip(1));
+            let place = watcher::Place::of(&parsed, &env);
+            let ended = watcher::watch(game, &place, &mut process_dialogs(), std::io::stderr());
+            // A game that does not start again (a security program refuses it) plays here.
+            if let Ok(code) = ended {
+                // The whole code of the system: an `ExitCode` has one byte.
+                std::process::exit(code);
+            }
+        } else if parsed.watched {
+            watcher::start_beats();
+        }
+    }
     let code = play_process(args, &env, &mut process_dialogs(), setup, play, &mut print);
     ExitCode::from(code)
+}
+
+/// The arguments of this process; one that is not text is kept as near as text gets.
+pub(crate) fn process_args() -> Vec<String> {
+    let args = std::env::args_os().skip(1);
+    args.map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
 /// The `main` of the prebuilt runner: [`run_runner`] over the process arguments with the
 /// project registering nothing beyond `setup` (a data project: `|_| {}`).
 pub fn runner_main(setup: impl FnOnce(&mut Project)) -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    runner_process(&args, setup)
+    runner_process(&process_args(), setup)
 }
 
 /// Whether this is the build of a native project's export, which compiles with

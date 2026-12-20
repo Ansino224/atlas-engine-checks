@@ -199,6 +199,8 @@ mod view_texture_tests;
 mod view_textures;
 #[cfg(feature = "project")]
 mod watchdog;
+#[cfg(feature = "project")]
+mod watcher;
 #[cfg(feature = "window")]
 mod window;
 mod window_loop;

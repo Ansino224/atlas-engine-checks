@@ -346,6 +346,10 @@ fn scalar_specs() -> Vec<Spec> {
             .scope(Scope::Engine)
             .apply(Apply::Restart)
             .doc("Crash and hang reports kept under `.atlas/reports/`; the oldest beyond this count are removed"),
+        Spec::new("runtime.crash_watcher", reports.crash_watcher)
+            .scope(Scope::Engine)
+            .apply(Apply::Restart)
+            .doc("An exported game is watched by a small process that writes a report and shows a message when the game crashes"),
         Spec::new("watchdog.seconds", reports.watchdog_seconds)
             .range(0.0, 3600.0)
             .unit("s")
@@ -531,7 +535,7 @@ pub(crate) fn check_section(file: &str, text: &str, key: &str) -> Result<()> {
         "physics" => physics_settings_of(file, text).map(drop),
         "profile" => profile_budgets_of(file, text).map(drop),
         "render" => render_settings_of(file, text).map(drop),
-        "reports" | "watchdog" => report_settings_of(file, text).map(drop),
+        "reports" | "runtime" | "watchdog" => report_settings_of(file, text).map(drop),
         "scripts" => script_files_of(file, text).map(drop),
         _ => Ok(()),
     }

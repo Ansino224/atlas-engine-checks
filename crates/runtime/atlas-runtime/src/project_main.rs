@@ -725,8 +725,8 @@ fn windowed(
 /// game (built as one, given `--pack`, or with `<exe stem>.atlaspack` beside it; no project folder
 /// named) follows the runner contract instead ([`runner_main`](crate::runner_main)).
 pub fn project_main(setup: impl FnOnce(&mut Project)) -> ExitCode {
-    use crate::runner_main::{runner_process, wants_pack, NATIVE_EXPORT};
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    use crate::runner_main::{process_args, runner_process, wants_pack, NATIVE_EXPORT};
+    let args = process_args();
     let exe = std::env::current_exe().unwrap_or_default();
     if wants_pack(&args, &exe, NATIVE_EXPORT) {
         return runner_process(&args, setup);

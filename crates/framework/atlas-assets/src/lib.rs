@@ -99,8 +99,8 @@ pub use material::{
 #[cfg(feature = "materials")]
 pub use material_rules::MaterialRules;
 pub use pack::{
-    clip_path, product_path, refusal_in, Codec, EntryKind, Pack, PackEntry, PackReader, PackWriter,
-    MANIFEST_PATH, PACK_VERSION,
+    clip_path, product_path, refusal_in, Codec, EntryKind, Pack, PackEntry, PackFile, PackReader,
+    PackWriter, MANIFEST_PATH, PACK_VERSION,
 };
 pub use pack_manifest::PackManifest;
 pub use path::ProjectPath;

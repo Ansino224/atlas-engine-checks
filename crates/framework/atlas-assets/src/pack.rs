@@ -42,6 +42,8 @@
 //! [`Pack`], what a run reads, checks the layout, the table and the manifest when it opens and
 //! each other entry the first time it is read (L-assets-12).
 
+mod file;
+
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -57,6 +59,8 @@ use crate::errors::{
     NOT_A_PACK, PACK_DAMAGED, PACK_DUPLICATE_ENTRY, PACK_HASH_MISMATCH, PACK_MANIFEST_INVALID,
 };
 use crate::{PackManifest, ProjectPath};
+
+pub use file::PackFile;
 
 /// The pack version this build writes and the newest it reads.
 pub const PACK_VERSION: u32 = 6; // fixed: raised with a fixture and a migration (format-upgrades.md)

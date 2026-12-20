@@ -37,6 +37,8 @@ pub(crate) enum ReportKind {
     Fatal,
     /// The main loop stopped beating.
     Hang,
+    /// The process ended without a word, told by its watcher (see [`watcher`](crate::watcher)).
+    Crash,
 }
 
 impl ReportKind {
@@ -45,6 +47,7 @@ impl ReportKind {
             Self::Panic => "panic",
             Self::Fatal => "fatal",
             Self::Hang => "hang",
+            Self::Crash => "crash",
         }
     }
 }
@@ -189,6 +192,36 @@ impl Reports {
     /// # Errors
     /// `ATL-PROJECT-0005` when the folder or a file cannot be written or the old ones listed.
     pub(crate) fn write_at(&self, report: &Report<'_>, unix_s: u64, pid: u32) -> Result<PathBuf> {
+        let mut log = String::new();
+        for line in self.tail.last(LOG_LINES) {
+            log.push_str(&line.plain());
+            log.push('\n');
+        }
+        self.write_files(report, (unix_s, pid), &[("log.txt", &log)])
+    }
+
+    /// Writes the `report` of the process `pid` that is gone, with its last `log` lines and, as
+    /// `errors.txt`, the last it said on standard error.
+    ///
+    /// # Errors
+    /// As [`Reports::write_at`].
+    pub(crate) fn write_crash(
+        &self,
+        report: &Report<'_>,
+        pid: u32,
+        log: &str,
+        errors: &str,
+    ) -> Result<PathBuf> {
+        let files = [("log.txt", log), ("errors.txt", errors)];
+        self.write_files(report, (now_s(), pid), &files)
+    }
+
+    fn write_files(
+        &self,
+        report: &Report<'_>,
+        (unix_s, pid): (u64, u32),
+        files: &[(&str, &str)],
+    ) -> Result<PathBuf> {
         std::fs::create_dir_all(&self.root).map_err(|e| io("create", &self.root, &e))?;
         let base = folder_name(unix_s, pid);
         let mut folder = self.root.join(&base);
@@ -210,13 +243,10 @@ impl Reports {
         let _ = writeln!(text, "features: {}", build_features().join(", "));
         let file = folder.join("report.txt");
         std::fs::write(&file, text).map_err(|e| io("write", &file, &e))?;
-        let mut log = String::new();
-        for line in self.tail.last(LOG_LINES) {
-            log.push_str(&line.plain());
-            log.push('\n');
+        for (name, text) in files {
+            let file = folder.join(name);
+            std::fs::write(&file, text).map_err(|e| io("write", &file, &e))?;
         }
-        let file = folder.join("log.txt");
-        std::fs::write(&file, log).map_err(|e| io("write", &file, &e))?;
         self.prune()?;
         Ok(folder)
     }

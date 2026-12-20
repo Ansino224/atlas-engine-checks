@@ -2,7 +2,11 @@
 //! belongs to a process, so each case runs in a process of its own, this test program started
 //! again ([`process`]), and tells what it did in a file of its folder.
 
-#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test may unwrap and fail with a message"
+)]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

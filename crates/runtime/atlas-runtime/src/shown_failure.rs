@@ -106,6 +106,8 @@ pub(crate) fn is_graphics(error: &AtlasError) -> bool {
 pub(crate) enum Crash {
     /// The game is gone.
     Stopped,
+    /// The game is gone: there was no memory left for it.
+    Memory,
     /// A thread of it was lost, and the game went on until its end.
     Part,
 }
@@ -114,6 +116,7 @@ impl Crash {
     fn sentence(self) -> &'static str {
         match self {
             Self::Stopped => "The game stopped working.",
+            Self::Memory => "The game ran out of memory.",
             Self::Part => "A part of the game stopped working.",
         }
     }
