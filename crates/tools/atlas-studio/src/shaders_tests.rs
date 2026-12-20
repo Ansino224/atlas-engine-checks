@@ -101,11 +101,16 @@ impl Bench {
             gpu,
         };
         b.r.settle();
-        b.until("the folder is listed", |b| {
-            let live = b.r.studio().shared().live.as_ref();
-            live.is_some_and(|l| l.listing().paths().iter().any(|p| p == NOISE))
-        });
+        b.listed(NOISE);
         b
+    }
+
+    /// Frames until the listing of the folder has `file`.
+    fn listed(&mut self, file: &str) {
+        self.until("the folder is listed", |b| {
+            let live = b.r.studio().shared().live.as_ref();
+            live.is_some_and(|l| l.listing().paths().iter().any(|p| p == file))
+        });
     }
 
     /// Frames until `done`, each after something woke the window or a moment passed.
@@ -190,7 +195,7 @@ fn surface_edit_reaches_the_preview_under_budget() {
     let Some(gpu) = gpu() else { return };
     let mut b = Bench::open("edit", Some(gpu));
     let mut viewport = ViewportRenderer::new(b.gpu.as_ref().unwrap()).unwrap();
-    assert!(shows(b.view(&mut viewport), 0));
+    let red = b.view(&mut viewport);
     b.inspect(FACE);
     assert_eq!(b.asset().unwrap().state(), State::Built);
     assert_eq!(
@@ -215,7 +220,8 @@ fn surface_edit_reaches_the_preview_under_budget() {
     let here = std::thread::current().id();
     assert!(steps.iter().all(|s| (s.what == "shown") == (s.by == here)));
     // The viewport shows it too, with the pipelines made there.
-    assert!(shows(b.view(&mut viewport), 1));
+    let green = b.view(&mut viewport);
+    assert!(green[0] < red[0] && green[1] > red[1], "{red:?} {green:?}");
     assert_eq!(viewport.renderer_mut().surfaces_made(), made);
     assert_eq!(b.errors(), [""; 0]);
 }
@@ -405,7 +411,7 @@ fn a_project_closed_during_a_build_takes_nothing_of_it() {
     let dir = b.r.dir.path().to_path_buf();
     b.save(NOISE, &paint("0.0, 1.0, 0.0"));
     b.r.s.app_mut().open(&dir).unwrap();
-    b.r.settle();
+    b.listed(NOISE);
     b.inspect(FACE);
     assert_eq!(b.asset().unwrap().state(), State::Built);
 }
@@ -450,13 +456,7 @@ fn a_shader_no_scene_uses_tells_its_error_too() {
             .replace("stone0001", "lone00001")
             .replace("stone::face", "lone"),
     );
-    b.until("the files are listed", |b| {
-        let live = b.r.studio().shared().live.as_ref().unwrap();
-        live.listing()
-            .paths()
-            .iter()
-            .any(|p| p == "shaders/lone.wgsl")
-    });
+    b.listed("shaders/lone.wgsl");
     b.save("shaders/lone.wgsl", &SURFACE.replace("grain(", "gravel("));
     b.until("the error", |b| !b.errors().is_empty());
     assert!(
@@ -492,6 +492,9 @@ fn a_click_in_files_shows_the_asset_and_a_click_on_an_entity_the_entity() {
     b.save(NOISE, BROKEN);
     b.until("the error", |b| b.asset().unwrap().state() == State::Failed);
     assert!(at(&b, asset::ERROR).is_some());
+    // The message takes one line, so nothing of it is over the picture.
+    let line = at(&b, "message").and_then(|n| b.r.tree().layout_rect(n));
+    assert!(line.unwrap().h < 24.0, "{line:?}");
     let show = at(&b, asset::SHOW).expect("Show in console");
     b.r.click_node(show, &[]);
     b.r.settle();

@@ -14,7 +14,7 @@ use super::inspector::{label_column, row_padding, ROW_H, TILE};
 use super::inspector_head::{centred, TILE_ICON, TILE_SIDE};
 use crate::commands::spec;
 use crate::look::{icon_color, icon_in, ICON_LIST};
-use crate::panel::{Diagnostic, PanelDecl, PanelView, Shared, CONTENT};
+use crate::panel::{cut, label_width, Diagnostic, PanelDecl, PanelView, Shared, CONTENT};
 use crate::project::obj;
 use crate::shaders::{Asset, Kind, State};
 
@@ -173,47 +173,56 @@ fn picture(asset: &Asset, width: f32, tallest: f32, theme: &Theme) -> Widget {
         .with_props(NodeProps::new().hit(HitMode::Pass))
 }
 
-/// The code, the message and the way to its console line.
-fn error_row(error: &atlas_core::AtlasError, shared: &Shared, theme: &Theme) -> Widget {
+/// The code with the way to its console line, and the message under them, cut to `width` (the
+/// tooltip has it all).
+fn error_rows(
+    error: &atlas_core::AtlasError,
+    width: f32,
+    view: &PanelView<'_>,
+    theme: &Theme,
+) -> Widget {
     let line = Diagnostic::of(error, None);
     let tone = StyleOverrides {
         fg: Some(theme.color(ColorRole::TextDanger)),
         ..StyleOverrides::NONE
     };
-    let mut code = label("code", Component::MonoText, &line.code, tone);
-    let mut whole = LayoutStyle::for_kind(NodeKind::Label);
-    whole.shrink = 0.0;
-    code = code.with_layout(whole);
-    let mut message = label(
-        "message",
-        Component::Text,
-        &line.message,
-        StyleOverrides::NONE,
-    );
     let mut rest = LayoutStyle::for_kind(NodeKind::Label);
     rest.grow = 1.0;
     rest.basis = Len::Px(0.0);
     rest.min_width = Len::Px(0.0);
-    message = message.with_layout(rest);
-    let mut show = button(
-        SHOW,
-        &Metrics::default(),
-        ButtonStyle::Ghost,
-        &shared.text("asset.show_in_console", &[]),
-        None,
-        Some((SHOW_ERROR, obj(&[]))),
-    );
     let mut fits = LayoutStyle::for_kind(NodeKind::Button);
     fits.shrink = 0.0;
     fits.height = Len::Px(ROW_H - 2.0);
-    show = show.with_layout(fits);
-    let mut style = row(GAP);
-    style.height = Len::Px(ROW_H);
+    let show = button(
+        SHOW,
+        &Metrics::default(),
+        ButtonStyle::Ghost,
+        &view.shared.text("asset.show_in_console", &[]),
+        None,
+        Some((SHOW_ERROR, obj(&[]))),
+    );
+    let mut top = row(GAP);
+    top.height = Len::Px(ROW_H);
+    let top = Widget::new(Decl::named("top", NodeKind::Container))
+        .with_layout(top)
+        .child(label("code", Component::MonoText, &line.code, tone).with_layout(rest))
+        .child(show.with_layout(fits));
+    let whole = label_width(Component::Text, &line.message, view.text, view.tree) <= width;
+    let shown = if whole {
+        line.message.clone()
+    } else {
+        cut(&line.message, width, view.text, view.tree)
+    };
+    let mut message = label("message", Component::Text, &shown, StyleOverrides::NONE);
+    if !whole {
+        message = atlas_ui::widgets::with_tooltip(message, &line.message);
+    }
+    let mut style = LayoutStyle::column();
+    style.shrink = 0.0;
     Widget::new(Decl::named(ERROR, NodeKind::Container))
         .with_layout(style)
-        .child(code)
-        .child(atlas_ui::widgets::with_tooltip(message, &line.message))
-        .child(show)
+        .child(top)
+        .child(message)
 }
 
 /// The band and the rows of what is known.
@@ -276,12 +285,12 @@ pub(super) fn declare(asset: &Asset, view: &PanelView<'_>) -> PanelDecl {
     let mut widget = Widget::new(Decl::named(CONTENT, NodeKind::Container))
         .with_layout(content)
         .child(head(asset, view.shared, theme));
+    let inner = (width - 2.0 * PAD).max(0.0);
     if view.shared.shaders.draws() {
-        let inner = (width - 2.0 * PAD).max(0.0);
         widget = widget.child(picture(asset, inner, height * TALLEST, theme));
     }
     if let Some(error) = asset.error() {
-        widget = widget.child(error_row(error, view.shared, theme));
+        widget = widget.child(error_rows(error, inner, view, theme));
     }
     PanelDecl {
         widget: widget.children(facts(asset, view.shared)),
