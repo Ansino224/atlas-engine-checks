@@ -7,10 +7,11 @@ use atlas_platform::Key as PKey;
 use atlas_reflect::Value;
 
 use super::gizmo::Axis;
-use super::gizmo_panel_tests::{on, revision};
+use super::gizmo_panel_tests::{on, revision, screen, view_rect};
 use super::grouping_tests::{
     click, drag, open, rig, run, set, world, GROUPS, LEFT, LOOSE, NEARA, UPPER,
 };
+use super::surface::SNAP_VERTEX;
 use crate::project::text;
 use crate::studio_support::{Rig, CTRL, SHIFT};
 
@@ -298,4 +299,29 @@ fn pivot_to_centre_and_to_primary() {
         undo(&mut r);
         assert_eq!(r.scene_text(), scene, "{test}");
     }
+}
+
+/// An edited pivot is shown where it is in centre mode too, and the vertex snap puts it on a
+/// corner, of the group's own parts as well.
+#[test]
+fn an_edited_pivot_snaps_to_a_vertex_of_its_group() {
+    let mut r = rig("gr4-vertex");
+    r.click_row("ent_outer", &[]);
+    run(&mut r, "viewport.pivot.toggle", &[]);
+    close(pivot(&r).unwrap(), Vec3::new(0.0, 1.5, 0.0), NEAR);
+    run(&mut r, "studio.scene.edit_pivot", &[]);
+    assert_eq!(pivot(&r), Some(Vec3::new(0.0, 0.0, 1.0)));
+    let before = world(&r, "ent_lefta");
+    let corner = LEFT + Vec3::new(0.5, 0.5, 0.5);
+    let view = view_rect(&r);
+    let at = |p: Vec3| {
+        let (x, y) = screen(&r, p);
+        let local = [x - f64::from(view.x), y - f64::from(view.y)];
+        Value::List(local.map(Value::Float).to_vec())
+    };
+    let args = [("from", at(corner)), ("to", at(corner))];
+    run(&mut r, SNAP_VERTEX, &args);
+    assert_eq!(codes(&r), Vec::<String>::new());
+    close(pivot(&r).unwrap(), corner, 1e-9);
+    assert!(world(&r, "ent_lefta").abs_diff_eq(before, NEAR));
 }

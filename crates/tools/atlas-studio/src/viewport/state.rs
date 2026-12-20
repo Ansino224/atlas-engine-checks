@@ -469,7 +469,7 @@ impl ViewState {
 
     /// Sets the colour of the entered group's box; the picture is marked only if it changed.
     pub fn set_edge(&mut self, edge: [f32; 4]) {
-        if self.edge != edge {
+        if self.edge.map(f32::to_bits) != edge.map(f32::to_bits) {
             self.edge = edge;
             self.touch();
         }

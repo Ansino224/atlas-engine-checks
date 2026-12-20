@@ -21,7 +21,7 @@ const GROUP: &str = "Group"; // fixed: scene-grouping 2.1
 /// The folders and groups of a scene and what is under what; empty for a scene with neither.
 #[derive(Clone, Debug, Default)]
 pub struct Groups {
-    groups: BTreeSet<String>,
+    whole: BTreeSet<String>,
     folders: BTreeSet<String>,
     above: BTreeMap<String, String>,
     under: BTreeMap<String, Vec<String>>,
@@ -36,12 +36,12 @@ impl Groups {
         for row in rows {
             let has = |name: &str| row.fields.iter().any(|(n, _)| n == name);
             if has(GROUP) {
-                out.groups.insert(row.id.clone());
+                out.whole.insert(row.id.clone());
             } else if has(FOLDER) {
                 out.folders.insert(row.id.clone());
             }
         }
-        if out.groups.is_empty() && out.folders.is_empty() {
+        if out.whole.is_empty() && out.folders.is_empty() {
             return out;
         }
         for row in rows {
@@ -57,7 +57,7 @@ impl Groups {
     /// Whether `id` is a group.
     #[must_use]
     pub fn is_group(&self, id: &str) -> bool {
-        self.groups.contains(id)
+        self.whole.contains(id)
     }
 
     /// Whether `id` is a folder.

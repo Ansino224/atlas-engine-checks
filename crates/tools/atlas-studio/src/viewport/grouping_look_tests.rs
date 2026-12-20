@@ -1,6 +1,11 @@
 //! What the view shows of a group (GR-4, scene-grouping 3.2): one outline round all its parts,
 //! the box of the entered group, the tint of an edited pivot, and the menus with the pivot.
 
+#![allow(
+    clippy::float_cmp,
+    reason = "the expected numbers are exact by construction"
+)]
+
 use atlas_math::{Aabb, Vec3};
 use atlas_platform::{Key as PKey, MouseButton, PlatformEvent};
 use atlas_ui::UiNode;
@@ -75,7 +80,7 @@ fn an_edited_pivot_is_tinted() {
     r.key(PKey::Char('W'), &[]);
     let tinted = |r: &Rig| {
         let v = view(r);
-        let all = solids(v.camera(), v.gizmo());
+        let all = solids(v.camera(), v.gizmo(), 720.0);
         all.iter().filter(|t| t.color[..3] == OUTLINE[..3]).count()
     };
     assert_eq!(tinted(&r), 0);
