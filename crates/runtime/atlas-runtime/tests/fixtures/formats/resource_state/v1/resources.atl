@@ -1,0 +1,20 @@
+//! atlas resource_state 1
+{
+  resources: [
+    {
+      name: "Tally",
+      value: {
+        count: 4,
+        total: 12.5,
+      },
+    },
+    {
+      name: "Board",
+      value: {
+        rows: [1, 2, 3],
+        title: "first",
+        open: true,
+      },
+    },
+  ],
+}
