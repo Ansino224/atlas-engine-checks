@@ -101,6 +101,69 @@ fn raycast_single_thread_20k_rays(bencher: divan::Bencher<'_, '_>, n: usize) {
     });
 }
 
+/// Rays through a level: a floor, walls of several sizes and balls, from 100 to 100 000 of them.
+#[divan::bench(args = [100, 10_000, 100_000])]
+fn raycast_batch_100k_rays_in_a_level(bencher: divan::Bencher<'_, '_>, n: usize) {
+    let Ok(jobs) = JobSystem::new(12) else {
+        return;
+    };
+    let side = side_for(n) * 2.0;
+    let mut world = CollisionWorld::new(Broadphase::Bvh);
+    for i in 0..n {
+        let mut p = point(i, side);
+        p[1] *= 0.2;
+        let shape = match i % 10 {
+            0 => Shape::cuboid([side * 0.05, 2.0, 0.2]),
+            1..=5 => Shape::cuboid([0.5, 0.5, 0.5]),
+            _ => Shape::ball(0.5),
+        };
+        let id = u32::try_from(i).unwrap_or(u32::MAX);
+        if world.add(Collider::new(id, shape, p)).is_err() {
+            return;
+        }
+    }
+    world.refresh(&jobs);
+    let rays: Vec<([Real; 3], [Real; 3])> = (0..100_000)
+        .map(|i| {
+            let mut o = point(i + 3, side);
+            o[1] *= 0.2;
+            (o, point(i + 11, 2.0).map(|x| x - 1.0))
+        })
+        .collect();
+    bencher.bench_local(|| world.raycast_batch(&jobs, &rays, 60.0, QueryFilter::default()));
+}
+
+/// A small world that moves every tick and casts a few rays, as a game with a hundred things does.
+#[divan::bench(args = [100, 1_000], sample_count = 500)]
+fn step_small_moving_world_with_rays(bencher: divan::Bencher<'_, '_>, n: usize) {
+    let Ok(jobs) = JobSystem::new(4) else {
+        return;
+    };
+    let mut world = world(n, Broadphase::Bvh);
+    let side = side_for(n);
+    let rays: Vec<([Real; 3], [Real; 3])> = (0..32)
+        .map(|i| (point(i + 3, side), [0.577, 0.577, 0.577]))
+        .collect();
+    let mut tick = 0_usize;
+    bencher.bench_local(|| {
+        tick += 1;
+        for i in 0..n {
+            let p = point(i, side);
+            let shift = (tick % 50) as Real * 0.1;
+            let id = u32::try_from(i).unwrap_or(u32::MAX);
+            let _ = world.set_position(id, [p[0] + shift, p[1], p[2]]);
+        }
+        let _ = world.step(&jobs);
+        rays.iter()
+            .filter(|(o, d)| {
+                world
+                    .raycast(*o, *d, 30.0, QueryFilter::default())
+                    .is_some()
+            })
+            .count()
+    });
+}
+
 /// Balls packed into a few dense clusters, all drifting: the case where the pair margin
 /// matters most (a wide margin makes the candidate list much longer in a crowded region).
 fn clustered_world(n: usize, clusters: usize) -> CollisionWorld<3> {

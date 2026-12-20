@@ -4,7 +4,7 @@
 
 use atlas_jobs::JobSystem;
 use atlas_math::Real;
-use atlas_spatial::{BoxN, RayHit};
+use atlas_spatial::{BoxN, Ray, RayHit};
 
 use super::{CollisionWorld, QueryFilter, QUERY_GRAIN};
 use crate::penetration::{Outcome, Penetration, PenetrationHit, SurfaceTable};
@@ -26,13 +26,11 @@ impl<const D: usize> CollisionWorld<D> {
             return None;
         }
         let exact = |c: &Collider<D>, limit: Real| {
-            filter
-                .allows(c)
-                .then(|| {
-                    c.shape
-                        .ray_cast_posed(c.position, &c.rotation, origin, dir, limit)
-                })
-                .flatten()
+            if !filter.allows(c) {
+                return None;
+            }
+            c.shape
+                .ray_cast_posed(c.position, &c.rotation, origin, dir, limit)
         };
         if let Some(bvh) = self.fresh_accel() {
             // With an up-to-date structure, the box identifier is the position in the list.
@@ -45,9 +43,13 @@ impl<const D: usize> CollisionWorld<D> {
                     t: hit.t,
                 });
         }
+        let ray = Ray::new(origin, dir);
         self.colliders
             .iter()
-            .filter_map(|c| exact(c, max_t).map(|t| RayHit { id: c.id, t }))
+            .filter_map(|c| {
+                let t = not_before_its_box(&ray, c, max_t, exact(c, max_t)?)?;
+                Some(RayHit { id: c.id, t })
+            })
             .min_by(|a, b| a.t.total_cmp(&b.t).then(a.id.cmp(&b.id)))
     }
 
@@ -82,15 +84,18 @@ impl<const D: usize> CollisionWorld<D> {
         if !valid_ray(&origin, &dir, max_t) {
             return;
         }
+        let ray = Ray::new(origin, dir);
         let mut hit = |slot: usize| {
             let c = &self.colliders[slot];
-            if filter.allows(c) {
-                if let Some(t) = c
-                    .shape
-                    .ray_cast_posed(c.position, &c.rotation, origin, dir, max_t)
-                {
-                    out.push((slot, t));
-                }
+            if !filter.allows(c) {
+                return;
+            }
+            let t = c
+                .shape
+                .ray_cast_posed(c.position, &c.rotation, origin, dir, max_t)
+                .and_then(|t| not_before_its_box(&ray, c, max_t, t));
+            if let Some(t) = t {
+                out.push((slot, t));
             }
         };
         if let Some(bvh) = self.fresh_accel() {
@@ -242,17 +247,33 @@ impl<const D: usize> CollisionWorld<D> {
         max_t: Real,
         filter: QueryFilter,
     ) -> Vec<Option<RayHit>> {
-        let mut hits = vec![None; rays.len()];
-        let mut work: Vec<_> = hits
-            .chunks_mut(QUERY_GRAIN)
-            .zip(rays.chunks(QUERY_GRAIN))
-            .collect();
-        jobs.parallel_for_each_mut(&mut work, |(out, rays)| {
-            for (slot, (origin, dir)) in out.iter_mut().zip(rays.iter()) {
-                *slot = self.raycast(*origin, *dir, max_t, filter);
-            }
+        self.prepare_rays(jobs, rays.len());
+        jobs.parallel_map(rays, QUERY_GRAIN, |_, (origin, dir)| {
+            self.raycast(*origin, *dir, max_t, filter)
+        })
+    }
+
+    fn prepare_rays(&self, jobs: &JobSystem, rays: usize) {
+        if let Some(bvh) = self.fresh_accel() {
+            bvh.prepare_rays(jobs, rays);
+        }
+    }
+
+    /// [`CollisionWorld::raycast_batch`] into a list that is kept from one call to the next:
+    /// `out` ends with one entry per ray, and a list that was as long before allocates nothing.
+    pub fn raycast_batch_into(
+        &self,
+        jobs: &JobSystem,
+        rays: &[([Real; D], [Real; D])],
+        max_t: Real,
+        filter: QueryFilter,
+        out: &mut Vec<Option<RayHit>>,
+    ) {
+        self.prepare_rays(jobs, rays.len());
+        out.resize(rays.len(), None);
+        jobs.parallel_map_into(rays, out, QUERY_GRAIN, |_, (origin, dir)| {
+            self.raycast(*origin, *dir, max_t, filter)
         });
-        hits
     }
 
     /// Appends to `out`, sorted by identifier, the colliders whose shape touches the box.
@@ -308,6 +329,17 @@ impl<const D: usize> CollisionWorld<D> {
         found.sort_unstable();
         out.extend(found);
     }
+}
+
+/// `t`, the distance to the shape of `c`, unless rounding put it before the box that holds the
+/// shape or outside it: the structure reads the box first, so the answer without it does too.
+fn not_before_its_box<const D: usize>(
+    ray: &Ray<D>,
+    c: &Collider<D>,
+    max_t: Real,
+    t: Real,
+) -> Option<Real> {
+    ray.enter(&c.aabb(), max_t).map(|entry| t.max(entry))
 }
 
 /// A ray is valid if origin and direction are finite and `max_t` is not NaN (it may be infinite).

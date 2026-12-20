@@ -418,11 +418,7 @@ impl Gpu {
     fn handle(&self) -> Self {
         let errors = GpuErrors::default();
         self.routes.add(Some(thread::current().id()), &errors);
-        Self {
-            errors,
-            shared: true,
-            ..self.parts()
-        }
+        self.another(errors, true)
     }
 
     /// A value on the same device for work on another thread: a pipeline made or a picture drawn
@@ -431,7 +427,7 @@ impl Gpu {
     /// them, in whatever order they go.
     #[must_use]
     pub fn for_worker(&self) -> Self {
-        self.parts()
+        self.another(self.errors.clone(), self.shared)
     }
 
     /// What names the device: equal for every value on it, and never for a device made later.
@@ -440,16 +436,16 @@ impl Gpu {
         DeviceId(Arc::downgrade(&self.lost))
     }
 
-    /// The same device, queue and error sink.
-    fn parts(&self) -> Self {
+    /// Another value on the device.
+    fn another(&self, errors: GpuErrors, shared: bool) -> Self {
         Self {
             device: self.device.clone(),
             queue: self.queue.clone(),
             info: self.info.clone(),
-            errors: self.errors.clone(),
+            errors,
             routes: Arc::clone(&self.routes),
             lost: Arc::clone(&self.lost),
-            shared: self.shared,
+            shared,
             timestamps: self.timestamps,
             adapter_texture_side: self.adapter_texture_side,
             caps: self.caps.clone(),
