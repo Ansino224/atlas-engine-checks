@@ -212,3 +212,55 @@ fn a_command_outside_the_damage_does_no_work() {
     p.paint(&list, &mut s, &[r(0, 0, 21, SIZE.cast_signed())]);
     assert_eq!(asked.get(), 1);
 }
+
+/// One run of 16 by 16 pixels whose coverage takes every value.
+struct Ramp(Vec<u8>);
+
+impl crate::paint::GlyphSource for Ramp {
+    fn bitmap(
+        &mut self,
+        _run: crate::paint::GlyphRunId,
+        _scale: f32,
+    ) -> Option<crate::paint::GlyphBitmap<'_>> {
+        Some(crate::paint::GlyphBitmap {
+            width: 16,
+            height: 16,
+            left: 1,
+            top: 2,
+            alpha: &self.0,
+        })
+    }
+}
+
+#[test]
+fn a_run_of_any_coverage_equals_the_reference_path() {
+    let ramp = || SoftPainter::new().with_glyphs(Box::new(Ramp((0..=255).collect())));
+    // Faint colours round to nothing under a low coverage: no write is counted there.
+    for a in [255, 128, 3, 1] {
+        for clip in [r(0, 0, 48, 48), r(7, 9, 6, 5)] {
+            let mut list = DrawList::new();
+            list.push(DrawCmd::Rect {
+                rect: r(0, 0, 48, 48),
+                radii: [0; 4],
+                fill: Fill::Solid(Rgba::rgb(40, 90, 200)),
+            });
+            list.push(DrawCmd::GlyphRun {
+                origin: [3, 4],
+                color: Rgba {
+                    r: 250,
+                    g: 120,
+                    b: 10,
+                    a,
+                },
+                run: crate::paint::GlyphRunId(1),
+                clip,
+            });
+            let base = Surface::new(SIZE, SIZE, 1.0);
+            let mut slow = ramp();
+            slow.set_reference(true);
+            let want = paint_with(&mut slow, &list, &base, &[base.bounds()]);
+            let got = paint_with(&mut ramp(), &list, &base, &[base.bounds()]);
+            assert!(got == want, "alpha {a} clip {clip:?}");
+        }
+    }
+}
