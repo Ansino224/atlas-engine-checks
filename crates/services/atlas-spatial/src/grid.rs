@@ -24,11 +24,12 @@ const MAX_CELLS: usize = 1 << 26;
 // fixed: measured best of 1, 8, 16, 32 and 128 (35.8, 33.1, 32.5, 34.0, 36.6 ms)
 const PHASE_GROUP: usize = 16;
 
-/// A run of stored positions a query has to look at; it is not empty.
+/// A run of stored positions a query has to look at. It may be empty: which ones are cannot be
+/// predicted, so nothing asks.
 #[derive(Clone, Copy)]
 struct Run {
-    start: u32,
-    end: u32,
+    start: usize,
+    end: usize,
     /// Whether the element at `start` is within the radius.
     first_hit: bool,
 }
@@ -404,7 +405,10 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                 let mut from = 0;
                 for (&center, &end) in group.iter().zip(&ends) {
                     for run in &mut runs[from..end] {
-                        run.first_hit = distance_sq(self.pos[run.start as usize], center) <= r2;
+                        // Only a run after the last element has no position at its start.
+                        run.first_hit = self.pos.get(run.start).is_some_and(|p| {
+                            (run.start < run.end) & (distance_sq(*p, center) <= r2)
+                        });
                     }
                     from = end;
                 }
@@ -413,9 +417,9 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
                     let before = out.len();
                     for run in &runs[from..end] {
                         if run.first_hit {
-                            out.push(self.ids[run.start as usize]);
+                            out.push(self.ids[run.start]);
                         }
-                        for i in run.start as usize + 1..run.end as usize {
+                        for i in run.start + 1..run.end {
                             if distance_sq(self.pos[i], center) <= r2 {
                                 out.push(self.ids[i]);
                             }
@@ -436,13 +440,11 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
         }
         let b = reach(center, radius);
         self.rows(self.coords(b.min), self.coords(b.max), |range| {
-            if !range.is_empty() {
-                runs.push(Run {
-                    start: u32::try_from(range.start).unwrap_or(u32::MAX),
-                    end: u32::try_from(range.end).unwrap_or(u32::MAX),
-                    first_hit: false,
-                });
-            }
+            runs.push(Run {
+                start: range.start,
+                end: range.end,
+                first_hit: false,
+            });
         });
     }
 

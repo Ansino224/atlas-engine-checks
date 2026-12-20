@@ -8,7 +8,8 @@ fn the_stack_has_room_for_the_worst_order_of_the_children() {
     // Uneven on purpose: each group of boxes is three times as far as the one before.
     let items: Vec<(BoxN<2>, u32)> = (0..3000_u16)
         .map(|i| {
-            let at = atlas_math::Real::from(i % 60) + atlas_math::Real::from(3.0_f32).powi(i32::from(i / 60 % 20));
+            let at = atlas_math::Real::from(i % 60)
+                + atlas_math::Real::from(3.0_f32).powi(i32::from(i / 60 % 20));
             (BoxN::new([at, 0.0], [at + 0.5, 1.0]), u32::from(i))
         })
         .collect();
@@ -22,8 +23,8 @@ fn the_stack_has_room_for_the_worst_order_of_the_children() {
         if let Source::Inner { node, record } = &shape.sources[record] {
             let used = node.iter().filter(|&&n| n != u32::MAX).count();
             need = need.max(waiting + used);
-            for lane in 0..used {
-                paths.push((record[lane] as usize, waiting + used - 1));
+            for below in &record[..used] {
+                paths.push((*below as usize, waiting + used - 1));
             }
         }
     }
