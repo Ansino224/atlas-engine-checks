@@ -1,0 +1,22 @@
+//! atlas scenario 1
+// Zone bodies (PX-3): nothing is pressed. The crate with gravity_scale 0 stays where it is, the
+// crate with linear_damping 4 falls far slower than a free fall (half a second of free fall from
+// 4 m ends at 2.77 m), the pole with its rotation locked stays up on its corner while the other
+// tips over onto its side, and the ball down each ramp knocks the light crate (2 kg) more than
+// three metres away and leaves the heavy one (200 kg) where it was.
+{
+  name: "body_parameters",
+  tags: ["feature-lab", "physics"],
+  threads: [1, 4],
+  steps: [
+    { id: "half_second", wait: { ticks: 30 } },
+    { id: "damped_falls_slowly", check: { entity: "ent_bodydamped", field: "position.y", equals: 3.288, within: 0.05 } },
+    { id: "roll", wait: { ticks: 150 } },
+    { id: "float_stays", check: { entity: "ent_bodyfloat", field: "position.y", equals: 1.5, within: 0.001 } },
+    { id: "locked_stays_up", check: { entity: "ent_bodylocked", field: "position.y", equals: 0.607, within: 0.01 } },
+    { id: "free_tips_over", check: { entity: "ent_bodytipped", field: "position.y", equals: 0.15, within: 0.01 } },
+    { id: "light_knocked_away", check: { entity: "ent_bodylight", field: "position.z", equals: 21.57, within: 0.5 } },
+    { id: "heavy_stays", check: { entity: "ent_bodyheavy", field: "position.z", equals: 18.0, within: 0.05 } },
+    { id: "replay", golden: { file: "tests/replays/body_parameters.atl", ticks: 30, every: 30 } },
+  ],
+}
