@@ -211,7 +211,7 @@ fn a_moved_stamp_damages_where_it_was_and_is_alone() {
 }
 
 /// The points of every line of a list.
-fn lines(list: &DrawList) -> Vec<Vec<[f32; 2]>> {
+fn lines(list: &DrawList) -> Vec<Vec<[i32; 2]>> {
     let of = |c: &DrawCmd| match *c {
         DrawCmd::Polyline { first, len, .. } => {
             let first = first as usize;

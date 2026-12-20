@@ -156,13 +156,14 @@ fn the_face_of_the_view_tells_a_drag_and_the_stats() {
     r.click_row("ent_sphere", &[]);
     let rest = face(&r);
     assert!(rest.is_some());
-    r.key(PKey::F(3), &[]);
-    assert_ne!(face(&r), rest, "the stats plate");
-    r.key(PKey::F(3), &[]);
-    assert_eq!(face(&r), rest);
     let from = on(&r, Axis::X, 0.8);
     r.events(&[at(from.0, from.1), mouse(true), at(from.0 + 20.0, from.1)]);
     assert_ne!(face(&r), rest, "a handle held");
     r.events(&[mouse(false)]);
+    assert_eq!(face(&r), rest);
+    // The press gave the view the focus, and `F3` is its key.
+    r.key(PKey::F(3), &[]);
+    assert_ne!(face(&r), rest, "the stats plate");
+    r.key(PKey::F(3), &[]);
     assert_eq!(face(&r), rest);
 }
