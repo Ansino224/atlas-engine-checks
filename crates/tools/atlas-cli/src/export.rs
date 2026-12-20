@@ -449,7 +449,7 @@ fn build_and_cook(
         features: needed_features(&reached),
     };
     let mut products = ExportProducts::new(&project, &set, built, &sounds);
-    let not_shown = products.add_animations(animators, &mut reached);
+    let not_shown = products.add_made(animators, &pack_manifest, &mut reached);
     let cooked = cook_on(
         &reached,
         &products,

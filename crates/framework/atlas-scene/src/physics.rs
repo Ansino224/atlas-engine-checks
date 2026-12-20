@@ -1,6 +1,6 @@
 //! The physics components of a scene as data (quality plan P4): [`RigidBody`], [`Collider`],
-//! [`Colliders`] (more colliders with offsets, sensors and layers; PH-4), [`CollisionLayers`]
-//! and [`CharacterController`]. A project run turns them into bodies of the physics backend
+//! [`Colliders`] (more colliders with offsets, sensors and layers; PH-4), [`CollisionLayers`],
+//! [`Joint`] (PH-12) and [`CharacterController`]. A project run turns them into bodies of the physics backend
 //! (`atlas-runtime`, feature `physics`); the Studio edits them. The defaults are the defaults of
 //! `atlas-physics` (`Material` and `CharacterSettings`), checked by a test of the runtime. A
 //! collider's `material` names a `physics_material` document (PX-2, `atlas-assets`) whose values
@@ -21,6 +21,12 @@ pub const BODY_KINDS: &[&str] = &["static", "dynamic", "kinematic"]; // fixed: t
 pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "boxes"]; // fixed: the shapes the runtime builds
 /// The shapes of a [`ColliderPart`].
 pub const PART_SHAPES: &[&str] = &["box", "sphere", "capsule"]; // fixed: the shapes the runtime builds for a part
+
+/// The kinds of a [`Joint`].
+pub const JOINT_KINDS: &[&str] = &["fixed", "hinge", "slider", "ball", "distance", "spring"]; // fixed: the kinds the runtime builds
+
+/// What the motor of a [`Joint`] does.
+pub const JOINT_MOTORS: &[&str] = &["off", "target", "speed"]; // fixed: the motors the runtime drives
 
 /// How a body moves: `kind` is `static`, `dynamic` or `kinematic` (moved to its
 /// `LocalTransform` every tick); `ccd` turns on continuous collision for fast bodies. A dynamic
@@ -260,6 +266,118 @@ atlas_reflect::reflect!(CollisionLayers: Persisted {
     layers: String,
     mask: String,
     contact_events: bool
+});
+
+/// Holds the body of its entity to the body of the entity `other` (its scene id) at a point of
+/// each, `anchor` and `other_anchor`, given in the frames of the two entities (their scales
+/// count). `kind` says what stays free:
+///
+/// - `fixed`: nothing. `hinge`: the turn about `axis`. `slider`: the way along `axis`.
+/// - `ball`: every turn. `distance`: everything while the points are at most `length` apart.
+/// - `spring`: everything, pulled towards `length` apart by `stiffness` and slowed by `damping`,
+///   both per kilogram it moves, so it swings the same at any mass.
+///
+/// `rest_rotation` is how the entity is turned in the frame of `other` at rest: what `fixed` and
+/// `slider` keep, and the angle 0 of a `hinge`. With `limited` a hinge turns from `min` to `max`
+/// degrees (less than a full turn apart) and a slider goes from `min` to `max` metres. The two
+/// bodies pass through each other unless `collide` is on. One entity has one joint; several may
+/// name the same `other`.
+///
+/// `motor` drives a hinge or a slider (PH-13): `target` to `motor_target` (degrees or metres) as
+/// a spring of `stiffness` and `damping`, `speed` at `motor_speed` (a second), reached as fast
+/// as `damping` lets it, both for the turn of the body about its own middle (a hinge far from it
+/// pulls less for its weight); never with more than `motor_force` (N, or N m for a hinge).
+///
+/// A joint that carries more than `break_force` newtons in a step breaks: it is gone and
+/// `broken` is on, which a save keeps. Turn `broken` off and the joint is made again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Joint {
+    /// `fixed`, `hinge`, `slider`, `ball`, `distance` or `spring`.
+    pub kind: String,
+    /// The scene id of the entity with the other body.
+    pub other: String,
+    /// The held point, in the frame of this entity.
+    pub anchor: Vec3,
+    /// The held point, in the frame of the other entity.
+    pub other_anchor: Vec3,
+    /// The axis of a hinge or a slider, in the frame of this entity.
+    pub axis: Vec3,
+    /// How this entity is turned in the frame of the other at rest.
+    pub rest_rotation: Quat,
+    /// A hinge or a slider stops at `min` and `max`.
+    pub limited: bool,
+    /// The smallest angle (degrees) or way (metres).
+    pub min: Real,
+    /// The largest angle (degrees) or way (metres).
+    pub max: Real,
+    /// The longest a `distance` gets, and the rest of a `spring`.
+    pub length: Real,
+    /// Pull of a spring or a motor per metre (or radian), per kilogram it moves.
+    pub stiffness: Real,
+    /// Pull of a spring or a motor per metre (or radian) a second, per kilogram it moves.
+    pub damping: Real,
+    /// The two bodies touch each other.
+    pub collide: bool,
+    /// `off`, `target` or `speed`.
+    pub motor: String,
+    /// Where a `target` motor drives to (degrees or metres).
+    pub motor_target: Real,
+    /// How fast a `speed` motor drives (degrees or metres a second).
+    pub motor_speed: Real,
+    /// The most a motor pulls with (N, or N m for a hinge).
+    pub motor_force: Real,
+    /// The most the joint carries before it breaks (N); 0: it never does.
+    pub break_force: Real,
+    /// It broke: there is no joint until this is off again.
+    pub broken: bool,
+}
+
+impl Default for Joint {
+    /// Two bodies held as one, once `other` names the second.
+    fn default() -> Self {
+        Self {
+            kind: "fixed".to_owned(),
+            other: String::new(),
+            anchor: Vec3::ZERO,
+            other_anchor: Vec3::ZERO,
+            axis: Vec3::Y,
+            rest_rotation: Quat::IDENTITY,
+            limited: false,
+            min: -45.0,
+            max: 45.0,
+            length: 1.0,
+            stiffness: 100.0,
+            damping: 20.0,
+            collide: false,
+            motor: "off".to_owned(),
+            motor_target: 0.0,
+            motor_speed: 0.0,
+            motor_force: 1.0e6,
+            break_force: 0.0,
+            broken: false,
+        }
+    }
+}
+atlas_reflect::reflect!(Joint: Persisted {
+    kind: String [default("fixed".to_owned())],
+    other: String [default(String::new())],
+    anchor: Vec3 [unit("m"), default(Vec3::ZERO)],
+    other_anchor: Vec3 [unit("m"), default(Vec3::ZERO)],
+    axis: Vec3 [default(Vec3::Y)],
+    rest_rotation: Quat [default(Quat::IDENTITY)],
+    limited: bool [default(false)],
+    min: Real [range(-1.0e6, 1.0e6), step(0.1), default(-45.0)],
+    max: Real [range(-1.0e6, 1.0e6), step(0.1), default(45.0)],
+    length: Real [range(0.0, 1.0e6), step(0.01), unit("m"), default(1.0)],
+    stiffness: Real [range(0.0, 1.0e9), step(1.0), unit("1/s2"), default(100.0)],
+    damping: Real [range(0.0, 1.0e9), step(0.1), unit("1/s"), default(20.0)],
+    collide: bool [default(false)],
+    motor: String [default("off".to_owned())],
+    motor_target: Real [range(-1.0e6, 1.0e6), step(0.1), default(0.0)],
+    motor_speed: Real [range(-1.0e6, 1.0e6), step(0.1), default(0.0)],
+    motor_force: Real [range(0.0, 1.0e12), step(1.0), default(1.0e6)],
+    break_force: Real [range(0.0, 1.0e12), step(1.0), unit("N"), default(0.0)],
+    broken: bool [default(false)]
 });
 
 /// A character moved by the controller: a capsule of `radius` and `half_height` (its centre is

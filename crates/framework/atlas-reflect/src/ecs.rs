@@ -17,6 +17,7 @@ pub struct ChunkColumn<'w> {
     pub name: &'static str,
     column: &'w dyn std::any::Any,
     row: for<'a> fn(&'a dyn std::any::Any, usize) -> Option<&'a dyn Reflect>,
+    digests: fn(&dyn std::any::Any, u64, &mut Vec<u64>),
     view: ChunkView<'w>,
     type_id: std::any::TypeId,
 }
@@ -26,6 +27,21 @@ impl<'w> ChunkColumn<'w> {
     #[must_use]
     pub fn get(&self, row: usize) -> Option<&'w dyn Reflect> {
         (self.row)(self.column, row)
+    }
+
+    /// Fills `out` with the [`WordDigest`](crate::WordDigest) of every row, each started from
+    /// `seed`: the digest that visiting [`get`](Self::get) of the row gives, but the whole column
+    /// is one loop that knows the component type.
+    pub fn digests(&self, seed: u64, out: &mut Vec<u64>) {
+        out.clear();
+        (self.digests)(self.column, seed, out);
+    }
+
+    /// Whether any component of this chunk is disabled on any of its entities. While it is
+    /// `false`, [`is_enabled`](Self::is_enabled) need not be asked per row.
+    #[must_use]
+    pub fn chunk_has_disabled(&self) -> bool {
+        !self.view.disabled_rows().is_empty()
     }
 
     /// Whether the component of the entity in row `row` is enabled (`World::set_enabled`).
@@ -190,8 +206,27 @@ impl TypeRegistry {
     /// belongs to `entities[i]`). It reaches the same components as [`TypeRegistry::for_each_component`]
     /// without looking each entity up, which is much faster over a whole world. The order of
     /// chunks depends on how the world is stored.
-    pub fn for_each_chunk(&self, world: &World, mut f: impl FnMut(&[Entity], &[ChunkColumn<'_>])) {
+    pub fn for_each_chunk(&self, world: &World, f: impl FnMut(&[Entity], &[ChunkColumn<'_>])) {
+        self.for_each_chunk_of_part(world, 0, 1, f);
+    }
+
+    /// [`for_each_chunk`](Self::for_each_chunk) over part `part` of `parts`: every chunk is in
+    /// exactly one part, chosen by its place in the order, so `parts` threads that take one part
+    /// each see the whole world. `parts` 0 counts as 1.
+    pub fn for_each_chunk_of_part(
+        &self,
+        world: &World,
+        part: usize,
+        parts: usize,
+        mut f: impl FnMut(&[Entity], &[ChunkColumn<'_>]),
+    ) {
+        let mut place = 0;
         world.for_each_chunk_view(|view| {
+            let here = place % parts.max(1) == part;
+            place += 1;
+            if !here {
+                return;
+            }
             let columns: Vec<ChunkColumn<'_>> = self
                 .by_name
                 .iter()
@@ -202,6 +237,7 @@ impl TypeRegistry {
                         name,
                         column,
                         row: access.row,
+                        digests: access.digests,
                         view,
                         type_id: registration.type_id,
                     })

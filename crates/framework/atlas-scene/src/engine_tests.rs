@@ -28,6 +28,7 @@ fn the_engine_list_names_each_component_once() {
         "Collider",
         "Colliders",
         "CollisionLayers",
+        "Joint",
         "CharacterController",
         "AudioSource",
         "AudioListener",
@@ -44,6 +45,15 @@ fn the_engine_list_names_each_component_once() {
     assert_eq!(
         field_meaning("Group", "primary"),
         Some(FieldMeaning::Entity)
+    );
+    assert_eq!(field_meaning("Joint", "other"), Some(FieldMeaning::Entity));
+    assert_eq!(
+        field_meaning("Joint", "kind"),
+        Some(FieldMeaning::OneOf(crate::JOINT_KINDS))
+    );
+    assert_eq!(
+        field_meaning("Joint", "motor"),
+        Some(FieldMeaning::OneOf(crate::JOINT_MOTORS))
     );
 }
 
@@ -77,7 +87,7 @@ fn every_default_gives_every_field_and_fits_its_meaning() {
             advanced += usize::from(crate::is_advanced(name, field));
         }
     }
-    assert_eq!(advanced, 28, "every advanced field is a field");
+    assert_eq!(advanced, 32, "every advanced field is a field");
     // The body's mass and gravity scale are simple (design section 5.3), its damping, sleep
     // and locks complete.
     for (field, complete) in [

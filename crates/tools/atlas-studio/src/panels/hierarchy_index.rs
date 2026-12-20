@@ -39,8 +39,12 @@ pub struct Node {
     pub kind: Kind,
     /// The key of its id ([`key_of`]).
     key: u64,
+    /// The worst problem of the entity itself.
+    pub own: Option<Severity>,
     /// The worst problem of the entity and every entity below it.
     pub problem: Option<Severity>,
+    /// Its place among the scene's entities (file order).
+    pub entity: usize,
     /// Its row, unfolded.
     pub row: Row,
     /// Its shown name in lowercase, when that differs from the name.
@@ -64,12 +68,12 @@ fn lower(text: &str) -> Option<String> {
 
 impl Node {
     /// Its shown name in lowercase.
-    fn name(&self) -> &str {
+    pub(super) fn name(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.row.name)
     }
 
     /// Whether the filter text `query` (already lowercase) is in its name or id.
-    fn holds(&self, query: &str) -> bool {
+    pub(super) fn holds(&self, query: &str) -> bool {
         let id = match &self.id {
             None => None,
             Some(Lower::Same) => Some(self.row.id.as_str()),
@@ -180,20 +184,23 @@ fn number(text: &str) -> (&str, &str) {
 
 /// The node of one entity, at the root until the walk places it.
 fn node(
-    e: &EntityRow,
+    (entity, e): (usize, &EntityRow),
     has_children: bool,
     kinds: &Kinds,
     problems: &BTreeMap<&str, Severity>,
 ) -> Node {
     let (kind, icon) = kind_and_icon(e, has_children, kinds);
     let name = e.name.clone().unwrap_or_else(|| e.id.clone());
+    let own = problems.get(e.id.as_str()).copied();
     Node {
         parent: None,
         depth: 0,
         descendants: 0,
         kind,
         key: key_of(&e.id),
-        problem: problems.get(e.id.as_str()).copied(),
+        own,
+        problem: own,
+        entity,
         name: lower(&name),
         id: e
             .name
@@ -261,7 +268,7 @@ impl TreeIndex {
         let mut made: Vec<Option<Node>> = entities
             .iter()
             .enumerate()
-            .map(|(i, e)| Some(node(e, start[i] < start[i + 1], &table, problems)))
+            .map(|(i, e)| Some(node((i, e), start[i] < start[i + 1], &table, problems)))
             .collect();
         let mut nodes: Vec<Node> = Vec::with_capacity(n);
         let roots = (0..n).rev().filter(|i| parent_of[*i].is_none());
@@ -295,6 +302,16 @@ impl TreeIndex {
     #[must_use]
     pub fn nodes(&self) -> &[Node] {
         &self.nodes
+    }
+
+    /// The node of an entity.
+    #[must_use]
+    pub fn find(&self, id: &str) -> Option<usize> {
+        let key = key_of(id);
+        let mut steps = self.steps.iter().enumerate();
+        steps
+            .find(|(at, (k, _))| *k == key && self.nodes[*at].row.id == id)
+            .map(|(at, _)| at)
     }
 
     /// The node after the subtree of `at`, if it is a sibling of `at`.
@@ -454,6 +471,19 @@ pub struct Shown {
     /// The folded entities when the list was made (none while filtering: every row unfolded).
     collapsed: BTreeSet<String>,
     at: Vec<usize>,
+    /// What a filter found, when the rows are a filter's.
+    found: Option<Found>,
+}
+
+/// What a filter found: the rows shown are the matches and what is above them.
+#[derive(Clone, Debug, Default)]
+struct Found {
+    /// Per node, whether it matches.
+    matches: Vec<bool>,
+    /// Per node, whether a match is below it.
+    above: Vec<bool>,
+    /// How many match.
+    count: usize,
 }
 
 impl Shown {
@@ -475,7 +505,24 @@ impl Shown {
         let (row, open) = self.at.get(i).map(|at| self.entry(*at))?;
         let mut row = row.clone();
         row.expanded = open;
+        // While filtering a row opens on the matches below it, not on every child.
+        if let (Some(found), Some(at)) = (&self.found, self.at.get(i)) {
+            row.has_children = found.above[*at];
+        }
         Some(row)
+    }
+
+    /// Whether the row at `i` is there only for a match below it.
+    #[must_use]
+    pub fn only_above(&self, i: usize) -> bool {
+        let of = self.found.as_ref().zip(self.at.get(i));
+        of.is_some_and(|(found, at)| !found.matches[*at])
+    }
+
+    /// How many entities the filter found; none with no filter.
+    #[must_use]
+    pub fn found(&self) -> Option<usize> {
+        self.found.as_ref().map(|f| f.count)
     }
 
     /// The unfolded row of node `at` and whether it shows its children.
@@ -489,6 +536,18 @@ impl Shown {
     pub fn id(&self, i: usize) -> Option<&str> {
         let at = self.at.get(i)?;
         Some(self.index.nodes[*at].row.id.as_str())
+    }
+
+    /// The place of the row at `i` in its index.
+    #[must_use]
+    pub fn node(&self, i: usize) -> Option<usize> {
+        self.at.get(i).copied()
+    }
+
+    /// The index the rows are of.
+    #[must_use]
+    pub fn index(&self) -> &TreeIndex {
+        &self.index
     }
 
     /// The rows in order, each its unfolded row and whether it shows its children.
@@ -589,6 +648,46 @@ impl IndexCache {
             index: Arc::clone(&self.index),
             collapsed,
             at,
+            found: None,
+        }
+    }
+
+    /// The nodes whose name or id holds `word`; a longer word than the last narrows what that
+    /// one found.
+    pub fn word(&mut self, word: &str) -> Vec<usize> {
+        let filter = self.index.filter(word, self.filter.as_ref());
+        let matches = filter.matches.clone();
+        self.filter = Some(filter);
+        matches
+    }
+
+    /// The rows of the nodes `matches`: they and every row above them, in order, the rows under
+    /// one of `folded` left out.
+    pub fn found(&mut self, folded: &BTreeSet<String>, matches: &[usize]) -> Shown {
+        if self.order.is_none() {
+            self.order = self.index.order(self.sort);
+        }
+        let nodes = &self.index.nodes;
+        let mut found = Found {
+            matches: vec![false; nodes.len()],
+            above: vec![false; nodes.len()],
+            count: matches.len(),
+        };
+        for m in matches {
+            found.matches[*m] = true;
+            let mut up = nodes[*m].parent;
+            while let Some(at) = up.filter(|at| !found.above[*at]) {
+                found.above[at] = true;
+                up = nodes[at].parent;
+            }
+        }
+        let mut at = self.index.visible_in(self.order.as_ref(), folded);
+        at.retain(|i| found.matches[*i] || found.above[*i]);
+        Shown {
+            index: Arc::clone(&self.index),
+            collapsed: folded.clone(),
+            at,
+            found: Some(found),
         }
     }
 
@@ -599,17 +698,27 @@ impl IndexCache {
     }
 }
 
-/// The worst level of the diagnostics that name each entity.
+/// The worst level of the errors and warnings that name each entity.
 #[must_use]
 pub fn problems(diagnostics: &[Diagnostic]) -> BTreeMap<&str, Severity> {
     let mut out: BTreeMap<&str, Severity> = BTreeMap::new();
-    for d in diagnostics {
+    for d in diagnostics.iter().filter(|d| d.is_issue()) {
         if let Some(id) = d.entity.as_deref() {
             let worst = out.entry(id).or_insert(d.level);
             *worst = (*worst).max(d.level);
         }
     }
     out
+}
+
+/// What tells one set of errors and warnings about entities from another: a line that comes or
+/// goes changes it.
+#[must_use]
+pub fn stamp(diagnostics: &[Diagnostic]) -> u64 {
+    let named = diagnostics
+        .iter()
+        .filter(|d| d.is_issue() && d.entity.is_some());
+    named.fold(FNV_START, |h, d| fnv(h, &d.id.to_le_bytes()))
 }
 
 /// One step of a small FNV-1a hash over an id and a level: tells one set of problems from

@@ -623,6 +623,7 @@ dependencies = [
  "atlas-jobs",
  "atlas-math",
  "atlas-reflect",
+ "atlas-scenarios",
  "atlas-sim",
  "divan",
  "proptest",
@@ -796,6 +797,8 @@ dependencies = [
  "atlas-jobs",
  "atlas-math",
  "atlas-profile",
+ "atlas-scenarios",
+ "atlas-spatial",
  "divan",
 ]
 

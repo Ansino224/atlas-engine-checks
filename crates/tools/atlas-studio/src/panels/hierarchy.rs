@@ -12,25 +12,27 @@ use atlas_command::CommandSpec;
 use atlas_reflect::Value;
 use atlas_ui::containers::{ListSource, VirtualList};
 use atlas_ui::input::{EventKind, Key, Modifiers, PointerKind};
-use atlas_ui::layout::{Edges, LayoutStyle, Len};
-use atlas_ui::widgets::{
-    button, menu, text_field, ButtonStyle, FieldKind, MenuEntry, MenuItemSpec, Metrics, Widget,
-};
+use atlas_ui::layout::{LayoutStyle, Len};
+use atlas_ui::widgets::{button, menu, ButtonStyle, MenuEntry, MenuItemSpec, Metrics, Widget};
 use atlas_ui::{Action, Decl, LocalKey, NodeKind, NodeProps, UiNode};
 use atlas_ui_text::{FieldEvent, FieldSpec};
 
 use super::add;
 use super::hierarchy_drop::{targets_menu, RowDrag, TO};
-use crate::commands::{needs_selection, spec};
+use crate::commands::{needs_selection, spec, PROJECT_OPEN};
 use crate::look::empty_state;
 use crate::panel::{Dragging, FieldDecl, Panel, PanelCx, PanelDecl, PanelEvent, PanelView, Shared};
 use crate::project::{obj, text};
 use crate::selection::Pick;
 
+#[path = "hierarchy_filter.rs"]
+pub mod filter;
 #[path = "hierarchy_group.rs"]
 pub mod group;
 #[path = "hierarchy_index.rs"]
 pub mod index;
+#[path = "hierarchy_query.rs"]
+pub mod query;
 #[path = "hierarchy_rows.rs"]
 mod row_list;
 #[path = "hierarchy_several.rs"]
@@ -72,12 +74,20 @@ pub const FILTER: &str = "filter";
 pub const EYE: &str = "eye";
 /// The name of a row's lock.
 pub const LOCK: &str = "lock";
+/// The name of a row's count of entities under it.
+pub const COUNT: &str = "count";
+/// The name of a row's problem badge.
+pub const BADGE: &str = "badge";
+/// The start of the names of a row's component marks (`mark0`, ...).
+pub const MARK: &str = "mark";
+/// The start of the names of a row's indent guides (`guide0`, ... from the left).
+pub const GUIDE: &str = "guide";
+
+/// Shows the component marks of the rows, or hides them.
+pub const SHOW_MARKS: &str = "hierarchy.show_marks";
 
 pub(super) const ROW_H: f32 = 28.0; // fixed: the row of the approved canvas (studio-visual-language 7.2)
 const OVERSCAN: usize = 4; // fixed: rows declared beyond the viewport on each side
-/// The height of the filter field and its margin (the approved canvas).
-const FILTER_H: f32 = 30.0; // fixed: the canvas's filter field
-const FILTER_MARGIN: f32 = 8.0; // fixed: the canvas's margin around the filter field
 
 struct Source<'a>(&'a index::Shown);
 
@@ -115,13 +125,21 @@ pub struct Hierarchy {
     models_child: bool,
     /// The count of the last viewport pick shown ([`Shared::reveal`]).
     revealed: u64,
-    /// The text of the filter field: while it has some, only the matching rows and their
-    /// parents are listed.
+    /// The text of the filter field: while it has some, or there are chips, only the matching
+    /// rows and their parents are listed.
     pub(super) filter: String,
+    /// The finished terms of the filter, each a chip.
+    chips: Vec<query::Term>,
+    /// The rows folded while the filter is on.
+    filter_folds: BTreeSet<String>,
+    /// What the menu of terms lists.
+    facets: filter::Facets,
     /// The text of the search of the targets menu.
     targets_query: String,
     /// The tree index of the scene revision shown and the last filter (HO-3).
     index: index::IndexCache,
+    /// The errors and warnings the rows were made with ([`index::stamp`]).
+    problems: u64,
     /// The folds the person saved (HO-6).
     folds: view::FoldMemory,
 }
@@ -133,6 +151,7 @@ enum Part {
     Twisty,
     Eye,
     Lock,
+    Badge,
 }
 
 impl Hierarchy {
@@ -143,14 +162,24 @@ impl Hierarchy {
     }
 
     fn refresh(&mut self, shared: &Shared) {
-        if !self.rebuild && !shared.changed {
+        let problems = index::stamp(&shared.diagnostics);
+        let same = std::mem::replace(&mut self.problems, problems) == problems;
+        // What is hidden, locked or selected changes with no change of the scene.
+        let follows = self.filtering() && self.query().asks_a_state();
+        if !self.rebuild && !shared.changed && same && !follows {
             return;
         }
         self.rows = if shared.project.as_ref().is_some_and(|p| p.scene().is_some()) {
             self.read_index(shared);
             self.keep_folds(shared, false);
             self.index.sort(shared.sort());
-            self.index.rows(&self.collapsed, &self.filter)
+            self.count_facets(shared);
+            if self.filtering() {
+                let found = self.find(shared);
+                self.index.found(&self.filter_folds, &found)
+            } else {
+                self.index.rows(&self.collapsed, "")
+            }
         } else {
             index::Shown::default()
         };
@@ -171,7 +200,8 @@ impl Hierarchy {
 
     /// Shows the children of `id`.
     pub(super) fn expand(&mut self, id: &str) {
-        if self.collapsed.remove(id) {
+        let shown = self.folds_shown().remove(id);
+        if self.collapsed.remove(id) || shown {
             self.rebuild = true;
         }
     }
@@ -211,6 +241,7 @@ impl Hierarchy {
                 Some(k) if k == LocalKey::named(TWISTY) => part = Part::Twisty,
                 Some(k) if k == LocalKey::named(EYE) => part = Part::Eye,
                 Some(k) if k == LocalKey::named(LOCK) => part = Part::Lock,
+                Some(k) if k == LocalKey::named(BADGE) => part = Part::Badge,
                 _ => {}
             }
             let parent = tree.parent(n)?;
@@ -223,8 +254,9 @@ impl Hierarchy {
     }
 
     fn toggle(&mut self, id: &str) {
-        if !self.collapsed.remove(id) {
-            self.collapsed.insert(id.to_owned());
+        let folds = self.folds_shown();
+        if !folds.remove(id) {
+            folds.insert(id.to_owned());
         }
         self.rebuild = true;
     }
@@ -259,7 +291,7 @@ impl Hierarchy {
                 let Some(p) = cx.shared.selection.primary().map(str::to_owned) else {
                     return;
                 };
-                let collapsed = self.collapsed.contains(&p);
+                let collapsed = self.folds_shown().contains(&p);
                 if collapsed == (key == Key::Right) {
                     self.toggle(&p);
                 }
@@ -302,12 +334,16 @@ impl Hierarchy {
                     return;
                 };
                 match part {
-                    Part::Twisty if self.modifiers.contains(Modifiers::SHIFT) => {
+                    Part::Twisty
+                        if self.modifiers.contains(Modifiers::SHIFT)
+                            || self.modifiers.contains(Modifiers::ALT) =>
+                    {
                         return self.toggle_branch(cx.shared, &id);
                     }
                     Part::Twisty => return self.toggle(&id),
                     Part::Lock => return cx.shared.toggle_locked(&id),
                     Part::Eye => return cx.shared.toggle_hidden(&id),
+                    Part::Badge => return self.show_problems(cx.shared, &id),
                     Part::Body => {}
                 }
                 if self.renaming.as_deref().is_some_and(|r| r != id) {
@@ -328,29 +364,17 @@ impl Hierarchy {
                     self.start_rename(cx, &id);
                 }
             }
-            EventKind::Key(k) if k.pressed => self.on_key(cx, k.key, k.modifiers),
+            EventKind::Key(k) if k.pressed => {
+                // The keys of a field are its text's.
+                let field = node.filter(|n| cx.tree.kind(*n) == Some(NodeKind::TextInput));
+                match field.and_then(|n| cx.tree.local_key(n)) {
+                    None => self.on_key(cx, k.key, k.modifiers),
+                    Some(name) if name == LocalKey::named(FILTER) => self.filter_key(cx, k.key),
+                    Some(_) => {}
+                }
+            }
             _ => {}
         }
-    }
-
-    /// The filter field at the top of the panel (the approved canvas): typing keeps the matching
-    /// rows and their parents.
-    fn filter_field(&self, shared: &Shared, m: &Metrics, fields: &mut Vec<FieldDecl>) -> Widget {
-        let label = shared.text("hierarchy.filter", &[]);
-        fields.push(FieldDecl {
-            id: FILTER.to_owned(),
-            path: vec![crate::panel::CONTENT.to_owned(), FILTER.to_owned()],
-            spec: FieldSpec::default(),
-            value: self.filter.clone(),
-            invalid: false,
-        });
-        let mut style = LayoutStyle::row();
-        style.height = Len::Px(FILTER_H);
-        style.shrink = 0.0;
-        style.margin = Edges::all(Len::Px(FILTER_MARGIN));
-        text_field(FILTER, m, &label, &label, FieldKind::Text, false, false)
-            .with_layout(style)
-            .with_props(NodeProps::new().hit(atlas_ui::input::HitMode::Solid))
     }
 
     fn start_rename(&mut self, cx: &mut PanelCx<'_>, id: &str) {
@@ -361,14 +385,7 @@ impl Hierarchy {
 
     fn on_field(&mut self, cx: &mut PanelCx<'_>, field: &str, event: &FieldEvent) {
         if field == FILTER {
-            let (FieldEvent::Changed { text, .. }
-            | FieldEvent::Committed { text, .. }
-            | FieldEvent::Reverted { text, .. }) = event;
-            if *text != self.filter {
-                self.filter.clone_from(text);
-                self.rebuild = true;
-            }
-            return;
+            return self.on_filter(cx, event);
         }
         if field == TARGETS_SEARCH {
             if let FieldEvent::Changed { text, .. } = event {
@@ -404,13 +421,13 @@ impl Hierarchy {
             self.models_child = add::is_child(args);
             let top = cx
                 .node
+                .and_then(|n| crate::panel::path_from(cx.tree, n, &[LIST.to_owned()]))
                 .and_then(|n| cx.tree.layout_abs_rect(n))
-                .map_or([0.0, 0.0], |r| [r.x, r.y + FILTER_H + 2.0 * FILTER_MARGIN]);
+                .map_or([0.0, 0.0], |r| [r.x, r.y]);
             let at = if self.models_child { self.menu_at } else { top };
             cx.open_menu = Some((vec![add::MODELS.to_owned()], at));
         } else if add::add(cx.shared, id, args).is_some() {
-            self.filter.clear();
-            self.rebuild = true;
+            self.clear_filter(cx);
         }
     }
 }
@@ -477,10 +494,15 @@ impl Panel for Hierarchy {
             spec(REPARENT, "Move the selected entity under a chosen one")
                 .title("cmd.hierarchy.reparent")
                 .category("scene"),
+            spec(SHOW_MARKS, "Show the component marks of the hierarchy")
+                .title("cmd.hierarchy.show_marks")
+                .category("view")
+                .when(PROJECT_OPEN),
         ];
         specs.extend(several::specs());
         specs.extend(group::specs());
         specs.extend(view::specs());
+        specs.extend(filter::specs());
         specs.extend(add::specs());
         specs
     }
@@ -494,7 +516,9 @@ impl Panel for Hierarchy {
             group::COLLAPSE_ALL,
         ];
         let sorts = view::Sort::ALL.map(|s| (s.command(), Some(s == shared.sort())));
-        Some(ids.map(|id| (id, None)).into_iter().chain(sorts).collect())
+        let marks = (SHOW_MARKS, Some(shared.hierarchy_look().marks));
+        let ids = ids.map(|id| (id, None)).into_iter();
+        Some(ids.chain(sorts).chain([marks]).collect())
     }
 
     fn declare(&mut self, view: &PanelView<'_>) -> PanelDecl {
@@ -535,11 +559,13 @@ impl Panel for Hierarchy {
         let list = Widget::new(Decl::named(LIST, NodeKind::Scroll))
             .with_layout(list_style)
             .with_props(NodeProps::new().focusable(true));
-        let list = self.list_rows(list, &window, view, &m);
+        let width = list_node
+            .and_then(|n| view.tree.layout_rect(n))
+            .map(|r| r.w);
+        let list = self.list_rows(list, &window, width, view, &m);
         let mut content_style = LayoutStyle::column();
         content_style.grow = 1.0;
-        let filtering = !self.filter.trim().is_empty();
-        let body = if self.rows.is_empty() && !filtering && view.shared.project.is_some() {
+        let body = if self.rows.is_empty() && !self.filtering() && view.shared.project.is_some() {
             empty_state([button(
                 "create",
                 &m,
@@ -555,11 +581,14 @@ impl Panel for Hierarchy {
         let mut widget = Widget::new(Decl::named(crate::panel::CONTENT, NodeKind::Container))
             .with_layout(content_style);
         if view.shared.project.is_some() {
-            widget = widget.child(self.filter_field(view.shared, &m, &mut fields));
+            widget = widget
+                .child(self.filter_bar(view, &m, &mut fields))
+                .children(self.chip_row(view, view.node));
         }
         let widget = widget
             .child(body)
             .child(menu_widget(&m, view.shared))
+            .child(self.filter_menu(view.shared, &m))
             .child(targets_menu(
                 &m,
                 view.shared,
@@ -628,6 +657,7 @@ impl Panel for Hierarchy {
                 cx.focus_field = Some(TARGETS_SEARCH.to_owned());
             }
             group::ORGANISE => group::organise(cx.shared, args),
+            SHOW_MARKS => cx.shared.toggle_marks(),
             "scene.entity.rename" => match cx.shared.selection.primary().map(str::to_owned) {
                 Some(p) => self.start_rename(cx, &p),
                 None => return false,
@@ -635,6 +665,7 @@ impl Panel for Hierarchy {
             _ => {
                 return self.grouping(cx.shared, id)
                     || self.sort_by(cx.shared, id)
+                    || self.filter_command(cx, id, args)
                     || self.several(cx, id, args)
             }
         }

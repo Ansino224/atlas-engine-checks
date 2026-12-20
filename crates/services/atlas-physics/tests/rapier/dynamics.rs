@@ -177,6 +177,8 @@ fn hinge(multibody: bool) -> (RapierBackend, JointId, BodyId) {
             body_b: arm,
             anchor_a: Vec3::ZERO,
             anchor_b: Vec3::new(-1.0, 0.0, 0.0),
+            rotation: Quat::IDENTITY,
+            contacts: true,
             kind: JointKind::Revolute {
                 axis: Vec3::Z,
                 limits: None,

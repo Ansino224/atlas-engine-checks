@@ -15,6 +15,8 @@ const V4: &[u8] = include_bytes!("fixtures/formats/pack/v4/game.atlaspack");
 
 const V5: &[u8] = include_bytes!("fixtures/formats/pack/v5/game.atlaspack");
 
+const V6: &[u8] = include_bytes!("fixtures/formats/pack/v6/game.atlaspack");
+
 const FILE: &str = "game.atlaspack";
 
 const SCENE: &[u8] = b"//! atlas scene 1\n{}\n";
@@ -56,6 +58,19 @@ const V5_ENTRIES: [(&str, EntryKind); 8] = [
     ("models/hero.glb.skeleton", EntryKind::Skeleton),
     ("pictures/wood.png.picture", EntryKind::Picture),
     ("scenes/main.atl", EntryKind::Scene),
+    ("sounds/hit.wav.sound", EntryKind::CookedSound),
+    ("textures/rock.tex", EntryKind::Texture),
+];
+
+/// The nine entries of the version 6 fixture.
+const V6_ENTRIES: [(&str, EntryKind); 9] = [
+    ("docs/long.txt", EntryKind::Other),
+    ("models/hero.glb.Walk.clip", EntryKind::Clip),
+    ("models/hero.glb.model", EntryKind::Model),
+    ("models/hero.glb.skeleton", EntryKind::Skeleton),
+    ("pictures/wood.png.picture", EntryKind::Picture),
+    ("scenes/main.atl", EntryKind::Scene),
+    ("scenes/main.atl.cooked", EntryKind::CookedScene),
     ("sounds/hit.wav.sound", EntryKind::CookedSound),
     ("textures/rock.tex", EntryKind::Texture),
 ];
@@ -102,6 +117,7 @@ fn old_pack_fixtures_load() {
     check(&PackReader::open(FILE, V3).unwrap(), &V3_ENTRIES);
     check(&PackReader::open(FILE, V4).unwrap(), &V4_ENTRIES);
     check(&PackReader::open(FILE, V5).unwrap(), &V5_ENTRIES);
+    check(&PackReader::open(FILE, V6).unwrap(), &V6_ENTRIES);
 }
 
 /// Every old pack also opens in the reader a run uses, which checks each entry at its first read,
@@ -114,6 +130,7 @@ fn an_old_pack_still_opens() {
         (V3, &V3_ENTRIES[..]),
         (V4, &V4_ENTRIES[..]),
         (V5, &V5_ENTRIES[..]),
+        (V6, &V6_ENTRIES[..]),
     ] {
         let pack = Pack::open(FILE, bytes.into()).unwrap();
         let found: Vec<(&str, EntryKind)> = pack
@@ -183,6 +200,15 @@ fn pack_v4_fixture() {
     assert!(error.to_string().contains("unknown codec 1"), "{error}");
 }
 
+/// A version 5 pack opens with its entries as they are, and the kind of version 6 is not in it.
+#[test]
+fn pack_v5_fixture() {
+    assert_eq!(V6[8..12], 6_u32.to_le_bytes());
+    check(&PackReader::open(FILE, V5).unwrap(), &V5_ENTRIES);
+    accepts_kinds(V5, 12);
+    accepts_kinds(V6, 13);
+}
+
 /// `pack` with the kind of its scene changed opens for the kinds up to `last` and no other.
 #[expect(clippy::unwrap_used, reason = "a test helper may unwrap")]
 fn accepts_kinds(pack: &[u8], last: u8) {
@@ -195,7 +221,7 @@ fn accepts_kinds(pack: &[u8], last: u8) {
         .unwrap();
     let kind = toc + row + path.len();
     assert_eq!(pack[kind], EntryKind::Scene.code());
-    for code in 1..=13 {
+    for code in 1..=14 {
         let mut bytes = pack.to_vec();
         bytes[kind] = code;
         let hash = sha256(&bytes[toc..]);
@@ -210,16 +236,16 @@ fn accepts_kinds(pack: &[u8], last: u8) {
     }
 }
 
-/// While the writer writes version 5, the same input gives the fixture's bytes exactly: the
+/// While the writer writes version 6, the same input gives the fixture's bytes exactly: the
 /// layout and the codec did not drift without a version change.
 #[test]
-fn the_v5_writer_still_writes_the_fixture() {
-    if PACK_VERSION != 5 {
+fn the_v6_writer_still_writes_the_fixture() {
+    if PACK_VERSION != 6 {
         return;
     }
     let mut writer = PackWriter::new(manifest());
-    for (path, kind) in V5_ENTRIES {
+    for (path, kind) in V6_ENTRIES {
         writer.add(path, kind, data(path)).unwrap();
     }
-    assert_eq!(writer.finish().unwrap(), V5);
+    assert_eq!(writer.finish().unwrap(), V6);
 }

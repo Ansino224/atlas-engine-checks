@@ -217,9 +217,6 @@ impl GameApp {
                 };
                 self.decl(view, ctx, template, "", node)
             };
-                    self.decl(view, ctx, template, "", node)
-                }
-            };
             slot.rows.insert(row_key.to_owned(), (stamp, decl.clone()));
             built.insert(index, decl);
             locals.insert(index, local);

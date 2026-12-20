@@ -122,31 +122,55 @@ pub fn shape(text: &str) -> String {
 /// The line of the person's layout file with the order of the hierarchy, and a space.
 const SORT_LINE: &str = "sort "; // fixed: a word of the person's layout file
 
-/// The person's layout file: the text of the dock, then the line `sort <mode>` when the
-/// hierarchy is not in scene order (HO-6).
+/// The line of the person's layout file that shows the component marks of the hierarchy.
+const MARKS_LINE: &str = "marks on"; // fixed: a word of the person's layout file
+
+/// How the person sees the hierarchy, which the layout file keeps after the dock.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HierarchyLook {
+    /// The order of siblings.
+    pub sort: Sort,
+    /// Whether the rows show the marks of their components.
+    pub marks: bool,
+}
+
+/// The person's layout file: the text of the dock, then the line `marks on` when the hierarchy
+/// shows component marks (HO-4) and the line `sort <mode>` when it is not in scene order (HO-6).
 #[must_use]
-pub fn person_layout(dock: &str, sort: Sort) -> String {
-    if sort == Sort::Scene {
-        return dock.to_owned();
+pub fn person_layout(dock: &str, look: HierarchyLook) -> String {
+    let mut text = dock.to_owned();
+    if look.marks {
+        text.push_str(MARKS_LINE);
+        text.push('\n');
     }
-    format!("{dock}{SORT_LINE}{}\n", sort.word())
+    if look.sort != Sort::Scene {
+        text.push_str(SORT_LINE);
+        text.push_str(look.sort.word());
+        text.push('\n');
+    }
+    text
 }
 
 /// What [`person_layout`] joined: the text of the dock (empty when the person changed only the
-/// order) and the order, scene order for a file without the line or with a mode not known.
+/// look of the hierarchy) and that look: scene order for a file without its line or with a mode
+/// not known, and no marks.
 #[must_use]
-pub fn split_person(text: &str) -> (String, Sort) {
-    let (mut dock, mut sort) = (String::new(), Sort::Scene);
+pub fn split_person(text: &str) -> (String, HierarchyLook) {
+    let (mut dock, mut look) = (String::new(), HierarchyLook::default());
     for line in text.split_inclusive('\n') {
+        if line.trim_end() == MARKS_LINE {
+            look.marks = true;
+            continue;
+        }
         match line.strip_prefix(SORT_LINE) {
             Some(word) => {
                 let mode = Sort::ALL.into_iter().find(|m| m.word() == word.trim());
-                sort = mode.unwrap_or_default();
+                look.sort = mode.unwrap_or_default();
             }
             None => dock.push_str(line),
         }
     }
-    (dock, sort)
+    (dock, look)
 }
 
 /// A layout the person saved under a name.

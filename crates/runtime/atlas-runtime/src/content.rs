@@ -12,7 +12,8 @@
 //!
 //! A pack has the imported products of the models and mesh pictures (EXP-C1) and of the skeletons
 //! and clips its scenes play (EXP-C2): a run draws and plays them without an import
-//! ([`scene_draw`](crate::scene_draw), `anim`).
+//! ([`scene_draw`](crate::scene_draw), `anim`). Its entry scene is cooked too (TG-13): a run loads it
+//! without reading its text (`project::load`).
 
 use std::ffi::OsString;
 use std::io::{Read, Seek};
@@ -73,6 +74,13 @@ pub trait ContentSource: Send + Sync {
     /// # Errors
     /// `NotFound` when there is no such file; the reading error of the disk.
     fn read(&self, path: &str) -> std::io::Result<Vec<u8>>;
+
+    /// The SHA-256 of the file `path` when the source knows it without reading the file (a pack's
+    /// table), which tells whether the cooked form of a scene was made from it; `None` for a
+    /// folder, whose files change.
+    fn known_hash(&self, _path: &str) -> Option<[u8; 32]> {
+        None
+    }
 
     /// The size in bytes of the file `path`.
     ///
@@ -337,6 +345,10 @@ impl ContentSource for PackSource {
             Ok(None) => Err(not_in_pack()),
             Err(error) => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
         }
+    }
+
+    fn known_hash(&self, path: &str) -> Option<[u8; 32]> {
+        self.pack.entry(path).map(|entry| entry.hash)
     }
 
     fn size(&self, path: &str) -> std::io::Result<u64> {

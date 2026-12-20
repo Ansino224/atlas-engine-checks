@@ -5,12 +5,15 @@ use atlas_ui_style::component::{Component, StyleValues};
 use atlas_ui_style::{Rgba, Theme};
 
 use crate::layout::{Edges, LayoutStyle, LayoutSurface, Len, PhysRect, Position};
-use crate::paint::geom::area;
+use crate::paint::geom::{area, intersect};
 use crate::paint::pass::TextPlacement;
 use crate::paint::testfont::run_id;
 use crate::paint::tests_pass::{build, child, colored, settle, sized};
 use crate::paint::tests_soft::{painter, r};
-use crate::paint::{PaintFrame, PaintHooks, PaintState, Surface, UiPainter};
+use crate::paint::{
+    add_damage, DrawCmd, Fill, PaintFrame, PaintHooks, PaintState, Surface, UiPainter,
+    MAX_DAMAGE_RECTS,
+};
 use crate::test_support::Rng;
 use crate::{Decl, LocalKey, NodeKind, StyleOverrides, UiNode, UiTree};
 
@@ -352,7 +355,7 @@ fn scroll_blit_equals_full_repaint() {
 
 /// A list of 30 plain rows of 10 in a 100 by 100 viewport at (10, 10), a 4 wide bar over its
 /// right edge and, `with`, one more box over the list.
-fn barred(with: Option<PhysRect>) -> (UiTree, PaintState, Surface) {
+fn bar_scene(with: Option<PhysRect>) -> Scene {
     let mut s = Scene {
         size: [140.0, 130.0],
         scale: 1.0,
@@ -377,6 +380,12 @@ fn barred(with: Option<PhysRect>) -> (UiTree, PaintState, Surface) {
     if let Some(at) = with {
         s.over.push((at, Rgba::rgb(1, 2, 3), None));
     }
+    s
+}
+
+/// The scene of [`bar_scene`], drawn once.
+fn barred(with: Option<PhysRect>) -> (UiTree, PaintState, Surface) {
+    let s = bar_scene(with);
     let mut tree = UiTree::new();
     apply(&mut tree, &s);
     let mut state = PaintState::new();
@@ -560,4 +569,129 @@ fn the_pixels_of_a_surface_move_every_way_and_stay_inside() {
             }
         }
     }
+}
+
+/// Whether one of the rectangles holds the pixel.
+fn covers(rects: &[PhysRect], [x, y]: [i32; 2]) -> bool {
+    let at = r(x, y, 1, 1);
+    rects
+        .iter()
+        .any(|d| intersect(*d, at).is_some())
+}
+
+#[test]
+fn a_row_changed_while_it_scrolls_is_painted_where_it_is_now() {
+    let (mut tree, mut state, mut screen) = barred(None);
+    let mut s = bar_scene(None);
+    s.rows[5].color = Rgba::rgb(255, 0, 255);
+    apply(&mut tree, &s);
+    let frame = scroll(&mut tree, &mut state, 30.0);
+    assert!(frame.shift.is_some());
+    // The row went from y 60 to y 30: another row, moved, is at its old place.
+    assert!(covers(&frame.repaint, [50, 35]), "{:?}", frame.repaint);
+    assert!(!covers(&frame.repaint, [50, 65]), "{:?}", frame.repaint);
+    let stats = frame.stats;
+    assert!(
+        0 < stats.emitted && stats.emitted < stats.visited,
+        "{stats:?}"
+    );
+    draw(&frame, &mut screen);
+    assert_whole(&frame, &screen, "");
+}
+
+#[test]
+fn a_new_scale_or_a_new_size_builds_the_whole_frame_again() {
+    let root = colored("root", NodeKind::Panel, Rgba::rgb(5, 5, 5));
+    let mut tree = build(&root, 80.0, 60.0, 1.0);
+    settle(&mut tree);
+    let mut state = PaintState::new();
+    pass(&mut tree, &mut state);
+    // The same physical pixels at another scale, then more of them at the same scale.
+    for (width, height, scale) in [(40.0, 30.0, 2.0), (50.0, 30.0, 2.0)] {
+        tree.set_layout_surface(LayoutSurface {
+            width,
+            height,
+            scale,
+            ..LayoutSurface::default()
+        })
+        .expect("surface");
+        settle(&mut tree);
+        let frame = pass(&mut tree, &mut state);
+        assert_eq!(frame.stats.emitted, frame.stats.visited);
+        let all = r(0, 0, (width * scale) as i32, (height * scale) as i32);
+        assert_eq!(frame.damage, [all]);
+    }
+}
+
+#[test]
+fn a_new_colour_damages_the_node_and_not_a_child_outside_it() {
+    let ink = Rgba::rgb(200, 0, 0);
+    let decl = |c: Rgba| {
+        colored("root", NodeKind::Panel, Rgba::rgb(250, 250, 250)).child(
+            colored("g", NodeKind::Container, c).child(colored("k", NodeKind::Container, ink)),
+        )
+    };
+    let mut tree = build(&decl(Rgba::rgb(1, 1, 1)), 60.0, 60.0, 1.0);
+    let root = tree.root().expect("root");
+    let g = child(&tree, root, "g");
+    let k = child(&tree, g, "k");
+    sized(&mut tree, g, 10.0, 10.0);
+    sized(&mut tree, k, 40.0, 40.0);
+    settle(&mut tree);
+    let mut state = PaintState::new();
+    pass(&mut tree, &mut state);
+    tree.reconcile(&decl(Rgba::rgb(2, 2, 2))).expect("declares");
+    settle(&mut tree);
+    let frame = pass(&mut tree, &mut state);
+    assert!(covers(&frame.damage, [5, 5]), "{:?}", frame.damage);
+    assert!(!covers(&frame.damage, [35, 35]), "{:?}", frame.damage);
+}
+
+#[test]
+fn a_list_in_a_list_moves_by_both_offsets() {
+    let ink = Rgba::rgb(200, 0, 0);
+    let root = colored("root", NodeKind::Panel, Rgba::rgb(5, 5, 5)).child(
+        Decl::named("outer", NodeKind::List).child(
+            Decl::named("inner", NodeKind::List).child(colored("leaf", NodeKind::Container, ink)),
+        ),
+    );
+    let mut tree = build(&root, 100.0, 100.0, 1.0);
+    let top = tree.root().expect("root");
+    let outer = child(&tree, top, "outer");
+    let inner = child(&tree, outer, "inner");
+    let leaf = child(&tree, inner, "leaf");
+    place(&mut tree, outer, r(0, 0, 50, 50));
+    sized(&mut tree, inner, 80.0, 80.0);
+    sized(&mut tree, leaf, 200.0, 200.0);
+    settle(&mut tree);
+    let mut state = PaintState::new();
+    let leaf_at = |frame: &PaintFrame| {
+        frame.list.cmds.iter().find_map(|c| match c {
+            DrawCmd::Rect { rect, fill, .. } if *fill == Fill::Solid(ink) => Some([rect.x, rect.y]),
+            _ => None,
+        })
+    };
+    let [x, y] = leaf_at(&pass(&mut tree, &mut state)).expect("drawn");
+    tree.scroll_by(outer, [5.0, 3.0]).expect("live");
+    tree.scroll_by(inner, [10.0, 20.0]).expect("live");
+    settle(&mut tree);
+    let frame = pass(&mut tree, &mut state);
+    assert_eq!(leaf_at(&frame), Some([x - 15, y - 23]));
+}
+
+#[test]
+fn past_the_most_rectangles_the_nearest_two_merge() {
+    // A gap of 100 between all of them, but 60 between the fifth and the sixth.
+    let mut damage = Vec::new();
+    for i in 0..17 {
+        let x = i * 110 - if i > 4 { 40 } else { 0 };
+        add_damage(&mut damage, r(x, 0, 10, 10));
+    }
+    assert_eq!(damage.len(), MAX_DAMAGE_RECTS);
+    assert!(damage.contains(&r(440, 0, 80, 10)), "{damage:?}");
+    // Two columns whose union is three tenths more than the two stay apart.
+    let mut damage = Vec::new();
+    add_damage(&mut damage, r(0, 0, 50, 100));
+    add_damage(&mut damage, r(80, 0, 50, 100));
+    assert_eq!(damage.len(), 2);
 }
