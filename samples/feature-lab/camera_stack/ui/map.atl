@@ -1,0 +1,11 @@
+//! atlas ui 1
+// The picture of the map camera, in the top right corner of the window.
+{
+  name: "map",
+  reference: [320, 180],
+  theme: { base: "dark" },
+  elements: [
+    { kind: "panel", key: "frame", anchor: { right: 8, top: 8 }, width: 72, height: 72, padding: 4, color: "#202830",
+      children: [{ kind: "image", key: "map", image: "view:map", width: 64, height: 64 }] },
+  ],
+}
