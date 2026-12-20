@@ -13,7 +13,8 @@ use atlas_reflect::Value;
 
 use crate::background::{Kind, Loads, Status};
 use crate::items::ModelSource as _;
-use crate::loader::{ModelLoader, Models};
+use crate::loader::ModelLoader;
+use crate::mesh_value::Models;
 use crate::loader_tests::{gltf, png, Dir};
 use crate::meshes::MeshLibrary;
 use crate::product::cook_product;

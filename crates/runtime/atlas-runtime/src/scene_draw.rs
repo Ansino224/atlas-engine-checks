@@ -12,7 +12,7 @@
 //! ([`skin_palettes`], AN-5).
 
 use std::any::TypeId;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use atlas_core::Result;
@@ -362,8 +362,21 @@ impl SceneMeshes {
         for (path, kind) in files {
             let (loader, library) = (&mut self.loader, &mut self.library);
             self.loads.request(loader, library, path, *kind);
+            self.loads.keep(path);
         }
         Ok(())
+    }
+
+    /// How many bytes of models and pictures nothing draws stay.
+    #[cfg(test)]
+    pub(crate) fn keep_unused(&mut self, bytes: usize) {
+        self.loads.set_unused_bytes(bytes);
+    }
+
+    /// The names of the models in the library.
+    #[cfg(test)]
+    pub(crate) fn model_names(&self) -> Vec<String> {
+        self.library.model_names().map(str::to_owned).collect()
     }
 
     /// The worker threads the loads started.
@@ -431,6 +444,7 @@ impl SceneMeshes {
                 parts.extend(drawables.iter().flat_map(|d| d.0.iter().copied()));
             });
             self.table.keep_used(&self.library, &parts);
+            self.forget_unused();
         }
         if self.followers.any() && self.table.ids() != before {
             self.followers
@@ -440,6 +454,20 @@ impl SceneMeshes {
             .into_iter()
             .map(|(_, error)| format!("atlas run: warning: {error}"))
             .collect()
+    }
+
+    /// Lets go of the models and pictures nothing draws or waits for, past the bytes
+    /// [`Loads`] keeps; a preloaded one stays.
+    fn forget_unused(&mut self) {
+        let meshes = self.waiting.iter();
+        let meshes = meshes.filter_map(|w| atlas_scene_render::field(&w.fields, MESH));
+        let files = meshes.flat_map(mesh_files);
+        let awaited: BTreeSet<String> = files
+            .filter_map(|(path, _)| self.loads.name(path).map(str::to_owned))
+            .collect();
+        let used = |name: &str| awaited.contains(name) || self.table.holds(name);
+        self.loads
+            .forget_unused(&mut self.loader, &mut self.library, &used);
     }
 
     /// Joins the loads the worker finished and gives the waiting entities their parts, in the

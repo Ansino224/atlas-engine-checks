@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 
-use crate::{Background, Ticket};
+use crate::{Background, Priority, Ticket};
 
 /// How long a test spins for a task before it calls the lane hung: a guard against a hang only,
 /// never a speed claim (three agents' builds stretched 20 s and 30 s guards past, 2026-12-06).
@@ -198,4 +198,25 @@ fn an_idle_worker_wakes_up_for_a_new_task_without_anyone_waiting() {
     }
     assert_eq!(results[..3], [1, 2, 3]);
     assert_eq!(results.len(), 201);
+}
+
+#[test]
+fn what_follows_a_task_finds_its_result_there() {
+    let lane = lane(1);
+    for fails in [false, true] {
+        let (told, tells) = mpsc::channel();
+        let task = move || assert!(!fails, "a task that fails");
+        let by = move || told.send(thread::current().id()).unwrap();
+        let ticket = lane.submit_then(Priority::Normal, task, by);
+        assert_ne!(tells.recv().unwrap(), thread::current().id());
+        assert!(ticket.is_done(), "told before the result was there");
+        assert_eq!(ticket.wait().is_err(), fails);
+    }
+    // One that panics takes no worker with it.
+    let ticket = lane.submit_then(Priority::Normal, || 1, || panic!("a hook that fails"));
+    assert_eq!(ticket.wait().unwrap(), 1);
+    spin_until("the worker went", {
+        let next = lane.submit(|| 2);
+        move || next.is_done()
+    });
 }

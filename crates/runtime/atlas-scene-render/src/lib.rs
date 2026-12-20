@@ -26,6 +26,7 @@ pub mod items;
 pub mod lights;
 pub mod loader;
 mod material;
+mod mesh_value;
 pub mod meshes;
 pub mod model;
 pub mod product;
@@ -45,6 +46,8 @@ mod items_tests;
 mod lights_tests;
 #[cfg(test)]
 mod loader_tests;
+#[cfg(test)]
+mod loads_tests;
 #[cfg(test)]
 mod look_tests;
 #[cfg(test)]
@@ -71,8 +74,9 @@ pub use items::{
     MARKER_COLOR, MARKER_SIZE, MESH, TRANSFORM,
 };
 pub use lights::{apply_lights, entity_light, light, LIGHT};
-pub use loader::{is_document, FolderImport, LoadCodes, ModelLoader, Models, ReadProduct};
+pub use loader::{is_document, FolderImport, LoadCodes, ModelLoader, ReadProduct};
 pub use material::{MaterialJob, MaterialRead};
+pub use mesh_value::Models;
 pub use meshes::{mesh_bounds, MaterialData, MeshLibrary, ModelPart, SurfaceData, TextureData};
 pub use staging::{stage, Budget, FrameModels, Given, FRAME_UPLOADS, UNUSED_BYTES};
 pub use table::{DrawTable, GpuObjects, Ids, MaterialUpload, Part, Uploads};

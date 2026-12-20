@@ -10,7 +10,7 @@ use atlas_project::SceneDoc;
 use atlas_render::Surface;
 use atlas_rhi::Gpu;
 use atlas_scene_render::{
-    Budget, FrameModels, Given, Hook, Loads, MaterialRead, Step, FRAME_UPLOADS, UNUSED_BYTES,
+    Budget, FrameModels, Given, Hook, Loads, MaterialRead, Step, FRAME_UPLOADS,
 };
 
 use super::super::bridge::SyncReport;
@@ -39,13 +39,13 @@ pub struct SceneFiles {
     /// The camera the first view was given while files were missing.
     pub(super) first_view: Option<ViewportCamera>,
     #[cfg(test)]
-    pub(crate) watch: Watch,
+    watch: Watch,
 }
 
 /// What a test sees of the loads, on the threads they run on.
 #[cfg(test)]
 #[derive(Clone, Default)]
-pub(crate) struct Watch(pub(crate) Option<Hook>);
+struct Watch(Option<Hook>);
 
 #[cfg(test)]
 impl std::fmt::Debug for Watch {
@@ -118,6 +118,12 @@ impl ViewState {
         };
         let hook: Hook = std::sync::Arc::new(hook);
         files.loads.set_hook(Some(hook));
+    }
+
+    /// Tells `hook` each step of the loads, on the thread that takes it (asked before the wake).
+    #[cfg(test)]
+    pub(crate) fn watch_loads(&mut self, hook: Hook) {
+        self.files.watch = Watch(Some(hook));
     }
 
     /// Whether files of the scene are still to arrive: the picture is not the final one.
@@ -227,7 +233,7 @@ impl ViewState {
     /// After a sync: lets go of what nothing waits for or draws any more.
     pub(super) fn settle_files(&mut self, scene: &SceneDoc, changed: bool) {
         if changed {
-            self.forget_unused(scene, UNUSED_BYTES);
+            self.forget_unused(scene);
         }
         if self.draw.waiting().is_empty() {
             self.files.first_view = None;
@@ -235,8 +241,9 @@ impl ViewState {
         }
     }
 
-    /// Forgets the versions a newer one replaced and the files past `bytes` that nothing draws.
-    fn forget_unused(&mut self, scene: &SceneDoc, bytes: usize) {
+    /// Forgets the versions a newer one replaced and the files that nothing draws, past the
+    /// bytes that stay.
+    fn forget_unused(&mut self, scene: &SceneDoc) {
         let mut used = self.draw.names();
         // What arrived for an entity that waits for more.
         for id in self.draw.waiting() {
@@ -251,7 +258,7 @@ impl ViewState {
         let forget = |m: &mut MeshLibrary| {
             let before = m.removals();
             loader.forget_replaced(m, &drawn);
-            files.loads.forget_unused(loader, m, &drawn, bytes);
+            files.loads.forget_unused(loader, m, &drawn);
             let went = m.removals() != before;
             if went {
                 files.given.forget_missing(m);
@@ -272,7 +279,9 @@ impl ViewState {
             return problems;
         }
         // What nothing draws is read again when something does.
-        self.forget_unused(scene, 0);
+        let kept = self.files.loads.set_unused_bytes(0);
+        self.forget_unused(scene);
+        self.files.loads.set_unused_bytes(kept);
         let mut paths: std::collections::BTreeMap<&str, &str> = std::collections::BTreeMap::new();
         for e in scene.entities() {
             let Some(mesh) = atlas_scene_render::field(&e.fields, atlas_scene_render::MESH) else {
@@ -359,7 +368,7 @@ impl ViewState {
             .models(&mut self.loader, &mut self.meshes, budget);
         self.draw.renew(scene, &ids, &mut models);
         self.files.look |= !self.draw.waiting().is_empty();
-        self.forget_unused(scene, UNUSED_BYTES);
+        self.forget_unused(scene);
         self.touch();
     }
 }

@@ -271,6 +271,47 @@ fn a_failed_load_warns_once_and_the_run_goes_on() {
     }
 }
 
+/// L-runtime-70: a run whose entities name one model after another holds what it draws and the
+/// bytes that stay, not every model it ever drew.
+#[test]
+fn a_run_lets_go_of_models_nothing_draws() {
+    let folder = Folder::new();
+    for n in 0..6 {
+        write_model(folder.path(), &format!("body{n}"), 8, 1 + n, false);
+    }
+    let mut run = background(&folder);
+    run.meshes.keep_unused(0);
+    let held = |run: &ProjectRun| run.meshes.model_names();
+    let stays = make(&mut run, "assets/body0.gltf");
+    run.step().unwrap();
+    settle(&mut run);
+    let first = held(&run);
+    for n in 1..6 {
+        let entity = make(&mut run, &format!("assets/body{n}.gltf"));
+        run.step().unwrap();
+        settle(&mut run);
+        assert_eq!(models(&shapes(&run, entity)), 2);
+        assert_eq!(held(&run).len(), 2, "body {n}");
+        run.host.sim_mut().world.despawn(entity);
+        run.step().unwrap();
+        assert_eq!(held(&run), first, "body {n} went with its entity");
+    }
+    assert_eq!(models(&shapes(&run, stays)), 2, "what is drawn stays");
+    // Within the bytes that stay a model is there for the next entity at once.
+    run.meshes.keep_unused(usize::MAX);
+    for _ in 0..2 {
+        let entity = make(&mut run, "assets/body1.gltf");
+        run.step().unwrap();
+        settle(&mut run);
+        run.host.sim_mut().world.despawn(entity);
+        run.step().unwrap();
+        assert_eq!(held(&run).len(), 2);
+    }
+    let entity = make(&mut run, "assets/body1.gltf");
+    run.step().unwrap();
+    assert_eq!(models(&shapes(&run, entity)), 2, "in the pass after its tick");
+}
+
 #[test]
 fn a_model_appears_whole_in_one_frame() {
     let folder = Folder::new();

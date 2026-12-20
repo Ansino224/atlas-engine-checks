@@ -127,6 +127,8 @@ mod narrow_tests;
 #[cfg(test)]
 mod open_tests;
 #[cfg(test)]
+mod open_tests;
+#[cfg(test)]
 mod open_time_tests;
 #[cfg(test)]
 mod pause_on_error_tests;

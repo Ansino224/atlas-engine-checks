@@ -22,7 +22,8 @@ use atlas_math::Mat4;
 use atlas_reflect::Value;
 
 use crate::items::{ModelSource, ViewItem};
-use crate::loader::{dress, model_load, named, LoadCodes, ModelLoader};
+use crate::loader::{model_load, LoadCodes, ModelLoader};
+use crate::mesh_value::{dress, named};
 use crate::meshes::MeshLibrary;
 use crate::model;
 use crate::work::{accept, Hook, Product, Step, Work};
@@ -126,6 +127,7 @@ pub struct Loads {
     kept: BTreeSet<String>,
     /// The library names nothing draws, the one left first in front.
     unused: VecDeque<String>,
+    unused_bytes: usize,
 }
 
 impl Default for Loads {
@@ -141,6 +143,7 @@ impl Default for Loads {
             hook: None,
             kept: BTreeSet::new(),
             unused: VecDeque::new(),
+            unused_bytes: crate::staging::UNUSED_BYTES,
         }
     }
 }
@@ -167,6 +170,7 @@ impl Clone for Loads {
         copy.files = files.collect();
         copy.hook = self.hook.clone();
         copy.kept = self.kept.clone();
+        copy.unused_bytes = self.unused_bytes;
         copy
     }
 }
@@ -384,15 +388,20 @@ impl Loads {
         self.kept.insert(path.to_owned());
     }
 
-    /// Forgets the files nothing draws (`drawn` is asked with the library name) beyond `bytes` of
-    /// them ([`MeshLibrary::bytes_of`]), the one left first before; one asked for later is read
+    /// How many bytes of files nothing draws stay ([`crate::UNUSED_BYTES`] by default); returns
+    /// what it was.
+    pub fn set_unused_bytes(&mut self, bytes: usize) -> usize {
+        std::mem::replace(&mut self.unused_bytes, bytes)
+    }
+
+    /// Forgets the files nothing draws (`drawn` is asked with the library name) beyond the bytes
+    /// that stay ([`MeshLibrary::bytes_of`]), the one left first before; one asked for later is read
     /// again. Returns whether anything went.
     pub fn forget_unused(
         &mut self,
         loader: &mut ModelLoader,
         library: &mut MeshLibrary,
         drawn: &dyn Fn(&str) -> bool,
-        bytes: usize,
     ) -> bool {
         let mut used = BTreeSet::new();
         let mut idle = BTreeSet::new();
@@ -412,7 +421,7 @@ impl Loads {
         }
         let mut held: usize = self.unused.iter().map(|n| library.bytes_of(n)).sum();
         let mut went = false;
-        while held > bytes {
+        while held > self.unused_bytes {
             let Some(name) = self.unused.pop_front() else {
                 break;
             };

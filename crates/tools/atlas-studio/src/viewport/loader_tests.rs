@@ -9,9 +9,10 @@
 use std::path::Path;
 
 use atlas_project::ComponentTypes;
+use atlas_scene_render::Models;
 
 use super::bridge::{SceneDraw, Shape, MARKER_COLOR};
-use super::loader::{ModelLoader, Models};
+use super::loader::ModelLoader;
 use super::meshes::MeshLibrary;
 use crate::project::Project;
 use crate::studio_support::{Folder, Rig};
