@@ -99,7 +99,7 @@ impl Groups {
             .collect();
         let mut top = hit;
         for id in self.up(hit) {
-            if id != hit && open.contains(id) {
+            if open.contains(id) {
                 break;
             }
             if self.is_group(id) {

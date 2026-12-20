@@ -281,7 +281,7 @@ fn alt_drag_still_orbits() {
 #[test]
 fn locked_subtree_is_not_picked_by_click_or_box() {
     let mut r = rig("gr4-locked");
-    let text = r.scene_text();
+    let before = r.scene_text();
     toggle(&mut r, "ent_inner", LOCK);
     for held in [&[][..], &[PKey::Alt][..]] {
         click(&mut r, UPPER, held);
@@ -293,6 +293,13 @@ fn locked_subtree_is_not_picked_by_click_or_box() {
     let (lo, hi) = around(&r, &["ent_lefta", "ent_loose"]);
     drag(&mut r, lo, hi, &[]);
     assert_eq!(r.selected(), ["ent_loose", "ent_outer"]);
+    // What goes under it is locked with it.
+    let args = [("id", text("ent_loose")), ("parent", text("ent_inner"))];
+    run(&mut r, "scene.entity.reparent", &args);
+    r.click_row("ent_folder", &[]);
+    click(&mut r, LOOSE, &[PKey::Alt]);
+    assert!(r.selected().is_empty(), "{:?}", r.selected());
+    r.key(PKey::Char('Z'), &[CTRL]);
     // The hierarchy still selects it; free again it is picked again.
     r.click_row("ent_inner", &[]);
     assert_eq!(r.selected(), ["ent_inner"]);
@@ -300,7 +307,7 @@ fn locked_subtree_is_not_picked_by_click_or_box() {
     r.click_row("ent_folder", &[]);
     click(&mut r, UPPER, &[]);
     assert_eq!(r.selected(), ["ent_outer"]);
-    assert_eq!(r.scene_text(), text, "the lock is not in the scene");
+    assert_eq!(r.scene_text(), before, "the lock is not in the scene");
 }
 
 #[test]

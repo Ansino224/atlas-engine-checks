@@ -293,6 +293,13 @@ fn pivot_to_centre_and_to_primary() {
         assert_eq!(codes(&r), Vec::<String>::new(), "{test}");
         close(pivot(&r).unwrap(), before[0].w_axis.truncate(), 1e-9);
         stayed(&r);
+        // The primary part is not turned in its group, so the group's turn keeps its text.
+        let turn = "rotation: [0.0, 0.3826834323650898, 0.0, 0.9238795325112867]";
+        assert_eq!(r.scene_text().contains(turn), scene.contains(turn));
+        assert_eq!(
+            r.scene_text().matches("rotation").count(),
+            scene.matches("rotation").count()
+        );
         undo(&mut r);
         undo(&mut r);
         assert_eq!(r.scene_text(), scene, "{test}");
