@@ -423,6 +423,10 @@ pub(crate) mod packed {
             None
         }
 
+        fn imports(&self) -> Option<crate::Imports> {
+            None
+        }
+
         fn run_at(&self) -> Option<(u64, u32)> {
             None
         }

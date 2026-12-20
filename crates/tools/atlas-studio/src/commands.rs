@@ -238,6 +238,7 @@ pub fn needs_selection(id: &str) -> bool {
     ]
     .contains(&id)
         || group::OVER_SELECTION.contains(&id)
+        || crate::viewport::pivot::ALL.contains(&id)
 }
 
 /// Whether `ctx` says an entity of the scene is selected.

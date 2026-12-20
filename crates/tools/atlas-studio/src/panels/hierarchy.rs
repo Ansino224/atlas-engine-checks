@@ -302,6 +302,8 @@ impl Hierarchy {
                     self.toggle(&p);
                 }
             }
+            // The pivot edit its menu started, as in the viewport.
+            Key::Escape => cx.shared.view.set_pivot_edit(None),
             _ => {}
         }
     }

@@ -32,7 +32,6 @@ impl Model for Shared {
             scene_stats,
             notice,
             dialogs,
-            locked,
             look,
             opens,
             strings,
@@ -48,7 +47,7 @@ impl Model for Shared {
             next_id: _,
         } = self;
         view.inputs(each);
-        let cells: [&dyn Input; 25] = [
+        let cells: [&dyn Input; 24] = [
             project,
             selection,
             files,
@@ -70,7 +69,6 @@ impl Model for Shared {
             scene_stats,
             notice,
             dialogs,
-            locked,
             look,
             opens,
             strings,

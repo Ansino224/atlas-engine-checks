@@ -484,6 +484,41 @@ fn pivot_moves_the_group_not_its_children() {
     assert_eq!(code(&plain), "ATL-PROJECT-0040");
 }
 
+/// A pivot that only moves leaves the turn and the scale of every part as they are written, also
+/// in a turned, stretched and mirrored group, where the parts' places are computed.
+#[test]
+fn a_moved_pivot_keeps_the_turn_and_scale_text_of_the_parts() {
+    let mut rig = Rig::with_scene(BOXES);
+    let group = id_of(&group_cubes(&mut rig, "group"));
+    for (path, value) in [
+        ("transform.rotation", floats(&EIGHTH_Y)),
+        ("transform.scale", floats(&[3.0, -0.7, 1.3])),
+    ] {
+        let args = [("id", text(&group)), ("path", text(path)), ("value", value)];
+        rig.run("scene.entity.set", &args).unwrap();
+    }
+    let before = worlds(&rig.scene_text());
+    let kept: Vec<_> = CUBES
+        .iter()
+        .map(|c| row_field(&rig, c, "transform").unwrap())
+        .collect();
+    let place = obj(&[
+        ("position", floats(&[10001.0, 0.3, -10000.0])),
+        ("rotation", floats(&EIGHTH_Y)),
+        ("scale", floats(&[3.0, -0.7, 1.3])),
+    ]);
+    let args = [("id", text(&group)), ("transform", place)];
+    rig.run("scene.group.pivot", &args).unwrap();
+    let after = worlds(&rig.scene_text());
+    for (cube, old) in CUBES.iter().zip(&kept) {
+        assert_close(&before[*cube], &after[*cube], f64::EPSILON * 8.0, cube);
+        let new = row_field(&rig, cube, "transform").unwrap();
+        assert_ne!(new.field("position"), old.field("position"), "{cube}");
+        assert_eq!(new.field("rotation"), old.field("rotation"), "{cube}");
+        assert_eq!(new.field("scale"), old.field("scale"), "{cube}");
+    }
+}
+
 #[test]
 fn pivot_in_world_space_converts_to_local() {
     let mut rig = Rig::with_scene(BOXES);

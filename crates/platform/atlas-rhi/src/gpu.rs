@@ -8,6 +8,7 @@ use atlas_core::{err, Result};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 use crate::caps::{format_caps, limits_of, Capabilities, Features};
+use crate::error_sink::{GpuError, GpuErrors, Sink};
 use crate::errors::{
     DEVICE_LOST, DEVICE_REQUEST_FAILED, NO_ADAPTER, READBACK_FAILED, SURFACE_FAILED,
 };
@@ -53,12 +54,8 @@ pub struct Gpu {
     info: AdapterInfo,
     /// The errors of this value ([`Gpu::take_errors`]); the device's handler fills it through
     /// `routes`.
-    errors: Arc<Mutex<Vec<String>>>,
+    errors: GpuErrors,
     /// Where the device's uncaptured errors go: shared by every value on the same device.
-    #[cfg_attr(
-        not(any(test, feature = "test-device")),
-        expect(dead_code, reason = "read only by the shared test device")
-    )]
     routes: Arc<Routes>,
     /// Why the device was lost, once its device-lost callback ran (L-rhi-08).
     lost: Arc<Mutex<Option<String>>>,
@@ -84,7 +81,7 @@ impl Drop for Gpu {
 }
 
 /// One error sink and the thread it listens on (`None`: every thread).
-type Route = (Option<ThreadId>, Weak<Mutex<Vec<String>>>);
+type Route = (Option<ThreadId>, Weak<Sink>);
 
 /// Routes a device's uncaptured errors to the `Gpu` values that use it. The graphics library calls
 /// the handler on the thread whose call made the error, so a handle to the shared test device
@@ -96,11 +93,21 @@ struct Routes {
 }
 
 impl Routes {
-    fn add(&self, thread: Option<ThreadId>, sink: &Arc<Mutex<Vec<String>>>) {
+    fn add(&self, thread: Option<ThreadId>, errors: &GpuErrors) {
         self.sinks
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push((thread, Arc::downgrade(sink)));
+            .push((thread, Arc::downgrade(&errors.0)));
+    }
+
+    /// What listened with `from` listens with `to`.
+    fn swap(&self, from: &GpuErrors, to: &GpuErrors) {
+        let mut sinks = self.sinks.lock().unwrap_or_else(PoisonError::into_inner);
+        for (_, sink) in sinks.iter_mut() {
+            if std::ptr::eq(sink.as_ptr(), Arc::as_ptr(&from.0)) {
+                *sink = Arc::downgrade(&to.0);
+            }
+        }
     }
 
     #[cfg(any(test, feature = "test-device"))]
@@ -119,9 +126,7 @@ impl Routes {
         for (thread, sink) in sinks.iter() {
             let listens = if own { *thread == Some(here) } else { true };
             if let (true, Some(sink)) = (listens, sink.upgrade()) {
-                sink.lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(message.to_string());
+                sink.add(message);
             }
         }
     }
@@ -283,7 +288,7 @@ impl Gpu {
                 .map(|f| (*f, format_caps(&adapter, *f, adapter_specific)))
                 .collect(),
         };
-        let errors = Arc::new(Mutex::new(Vec::new()));
+        let errors = GpuErrors::default();
         let routes = Arc::new(Routes::default());
         routes.add(None, &errors);
         let handler = Arc::clone(&routes);
@@ -401,7 +406,7 @@ impl Gpu {
     /// A new value on the same device with its own error sink, listening on this thread.
     #[cfg(any(test, feature = "test-device"))]
     fn handle(&self) -> Self {
-        let errors = Arc::new(Mutex::new(Vec::new()));
+        let errors = GpuErrors::default();
         self.routes.add(Some(thread::current().id()), &errors);
         Self {
             device: self.device.clone(),
@@ -505,10 +510,26 @@ impl Gpu {
         Ok(())
     }
 
-    /// Returns and clears the validation errors the graphics API reported since the last call.
+    /// Returns and clears the validation errors the graphics API reported since the last call,
+    /// each different one once, with its count when it came more than once ([`GpuError::text`]).
     /// Tests assert this is empty ("GPU validation clean").
     pub fn take_errors(&self) -> Vec<String> {
-        std::mem::take(&mut *self.errors.lock().unwrap_or_else(PoisonError::into_inner))
+        self.errors.take().iter().map(GpuError::text).collect()
+    }
+
+    /// The errors of this device as they come, to say them while a program runs
+    /// ([`GpuErrors::due`]) and after the device is gone.
+    #[must_use]
+    pub fn errors(&self) -> GpuErrors {
+        self.errors.clone()
+    }
+
+    /// Sends this device's errors to `errors` from now on, with the ones it has already: a device
+    /// made again after a loss goes on with the counts of the one before it.
+    pub fn send_errors_to(&mut self, errors: &GpuErrors) {
+        self.routes.swap(&self.errors, errors);
+        errors.absorb(&self.errors);
+        self.errors = errors.clone();
     }
 
     /// Copies a buffer to the CPU and waits for it.

@@ -24,10 +24,12 @@ use atlas_platform::{
     WindowConfig, WindowIcon, HEADLESS_WINDOWS_VAR,
 };
 use atlas_render::{ContactShadow, MeshData, RenderSettings, Renderer};
-use atlas_rhi::{Gpu, PresentMode, Surface, Texture};
+use atlas_rhi::{Gpu, GpuError, GpuErrors, PresentMode, Surface, Texture};
 use atlas_scene_render::{GpuObjects, MaterialUpload, Shading, TextureData};
 
 use crate::frames::{look, prepare};
+#[cfg(feature = "project")]
+use crate::gpu_lines::RunLog;
 use crate::pointer::{PointerGate, PointerShare};
 use crate::window_recovery::{Guard, Reload, Uploads};
 #[cfg(feature = "project")]
@@ -81,6 +83,8 @@ pub struct GpuPresenter {
     /// What the renderer is made with on the window's device.
     render: RenderSettings,
     graphics: Option<Graphics>,
+    /// The GPU errors of every device of the run.
+    errors: GpuErrors,
     /// The draw items of the last picture, a buffer kept across frames.
     items: Vec<atlas_render::DrawItem>,
     /// The game interface drawn over the scene (a run whose scene has `UiScreen` entities).
@@ -147,6 +151,7 @@ impl GpuPresenter {
             contact: None,
             render: RenderSettings::default(),
             graphics: None,
+            errors: GpuErrors::default(),
             items: Vec::new(),
             #[cfg(feature = "game-ui")]
             ui: None,
@@ -195,11 +200,12 @@ impl GpuPresenter {
     /// `format`, drawn into `output`.
     fn set_up(
         &mut self,
-        gpu: Gpu,
+        mut gpu: Gpu,
         format: atlas_rhi::TextureFormat,
         output: Output,
         uploads: Option<&Uploads>,
     ) -> Result<()> {
+        gpu.send_errors_to(&self.errors);
         let mut renderer = Renderer::with_settings(&gpu, format, &self.render)?;
         look(&mut renderer, self.shading.as_ref(), self.contact);
         if let Some(u) = uploads {
@@ -274,18 +280,19 @@ impl GpuPresenter {
         textures.iter().map(|(_, t)| t.rgba.len()).sum()
     }
 
-    /// The messages the graphics layer collected, which a clean run leaves empty.
+    /// The messages the graphics layer collected, each once with its count, which a clean run
+    /// leaves empty.
     #[must_use]
     pub fn take_gpu_errors(&self) -> Vec<String> {
-        self.graphics
-            .as_ref()
-            .map_or_else(Vec::new, |g| g.gpu.take_errors())
+        self.errors.take().iter().map(GpuError::text).collect()
     }
 }
 
 impl Presenter for GpuPresenter {
     fn present(&mut self, view: &View, size: (u32, u32)) -> Result<bool> {
-        let drawn = self.draw(view, size)?;
+        let drawn = self.draw(view, size);
+        self.guard.reload().say(&self.errors);
+        let drawn = drawn?;
         self.reveal.after(drawn);
         Ok(drawn)
     }
@@ -565,17 +572,14 @@ fn run_presented<S: ViewSource>(
         holding: false,
         caught: false,
     });
-    let reload = presenter.reload();
+    let (reload, errors) = (presenter.reload(), presenter.errors.clone());
     let mut window_loop = WindowLoop::new(source, presenter, options);
     let host = Host(&mut window_loop, controls, (feed, reload), seat);
     atlas_platform::run_window(&window, host)?;
     if let Some(error) = window_loop.take_failure() {
         return Err(error);
     }
-    let errors = window_loop.presenter().take_gpu_errors();
-    if !errors.is_empty() {
-        return Err(atlas_core::AtlasError::Internal(errors.join("; ")));
-    }
+    errors.check()?;
     Ok(window_loop.stats())
 }
 
@@ -603,15 +607,19 @@ pub fn run_project_window(
     run.begin_work("runtime.set-up");
     let run = with_audio(run).loading_in_background();
     let pointer = Some(run.pointer());
+    let log = RunLog::of(&run);
     let (source, presenter) = project_window(run, desktop_source)?;
+    let (reload, errors) = (presenter.reload(), presenter.errors.clone());
     let feed: Feed<WindowSource> = WindowSource::serve;
-    run_presented(
+    let ended = run_presented(
         &window,
         options,
         presenter,
         (source, feed),
         (controls, pointer),
-    )
+    );
+    log.end(&reload, &errors);
+    ended
 }
 
 /// The source and the presenter of the loaded project `run` in a window, its source made by
@@ -699,10 +707,24 @@ pub(crate) fn project_view(
     gpu: std::sync::Arc<Gpu>,
     source_of: impl FnOnce(crate::ProjectRun) -> Result<crate::ProjectSource>,
     channel: Box<dyn crate::FrameChannel>,
+    driven: (crate::ViewOptions, Option<Controls<'_>>),
+) -> Result<crate::ViewStats> {
+    let (log, errors, reload) = (RunLog::of(&run), gpu.errors(), Reload::default());
+    let ended = view_until_end(run, (gpu, reload.clone()), source_of, channel, driven);
+    log.end(&reload, &errors);
+    ended
+}
+
+/// [`project_view`] until the run ends, its presenter's lines handed through `reload`.
+#[cfg(feature = "project")]
+fn view_until_end(
+    run: crate::ProjectRun,
+    (gpu, reload): (std::sync::Arc<Gpu>, Reload),
+    source_of: impl FnOnce(crate::ProjectRun) -> Result<crate::ProjectSource>,
+    channel: Box<dyn crate::FrameChannel>,
     (options, controls): (crate::ViewOptions, Option<Controls<'_>>),
 ) -> Result<crate::ViewStats> {
     // A lost device is made again and the scene uploaded from the run (L-rhi-08).
-    let reload = Reload::default();
     let frames = crate::frames::GpuFrames::of(&run, gpu)?.recovering(Gpu::headless, reload.clone());
     #[cfg(feature = "game-ui")]
     let ui = run.ui_view();

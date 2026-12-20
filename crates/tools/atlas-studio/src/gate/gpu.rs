@@ -63,7 +63,9 @@ pub(super) fn model_picture(dir: &Path, session: &Session<Studio>, update: bool)
     let mut renderer = ViewportRenderer::new(&gpu)?.solid_only();
     renderer.draw(&gpu, &view, SIZE)?;
     let rgba = renderer.read(&gpu)?;
-    let problems = renderer.take_problems();
+    let mut problems = renderer.take_problems();
+    let errors = gpu.errors().take();
+    problems.extend(errors.iter().map(|e| (String::new(), e.error())));
     if !problems.is_empty() {
         return Err(stage_error(
             "screenshot",

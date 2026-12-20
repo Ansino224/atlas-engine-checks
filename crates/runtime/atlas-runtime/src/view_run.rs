@@ -44,6 +44,19 @@ pub trait FrameRenderer {
     fn take_errors(&self) -> Vec<String> {
         Vec::new()
     }
+
+    /// Fails when the graphics layer collected messages, as the end of a run does.
+    ///
+    /// # Errors
+    /// The messages of [`FrameRenderer::take_errors`], with the graphics layer's own code where
+    /// the renderer has one.
+    fn check(&self) -> Result<()> {
+        let errors = self.take_errors();
+        if errors.is_empty() {
+            return Ok(());
+        }
+        Err(AtlasError::Internal(errors.join("; ")))
+    }
 }
 
 /// What the presenter and the source of a view run share about the overlay.
@@ -251,6 +264,10 @@ impl<R: FrameRenderer> FrameRenderer for UiFrames<R> {
     fn take_errors(&self) -> Vec<String> {
         self.inner.take_errors()
     }
+
+    fn check(&self) -> Result<()> {
+        self.inner.check()
+    }
 }
 
 impl<R: FrameRenderer> Presenter for ViewPresenter<R> {
@@ -371,10 +388,7 @@ pub fn run_view<S: ViewSource, R: FrameRenderer>(
         return Err(error);
     }
     let presenter = window_loop.presenter();
-    let errors = presenter.renderer().take_errors();
-    if !errors.is_empty() {
-        return Err(AtlasError::Internal(errors.join("; ")));
-    }
+    presenter.renderer().check()?;
     Ok(ViewStats {
         frames: window_loop.stats(),
         sent: presenter.sent(),

@@ -498,6 +498,20 @@ pub fn icon_color(theme: &Theme, icon: StudioIcon) -> Rgba {
     theme.color(icon.tint().unwrap_or(ColorRole::TextMuted))
 }
 
+/// `color` as the renderer takes the lines of the picture: linear channels.
+#[must_use]
+pub fn linear(color: Rgba) -> [f32; 4] {
+    let srgb = [color.r, color.g, color.b, color.a].map(|c| f64::from(c) / 255.0);
+    let mut out = [1.0; 4];
+    for (to, from) in out.iter_mut().zip(crate::panels::number::to_linear(&srgb)) {
+        #[expect(clippy::cast_possible_truncation, reason = "a channel from 0 to 1")]
+        {
+            *to = from as f32;
+        }
+    }
+    out
+}
+
 /// An icon of the Studio set `side` pixels square, named `name`, in `color`; it never takes the
 /// pointer (the painter draws its strokes, see `atlas_ui_style::stroke_icons`).
 #[must_use]
