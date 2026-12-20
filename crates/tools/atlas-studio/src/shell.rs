@@ -495,7 +495,7 @@ impl Studio {
         });
         self.shared.view.set_project_render(render);
         self.shared.load_hidden(dir);
-        self.shared.view.loader.set_root(dir);
+        self.shared.view.set_folder(dir);
         self.shared
             .view
             .set_snap(crate::history::settings::load_snap(dir));

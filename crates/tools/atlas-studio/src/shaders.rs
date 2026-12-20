@@ -272,6 +272,11 @@ impl Shaders {
         }
     }
 
+    /// The window's device.
+    pub(crate) fn gpu(&self) -> Option<&Gpu> {
+        self.gpu.as_ref()
+    }
+
     /// Lets go of the running work without waiting for it.
     fn leave(&mut self) {
         self.bench = None;
@@ -403,6 +408,9 @@ pub(crate) fn changed(shared: &mut Shared, root: &Path, path: &str) {
     let scene = shared.project.as_ref().and_then(|p| p.scene());
     let mut used = scene.map_or_else(Vec::new, |s| shared.view.made_from(s, path));
     used.retain(|file| atlas_scene_render::is_document(file));
+    // A material still loading for the scene is read again there.
+    let loading = used.iter().any(|file| shared.view.waits_for(file));
+    used.retain(|file| !shared.view.waits_for(file));
     let kind = shared
         .live
         .as_ref()
@@ -429,7 +437,7 @@ pub(crate) fn changed(shared: &mut Shared, root: &Path, path: &str) {
             asset.state = State::Building;
         }
     }
-    if used.is_empty() && shader && !shown {
+    if used.is_empty() && shader && !shown && !loading {
         s.checks.insert(path.to_owned());
     }
     for material in used {

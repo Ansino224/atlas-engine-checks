@@ -7,8 +7,6 @@ use std::ops::{Deref, DerefMut};
 use atlas_core::AtlasError;
 use atlas_scene_render::LoadCodes;
 
-pub use atlas_scene_render::Models;
-
 use crate::errors::{MODEL_LOAD, WRONG_FILE_KIND};
 
 /// The codes of the viewport's loader.

@@ -22,7 +22,7 @@ use atlas_math::Mat4;
 use atlas_reflect::Value;
 
 use crate::items::{ModelSource, ViewItem};
-use crate::loader::{dress, named, LoadCodes, ModelLoader};
+use crate::loader::{dress, model_load, named, LoadCodes, ModelLoader};
 use crate::meshes::MeshLibrary;
 use crate::model;
 use crate::work::{accept, Hook, Product, Step, Work};
@@ -161,14 +161,13 @@ impl Clone for Loads {
             let again = None;
             Some((path.clone(), File { kind, state, again }))
         });
-        Self {
-            threads: self.threads,
-            background: self.background,
-            files: files.collect(),
-            hook: self.hook.clone(),
-            kept: self.kept.clone(),
-            ..Self::default()
-        }
+        let mut copy = Self::default();
+        copy.threads = self.threads;
+        copy.background = self.background;
+        copy.files = files.collect();
+        copy.hook = self.hook.clone();
+        copy.kept = self.kept.clone();
+        copy
     }
 }
 
@@ -240,6 +239,31 @@ impl Loads {
         match &self.files.get(path)?.state {
             State::Ready(name) => Some(name),
             _ => None,
+        }
+    }
+
+    /// Whether no file was asked for.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.files.is_empty()
+    }
+
+    /// Lets go of the loads on the worker, for another scene of the project: what it has not
+    /// started is not done, and a file asked for again loads again. What is ready stays.
+    pub fn cancel(&mut self, loader: &mut ModelLoader) {
+        self.cancel.store(true, Ordering::Relaxed);
+        self.cancel = Arc::default();
+        for path in std::mem::take(&mut self.order) {
+            self.files.remove(&path);
+            loader.forget(&path);
+        }
+        self.ended.clear();
+    }
+
+    /// The error of `path`, if it failed, is given again.
+    pub(crate) fn tell_again(&mut self, path: &str) {
+        if let Some(State::Failed { warned, .. }) = self.files.get_mut(path).map(|f| &mut f.state) {
+            *warned = false;
         }
     }
 

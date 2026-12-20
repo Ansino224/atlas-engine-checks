@@ -59,6 +59,7 @@ impl Studio {
         self.shared.play.set_wake(wake.clone());
         self.shared.check.set_wake(wake.clone());
         self.shared.wake = Some(wake.clone());
+        self.load_behind();
     }
 
     /// Launches and checks work on threads of their own from now on, as in the window; a Studio
@@ -155,9 +156,11 @@ impl Studio {
         let edge = self.look.color(ColorRole::BorderStrong);
         self.shared.view.set_edge(crate::look::linear(edge));
         for (entity, error) in problems {
-            self.shared.report(Diagnostic::of(&error, Some(&entity)));
+            let of = (!entity.is_empty()).then_some(entity.as_str());
+            self.shared.report(Diagnostic::of(&error, of));
             self.redeclare.dirty = true;
         }
+        crate::viewport::place::frame(&mut self.shared);
         atlas_profile::zone!("studio.publish", self.publish());
         let old = |at: u64| self.time_ms.saturating_sub(at) >= NOTICE_SHOWN_MS;
         if self.shared.notice.as_ref().is_some_and(|(at, _)| old(*at)) {

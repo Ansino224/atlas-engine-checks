@@ -223,7 +223,7 @@ fn studio_incremental_sync_still_touches_only_changed_entities() {
         |draw: &mut SceneDraw, project: &Project, loader: &mut super::loader::ModelLoader| {
             draw.sync_with(
                 project.scene().unwrap(),
-                &mut super::loader::Models::new(loader, &mut library),
+                &mut atlas_scene_render::Models::new(loader, &mut library),
             )
         };
     let first = sync(&mut draw, &project, &mut loader);

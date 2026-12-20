@@ -138,6 +138,11 @@ pub fn stage(
     Some(parts)
 }
 
+/// What the uploads of one frame may take: a 4 MiB picture and what is small beside it.
+pub const FRAME_UPLOADS: usize = 8 * 1024 * 1024; // tunable: bytes a frame
+/// The files nothing draws stay loaded up to this much: an undo or another scene has them at once.
+pub const UNUSED_BYTES: usize = 256 * 1024 * 1024; // tunable: the pictures and meshes of a few rooms
+
 /// The names a renderer was given so far ([`FrameModels`]).
 #[derive(Clone, Debug, Default)]
 pub struct Given {
@@ -258,6 +263,10 @@ impl ModelSource for FrameModels<'_> {
     }
 
     fn items(&mut self, entity: &str, mesh: &Value, world: Mat4) -> Result<Vec<ViewItem>> {
+        // Each entity that cannot show its files says so, every time it is built.
+        for (path, _) in mesh_files(mesh) {
+            self.loads.tell_again(path);
+        }
         let codes = *self.loader.codes();
         ReadyModels::new(self.loads, self.library, codes).items(entity, mesh, world)
     }

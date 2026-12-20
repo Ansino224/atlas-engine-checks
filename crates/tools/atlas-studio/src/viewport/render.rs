@@ -16,7 +16,7 @@
 //! reload replaced) is freed at the end of the pass that stops drawing it (RO-1). A texture whose
 //! decoded pixels the window released stays while the library holds it: the GPU has its only copy.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_core::{AtlasError, Result};
 use atlas_math::{Mat4, Transform, Vec3};
@@ -73,6 +73,8 @@ pub struct ViewportRenderer {
     uploaded: Vec<String>,
     /// The library's count of removals when the table was last checked against it.
     removals: u64,
+    /// The textures uploaded for what is not drawn yet ([`ViewState::ahead`]).
+    ahead: BTreeSet<String>,
 }
 
 impl std::fmt::Debug for ViewportRenderer {
@@ -103,6 +105,7 @@ impl ViewportRenderer {
             lines: true,
             uploaded: Vec::new(),
             removals: 0,
+            ahead: BTreeSet::new(),
         })
     }
 
@@ -155,7 +158,7 @@ impl ViewportRenderer {
             textures,
             materials,
             gone,
-            ..
+            mut mips,
         } = changes;
         let freed = Uploads {
             gone,
@@ -174,6 +177,7 @@ impl ViewportRenderer {
         for (id, texture) in textures {
             let one = Uploads {
                 textures: vec![(id, texture)],
+                mips: mips.remove(&id).into_iter().map(|m| (id, m)).collect(),
                 ..Uploads::default()
             };
             if self.apply_one(gpu, (Kind::Texture, id), &one) {
@@ -259,6 +263,13 @@ impl ViewportRenderer {
         if std::mem::replace(&mut self.removals, library.removals()) != library.removals() {
             self.table.forget_missing(library);
         }
+        // The pictures of what is drawn when the last one is here (its budget a frame is spread).
+        let ahead = view.ahead();
+        for name in ahead {
+            if self.table.stage_texture(library, name) {
+                self.ahead.insert(name.clone());
+            }
+        }
         let mut resolved = Vec::new();
         for item in view.draw.items() {
             let part = self
@@ -267,6 +278,14 @@ impl ViewportRenderer {
                 .pop();
             resolved.extend(part.map(|p| (item, p)));
         }
+        let (table, staged) = (&mut self.table, &mut self.ahead);
+        staged.retain(|name| {
+            let stays = ahead.contains(name);
+            if !stays {
+                table.unhold([name.as_str()]);
+            }
+            stays
+        });
         self.upload(gpu, library);
         let mut items = Vec::new();
         let mut markers = Vec::new();
@@ -393,6 +412,14 @@ impl ViewportRenderer {
         self.drawn = Some((view.generation(), size.0, size.1));
         self.passes += 1;
         Ok(true)
+    }
+
+    /// Frees what the library of `view` no longer holds while no view is shown: a closed project
+    /// leaves nothing on the GPU.
+    pub fn release(&mut self, gpu: &Gpu, view: &ViewState) {
+        if self.removals != view.meshes.removals() {
+            self.view_items(gpu, view);
+        }
     }
 
     /// Draws the view once into a target of its own at `size` with the solid pass alone (no

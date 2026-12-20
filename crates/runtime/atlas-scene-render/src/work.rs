@@ -47,7 +47,7 @@ impl Product {
 }
 
 /// What a worker does, for the host that looks ([`crate::Loads::set_hook`]).
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Step<'a> {
     /// The reading of this file starts.
     Read(&'a str),

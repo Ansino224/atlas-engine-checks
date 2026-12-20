@@ -26,6 +26,11 @@ use crate::shell::Studio;
 use crate::viewport::composite::HoledImage;
 use crate::viewport::render::ViewportRenderer;
 
+#[path = "window_picture.rs"]
+mod picture;
+
+use picture::Shot;
+
 /// Frames that are not counted in the statistics (the first full paint and the settling).
 const WARMUP_FRAMES: u64 = 2; // fixed: the first frame paints everything and the list needs a second layout
 
@@ -146,14 +151,6 @@ struct StudioWindow {
     /// The tries to make a lost device again, and why it was lost while they last (L-rhi-08).
     recovery: atlas_rhi::DeviceRecovery,
     lost: Option<atlas_core::AtlasError>,
-}
-
-/// A project picture on its way (`hub.md` section 11.2): drawn on the GPU on frame `frame`, read
-/// back on a later frame, when the pass has finished, so the read does not wait for it.
-struct Shot {
-    root: std::path::PathBuf,
-    texture: atlas_rhi::Texture,
-    frame: u64,
 }
 
 impl StudioWindow {
@@ -342,59 +339,6 @@ impl StudioWindow {
         Flow::Exit
     }
 
-    /// The project picture, one step a frame so no frame carries two: a picture the Studio
-    /// asks for (`drawn`: the viewport drew this frame) is queued; on the next frame it is drawn
-    /// clean at 1920 by 1080; on the one after it is read back, when the GPU pass has ended, and
-    /// given to the Studio's writer (encoded and written on its thread). A failure is a console
-    /// line, never a stop.
-    fn picture(&mut self, drawn: bool) {
-        let Some(gfx) = self.gfx.as_mut() else {
-            return;
-        };
-        let problem = if let Some(shot) = self.shot.take() {
-            if shot.frame == self.frame {
-                self.shot = Some(shot);
-                return;
-            }
-            let (width, height) = (shot.texture.width(), shot.texture.height());
-            match gfx.gpu.read_texture(&shot.texture) {
-                Ok(rgba) => {
-                    let picture = crate::start::thumbnail::Picture {
-                        width,
-                        height,
-                        rgba,
-                    };
-                    self.session.app_mut().write_picture(shot.root, picture);
-                    None
-                }
-                Err(e) => Some(e),
-            }
-        } else {
-            let Some(root) = self.queued.take() else {
-                self.queued = self.session.app_mut().take_picture(drawn);
-                return;
-            };
-            let view = &self.session.app().shared().view;
-            let size = crate::start::thumbnail::PICTURE_SIZE;
-            match gfx.viewport.draw_picture(&gfx.gpu, view, size) {
-                Ok(texture) => {
-                    let frame = self.frame;
-                    self.shot = Some(Shot {
-                        root,
-                        texture,
-                        frame,
-                    });
-                    None
-                }
-                Err(e) => Some(e),
-            }
-        };
-        if let Some(e) = problem {
-            let shared = self.session.app_mut().shared_mut();
-            shared.report(crate::panel::Diagnostic::of(&e, None));
-        }
-    }
-
     /// Gives the window the title and the pointer's shape when they changed, and the pointer to
     /// hold while the view is looked around.
     fn dress(&mut self) {
@@ -486,6 +430,9 @@ impl StudioWindow {
                         .sum();
                     view3d.stats = Some(gfx.viewport.renderer_mut().last_stats());
                 }
+            }
+            if self.session.app().shared().project.is_none() {
+                gfx.viewport.release(&gfx.gpu, view);
             }
             let mut fresh = false;
             if let Some((_, frame)) = game {
