@@ -1,8 +1,6 @@
 //! The crash watcher over real processes: this test program started again is the game that ends
 //! badly, and the fake dialogs are the person. No window is opened and no real user folder is used.
 
-#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
-
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -153,7 +151,8 @@ impl Seen {
 
     /// The report folders.
     fn reports(&self) -> Vec<PathBuf> {
-        let folder = self.folder.path().join("datos de ñ/keeper/reports"); // lang-ignore
+        let base = self.folder.path().join("datos de ñ"); // lang-ignore
+        let folder = base.join("keeper").join("reports");
         let Ok(entries) = std::fs::read_dir(folder) else {
             return Vec::new();
         };
@@ -176,8 +175,8 @@ fn a_child_that_overflows_its_stack_gets_a_report_and_a_message() {
     let seen = Seen::with("stack", |folder, _| {
         let logs = folder.join("datos de ñ/keeper/logs"); // lang-ignore
         std::fs::create_dir_all(&logs).unwrap();
-        let lines: String = (0..400).map(|n| format!("line {n}\n")).collect();
-        std::fs::write(logs.join("run.log"), lines).unwrap();
+        let lines: Vec<String> = (0..400).map(|n| format!("line {n}")).collect();
+        std::fs::write(logs.join("run.log"), lines.join("\n") + "\n").unwrap();
     });
     assert!(crash_name(seen.code).is_some(), "{:#x}", seen.code);
     let report = seen.report("report.txt");
@@ -421,12 +420,9 @@ fn the_game_is_named_by_its_pack_until_it_says_its_name() {
 
 #[test]
 fn what_a_game_tells_its_watcher_is_taken_out_of_what_it_says() {
+    let name = "Mi juego ñ"; // lang-ignore
     let mut bytes = b"one\0 ".to_vec();
-    bytes.extend(watcher::told(
-        "Mi juego ñ",
-        7,
-        Some(Path::new("x/run 1.log")),
-    )); // lang-ignore
+    bytes.extend(watcher::told(name, 7, Some(Path::new("x/run 1.log")))); // lang-ignore
     bytes.extend_from_slice(b"two\n\0\0three");
     // However the pipe cuts it.
     for cut in 0..=bytes.len() {
@@ -435,7 +431,7 @@ fn what_a_game_tells_its_watcher_is_taken_out_of_what_it_says() {
         own.extend(ear.hear(&bytes[cut..]));
         assert_eq!(own, b"one two\nthree", "cut at {cut}");
         let told = ear.game().unwrap();
-        assert_eq!((told.name.as_str(), told.keep), ("Mi juego ñ", 7)); // lang-ignore
+        assert_eq!((told.name.as_str(), told.keep), (name, 7));
         assert_eq!(told.log.as_deref(), Some("run 1.log"));
         assert!(!ear.shown());
         assert_eq!(ear.last_words(), "one two\nthree");
