@@ -8,11 +8,15 @@
 //! dirty tree (field `dirty`, format 2; an older report has none and counts as clean) is stale
 //! for `--head`. A partial run (`--only` or `--skip`, field `partial`, format 5) answers neither
 //! `--tier` nor `--head`: it is shown, and exits 3 when asked as a tier verdict.
+//!
+//! `atlas-ci last --history DAYS` gives no verdict: it prints the times of the full runs of the
+//! last days per tier ([`history_summary`]) and exits 0.
 
 use atlas_mcp::Json;
 
 use crate::repo::Repo;
 use crate::report::Report;
+use crate::step_budget::PastRun;
 
 /// What the command line asks for.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -23,6 +27,8 @@ pub struct Options {
     pub tier: Option<String>,
     /// `--report PATH`: read this file instead of `target/ci/report.json`.
     pub report: Option<String>,
+    /// `--history DAYS`: a summary of the full runs of the last days instead of a verdict.
+    pub history: Option<u32>,
 }
 
 /// Parses the arguments after `last`.
@@ -41,8 +47,18 @@ pub fn parse_args(rest: &[String]) -> Result<Options, String> {
             "--report" => {
                 options.report = Some(iter.next().ok_or("--report needs a path")?.clone());
             }
+            "--history" => {
+                let days = iter.next().ok_or("--history needs a number of days")?;
+                let days = days
+                    .parse()
+                    .map_err(|_| format!("not a number of days: {days}"))?;
+                options.history = Some(days);
+            }
             other => return Err(format!("unknown argument '{other}'")),
         }
+    }
+    if options.history.is_some() && rest.len() > 2 {
+        return Err("--history takes no other option".to_string());
     }
     Ok(options)
 }
@@ -267,12 +283,56 @@ fn git_head_tree(repo: &Repo) -> Option<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
+/// One line per tier about the full passing runs of `history` (`history.jsonl`) that started in
+/// the last `days` days before `now` (seconds since 1970): how many, how many of them on a loaded
+/// machine, and the work time of the others (T-89 judges only those). Full means every step for
+/// every package; a run that does not record its load counts as loaded.
+pub fn history_summary(history: &str, now: u64, days: u32) -> Vec<String> {
+    let since = now.saturating_sub(u64::from(days) * 86_400); // fixed: the seconds of a day
+    let mut runs = crate::step_budget::parse_history(history);
+    runs.retain(|run| run.full && run.started >= since);
+    ["t0", "t1", "t2", "t3"]
+        .map(|tier| tier_summary(tier, runs.iter().filter(|run| run.tier == tier)))
+        .to_vec()
+}
+
+fn tier_summary<'a>(tier: &str, runs: impl Iterator<Item = &'a PastRun>) -> String {
+    let (loaded, free): (Vec<&PastRun>, Vec<&PastRun>) = runs.partition(|run| run.loaded);
+    let count = loaded.len() + free.len();
+    if count == 0 {
+        return format!("{tier}: no full run");
+    }
+    let mut times: Vec<f64> = free.iter().map(|run| run.work).collect();
+    times.sort_by(f64::total_cmp);
+    let judged = if let (Some(fastest), Some(slowest)) = (times.first(), times.last()) {
+        let middle = f64::midpoint(times[(times.len() - 1) / 2], times[times.len() / 2]);
+        format!("unloaded: fastest {fastest:.0} s, median {middle:.0} s, slowest {slowest:.0} s")
+    } else {
+        "no unloaded run".to_string()
+    };
+    let s = if count == 1 { "" } else { "s" };
+    format!(
+        "{tier}: {count} full run{s}, {} loaded; {judged}",
+        loaded.len()
+    )
+}
+
 /// The `last` command.
 ///
 /// # Errors
 /// A message for a bad argument.
 pub fn run(repo: &Repo, rest: &[String]) -> Result<Report, String> {
     let options = parse_args(rest)?;
+    if let Some(days) = options.history {
+        let path = crate::run::fallback_target_dir(repo).join("ci/history.jsonl");
+        let history = std::fs::read_to_string(&path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+        let mut report = Report::new();
+        for line in history_summary(&history, crate::run_report::now_unix(), days) {
+            report.note(line);
+        }
+        return Ok(report);
+    }
     let path = options.report.as_ref().map_or_else(
         || crate::run::fallback_target_dir(repo).join("ci/report.json"),
         std::path::PathBuf::from,

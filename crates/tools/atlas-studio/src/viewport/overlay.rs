@@ -77,7 +77,7 @@ pub struct Marked {
 
 /// The outlines of the view in drawing order, the most important last (it is drawn over the
 /// others where they meet): the hovered entity when it is not selected, the other selected
-/// entities, then the primary one.
+/// entities, then the primary one. A folder has none.
 #[must_use]
 pub fn marks(view: &ViewState) -> Vec<Marked> {
     let mark = |entity: &str, mark| Marked {
@@ -102,6 +102,7 @@ pub fn marks(view: &ViewState) -> Vec<Marked> {
     if let Some(p) = primary {
         out.push(mark(p, Mark::Primary));
     }
+    out.retain(|m| !view.draw.groups().is_folder(&m.entity));
     out
 }
 
@@ -129,6 +130,8 @@ pub enum LineKind {
     Drop,
     /// The shape of a selected light or camera.
     Shape,
+    /// The box of the entered group.
+    Entered,
 }
 
 /// One line in world space.

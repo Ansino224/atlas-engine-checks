@@ -9,7 +9,7 @@ use super::gizmo::{
     axis_visibility, handle_size, pixel_world, ring_point, Axis, Frame, GizmoState, GizmoTri,
     Handle, Tool, CENTER_PX, PLANE, RING_RADIUS, RING_SEGMENTS, SHAFT_PX, TIP, VIEW_RING,
 };
-use super::overlay::HOVER;
+use super::overlay::{HOVER, OUTLINE};
 
 /// The side of a scale cube, pixels.
 pub const CUBE_PX: f64 = 8.0; // fixed: a handle you can hit
@@ -149,7 +149,8 @@ fn open_solid<'a>(
 /// gizmo size); rings whose far half is faint, and an outer ring about the view direction. The
 /// axes are those of the gizmo's frame (turned with the entity in local space). The handle under
 /// the pointer takes the hover colour, the dragged one is lighter. Empty with no pivot and for
-/// the select tool.
+/// the select tool. While a pivot is edited what belongs to no axis (the centre square, the outer
+/// ring) takes the selection colour.
 #[must_use]
 pub fn solids(camera: &ViewportCamera, state: &GizmoState, view_h: f64) -> Vec<GizmoTri> {
     let Some(frame) = state.frame() else {
@@ -161,6 +162,7 @@ pub fn solids(camera: &ViewportCamera, state: &GizmoState, view_h: f64) -> Vec<G
     let mut out = Vec::new();
     let toward_eye = camera.toward_eye(pivot);
     let (right, up, _) = camera.axes();
+    let neutral = |color| if state.pivot_only { OUTLINE } else { color };
     match state.tool {
         Tool::Select => {}
         Tool::Move | Tool::Scale => {
@@ -186,7 +188,7 @@ pub fn solids(camera: &ViewportCamera, state: &GizmoState, view_h: f64) -> Vec<G
                 p.quad(pivot + (a + b) * (PLANE.0 * size), a * span, b * span);
             }
             let half = CENTER_PX / 2.0 * px;
-            let mut c = open_solid(Handle::Center, CENTER_COLOR, state, &mut out);
+            let mut c = open_solid(Handle::Center, neutral(CENTER_COLOR), state, &mut out);
             c.quad(
                 pivot - (right + up) * half,
                 right * (2.0 * half),
@@ -209,7 +211,7 @@ pub fn solids(camera: &ViewportCamera, state: &GizmoState, view_h: f64) -> Vec<G
                 );
             }
             let radius = size * RING_RADIUS * VIEW_RING;
-            let mut s = open_solid(Handle::View, VIEW_COLOR, state, &mut out);
+            let mut s = open_solid(Handle::View, neutral(VIEW_COLOR), state, &mut out);
             s.ring(
                 |angle| {
                     let (sn, cs) = angle.sin_cos();

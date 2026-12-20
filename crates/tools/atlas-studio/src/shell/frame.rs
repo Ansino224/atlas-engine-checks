@@ -7,6 +7,7 @@
 use atlas_ui::widgets::Widget;
 use atlas_ui::{Decl, NodeKind, WidgetKey};
 use atlas_ui_host::View;
+use atlas_ui_style::ColorRole;
 
 use super::Studio;
 use crate::chrome::{BODY, DOCK};
@@ -143,6 +144,8 @@ impl Studio {
         );
         let primary = self.shared.selection.primary().map(str::to_owned);
         self.shared.view.set_primary(primary.as_deref());
+        let edge = self.look.color(ColorRole::BorderStrong);
+        self.shared.view.set_edge(crate::look::linear(edge));
         for (entity, error) in problems {
             self.shared.report(Diagnostic::of(&error, Some(&entity)));
             self.redeclare.dirty = true;

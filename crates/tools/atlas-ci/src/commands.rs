@@ -2,9 +2,9 @@
 
 use crate::{
     api_style, bench, beta, build_time, ci_budget, content_loss, coverage, determinism_flags, docs,
-    doctests, exact_versions, flakes, formats, genericity, inputs, language, last, layers, locked,
-    loop_times, machine_load, mutants, new_error_code, nightly, quarantine, regen, root_files, run,
-    size, tools, train_host, tunables, Command,
+    doctests, exact_versions, flakes, formats, genericity, hand_mutants, inputs, language, last,
+    layers, locked, loop_times, machine_load, mutants, new_error_code, nightly, quarantine, regen,
+    release_size, root_files, run, size, tools, train_host, tunables, Command,
 };
 
 /// Every command; the usage text lists them sorted by name.
@@ -85,13 +85,18 @@ pub const COMMANDS: &[Command] = &[
         run: genericity::run,
     },
     Command {
+        name: "hand-mutants",
+        summary: "hand-mutants <list>: break the code as the list says, one change at a time, and name the test that notices",
+        run: hand_mutants::run,
+    },
+    Command {
         name: "language",
         summary: "English and ASCII-friendly text in code, documents and scripts",
         run: language::run,
     },
     Command {
         name: "last",
-        summary: "verdict of the last run from target/ci/report.json: [--head] [--tier T] [--report PATH]; exit 0 passed, 1 failed, 2 no report, 3 stale",
+        summary: "verdict of the last run from target/ci/report.json: [--head] [--tier T] [--report PATH]; or --history DAYS, the times of the full runs; exit 0 passed, 1 failed, 2 no report, 3 stale",
         run: last::run,
     },
     Command {
@@ -143,6 +148,11 @@ pub const COMMANDS: &[Command] = &[
         name: "regen",
         summary: "regenerate every generated document the CI checks (error codes, pages, settings); --check lists stale files",
         run: regen::run,
+    },
+    Command {
+        name: "release-size",
+        summary: "the release size of the minimal and the shipped runner, and what each crate takes (--crates N rows; a fat-LTO build each)",
+        run: release_size::run,
     },
     Command {
         name: "root-files",

@@ -1,7 +1,8 @@
 use atlas_core::fuzz::mutations;
 
-use crate::last::{parse_args, run, verdict, verdict_with_tree, Options};
+use crate::last::{history_summary, parse_args, run, verdict, verdict_with_tree, Options};
 use crate::run_report::{RunRecord, Status, StepRecord, Units};
+use crate::step_load::StepLoad;
 use crate::test_support::Fixture;
 
 const HEAD: &str = "bbbbbbb1234567890abcdef1234567890abcdef0";
@@ -184,6 +185,7 @@ fn last_with_a_tier_requires_that_tier() {
         head: true,
         tier: Some("t2".to_string()),
         report: None,
+        history: None,
     };
     let report = verdict(&text("bbbbbbb", "t1", &[], false), &wanted, &head);
     assert_eq!(report.exit_code(), 3);
@@ -256,6 +258,7 @@ fn a_partial_run_is_never_a_tier_verdict() {
         head: true,
         tier: Some("t2".into()),
         report: None,
+        history: None,
     };
     for options in [t2, with_head(), both] {
         let report = verdict(&json, &options, &head);
@@ -348,4 +351,107 @@ fn a_failed_run_on_the_tree_of_head_is_a_failure_not_a_pass() {
         &|| Some("treeaaaa".to_string()),
     );
     assert_eq!(report.exit_code(), 1);
+}
+
+/// Now, in the history tests: ten days after the epoch.
+const NOW: u64 = 864_000;
+
+/// A run of `work` seconds that started `days_ago` days before [`NOW`], on a machine that was
+/// `loaded` or not while its step worked.
+fn past(tier: &str, work: f64, days_ago: u64, loaded: bool) -> RunRecord {
+    let mut run = record("aaaaaaa", tier, &[], false);
+    run.started_unix = NOW - days_ago * 86_400;
+    run.selection = vec!["full: a reason".to_string()];
+    run.lock_wait_secs = 100.0;
+    run.wall_secs = work + 100.0;
+    run.steps[0].seconds = work;
+    run.steps[0].load = Some(StepLoad {
+        busy: Some(if loaded { 0.9 } else { 0.3 }),
+        others: 0,
+        loaded,
+    });
+    run
+}
+
+fn summary(runs: &[RunRecord]) -> Vec<String> {
+    let lines: Vec<String> = runs
+        .iter()
+        .map(|run| crate::pyjson::dumps(&run.to_json()))
+        .collect();
+    history_summary(&lines.join("\n"), NOW, 7)
+}
+
+#[test]
+fn history_summary_counts_full_runs_per_tier() {
+    // Work time without the wait for the lock; the median of an even count is the middle.
+    let lines = summary(&[
+        past("t2", 600.0, 6, false),
+        past("t2", 500.0, 1, false),
+        past("t1", 300.0, 1, false),
+        past("t2", 800.0, 7, false),
+        past("t2", 620.0, 2, false),
+        past("t2", 50.0, 8, false),
+    ]);
+    assert_eq!(
+        lines,
+        [
+            "t0: no full run",
+            "t1: 1 full run, 0 loaded; unloaded: fastest 300 s, median 300 s, slowest 300 s",
+            "t2: 4 full runs, 0 loaded; unloaded: fastest 500 s, median 610 s, slowest 800 s",
+            "t3: no full run",
+        ]
+    );
+}
+
+#[test]
+fn history_summary_marks_loaded_runs() {
+    let mut unknown = past("t2", 100.0, 1, false);
+    unknown.steps[0].load = None;
+    let runs = [
+        past("t2", 500.0, 1, false),
+        past("t2", 2000.0, 1, true),
+        unknown.clone(),
+    ];
+    assert_eq!(
+        summary(&runs)[2],
+        "t2: 3 full runs, 2 loaded; unloaded: fastest 500 s, median 500 s, slowest 500 s"
+    );
+    // A run that does not say what load it had is never judged either.
+    assert_eq!(
+        summary(&[unknown])[2],
+        "t2: 1 full run, 1 loaded; no unloaded run"
+    );
+}
+
+#[test]
+fn history_summary_ignores_partial_runs() {
+    let mut partial = past("t2", 10.0, 1, false);
+    partial.partial = true;
+    let mut failed = past("t2", 20.0, 1, false);
+    failed.passed = false;
+    let mut some_packages = past("t1", 30.0, 1, false);
+    some_packages.selection = vec!["atlas-ci: changed".to_string()];
+    let mut nothing = past("t1", 1.0, 1, false);
+    nothing.selection.clear();
+    let mut lines = summary(&[partial, failed, some_packages, nothing]);
+    lines.push(history_summary("not json\n{}\n[]", NOW, 7)[2].clone());
+    assert!(
+        lines.iter().all(|l| l.ends_with(": no full run")),
+        "{lines:?}"
+    );
+    assert_eq!(lines.len(), 5);
+}
+
+#[test]
+fn the_history_option_takes_days_and_nothing_else() {
+    let words = crate::test_support::words;
+    assert_eq!(parse_args(&words("--history 7")).unwrap().history, Some(7));
+    for bad in [
+        "--history",
+        "--history week",
+        "--history 7 --head",
+        "--tier t2 --history 7",
+    ] {
+        assert!(parse_args(&words(bad)).is_err(), "{bad}");
+    }
 }

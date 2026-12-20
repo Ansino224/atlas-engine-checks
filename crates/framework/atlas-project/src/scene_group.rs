@@ -380,9 +380,20 @@ pub(crate) fn pivot(doc: &SceneDoc, id: &str, place: &Value, world: bool) -> Res
     let old = local_of(group)?;
     let mut planned = writes(group, at, &old, &new);
     let (from, to) = (old.matrix(), new.matrix());
+    // A pivot that only moves: each part's position takes the way back in the group's frame, and
+    // its rotation and scale keep their text (the matrices would round them).
+    let only_moved = new.rotation == old.rotation && new.scale == old.scale;
+    let back = old.rotation.inverse() * (old.translation - new.translation) / old.scale;
     for (k, row) in children_of(doc, id) {
         let local = local_of(row)?;
-        let kept = rebase(&local, &from, &to, &row.id, id)?;
+        let kept = if only_moved {
+            Transform {
+                translation: local.translation + back,
+                ..local
+            }
+        } else {
+            rebase(&local, &from, &to, &row.id, id)?
+        };
         planned.extend(writes(row, k, &local, &kept));
     }
     apply(doc.path(), doc.text(), planned)

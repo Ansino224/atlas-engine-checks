@@ -26,9 +26,9 @@ pub struct Stage {
     items: Vec<(usize, Mat4)>,
 }
 
-/// A picture of `side` texels a side, each texel from its place in a pattern of 16 periods.
+/// A picture of `side` texels a side, each texel from its place in a pattern of 4 periods.
 fn pattern(side: u32, texel: impl Fn(f32, f32) -> [f32; 3]) -> Vec<u8> {
-    let turn = std::f32::consts::TAU * 16.0 / side as f32;
+    let turn = std::f32::consts::TAU * 4.0 / side as f32;
     (0..side * side)
         .flat_map(|at| {
             let [r, g, b] = texel((at % side) as f32 * turn, (at / side) as f32 * turn);

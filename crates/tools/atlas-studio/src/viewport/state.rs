@@ -3,13 +3,15 @@
 //! picture shows changed (the dirty flag of the 3D pass).
 
 use atlas_core::AtlasError;
-use atlas_math::{Aabb, Quat, Vec3};
+use atlas_math::{Aabb, Mat4, Quat, Transform, Vec3};
 use atlas_project::SceneDoc;
 
 use atlas_render::LocalLight;
 use atlas_scene_render::Shading;
 
-use super::bridge::{changed_row, frames, preview_lights, scene_lights, SceneDraw};
+use super::bridge::{
+    changed_row, frames, parent_matrix, preview_lights, scene_lights, world_turn, SceneDraw,
+};
 use super::camera::ViewportCamera;
 use super::environment::{preview, view_shading};
 use super::gizmo::{GizmoState, Handle, Hud, PivotMode, Space, Tool};
@@ -23,8 +25,8 @@ use super::snap::Snap;
 pub type Drawn = (u64, u32, u32);
 
 /// What the gizmo's pivot and turn were computed for: the scene revision, the selection, the
-/// tool, the space and the pivot mode.
-type PivotKey = (u64, Vec<String>, Tool, Space, PivotMode);
+/// tool, the space, the pivot mode and whether the pivot of a group is edited.
+type PivotKey = (u64, Vec<String>, Tool, Space, PivotMode, bool);
 
 /// Whether a pass is needed: the generation or the size moved since `drawn`, and the size is
 /// not empty.
@@ -89,6 +91,12 @@ pub struct ViewState {
     primary: Option<String>,
     /// The entity under the pointer, in the hierarchy or the view (studio-ux-v2 5.1).
     hovered: Option<String>,
+    /// The group whose parts a click picks ([`super::grouping::Groups::entered`]).
+    entered: Option<String>,
+    /// The group whose pivot alone the gizmo moves (*Edit Pivot*).
+    pivot_edit: Option<String>,
+    /// The linear colour of the entered group's box (`border_strong` of the theme).
+    edge: [f32; 4],
     generation: u64,
     framed: bool,
     /// The entity with the scene's `Environment` and the settings drawn (`None`: the preview).
@@ -439,6 +447,44 @@ impl ViewState {
             self.primary = primary.map(str::to_owned);
             self.touch();
         }
+        let kept = self.entered.as_deref();
+        let entered = self.draw.groups().entered(primary, kept);
+        if entered != self.entered {
+            self.entered = entered;
+            self.touch();
+        }
+    }
+
+    /// The group whose parts a click picks, as of the last sync.
+    #[must_use]
+    pub fn entered(&self) -> Option<&str> {
+        self.entered.as_deref()
+    }
+
+    /// The linear colour of the entered group's box.
+    #[must_use]
+    pub fn edge(&self) -> [f32; 4] {
+        self.edge
+    }
+
+    /// Sets the colour of the entered group's box; the picture is marked only if it changed.
+    pub fn set_edge(&mut self, edge: [f32; 4]) {
+        if self.edge.map(f32::to_bits) != edge.map(f32::to_bits) {
+            self.edge = edge;
+            self.touch();
+        }
+    }
+
+    /// The group whose pivot alone the gizmo moves.
+    #[must_use]
+    pub fn pivot_edit(&self) -> Option<&str> {
+        self.pivot_edit.as_deref()
+    }
+
+    /// Starts editing the pivot of a group, or ends it (`None`); another selection ends it too.
+    pub fn set_pivot_edit(&mut self, group: Option<String>) {
+        self.gizmo_op(|g| g.pivot_only = group.is_some());
+        self.pivot_edit = group;
     }
 
     /// The entity under the pointer, in the hierarchy or the view.
@@ -518,6 +564,8 @@ impl ViewState {
         self.environment = None;
         self.lights.clear();
         self.hovered = None;
+        self.entered = None;
+        self.set_pivot_edit(None);
         self.touch();
     }
 
@@ -547,12 +595,29 @@ impl ViewState {
         })
     }
 
-    /// The box around the items and the icons of the selected entities.
+    /// The box around the items and the icons of the selected entities, with what is under the
+    /// groups and folders of them.
     #[must_use]
     pub fn selected_bounds(&self) -> Option<Aabb> {
-        let items = self.selected.iter().flat_map(|id| self.draw.of(id));
+        self.bounds_under(self.selected.iter().map(String::as_str))
+    }
+
+    /// The box around all the items of the group `id`, the hidden ones too.
+    #[must_use]
+    pub fn whole_bounds(&self, id: &str) -> Option<Aabb> {
+        let icons = || self.bounds_under([id]);
+        bounds_of(self.draw.whole(id), &self.meshes).or_else(icons)
+    }
+
+    /// The box around the items and the icons of `ids`, with what is under the groups and
+    /// folders of them.
+    #[must_use]
+    pub fn bounds_under<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Option<Aabb> {
+        let groups = self.draw.groups();
+        let ids: Vec<&str> = ids.into_iter().flat_map(|id| groups.parts(id)).collect();
+        let items = ids.iter().flat_map(|id| self.draw.of(id));
         let drawn = bounds_of(items, &self.meshes);
-        let icons = self.selected.iter().filter_map(|id| self.draw.icon(id));
+        let icons = ids.iter().filter_map(|id| self.draw.icon(id));
         icons
             .map(|(_, at)| icon_box(at))
             .chain(drawn)
@@ -598,22 +663,31 @@ impl ViewState {
             self.selected = selection.to_vec();
             self.touch();
         }
+        if let Some(of) = &self.pivot_edit {
+            let only = matches!(selection, [id] if id == of);
+            if !only || !self.draw.groups().is_group(of) {
+                self.set_pivot_edit(None);
+            }
+        }
         if self.gizmo.active.is_some() {
             self.pivot_of = None;
         } else {
             let g = self.gizmo;
-            let of = scene.map(|s| (s.revision(), selection, g.tool, g.space, g.pivot_mode));
+            let of = scene.map(|s| {
+                let place = (g.tool, g.space, g.pivot_mode, g.pivot_only);
+                (s.revision(), selection, place)
+            });
             let known = self
                 .pivot_of
                 .as_ref()
-                .map(|(r, ids, t, s, m)| (*r, ids.as_slice(), *t, *s, *m));
+                .map(|(r, ids, t, s, m, p)| (*r, ids.as_slice(), (*t, *s, *m, *p)));
             if known != of {
                 let (pivot, orient) = scene.map_or((None, Quat::IDENTITY), |s| self.pivot_for(s));
                 self.gizmo_op(|g| {
                     g.pivot = pivot;
                     g.orient = orient;
                 });
-                self.pivot_of = of.map(|(r, ids, t, s, m)| (r, ids.to_vec(), t, s, m));
+                self.pivot_of = of.map(|(r, ids, (t, s, m, p))| (r, ids.to_vec(), t, s, m, p));
             }
         }
         problems
@@ -621,31 +695,35 @@ impl ViewState {
 
     /// Where the gizmo of the selection stands and how it is turned: the last selected entity's
     /// origin, or the centre of the selection's bounds (the mean of the origins when nothing is
-    /// drawn); the world axes, or that entity's world rotation in local space and for the scale
-    /// tool.
+    /// drawn; never while a pivot is edited); the world axes, or that entity's world rotation in
+    /// local space and for the scale tool. A folder stands nowhere and is passed over.
     fn pivot_for(&self, scene: &SceneDoc) -> (Option<Vec3>, Quat) {
-        let Some((parent, local)) = self.selected.last().and_then(|id| frames(scene, id)) else {
+        let placed = |id: &&String| !self.draw.groups().is_folder(id);
+        let stands = |id: &String| Some((parent_matrix(scene, id), frames(scene, id)?.1));
+        let last = self.selected.iter().rev().find(placed);
+        let Some((parent, local)) = last.and_then(stands) else {
             return (None, Quat::IDENTITY);
         };
         let orient = if self.gizmo.follows_entity() {
-            (parent.rotation * local.rotation).normalize()
+            world_turn(&parent, local.rotation)
         } else {
             Quat::IDENTITY
         };
+        let origin =
+            |(parent, local): (Mat4, Transform)| parent.transform_point3(local.translation);
+        let ids = || self.selected.iter().filter(placed);
         let at = match self.gizmo.pivot_mode {
-            PivotMode::Pivot => parent.transform_point(local.translation),
-            PivotMode::Center => self.selected_bounds().map_or_else(
-                || {
-                    let origins: Vec<Vec3> = self
-                        .selected
-                        .iter()
-                        .filter_map(|id| frames(scene, id))
-                        .map(|(p, l)| p.transform_point(l.translation))
-                        .collect();
-                    origins.iter().copied().sum::<Vec3>() / origins.len().max(1) as f64
-                },
-                |b| b.center(),
-            ),
+            PivotMode::Center if !self.gizmo.pivot_only => {
+                let bounds = self.bounds_under(ids().map(String::as_str));
+                bounds.map_or_else(
+                    || {
+                        let origins: Vec<Vec3> = ids().filter_map(stands).map(origin).collect();
+                        origins.iter().copied().sum::<Vec3>() / origins.len().max(1) as f64
+                    },
+                    |b| b.center(),
+                )
+            }
+            _ => origin((parent, local)),
         };
         (Some(at), orient)
     }

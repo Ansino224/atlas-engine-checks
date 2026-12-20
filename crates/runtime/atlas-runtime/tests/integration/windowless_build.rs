@@ -58,3 +58,26 @@ fn the_default_features_include_the_extraction() {
     assert!(default.contains("atlas-ecs"), "default tree:\n{default}");
     assert!(default.contains("atlas-scene"), "default tree:\n{default}");
 }
+
+/// The features the native template selects, and a project run without sound (T-49): the sound
+/// importer, with its Vorbis decoder, comes with the feature `audio` only.
+#[test]
+fn a_run_without_audio_links_no_sound_importer() {
+    let importer = |features: &str| {
+        let lines = tree(&[
+            "--no-default-features",
+            "--features",
+            features,
+            "-f",
+            "{p} {f}",
+        ]);
+        let found = lines.lines().find(|l| l.starts_with("atlas-import "));
+        found.unwrap_or_default().to_owned()
+    };
+    let silent = importer("project,window");
+    assert!(!silent.is_empty(), "a folder run imports its models");
+    assert!(!silent.contains("audio"), "{silent}");
+    assert!(importer("project,window,audio").contains("audio"));
+    let all = tree(&["--no-default-features", "--features", "project,window,anim"]);
+    assert!(!all.contains("atlas-audio"), "{all}");
+}

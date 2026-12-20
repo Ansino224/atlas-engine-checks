@@ -25,7 +25,7 @@ pub const EMISSIVE: [f32; 3] = [0.3, 0.2, 0.1];
 /// The factor of the metallic texture.
 pub const METALLIC: f32 = 0.6;
 /// The factor of the roughness texture.
-pub const ROUGHNESS: f32 = 0.5;
+pub const ROUGHNESS: f32 = 0.3;
 
 /// How an option is in the shader.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

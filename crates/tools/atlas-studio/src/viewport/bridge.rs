@@ -10,12 +10,13 @@
 //! only the entities the change stream names (and their subtrees), the rest stay as they were.
 //! A preview rebuilds one entity and its subtree from a changed copy of its row (a value being
 //! dragged in the inspector), with nothing written. An entity the person hid with the
-//! hierarchy's eye (and everything under it) gives no items: it is neither drawn nor picked.
+//! hierarchy's eye (and everything under it) gives no items: it is neither drawn nor picked. One
+//! the person locked (and everything under it) is drawn and not picked.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_core::{err, AtlasError};
-use atlas_math::{Mat4, Transform, Vec3};
+use atlas_math::{Mat3, Mat4, Quat, Transform, Vec3};
 use atlas_project::{EntityRow, SceneDoc};
 use atlas_reflect::Value;
 use atlas_render::LocalLight;
@@ -26,6 +27,7 @@ pub use atlas_scene_render::{
     MARKER_SIZE, MESH, TRANSFORM,
 };
 
+use super::grouping::Groups;
 use super::icons::{icon_of, shape_lines};
 use super::overlay::OverlayLine;
 use crate::errors::MODEL_LOAD;
@@ -85,6 +87,12 @@ pub struct SceneDraw {
     hidden: BTreeMap<String, BTreeSet<String>>,
     /// The entities not drawn now: the hidden ones of this scene and everything under them.
     unseen: BTreeSet<String>,
+    /// The entities the person locked in the hierarchy, by scene path, kept like `hidden`.
+    locked: BTreeMap<String, BTreeSet<String>>,
+    /// The entities not picked now: the locked ones of this scene and everything under them.
+    held: BTreeSet<String>,
+    /// The folders and groups of the scene.
+    groups: Groups,
     /// The entities something under them is drawn for: they need no icon.
     shown_by: BTreeSet<String>,
 }
@@ -154,7 +162,9 @@ impl SceneDraw {
 
     /// Finds the entities that are not shown and those shown by what is under them.
     fn mark(&mut self, scene: &SceneDoc) {
-        self.unseen = unseen(scene, &self.hidden);
+        self.unseen = with_parts(scene, &self.hidden);
+        self.held = with_parts(scene, &self.locked);
+        self.groups = Groups::of(scene);
         self.shown_by.clear();
         for row in scene.entities() {
             if self.items.get(&row.id).is_none_or(Vec::is_empty) {
@@ -212,10 +222,11 @@ impl SceneDraw {
         self.shapes.get(entity).map(Vec::as_slice)
     }
 
-    /// Forgets the scene: the next sync reads it whole. What the person hid stays.
+    /// Forgets the scene: the next sync reads it whole. What the person hid and locked stays.
     pub fn clear(&mut self) {
         *self = Self {
             hidden: std::mem::take(&mut self.hidden),
+            locked: std::mem::take(&mut self.locked),
             ..Self::default()
         };
     }
@@ -227,6 +238,37 @@ impl SceneDraw {
             .iter()
             .filter(|(id, _)| !self.unseen.contains(*id))
             .flat_map(|(_, items)| items)
+    }
+
+    /// The items a pick can meet: those shown that are not locked.
+    pub fn pickable(&self) -> impl Iterator<Item = &ViewItem> {
+        self.items()
+            .filter(|item| !self.held.contains(&item.entity))
+    }
+
+    /// Whether `entity` or something above it is locked: no pick in the view meets it.
+    #[must_use]
+    pub fn is_held(&self, entity: &str) -> bool {
+        self.held.contains(entity)
+    }
+
+    /// The folders and groups of the scene.
+    #[must_use]
+    pub fn groups(&self) -> &Groups {
+        &self.groups
+    }
+
+    /// The items of `entity`, and of everything under it when it is a group or a folder; none of
+    /// a hidden one.
+    pub fn with_under<'a>(&'a self, entity: &'a str) -> impl Iterator<Item = &'a ViewItem> {
+        let parts = self.groups.parts(entity).into_iter();
+        parts.flat_map(|part| self.of(part))
+    }
+
+    /// [`SceneDraw::with_under`], the hidden ones too.
+    pub fn whole<'a>(&'a self, entity: &'a str) -> impl Iterator<Item = &'a ViewItem> {
+        let parts = self.groups.parts(entity).into_iter();
+        parts.filter_map(|part| self.items.get(part)).flatten()
     }
 
     /// The items of one entity; none while it is hidden.
@@ -301,16 +343,27 @@ impl SceneDraw {
 
     /// Hides `entity` of `scene` in the view, or shows it again; the scene is not touched.
     pub fn set_hidden(&mut self, scene: &SceneDoc, entity: &str, hidden: bool) {
-        let ids = self.hidden.entry(scene.path().to_owned()).or_default();
-        if hidden {
-            ids.insert(entity.to_owned());
-        } else {
-            ids.remove(entity);
-        }
-        if ids.is_empty() {
-            self.hidden.remove(scene.path());
-        }
-        self.unseen = unseen(scene, &self.hidden);
+        keep(&mut self.hidden, scene, entity, hidden);
+        self.unseen = with_parts(scene, &self.hidden);
+    }
+
+    /// Whether the person locked `entity` of the current scene.
+    #[must_use]
+    pub fn is_locked(&self, entity: &str) -> bool {
+        let ids = self.locked.get(&self.scene);
+        ids.is_some_and(|ids| ids.contains(entity))
+    }
+
+    /// Locks `entity` of `scene` in the view, or frees it; the scene is not touched.
+    pub fn set_locked(&mut self, scene: &SceneDoc, entity: &str, locked: bool) {
+        keep(&mut self.locked, scene, entity, locked);
+        self.held = with_parts(scene, &self.locked);
+    }
+
+    /// Everything the person locked, by scene path (what the person's file saves).
+    #[must_use]
+    pub fn locked(&self) -> &BTreeMap<String, BTreeSet<String>> {
+        &self.locked
     }
 
     /// Everything the person hid, by scene path (what the person's file saves).
@@ -319,17 +372,33 @@ impl SceneDraw {
         &self.hidden
     }
 
-    /// Replaces what the person hid (read from the person's file); it applies from the next
-    /// full read of the scene ([`SceneDraw::clear`]).
-    pub fn load_hidden(&mut self, hidden: BTreeMap<String, BTreeSet<String>>) {
-        self.hidden = hidden;
+    /// Replaces what the person hid and locked (read from the person's files); it applies from
+    /// the next full read of the scene ([`SceneDraw::clear`]).
+    pub fn load_person(
+        &mut self,
+        hidden: BTreeMap<String, BTreeSet<String>>,
+        locked: BTreeMap<String, BTreeSet<String>>,
+    ) {
+        (self.hidden, self.locked) = (hidden, locked);
     }
 }
 
-/// The entities of `scene` not drawn: those hidden in it and everything under them.
-fn unseen(scene: &SceneDoc, hidden: &BTreeMap<String, BTreeSet<String>>) -> BTreeSet<String> {
-    hidden
-        .get(scene.path())
+/// Adds `entity` of `scene` to `sets`, or takes it out.
+fn keep(sets: &mut BTreeMap<String, BTreeSet<String>>, scene: &SceneDoc, entity: &str, with: bool) {
+    let ids = sets.entry(scene.path().to_owned()).or_default();
+    if with {
+        ids.insert(entity.to_owned());
+    } else {
+        ids.remove(entity);
+    }
+    if ids.is_empty() {
+        sets.remove(scene.path());
+    }
+}
+
+/// The entities of `scene` in `sets` and everything under them.
+fn with_parts(scene: &SceneDoc, sets: &BTreeMap<String, BTreeSet<String>>) -> BTreeSet<String> {
+    sets.get(scene.path())
         .into_iter()
         .flatten()
         .flat_map(|id| scene.subtree(id))
@@ -379,6 +448,35 @@ pub fn frames(scene: &SceneDoc, id: &str) -> Option<(Transform, Transform)> {
         .and_then(|p| rows.get(p))
         .map_or_else(Transform::default, |p| world_transform(&rows, p));
     Some((parent, local_transform(row_field(row, TRANSFORM))))
+}
+
+/// The world matrix of the frame `id` stands in (the identity for a root): exact for every chain
+/// of parents, where [`frames`] loses the shear of an uneven scale over a turn.
+#[must_use]
+pub fn parent_matrix(scene: &SceneDoc, id: &str) -> Mat4 {
+    let mut world = Mat4::IDENTITY;
+    let mut at = scene.entity(id);
+    for _ in 0..MAX_DEPTH {
+        let up = at.and_then(|row| row.parent.as_deref());
+        let Some(row) = up.and_then(|up| scene.entity(up)) else {
+            break;
+        };
+        world = local_transform(row_field(row, TRANSFORM)).matrix() * world;
+        at = Some(row);
+    }
+    world
+}
+
+/// How an entity turned by `turn` in the frame `parent` is turned in the world: its x axis, and
+/// its y axis as near as a right angle to it allows (an uneven scale bends them, a mirror turns
+/// the z axis around).
+#[must_use]
+pub fn world_turn(parent: &Mat4, turn: Quat) -> Quat {
+    let axis = |v: Vec3| parent.transform_vector3(turn * v);
+    let x = axis(Vec3::X).normalize_or(Vec3::X);
+    let y = axis(Vec3::Y);
+    let y = (y - x * y.dot(x)).normalize_or(x.any_orthonormal_vector());
+    Quat::from_mat3(&Mat3::from_cols(x, y, x.cross(y))).normalize()
 }
 
 /// Whether the entity has a `transform` field.

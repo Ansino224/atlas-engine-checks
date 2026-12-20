@@ -236,8 +236,6 @@ pub struct Shared {
     pub notice: Option<(u64, String)>,
     /// The system dialogs are there (Choose, Show in folder).
     pub dialogs: bool,
-    /// What the person locked, by scene path.
-    locked: PersonSets,
     /// The order of siblings in the hierarchy, saved with the layout.
     look: HierarchyLook,
     /// How many times a project opened.
@@ -289,7 +287,6 @@ impl Shared {
             frame: None,
             scene_stats: None,
             notice: None,
-            locked: PersonSets::new(),
             look: HierarchyLook::default(),
             opens: 0,
             dialogs: false,
@@ -542,10 +539,7 @@ impl Shared {
     /// Whether the person locked the entity `id` of the open scene.
     #[must_use]
     pub fn is_locked(&self, id: &str) -> bool {
-        let scene = self.project.as_ref().and_then(|p| p.scene());
-        scene
-            .and_then(|s| self.locked.get(s.path()))
-            .is_some_and(|ids| ids.contains(id))
+        self.view.draw.is_locked(id)
     }
 
     /// Locks the entity `id` of the open scene, or frees it (the lock of its hierarchy row): a
@@ -554,12 +548,9 @@ impl Shared {
         let Some(scene) = self.project.as_ref().and_then(|p| p.scene()) else {
             return;
         };
-        let path = scene.path().to_owned();
-        let ids = self.locked.entry(path).or_default();
-        if !ids.remove(id) {
-            ids.insert(id.to_owned());
-        }
-        let text = person_text(&locked_header(), &self.locked);
+        let locked = !self.view.draw.is_locked(id);
+        self.view.draw.set_locked(scene, id, locked);
+        let text = person_text(&locked_header(), self.view.draw.locked());
         self.save_person(LOCKED_FILE, &text, Some(id));
     }
 
@@ -635,14 +626,13 @@ impl Shared {
     }
 
     /// Reads what the person hid and locked in the project at `root` ([`HIDDEN_FILE`],
-    /// [`LOCKED_FILE`]); nothing is when the file is missing, damaged or of another version. What is
-    /// hidden applies from the next full
-    /// read of the scene (opening the project resets the view).
+    /// [`LOCKED_FILE`]); nothing is when the file is missing, damaged or of another version. They
+    /// apply from the next full read of the scene (opening the project resets the view).
     pub fn load_hidden(&mut self, root: &std::path::Path) {
         let read = |file: &str| std::fs::read_to_string(root.join(file)).unwrap_or_default();
         let hidden = parse_person(HIDDEN_HEADER, &read(HIDDEN_FILE));
-        self.view.draw.load_hidden(hidden);
-        self.locked = parse_person(&locked_header(), &read(LOCKED_FILE));
+        let locked = parse_person(&locked_header(), &read(LOCKED_FILE));
+        self.view.draw.load_person(hidden, locked);
         self.opens += 1;
     }
 

@@ -442,7 +442,8 @@ pub use atlas_audio::{Bus, SoundBook, SoundCommand, SoundCommands, SoundHandle, 
 pub use atlas_platform::WindowConfig;
 #[cfg(feature = "project")]
 pub use content::{
-    user_base_folder, ContentSource, FolderSource, PackSource, ReadSeek, Writes, RUN_FEATURES,
+    user_base_folder, ContentSource, FolderSource, Imports, PackSource, ReadSeek, Writes,
+    RUN_FEATURES,
 };
 pub use error_pause::{ErrorHit, ErrorPause, PAUSED_ON_ERROR};
 #[cfg(feature = "ecs-extract")]
