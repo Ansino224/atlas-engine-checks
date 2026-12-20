@@ -172,13 +172,15 @@ impl PanelHost {
         Some(root)
     }
 
-    fn titles(&self) -> BTreeMap<&'static str, &'static str> {
-        self.panels.iter().map(|p| (p.id, p.title_key)).collect()
+    /// The id and the localisation key of the title of every panel, in host order. They never
+    /// change: whoever shows them is not declared again with the panel.
+    pub fn titles(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+        self.panels.iter().map(|p| (p.id, p.title_key))
     }
 
     /// Declares every shown panel in its slot of `dock` ([`PanelHost::frame`]).
     pub(crate) fn declare(&mut self, shared: &Shared, dock: Option<&mut Decl>, at: Around<'_>) {
-        let titles = self.titles();
+        let titles = self.titles().collect();
         self.due = Due {
             whole: true,
             ..Due::default()
@@ -218,7 +220,7 @@ impl PanelHost {
         at: Around<'_>,
         parts: &mut Vec<(WidgetKey, Decl)>,
     ) -> bool {
-        let titles = self.titles();
+        let titles = self.titles().collect();
         for (i, held) in self.panels.iter_mut().enumerate() {
             if self.decls[i].is_none() {
                 continue;

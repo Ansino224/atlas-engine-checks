@@ -325,8 +325,9 @@ impl<'a> Seen<'a> {
 pub struct Root {
     /// Whether it was declared since it was made or marked.
     fresh: bool,
-    /// Its last declaration showed a change: it is declared once more over the layout of that
-    /// change.
+    /// Its last declaration showed a change of the model: it is declared once more over the layout
+    /// of that change, for what its owner keeps from one declaration to the next. After a change of
+    /// the layout alone the answers of the tree say whether there is another.
     again: bool,
     /// The cells it read, by their place in the model.
     cells: Vec<(usize, Mark)>,
@@ -348,9 +349,9 @@ impl Root {
         self.declared
     }
 
-    /// Whether what it read changed.
-    fn changed(&self, model: &dyn Model, tree: &UiTree) -> bool {
-        if !self.fresh || self.asked.iter().any(|a| a.moved(tree)) {
+    /// Whether what it read of the model changed.
+    fn changed(&self, model: &dyn Model) -> bool {
+        if !self.fresh {
             return true;
         }
         let mut left = self.cells.iter().peekable();
@@ -377,7 +378,7 @@ impl Root {
     /// (after the layout of a frame, the next one has to come at once).
     #[must_use]
     pub fn unsettled(&self, model: &dyn Model, tree: &UiTree) -> bool {
-        self.again || self.changed(model, tree)
+        self.again || self.changed(model) || self.asked.iter().any(|a| a.moved(tree))
     }
 
     /// Declares it with `work` and keeps what that read of `model` and of the tree. Declarations
@@ -389,7 +390,7 @@ impl Root {
         time_ms: u64,
         work: impl FnOnce(&Seen<'_>) -> T,
     ) -> T {
-        self.again = self.changed(model, tree);
+        self.again = self.changed(model);
         model.inputs(&mut |cell| {
             cell.take_read();
         });

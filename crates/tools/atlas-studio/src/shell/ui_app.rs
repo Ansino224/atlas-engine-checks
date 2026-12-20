@@ -53,18 +53,8 @@ impl UiApp for Studio {
         self.bind_status(ui);
         Self::set_focus_fallback(ui);
         let dock_root = Self::node(ui.tree, &[BODY, DOCK]);
-        // The dock fills the body. Its own axis is the root split's (the dock sets it): keep it,
-        // a column here broke the canvas's row of columns on every frame that declared nothing.
-        if let Some(d) = dock_root {
-            let old = ui.tree.layout_style(d).cloned();
-            let mut s = old.clone().unwrap_or_else(chrome::body_style);
-            s.grow = 1.0;
-            s.basis = atlas_ui::layout::Len::Px(0.0);
-            s.min_height = atlas_ui::layout::Len::Px(0.0);
-            s.padding = atlas_ui::layout::Edges::all(atlas_ui::layout::Len::Px(0.0));
-            if old.as_ref() != Some(&s) {
-                let _ = ui.tree.set_layout_style(d, s);
-            }
+        if let Some(dock) = dock_root {
+            Self::fill_body(ui.tree, dock);
         }
         self.panels.configure(
             ui.tree,
@@ -256,6 +246,20 @@ impl Studio {
         let list = Self::panels_content(ui.tree, crate::panels::hierarchy::ID)
             .and_then(|c| path_from(ui.tree, c, &[crate::panels::hierarchy::LIST.to_owned()]));
         ui.router.set_root_fallback(key_of(ui.tree, list));
+    }
+
+    /// The dock fills the body. Its own axis is the root split's (the dock sets it): keep it, a
+    /// column here broke the canvas's row of columns on every frame that declared nothing.
+    fn fill_body(tree: &mut UiTree, dock: UiNode) {
+        let old = tree.layout_style(dock).cloned();
+        let mut s = old.clone().unwrap_or_else(chrome::body_style);
+        s.grow = 1.0;
+        s.basis = atlas_ui::layout::Len::Px(0.0);
+        s.min_height = atlas_ui::layout::Len::Px(0.0);
+        s.padding = atlas_ui::layout::Edges::all(atlas_ui::layout::Len::Px(0.0));
+        if old.as_ref() != Some(&s) {
+            let _ = tree.set_layout_style(dock, s);
+        }
     }
 
     /// The node of a field of the shell's own by its name.

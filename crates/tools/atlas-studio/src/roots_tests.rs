@@ -43,7 +43,7 @@ fn button(button: MouseButton, down: bool) -> PlatformEvent {
 /// A scene with more rows than the hierarchy shows.
 fn tall() -> String {
     let rows: Vec<String> = (0..60)
-        .map(|i| format!("    {{ id: \"ent_{i:02}\", name: \"Row {i}\" }},\n"))
+        .map(|i| format!("    {{ id: \"ent_row{i:02}\", name: \"Row {i}\" }},\n"))
         .collect();
     format!(
         "//! atlas scene 1\n{{\n  entities: [\n{}  ],\n}}\n",
@@ -60,7 +60,7 @@ fn a_scroll_declares_only_the_scrolled_panel() {
         Lang::En,
         ThemeChoice::Dark,
     );
-    let (x, y) = r.centre(r.row("ent_02"));
+    let (x, y) = r.centre(r.row("ent_row02"));
     r.events(&[to(x, y)]);
     r.settle();
     for _ in 0..4 {
@@ -158,6 +158,15 @@ impl Rng {
     }
 }
 
+/// The panels of the default layout.
+const SHOWN: [&str; 5] = [
+    hierarchy::ID,
+    inspector::ID,
+    files::ID,
+    console::ID,
+    crate::viewport::panel::ID,
+];
+
 /// Two Studios over the same project: one declares part by part, the other whole every frame.
 struct Twins {
     parted: Rig,
@@ -230,14 +239,7 @@ impl Twins {
     fn named(&self, x: u32, y: u32) -> String {
         let r = &self.parted;
         let (x, y) = (x as f32, y as f32);
-        let ids = [
-            hierarchy::ID,
-            inspector::ID,
-            files::ID,
-            console::ID,
-            crate::viewport::panel::ID,
-        ];
-        let here = ids.into_iter().find(|id| {
+        let here = SHOWN.into_iter().find(|id| {
             let rect = r.slot(id).and_then(|s| r.tree().layout_abs_rect(s));
             rect.is_some_and(|q| x >= q.x && y >= q.y && x < q.x + q.w && y < q.y + q.h)
         });
@@ -262,8 +264,11 @@ impl Twins {
             }
             stack.extend(r.tree().children(n));
         }
-        let node = all[rng.below(all.len())];
-        r.centre(node)
+        // A panel behind another tab shows nothing: the corner of the window then.
+        if all.is_empty() {
+            return (2.0, 2.0);
+        }
+        r.centre(all[rng.below(all.len())])
     }
 
     fn command(&mut self, id: &str, args: &Value) {
@@ -292,7 +297,7 @@ impl Twins {
         for fake in &self.fakes {
             let mut f = fake.borrow_mut();
             match how {
-                0 => f.exit = Some(Exit::Code(i32::from(rng.0 % 2 == 0))),
+                0 => f.exit = Some(Exit::Code(i32::from(rng.0.is_multiple_of(2)))),
                 1 => f.pending.push("warning[game.ai]: a line of the run".into()),
                 2 => f
                     .pending
@@ -309,19 +314,24 @@ impl Twins {
 
     /// One thing a person does, over some frames.
     fn step(&mut self, rng: &mut Rng) {
-        const PANELS: [&str; 5] = [
-            hierarchy::ID,
-            inspector::ID,
-            files::ID,
-            console::ID,
-            crate::viewport::panel::ID,
-        ]; // fixed: the panels of the default layout
         let panel = rng.pick(&[Some(0), Some(0), Some(1), Some(2), Some(3), Some(4), None]);
-        let panel = panel.map(|i| PANELS[i]);
+        let panel = panel.map(|i| SHOWN[i]);
         let (x, y) = self.somewhere(rng, panel);
         let what = rng.below(22);
         self.said
             .push(format!("{what} in {panel:?} at {x:.1},{y:.1}"));
+        match what {
+            0..=13 => self.point(what, (x, y), rng),
+            14..=16 => self.keys(what, rng),
+            _ => self.shell(what, rng),
+        }
+        for _ in 0..rng.below(4) {
+            self.frame(&[], FRAME);
+        }
+    }
+
+    /// The pointer at a place: moves, wheels, clicks and drags.
+    fn point(&mut self, what: usize, (x, y): (f32, f32), rng: &mut Rng) {
         match what {
             0..=4 => {
                 for i in 0..3_u8 {
@@ -364,7 +374,7 @@ impl Twins {
                 self.frame(&[], Duration::from_millis(400));
                 self.frame(&[button(which, false)], FRAME);
             }
-            13 => {
+            _ => {
                 self.frame(&[to(x, y)], FRAME);
                 let right = [
                     button(MouseButton::Right, true),
@@ -372,6 +382,12 @@ impl Twins {
                 ];
                 self.frame(&right, FRAME);
             }
+        }
+    }
+
+    /// Keys, text, and text in the filter of the hierarchy.
+    fn keys(&mut self, what: usize, rng: &mut Rng) {
+        match what {
             14 => {
                 let (k, held): (PKey, &[PKey]) = rng.pick(&[
                     (PKey::Char('Z'), &[CTRL] as &[PKey]),
@@ -394,7 +410,7 @@ impl Twins {
                 let t = rng.pick(&["a", "1", "Ball", " "]);
                 self.frame(&[PlatformEvent::Text(t.to_owned())], FRAME);
             }
-            16 => {
+            _ => {
                 let filter = (self.parted.panel(hierarchy::ID))
                     .and_then(|h| self.parted.under(h, &["search", hierarchy::FILTER]));
                 if let Some(node) = filter {
@@ -408,8 +424,14 @@ impl Twins {
                     self.frame(&[PlatformEvent::Text("r".to_owned())], FRAME);
                 }
             }
+        }
+    }
+
+    /// What reaches the shell: the layout, the look, the size, a run, time.
+    fn shell(&mut self, what: usize, rng: &mut Rng) {
+        match what {
             17 => {
-                let id = rng.pick(&PANELS);
+                let id = rng.pick(&SHOWN);
                 let id = rng.pick(&[
                     (commands::TOGGLE_PANEL, id),
                     (commands::PANEL_ACTIVATE, id),
@@ -437,9 +459,6 @@ impl Twins {
             }
             20 => self.run(rng),
             _ => self.frame(&[], Duration::from_millis(rng.pick(&[16, 600, 1500]))),
-        }
-        for _ in 0..rng.below(4) {
-            self.frame(&[], FRAME);
         }
     }
 }
