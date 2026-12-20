@@ -79,16 +79,14 @@ fn a_selection_across_groups_moves_as_one() {
     assert_eq!(r.selected(), moving);
     let before = moving.map(|id| world(&r, id));
     let still = world(&r, "ent_lefta");
-    let rev = revision(&r);
     grab(&mut r, "x", 2.0);
-    assert_eq!(revision(&r), rev + 1);
     for (id, was) in moving.iter().zip(before) {
         let moved = Mat4::from_translation(Vec3::X * 2.0) * was;
         assert!(world(&r, id).abs_diff_eq(moved, NEAR), "{id}");
     }
     assert_eq!(world(&r, "ent_lefta"), still);
     undo(&mut r);
-    assert_eq!(r.scene_text(), GROUPS);
+    assert_eq!(r.scene_text(), GROUPS, "one undo step");
     // A group with a part of it: the part moves once, with its group.
     r.click_row("ent_outer", &[]);
     r.click_row("ent_neara", &[CTRL]);

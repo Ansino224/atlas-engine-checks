@@ -42,16 +42,6 @@ fn select_one(shared: &mut Shared, id: &str) {
     shared.reveal(id);
 }
 
-/// Leaves the entered group one level: the group itself is selected, so the next click picks
-/// beside it. `false` outside a group.
-pub(super) fn leave(shared: &mut Shared) -> bool {
-    let Some(id) = entered(shared) else {
-        return false;
-    };
-    select_one(shared, &id);
-    true
-}
-
 /// Selects what the box between the view points `a` and `b` covers in a view of `size`
 /// ([`covered`], [`box_pick`]: `Shift` adds, `Ctrl` removes), a group when every part of it that
 /// can be picked is covered; the hierarchy shows the row of the primary selection.
@@ -90,6 +80,18 @@ pub(super) fn box_select(
 }
 
 impl Viewport {
+    /// Leaves the entered group one level: the group itself is selected, so the next click picks
+    /// beside it. `false` outside a group.
+    pub(super) fn leave(&self, shared: &mut Shared) -> bool {
+        let Some(id) = entered(shared) else {
+            return false;
+        };
+        select_one(shared, &id);
+        // What a click would pick changed with no move of the pointer.
+        self.hover_at(shared, self.last, Modifiers::NONE);
+        true
+    }
+
     /// The entities under `at` that can be picked, nearest first (a level of overlapping ones).
     fn level_at(&self, shared: &Shared, at: [f32; 2]) -> Vec<String> {
         let Some((point, (w, h))) = self.local(at) else {
@@ -118,7 +120,7 @@ impl Viewport {
         let many = modifiers.contains(Modifiers::CTRL) || modifiers.contains(Modifiers::SHIFT);
         let alone = !many && !modifiers.contains(Modifiers::ALT);
         self.clicked = alone.then_some(at);
-        if level.is_empty() && !many && leave(cx.shared) {
+        if level.is_empty() && !many && self.leave(cx.shared) {
             return;
         }
         let hit = if many {
@@ -151,6 +153,7 @@ impl Viewport {
             .find(|unit| groups.group_above(unit) == Some(group));
         if let Some(part) = part.map(str::to_owned) {
             select_one(shared, &part);
+            self.hover_at(shared, at, Modifiers::NONE);
         }
     }
 

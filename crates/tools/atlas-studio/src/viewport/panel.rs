@@ -478,7 +478,7 @@ impl Viewport {
             if cx.shared.view.pivot_edit().is_some() {
                 cx.shared.view.set_pivot_edit(None);
             } else {
-                picking::leave(cx.shared);
+                self.leave(cx.shared);
             }
         }
         let aspect = self.aspect();

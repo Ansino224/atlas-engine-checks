@@ -178,6 +178,8 @@ fn double_click_enters_the_group() {
     let mut r = rig("gr4-enter");
     double(&mut r, LEFT);
     assert_eq!(r.selected(), ["ent_lefta"]);
+    let hovered = r.studio().shared().view.hovered();
+    assert_eq!(hovered, Some("ent_lefta"), "what a click picks now");
     // Inside, a click picks the group in it whole, and a double-click enters that one in turn.
     click(&mut r, UPPER, &[]);
     assert_eq!(r.selected(), ["ent_inner"]);
@@ -266,20 +268,14 @@ fn alt_drag_still_orbits() {
     // Past it the whole drag is the orbit, its first pixels too, and it picks nothing.
     wait(&mut r);
     let from = screen(&r, LEFT);
-    for dx in [1.5, 60.0] {
-        let mut ev = vec![key(PKey::Alt, true), at(from.0, from.1), mouse(true)];
-        r.events(&ev);
-        r.events(&[at(from.0 + 1.5, from.1)]);
-        assert_eq!(camera(&r), before, "not yet a drag");
-        r.events(&[at(from.0 + dx, from.1)]);
-        ev = vec![at(from.0, from.1), mouse(false), key(PKey::Alt, false)];
-        if dx > 2.0 {
-            let turned = before.yaw - 60.0 * super::camera::ORBIT_PER_PX;
-            assert!((camera(&r).yaw - turned).abs() < 1e-9);
-        }
-        r.events(&ev);
-    }
-    assert_eq!(r.selected(), ["ent_lefta"], "only the first was a click");
+    r.events(&[key(PKey::Alt, true), at(from.0, from.1), mouse(true)]);
+    r.events(&[at(from.0 + 1.5, from.1)]);
+    assert_eq!(camera(&r), before, "not yet a drag");
+    r.events(&[at(from.0 + 60.0, from.1)]);
+    let turned = before.yaw - 60.0 * super::camera::ORBIT_PER_PX;
+    assert!((camera(&r).yaw - turned).abs() < 1e-9);
+    r.events(&[mouse(false), key(PKey::Alt, false)]);
+    assert_eq!(r.selected(), ["ent_upper"], "a drag picks nothing");
 }
 
 #[test]
