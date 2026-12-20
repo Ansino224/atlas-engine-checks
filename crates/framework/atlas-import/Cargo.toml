@@ -1,0 +1,44 @@
+[package]
+name = "atlas-import"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["audio"]
+# The sound importer (AU-P3): WAV, QOA and Ogg Vorbis in, effects cooked to QOA or 16-bit PCM with
+# the settings of the sound (AU-P5b).
+audio = ["dep:atlas-audio", "atlas-audio/vorbis", "atlas-assets/audio"]
+
+[dependencies]
+atlas-anim.workspace = true
+atlas-assets.workspace = true
+atlas-audio = { workspace = true, optional = true }
+atlas-core.workspace = true
+atlas-format.workspace = true
+atlas-history.workspace = true
+atlas-image.workspace = true
+atlas-reflect.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "import"
+harness = false

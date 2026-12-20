@@ -1,0 +1,37 @@
+[package]
+name = "atlas-jobs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+# Profiler zones at the pass boundaries (see `atlas-profile`). Off: they compile to nothing.
+profile = ["atlas-profile/enabled"]
+
+[dependencies]
+atlas-core.workspace = true
+atlas-profile.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "scaling"
+harness = false
+
+[package.metadata.atlas]
+tier = 0
+family = "core"
+status = "experimental"
+
+[lints]
+workspace = true

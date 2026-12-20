@@ -1,0 +1,281 @@
+//! Scripts as systems of a project run (ADR 0047 decision 2): the data project of
+//! `tests/script_project` (no `Cargo.toml`) moved by its `scripts/mover.as` from recorded input,
+//! with the scripts of `tests/script_extra` added per test.
+
+#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
+#![expect(
+    clippy::float_cmp,
+    reason = "places are compared rounded to millimetres"
+)]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use atlas_platform::{ButtonState, InputState, Key, PlatformEvent};
+use atlas_replay::Recording;
+
+use crate::project::{run_project, ProjectRun};
+
+/// The fixture project, file by file.
+const PROJECT: [(&str, &str); 4] = [
+    (
+        "project.atl",
+        include_str!("../tests/script_project/project.atl"),
+    ),
+    (
+        "settings.atl",
+        include_str!("../tests/script_project/settings.atl"),
+    ),
+    (
+        "scenes/main.atl",
+        include_str!("../tests/script_project/scenes/main.atl"),
+    ),
+    (
+        "scripts/mover.as",
+        include_str!("../tests/script_project/scripts/mover.as"),
+    ),
+];
+
+const ENDLESS: &str = include_str!("../tests/script_extra/endless.as");
+const DIVIDE: &str = include_str!("../tests/script_extra/divide.as");
+const READONLY: &str = include_str!("../tests/script_extra/readonly.as");
+const RISE: &str = include_str!("../tests/script_extra/rise.as");
+
+/// A copy of the fixture project with `extra` scripts under `scripts/`, removed on drop.
+struct Game(PathBuf);
+
+impl Game {
+    fn new(extra: &[(&str, &str)]) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("atlas-runtime-scripts-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = PROJECT
+            .iter()
+            .map(|(p, t)| ((*p).to_owned(), *t))
+            .chain(extra.iter().map(|(p, t)| (format!("scripts/{p}"), *t)));
+        for (path, text) in files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn run(&self) -> ProjectRun {
+        run_project(self.path(), |_| {}).unwrap()
+    }
+}
+
+impl Drop for Game {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn key(key: Key, state: ButtonState) -> PlatformEvent {
+    PlatformEvent::Key {
+        key,
+        state,
+        repeat: false,
+    }
+}
+
+/// W held for half a second, then D for half a second.
+fn wasd() -> Vec<(u64, PlatformEvent)> {
+    vec![
+        (0, key(Key::Char('W'), ButtonState::Pressed)),
+        (30, key(Key::Char('W'), ButtonState::Released)),
+        (30, key(Key::Char('D'), ButtonState::Pressed)),
+    ]
+}
+
+/// Runs `ticks` ticks, one frame each, applying the events of `script` at their tick.
+fn play(run: &mut ProjectRun, ticks: u64, script: &[(u64, PlatformEvent)]) {
+    let mut raw = InputState::default();
+    for tick in 0..ticks {
+        raw.begin_frame();
+        for (_, event) in script.iter().filter(|(t, _)| *t == tick) {
+            raw.apply(event);
+        }
+        run.feed(&raw);
+        run.step().unwrap();
+    }
+}
+
+/// The place of `id` rounded to millimetres.
+fn place(run: &mut ProjectRun, id: &str) -> [f64; 3] {
+    let at = run
+        .places()
+        .unwrap()
+        .into_iter()
+        .find(|(name, _)| name == id)
+        .unwrap()
+        .1;
+    at.map(|v| (v * 1000.0).round() / 1000.0)
+}
+
+#[test]
+fn data_project_script_moves_entity_with_recorded_wasd() {
+    let game = Game::new(&[]);
+    assert!(!game.path().join("Cargo.toml").exists(), "a data project");
+    let mut run = game.run();
+    assert_eq!(run.systems(), 1, "the one script");
+    assert!(
+        run.system_order()
+            .unwrap()
+            .contains(&"script:scripts/mover.as".to_owned()),
+        "the script is a system of the schedule"
+    );
+    run.record();
+    play(&mut run, 60, &wasd());
+    // 30 ticks forward (W) at 2 m/s, then 30 ticks right (D): one metre each way.
+    assert_eq!(place(&mut run, "ent_player1"), [1.0, 0.0, -1.0]);
+    assert_eq!(place(&mut run, "ent_marker1"), [6.0, 0.0, -1.0]);
+    assert!(run.diagnostic_lines().unwrap().is_empty());
+    let recording = Recording::from_atl(&run.take_recording().unwrap().to_atl().unwrap()).unwrap();
+    let mut replay = game.run();
+    replay.replay(&recording).unwrap();
+    play(&mut replay, 60, &[]);
+    assert_eq!(place(&mut replay, "ent_player1"), [1.0, 0.0, -1.0]);
+    assert_eq!(replay.report().unwrap(), run.report().unwrap());
+}
+
+#[test]
+fn endless_loop_stops_at_step_budget_and_run_continues() {
+    let game = Game::new(&[("endless.as", ENDLESS)]);
+    let mut run = game.run();
+    assert_eq!(run.systems(), 2);
+    play(
+        &mut run,
+        3,
+        &[(0, key(Key::Char('D'), ButtonState::Pressed))],
+    );
+    // The same failure on every tick is one line (the diagnostics hub counts repeats).
+    let lines = run.diagnostic_lines().unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with(
+            "atlas run: error: tick 0 ATL-SCR-0001 system script:scripts/endless.as: "
+        ),
+        "{lines:?}"
+    );
+    assert!(lines[0].contains("step budget of 1000000"), "{lines:?}");
+    // The mover ran on every tick: 3 ticks at 2 m/s.
+    assert_eq!(place(&mut run, "ent_player1"), [0.1, 0.0, 0.0]);
+    // The run goes on: the next tick fails again and is reported again.
+    play(&mut run, 1, &[]);
+    let lines = run.diagnostic_lines().unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("atlas run: error: tick 3 ATL-SCR-0001"),
+        "{lines:?}"
+    );
+    assert_eq!(run.ticks(), 4);
+}
+
+#[test]
+fn script_error_names_script_and_entity() {
+    let game = Game::new(&[("divide.as", DIVIDE)]);
+    let mut run = game.run();
+    play(&mut run, 2, &[]);
+    let lines = run.diagnostic_lines().unwrap();
+    assert_eq!(lines.len(), 1, "two ticks, one line: {lines:?}");
+    assert!(
+        lines[0].starts_with(
+            "atlas run: error: tick 0 ATL-SCR-0002 system script:scripts/divide.as entity ent_marker1: "
+        ),
+        "{lines:?}"
+    );
+    assert!(lines[0].contains("division by zero"), "{lines:?}");
+    assert_eq!(
+        place(&mut run, "ent_marker1"),
+        [5.0, 0.0, 0.0],
+        "not written"
+    );
+}
+
+#[test]
+fn each_failing_entity_has_its_own_line() {
+    let game = Game::new(&[(
+        "zero.as",
+        "void tick(LocalTransform& t) {\n    int zero = 0;\n    t.translation.y = double(1 / zero);\n}\n",
+    )]);
+    let mut run = game.run();
+    play(&mut run, 2, &[]);
+    let lines = run.diagnostic_lines().unwrap();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].contains("entity ent_player1: "), "{lines:?}");
+    assert!(lines[1].contains("entity ent_marker1: "), "{lines:?}");
+}
+
+#[test]
+fn undeclared_write_refuses_the_project_at_load() {
+    let game = Game::new(&[("readonly.as", READONLY)]);
+    let error = run_project(game.path(), |_| {}).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-SCR-0011");
+    let text = error.to_string();
+    assert!(text.contains("scripts/readonly.as"), "{text}");
+    assert!(text.contains("LocalTransform"), "{text}");
+}
+
+#[test]
+fn script_run_same_hash_at_1_2_4_8_threads() {
+    let game = Game::new(&[("rise.as", RISE)]);
+    let mut hashes = Vec::new();
+    for threads in [1, 2, 4, 8] {
+        let mut run = run_project(game.path(), |p| {
+            p.threads(threads);
+        })
+        .unwrap();
+        play(&mut run, 60, &wasd());
+        assert_eq!(place(&mut run, "ent_player1"), [1.0, 1.0, -1.0]);
+        hashes.push(run.report().unwrap().hash);
+    }
+    assert!(hashes.windows(2).all(|w| w[0] == w[1]), "{hashes:?}");
+}
+
+#[test]
+fn atlas_run_runs_project_scripts() {
+    let game = Game::new(&[("rise.as", RISE)]);
+    let mut lines = Vec::new();
+    let args = [
+        game.path().to_string_lossy().into_owned(),
+        "--frames".to_owned(),
+        "30".to_owned(),
+        "--places".to_owned(),
+    ];
+    let code = crate::run_main(&args, |_| {}, &mut || None, &mut |_| {}, &mut |line| {
+        lines.push(line);
+    });
+    assert_eq!(code, 0, "{lines:?}");
+    assert_eq!(
+        lines[0],
+        "atlas run: started scripted scene scenes/main.atl: 2 entities, 2 systems"
+    );
+    assert!(
+        lines.contains(&"atlas run: place ent_player1 0 0.5 0".to_owned()),
+        "{lines:?}"
+    );
+    assert!(
+        lines.contains(&"atlas run: place ent_marker1 5 0.5 0".to_owned()),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_script_that_does_not_compile_refuses_the_project_naming_the_file() {
+    let game = Game::new(&[("broken.as", "void tick() { int x = ; }")]);
+    let error = run_project(game.path(), |_| {}).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-LANG-0005");
+    let file = match &error {
+        atlas_core::AtlasError::Coded(d) => d.span.as_ref().map(|s| s.file.clone()),
+        _ => None,
+    };
+    assert_eq!(file.as_deref(), Some("scripts/broken.as"), "{error}");
+}

@@ -1,0 +1,287 @@
+//! The physics components of a scene as data (quality plan P4): [`RigidBody`], [`Collider`],
+//! [`Colliders`] (more colliders with offsets, sensors and layers; PH-4), [`CollisionLayers`]
+//! and [`CharacterController`]. A project run turns them into bodies of the physics backend
+//! (`atlas-runtime`, feature `physics`); the Studio edits them. The defaults are the defaults of
+//! `atlas-physics` (`Material` and `CharacterSettings`), checked by a test of the runtime.
+//!
+//! ```text
+//! { id: "ent_box1", transform: { position: [0.0, 2.0, 0.0] },
+//!   RigidBody: { kind: "dynamic", ccd: false },
+//!   Collider: { shape: "box", half_extents: { x: 0.5, y: 0.5, z: 0.5 }, radius: 0.0,
+//!               half_height: 0.0, boxes: [], friction: 0.5, restitution: 0.0, density: 1000.0 } }
+//! ```
+
+use atlas_math::{Quat, Real, Vec3};
+
+/// The kinds of a [`RigidBody`].
+pub const BODY_KINDS: &[&str] = &["static", "dynamic", "kinematic"]; // fixed: the body kinds of atlas-physics
+/// The shapes of a [`Collider`].
+pub const COLLIDER_SHAPES: &[&str] = &["box", "sphere", "capsule", "boxes"]; // fixed: the shapes the runtime builds
+/// The shapes of a [`ColliderPart`].
+pub const PART_SHAPES: &[&str] = &["box", "sphere", "capsule"]; // fixed: the shapes the runtime builds for a part
+
+/// How a body moves: `kind` is `static`, `dynamic` or `kinematic` (moved to its
+/// `LocalTransform` every tick); `ccd` turns on continuous collision for fast bodies.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RigidBody {
+    /// `static`, `dynamic` or `kinematic`.
+    pub kind: String,
+    /// Continuous collision detection.
+    pub ccd: bool,
+}
+
+impl Default for RigidBody {
+    fn default() -> Self {
+        Self {
+            kind: "dynamic".to_owned(),
+            ccd: false,
+        }
+    }
+}
+atlas_reflect::reflect!(RigidBody: Persisted {
+    kind: String [default("dynamic".to_owned())],
+    ccd: bool
+});
+
+/// One box of a compound collider, in the body frame.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColliderBox {
+    /// Centre of the box.
+    pub center: Vec3,
+    /// Half its size along each body axis.
+    pub half_extents: Vec3,
+}
+
+impl Default for ColliderBox {
+    /// A half-metre box at the body origin, as `Collider` and `ColliderPart` start.
+    fn default() -> Self {
+        Self {
+            center: Vec3::ZERO,
+            half_extents: Vec3::splat(0.5),
+        }
+    }
+}
+atlas_reflect::reflect!(ColliderBox {
+    center: Vec3 [unit("m"), default(Vec3::ZERO)],
+    half_extents: Vec3 [unit("m"), default(Vec3::splat(0.5))]
+});
+
+/// The shape and surface of a body: `shape` is `box` (`half_extents`), `sphere` (`radius`),
+/// `capsule` along the body Y axis (`half_height`, `radius`) or `boxes` (`boxes`); the fields
+/// another shape uses are ignored.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Collider {
+    /// `box`, `sphere`, `capsule` or `boxes`.
+    pub shape: String,
+    /// Half the size of a box.
+    pub half_extents: Vec3,
+    /// Radius of a sphere or a capsule.
+    pub radius: Real,
+    /// Half the straight length of a capsule.
+    pub half_height: Real,
+    /// The boxes of a compound.
+    pub boxes: Vec<ColliderBox>,
+    /// Coulomb friction (0 is ice).
+    pub friction: Real,
+    /// Bounciness, 0 to 1.
+    pub restitution: Real,
+    /// Density in kg/m3 (the mass is the shape's volume times it).
+    pub density: Real,
+}
+
+impl Default for Collider {
+    /// A half-metre box of the default material of `atlas-physics`.
+    fn default() -> Self {
+        Self {
+            shape: "box".to_owned(),
+            half_extents: Vec3::splat(0.5),
+            radius: 0.5,
+            half_height: 0.5,
+            boxes: Vec::new(),
+            friction: 0.5,
+            restitution: 0.0,
+            density: 1000.0,
+        }
+    }
+}
+atlas_reflect::reflect!(Collider: Persisted {
+    shape: String [default("box".to_owned())],
+    half_extents: Vec3 [unit("m"), default(Vec3::splat(0.5))],
+    radius: Real [range(0.0, 1.0e6), unit("m"), default(0.5)],
+    half_height: Real [range(0.0, 1.0e6), unit("m"), default(0.5)],
+    boxes: Vec<ColliderBox> [default(Vec::<ColliderBox>::new())],
+    friction: Real [range(0.0, 10.0), default(0.5)],
+    restitution: Real [range(0.0, 1.0), default(0.0)],
+    density: Real [range(0.0, 1.0e6), step(1.0), unit("kg/m3"), default(1000.0)]
+});
+
+/// One collider of a [`Colliders`] list: a `box` (`half_extents`), `sphere` (`radius`) or
+/// `capsule` (`half_height`, `radius`) at `position` and turned by `rotation` in the body
+/// frame, with its surface, a `sensor` flag (it reports overlaps and never pushes) and its
+/// collision layers by name, separated by commas (`layers` it is on, empty for layer 0; `mask`,
+/// the layers it meets, empty for all), the names of the project's `collision.layer_names`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColliderPart {
+    /// `box`, `sphere` or `capsule`.
+    pub shape: String,
+    /// Half the size of a box.
+    pub half_extents: Vec3,
+    /// Radius of a sphere or a capsule.
+    pub radius: Real,
+    /// Half the straight length of a capsule.
+    pub half_height: Real,
+    /// Where it sits in the body frame.
+    pub position: Vec3,
+    /// How it is turned in the body frame.
+    pub rotation: Quat,
+    /// Coulomb friction (0 is ice).
+    pub friction: Real,
+    /// Bounciness, 0 to 1.
+    pub restitution: Real,
+    /// Density in kg/m3.
+    pub density: Real,
+    /// It senses overlaps and never pushes.
+    pub sensor: bool,
+    /// The layers it is on, separated by commas (empty: layer 0).
+    pub layers: String,
+    /// The layers it meets, separated by commas (empty: every layer).
+    pub mask: String,
+}
+
+impl Default for ColliderPart {
+    /// A solid half-metre box at the body origin, of the default material, on layer 0.
+    fn default() -> Self {
+        Self {
+            shape: "box".to_owned(),
+            half_extents: Vec3::splat(0.5),
+            radius: 0.5,
+            half_height: 0.5,
+            position: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            friction: 0.5,
+            restitution: 0.0,
+            density: 1000.0,
+            sensor: false,
+            layers: String::new(),
+            mask: String::new(),
+        }
+    }
+}
+atlas_reflect::reflect!(ColliderPart {
+    shape: String [default("box".to_owned())],
+    half_extents: Vec3 [unit("m"), default(Vec3::splat(0.5))],
+    radius: Real [range(0.0, 1.0e6), unit("m"), default(0.5)],
+    half_height: Real [range(0.0, 1.0e6), unit("m"), default(0.5)],
+    position: Vec3 [unit("m"), default(Vec3::ZERO)],
+    rotation: Quat [default(Quat::IDENTITY)],
+    friction: Real [range(0.0, 10.0), default(0.5)],
+    restitution: Real [range(0.0, 1.0), default(0.0)],
+    density: Real [range(0.0, 1.0e6), step(1.0), unit("kg/m3"), default(1000.0)],
+    sensor: bool,
+    layers: String,
+    mask: String
+});
+
+/// More colliders of a body (several shapes, offsets, sensors and layers): a body entity has a
+/// `RigidBody` and a [`Collider`], these `parts`, or both (the `Collider` first).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Colliders {
+    /// The colliders, in the body frame.
+    pub parts: Vec<ColliderPart>,
+}
+atlas_reflect::reflect!(Colliders: Persisted {
+    parts: Vec<ColliderPart> [default(Vec::<ColliderPart>::new())]
+});
+
+/// How the [`Collider`] of a body entity, or the capsule of a [`CharacterController`], meets
+/// others: the `layers` it is on (empty: layer 0) and the `mask` of layers it meets (empty:
+/// every layer), separated by commas, by the names of the project's `collision.layer_names` (or numbers 0 to 31);
+/// `contact_events` makes the body report when it starts and stops touching another. A
+/// character's queries see only the layers of its mask that its own layers collide with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CollisionLayers {
+    /// The layers it is on, separated by commas (empty: layer 0).
+    pub layers: String,
+    /// The layers it meets, separated by commas (empty: every layer).
+    pub mask: String,
+    /// Report contact start and stop events for the body.
+    pub contact_events: bool,
+}
+atlas_reflect::reflect!(CollisionLayers: Persisted {
+    layers: String,
+    mask: String,
+    contact_events: bool
+});
+
+/// A character moved by the controller: a capsule of `radius` and `half_height` (its centre is
+/// the entity's position) that keeps `skin` from what it touches, walks up steps of `max_step`
+/// and slopes up to `max_slope` degrees, sticks to the floor within `snap`, walks at `speed`,
+/// jumps at `jump_speed`, falls with `gravity` along `-up`, pushes dynamic bodies as a `mass`
+/// with at most `push_strength`, and is moved out of geometry at up to `depenetration_speed`.
+/// The last three were added on 2026-12-01: a scene that leaves them out loads with their
+/// defaults, the controller's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CharacterController {
+    /// Capsule radius (m).
+    pub radius: Real,
+    /// Half the straight length of the capsule (m).
+    pub half_height: Real,
+    /// Padding from geometry (m).
+    pub skin: Real,
+    /// Highest step walked up (m).
+    pub max_step: Real,
+    /// Steepest slope walked on (degrees).
+    pub max_slope: Real,
+    /// How far down it sticks to the floor while walking (m).
+    pub snap: Real,
+    /// Walking speed (m/s).
+    pub speed: Real,
+    /// Speed of a jump along `up` (m/s).
+    pub jump_speed: Real,
+    /// Gravity in the air (m/s2).
+    pub gravity: Real,
+    /// Its up.
+    pub up: Vec3,
+    /// Its mass (kg), which a push shares with the body pushed.
+    pub mass: Real,
+    /// The largest force a push gives a body (N; 0 never pushes).
+    pub push_strength: Real,
+    /// How fast it is moved out of geometry it starts a step inside (m/s; 0 never moves it).
+    pub depenetration_speed: Real,
+}
+
+impl Default for CharacterController {
+    /// The controller settings of `atlas-physics`, walking at 4 m/s and jumping at 5 m/s.
+    fn default() -> Self {
+        Self {
+            radius: 0.3,
+            half_height: 0.6,
+            skin: 0.02,
+            max_step: 0.35,
+            max_slope: 45.0,
+            snap: 0.3,
+            speed: 4.0,
+            jump_speed: 5.0,
+            gravity: 9.81,
+            up: Vec3::Y,
+            mass: 70.0,
+            push_strength: 100.0,
+            depenetration_speed: 5.0,
+        }
+    }
+}
+atlas_reflect::reflect!(CharacterController: Persisted {
+    radius: Real [range(0.0, 1.0e3), unit("m"), default(0.3)],
+    half_height: Real [range(0.0, 1.0e3), unit("m"), default(0.6)],
+    skin: Real [range(0.0, 1.0), step(0.001), unit("m"), default(0.02)],
+    max_step: Real [range(0.0, 1.0e3), unit("m"), default(0.35)],
+    max_slope: Real [range(0.0, 90.0), step(0.5), unit("deg"), default(45.0)],
+    snap: Real [range(0.0, 1.0e3), unit("m"), default(0.3)],
+    speed: Real [range(0.0, 1.0e4), step(0.1), unit("m/s"), default(4.0)],
+    jump_speed: Real [range(0.0, 1.0e4), step(0.1), unit("m/s"), default(5.0)],
+    gravity: Real [range(0.0, 1.0e4), step(0.1), unit("m/s2"), default(9.81)],
+    up: Vec3 [default(Vec3::Y)],
+    mass: Real [range(0.001, 1.0e6), unit("kg"), default(70.0)],
+    push_strength: Real [range(0.0, 1.0e6), unit("N"), default(100.0)],
+    depenetration_speed: Real [range(0.0, 1.0e3), step(0.1), unit("m/s"), default(5.0)]
+});

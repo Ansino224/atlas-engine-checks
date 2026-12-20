@@ -1,0 +1,235 @@
+//! Tests of the save slots: the size ceiling, the three generations, recovery from a damaged
+//! newest file, the slot list, deletion and slot names.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use crate::container::SaveFile;
+use crate::slots::{check_slot_name, SaveSlots, DEFAULT_MAX_SIZE, GENERATIONS};
+
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// A temporary folder removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("atlas-save-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn save(slot: &str, marker: u8) -> SaveFile {
+    let mut file = SaveFile::new("demo", slot).with_tick(u64::from(marker));
+    file.add_section("world", vec![marker; 32]);
+    file
+}
+
+fn code(error: &atlas_core::AtlasError) -> String {
+    error.code().to_string()
+}
+
+#[test]
+fn size_ceiling_is_a_coded_error_not_a_broken_save() {
+    let dir = Scratch::new();
+    let slots = SaveSlots::new(dir.path(), "demo").with_max_size(200);
+    slots.write(&save("one", 1)).unwrap();
+    let mut big = save("one", 2);
+    big.add_section("world", vec![2; 400]);
+    let error = slots.write(&big).unwrap_err();
+    assert_eq!(code(&error), "ATL-SAVE-0005");
+    assert!(error.to_string().contains("200"), "{error}");
+    // The good save is untouched and no other file was made.
+    assert_eq!(slots.read("one").unwrap().file, save("one", 1));
+    assert_eq!(dir.names(), ["one.atlsave"]);
+    assert_eq!(DEFAULT_MAX_SIZE, 64 << 20);
+    assert_eq!(
+        SaveSlots::new(dir.path(), "demo").max_size(),
+        DEFAULT_MAX_SIZE
+    );
+}
+
+#[test]
+fn three_generations_are_kept() {
+    let dir = Scratch::new();
+    let slots = SaveSlots::new(dir.path(), "demo");
+    assert_eq!(GENERATIONS, 3);
+    for marker in 1..=5 {
+        slots.write(&save("run", marker)).unwrap();
+    }
+    assert_eq!(
+        dir.names(),
+        ["run.atlsave", "run.atlsave.1", "run.atlsave.2"]
+    );
+    for (generation, marker) in [(0, 5_u8), (1, 4), (2, 3)] {
+        let path = slots.path_of("run", generation).unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let file = SaveFile::decode("run", &bytes, DEFAULT_MAX_SIZE).unwrap();
+        assert_eq!(file.tick, u64::from(marker), "generation {generation}");
+    }
+    let loaded = slots.read("run").unwrap();
+    assert_eq!((loaded.generation, loaded.file.tick), (0, 5));
+    assert!(loaded.skipped.is_empty());
+}
+
+#[test]
+fn a_damaged_newest_file_falls_back_to_the_previous_generation() {
+    let dir = Scratch::new();
+    let slots = SaveSlots::new(dir.path(), "demo");
+    slots.write(&save("run", 1)).unwrap();
+    slots.write(&save("run", 2)).unwrap();
+    let main = slots.path_of("run", 0).unwrap();
+    let mut bytes = std::fs::read(&main).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(&main, &bytes).unwrap();
+    let loaded = slots.read("run").unwrap();
+    assert_eq!((loaded.generation, loaded.file.tick), (1, 1));
+    assert_eq!(loaded.skipped.len(), 1);
+    assert_eq!(code(&loaded.skipped[0]), "ATL-SAVE-0003");
+    // Every generation damaged: the error of the newest one.
+    let first = slots.path_of("run", 1).unwrap();
+    std::fs::write(first, b"garbage").unwrap();
+    let error = slots.read("run").unwrap_err();
+    assert_eq!(code(&error), "ATL-SAVE-0003");
+}
+
+#[test]
+fn a_save_of_another_game_is_refused() {
+    let dir = Scratch::new();
+    SaveSlots::new(dir.path(), "other")
+        .write(&SaveFile::new("other", "one"))
+        .unwrap();
+    let error = SaveSlots::new(dir.path(), "demo").read("one").unwrap_err();
+    assert_eq!(code(&error), "ATL-SAVE-0009");
+    assert!(error.to_string().contains("other"), "{error}");
+    // A file made for another slot name in this slot is refused the same way it was written.
+    let error = SaveSlots::new(dir.path(), "demo")
+        .write(&SaveFile::new("other", "two"))
+        .unwrap_err();
+    assert_eq!(code(&error), "ATL-SAVE-0009");
+}
+
+#[test]
+fn slots_are_listed_from_their_headers_and_deleted_with_every_generation() {
+    let dir = Scratch::new();
+    let slots = SaveSlots::new(dir.path(), "demo");
+    assert!(slots.list().unwrap().is_empty(), "no folder yet: no slot");
+    slots.write(&save("b", 1)).unwrap();
+    slots.write(&save("b", 2)).unwrap();
+    slots.write(&save("a", 3)).unwrap();
+    std::fs::write(dir.path().join("notes.txt"), "not a save").unwrap();
+    let list = slots.list().unwrap();
+    let seen: Vec<(&str, Option<u64>)> = list
+        .iter()
+        .map(|s| (s.slot.as_str(), s.header.as_ref().map(|h| h.tick)))
+        .collect();
+    assert_eq!(seen, [("a", Some(3)), ("b", Some(2))]);
+    assert!(slots.exists("a") && !slots.exists("c"));
+    assert!(slots.delete("b").unwrap());
+    assert!(!slots.delete("b").unwrap(), "nothing left to delete");
+    assert_eq!(dir.names(), ["a.atlsave", "notes.txt"]);
+    let error = slots.read("b").unwrap_err();
+    assert_eq!(code(&error), "ATL-SAVE-0007");
+}
+
+#[test]
+fn slot_names_are_short_lowercase_words() {
+    for good in ["a", "slot_1", "auto-3", "x2345678901234567890123456789012"] {
+        check_slot_name(good).unwrap();
+    }
+    for bad in [
+        "",
+        "A",
+        "../up",
+        "a b",
+        "a.b",
+        "x23456789012345678901234567890123",
+        "é", // lang-ignore
+    ] {
+        let error = check_slot_name(bad).unwrap_err();
+        assert_eq!(code(&error), "ATL-SAVE-0006", "{bad}");
+    }
+    let dir = Scratch::new();
+    let slots = SaveSlots::new(dir.path(), "demo");
+    assert_eq!(code(&slots.read("../x").unwrap_err()), "ATL-SAVE-0006");
+    assert_eq!(
+        code(&slots.write(&save("No", 1)).unwrap_err()),
+        "ATL-SAVE-0006"
+    );
+    assert_eq!(code(&slots.delete("..").unwrap_err()), "ATL-SAVE-0006");
+}
+
+#[test]
+fn a_write_whose_staging_file_was_left_by_a_crash_still_loads_the_newest() {
+    // A crash between the rotation and the last rename leaves the verified new file under its
+    // staging name and no main file: the loader takes it before the older generations.
+    let dir = Scratch::new();
+    let slots = SaveSlots::new(dir.path(), "demo");
+    slots.write(&save("run", 1)).unwrap();
+    slots.write(&save("run", 2)).unwrap();
+    let main = slots.path_of("run", 0).unwrap();
+    let staging = dir.path().join("run.atlsave.new");
+    std::fs::rename(&main, &staging).unwrap();
+    let loaded = slots.read("run").unwrap();
+    assert_eq!(loaded.file.tick, 2);
+    assert!(slots.exists("run"));
+    // The next write cleans the staging name up.
+    slots.write(&save("run", 3)).unwrap();
+    assert_eq!(
+        dir.names(),
+        ["run.atlsave", "run.atlsave.1", "run.atlsave.2"]
+    );
+}
+
+#[test]
+fn the_ceiling_of_a_read_and_the_names_a_list_knows() {
+    let dir = Scratch::new();
+    let slots = SaveSlots::new(dir.path(), "demo");
+    assert_eq!(slots.game(), "demo");
+    slots.write(&save("one", 1)).unwrap();
+    let size = std::fs::metadata(slots.path_of("one", 0).unwrap())
+        .unwrap()
+        .len();
+    let exact = SaveSlots::new(dir.path(), "demo").with_max_size(size);
+    assert_eq!(
+        exact.read("one").unwrap().file.tick,
+        1,
+        "the ceiling itself reads"
+    );
+    let below = SaveSlots::new(dir.path(), "demo").with_max_size(size - 1);
+    assert_eq!(code(&below.read("one").unwrap_err()), "ATL-SAVE-0005");
+    // Slots known only by a staging file or an older generation are listed; other names are not.
+    for name in [
+        "s.atlsave.new",
+        "g.atlsave.2",
+        "x.atlsave.7",
+        "y.atlsave.old",
+        "Bad.atlsave",
+    ] {
+        std::fs::write(dir.path().join(name), b"x").unwrap();
+    }
+    let names: Vec<String> = slots.list().unwrap().into_iter().map(|s| s.slot).collect();
+    assert_eq!(names, ["g", "one", "s"]);
+}

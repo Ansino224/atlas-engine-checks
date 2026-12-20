@@ -1,0 +1,6 @@
+//! atlas settings 1
+{
+  physics: { backend: "rapier", gravity: [0.0, -9.81, 0.0] },
+  // The feet: only player.as plays them.
+  audio: { preload: ["sounds/footsteps.atl"] },
+}

@@ -1,0 +1,25 @@
+[package]
+name = "example-weather-chain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-jobs.workspace = true
+atlas-math.workspace = true
+atlas-sim.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 9
+family = "example"
+status = "experimental"
+
+[lints]
+workspace = true

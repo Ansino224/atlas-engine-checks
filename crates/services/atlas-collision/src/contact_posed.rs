@@ -1,0 +1,389 @@
+//! Narrowphase with rotations and capsules.
+//!
+//! - **Ball and capsule pairs** reduce to two balls at the closest points of their cores (a
+//!   point or a segment): closest point on a segment, or between two segments.
+//! - **Box pairs** with the same rotation use the axis-aligned test in their shared frame; with
+//!   different rotations, the separating axis test (the face normals of both boxes and, in 3D,
+//!   the nine cross products of their edges) gives the axis of least overlap.
+//! - **Capsule and box**: apart, the exact closest points of the segment and the box (in the
+//!   box's frame); crossing, the separating axis test of the segment against the box.
+//!
+//! With identity rotations every pair gives exactly what [`crate::contact`] gives.
+
+use atlas_math::Real;
+
+use crate::contact::{ball_ball, ball_box, box_box};
+use crate::geometry::{
+    add_scaled, closest_between_segments, closest_on_segment, dot, segment_box_distance_sq, sub,
+};
+use crate::shape_posed::capsule_segment;
+use crate::{Contact, Rotation, Shape};
+
+/// Axes shorter than this (squared) are skipped: the cross product of two near-parallel edges.
+// fixed: the square of 1e-6, the sine below which edge directions count as parallel
+const SHORT_AXIS_SQ: Real = 1e-12;
+/// Below this a projection counts as zero when looking for the feature a box shows to a
+/// direction (a face or an edge instead of a corner).
+// fixed: far above rounding of unit vectors, far below any visible tilt
+const FLAT: Real = 1e-9;
+
+/// A box as `(half extents, centre, rotation)`.
+pub(crate) type PlacedBox<'a, const D: usize> = (&'a [Real; D], &'a [Real; D], &'a Rotation<D>);
+
+/// Returns the contact between shape `a` placed at `pa` with rotation `ra` and shape `b` at `pb`
+/// with `rb`, or `None` if they do not overlap (merely touching does not count). The normal
+/// points from `a` towards `b`: moving `b` along it by the depth separates them.
+#[must_use]
+pub fn contact_posed<const D: usize>(
+    a: &Shape<D>,
+    pa: [Real; D],
+    ra: &Rotation<D>,
+    b: &Shape<D>,
+    pb: [Real; D],
+    rb: &Rotation<D>,
+) -> Option<Contact<D>> {
+    match (*a, *b) {
+        (Shape::Ball { radius: r1 }, Shape::Ball { radius: r2 }) => ball_ball(r1, pa, r2, pb),
+        (Shape::Ball { radius }, Shape::Box { half }) => {
+            ball_box_posed(radius, pa, (&half, &pb, rb))
+        }
+        (Shape::Box { half }, Shape::Ball { radius }) => {
+            ball_box_posed(radius, pb, (&half, &pa, ra)).map(flipped)
+        }
+        (Shape::Box { half: ha }, Shape::Box { half: hb }) => {
+            box_box_posed((&ha, &pa, ra), (&hb, &pb, rb))
+        }
+        (
+            Shape::Capsule {
+                half_height,
+                radius: r1,
+            },
+            Shape::Ball { radius: r2 },
+        ) => {
+            let (start, along) = capsule_segment(half_height, &pa, ra);
+            let q = add_scaled(&start, closest_on_segment(&start, &along, &pb), &along);
+            ball_ball(r1, q, r2, pb)
+        }
+        (
+            Shape::Ball { radius: r1 },
+            Shape::Capsule {
+                half_height,
+                radius: r2,
+            },
+        ) => {
+            let (start, along) = capsule_segment(half_height, &pb, rb);
+            let q = add_scaled(&start, closest_on_segment(&start, &along, &pa), &along);
+            ball_ball(r1, pa, r2, q)
+        }
+        (
+            Shape::Capsule {
+                half_height: h1,
+                radius: r1,
+            },
+            Shape::Capsule {
+                half_height: h2,
+                radius: r2,
+            },
+        ) => {
+            let (s1, d1) = capsule_segment(h1, &pa, ra);
+            let (s2, d2) = capsule_segment(h2, &pb, rb);
+            let (s, t) = closest_between_segments(&s1, &d1, &s2, &d2);
+            ball_ball(r1, add_scaled(&s1, s, &d1), r2, add_scaled(&s2, t, &d2))
+        }
+        (
+            Shape::Capsule {
+                half_height,
+                radius,
+            },
+            Shape::Box { half },
+        ) => capsule_box(half_height, radius, &pa, ra, (&half, &pb, rb)),
+        (
+            Shape::Box { half },
+            Shape::Capsule {
+                half_height,
+                radius,
+            },
+        ) => capsule_box(half_height, radius, &pb, rb, (&half, &pa, ra)).map(flipped),
+    }
+}
+
+fn flipped<const D: usize>(mut c: Contact<D>) -> Contact<D> {
+    for x in &mut c.normal {
+        *x = -*x;
+    }
+    c
+}
+
+/// A contact found in the frame of `rotation` centred at `origin`, back in the world.
+fn to_world<const D: usize>(
+    c: Contact<D>,
+    origin: &[Real; D],
+    rotation: &Rotation<D>,
+) -> Contact<D> {
+    Contact {
+        normal: rotation.apply(c.normal),
+        depth: c.depth,
+        point: add_scaled(origin, 1.0, &rotation.apply(c.point)),
+    }
+}
+
+fn ball_box_posed<const D: usize>(
+    radius: Real,
+    centre: [Real; D],
+    (half, pb, rb): PlacedBox<'_, D>,
+) -> Option<Contact<D>> {
+    if rb.is_identity() {
+        return ball_box(radius, centre, *half, *pb);
+    }
+    let local = rb.apply_inverse(sub(&centre, pb));
+    ball_box(radius, local, *half, [0.0; D]).map(|c| to_world(c, pb, rb))
+}
+
+fn box_box_posed<const D: usize>(a: PlacedBox<'_, D>, b: PlacedBox<'_, D>) -> Option<Contact<D>> {
+    let ((ha, pa, ra), (hb, pb, rb)) = (a, b);
+    if ra == rb {
+        if ra.is_identity() {
+            return box_box(*ha, *pa, *hb, *pb);
+        }
+        let offset = ra.apply_inverse(sub(pb, pa));
+        return box_box(*ha, [0.0; D], *hb, offset).map(|c| to_world(c, pa, ra));
+    }
+    let (depth, normal) = box_overlap(a, b)?;
+    if depth <= 0.0 {
+        return None;
+    }
+    // One point for the pair: the middle of the two features that face each other (a face,
+    // an edge or a corner of each box), kept inside both boxes.
+    let deepest_a = feature_centre(a, &normal, 1.0);
+    let deepest_b = feature_centre(b, &normal, -1.0);
+    let mut point = [0.0; D];
+    for i in 0..D {
+        point[i] = 0.5 * (deepest_a[i] + deepest_b[i]);
+    }
+    let point = clamp_into(a, &clamp_into(b, &point));
+    Some(Contact {
+        normal,
+        depth,
+        point,
+    })
+}
+
+/// The centre of the feature of a box that reaches farthest along `sign * dir`.
+fn feature_centre<const D: usize>(
+    (half, centre, r): PlacedBox<'_, D>,
+    dir: &[Real; D],
+    sign: Real,
+) -> [Real; D] {
+    let mut p = *centre;
+    for (i, h) in half.iter().enumerate() {
+        let axis = r.axis(i);
+        let along = sign * dot(&axis, dir);
+        if along.abs() > FLAT {
+            p = add_scaled(&p, along.signum() * h, &axis);
+        }
+    }
+    p
+}
+
+/// The point of a box nearest to `p`.
+fn clamp_into<const D: usize>((half, centre, r): PlacedBox<'_, D>, p: &[Real; D]) -> [Real; D] {
+    let mut local = r.apply_inverse(sub(p, centre));
+    for i in 0..D {
+        local[i] = local[i].clamp(-half[i], half[i]);
+    }
+    add_scaled(centre, 1.0, &r.apply(local))
+}
+
+/// The cross product in 3D (indices taken modulo `D`, so it compiles for every `D`; callers
+/// use it only when `D == 3`).
+#[expect(
+    clippy::many_single_char_names,
+    reason = "the textbook names of the cross product"
+)]
+fn cross<const D: usize>(a: &[Real; D], b: &[Real; D]) -> [Real; D] {
+    let mut c = [0.0; D];
+    for (k, x) in c.iter_mut().enumerate() {
+        let (i, j) = ((k + 1) % D, (k + 2) % D);
+        *x = a[i] * b[j] - a[j] * b[i];
+    }
+    c
+}
+
+/// The separating axis test of two placed boxes: `None` if some axis has a gap between them
+/// (touching is not a gap), otherwise the smallest overlap and its unit axis, pointing from `a`
+/// towards `b`. The axes are the face normals of `a`, then of `b`, then (3D) the cross products
+/// of their edges, in that order; the first of equal overlaps wins.
+pub(crate) fn box_overlap<const D: usize>(
+    a: PlacedBox<'_, D>,
+    b: PlacedBox<'_, D>,
+) -> Option<(Real, [Real; D])> {
+    let ((ha, pa, ra), (hb, pb, rb)) = (a, b);
+    let offset = sub(pb, pa);
+    // The local axes of both boxes in the world, taken once.
+    let (axes_a, axes_b): ([[Real; D]; D], [[Real; D]; D]) = (
+        std::array::from_fn(|i| ra.axis(i)),
+        std::array::from_fn(|i| rb.axis(i)),
+    );
+    let mut best: Option<(Real, [Real; D])> = None;
+    let mut consider = |axis: [Real; D]| -> bool {
+        let len_sq = dot(&axis, &axis);
+        if len_sq <= SHORT_AXIS_SQ {
+            return true;
+        }
+        let len = len_sq.sqrt();
+        let mut n = axis;
+        for x in &mut n {
+            *x /= len;
+        }
+        let mut reach = 0.0;
+        for i in 0..D {
+            reach += ha[i] * dot(&axes_a[i], &n).abs() + hb[i] * dot(&axes_b[i], &n).abs();
+        }
+        let distance = dot(&offset, &n);
+        let overlap = reach - distance.abs();
+        if overlap < 0.0 {
+            return false;
+        }
+        if distance < 0.0 {
+            for x in &mut n {
+                *x = -*x;
+            }
+        }
+        if best.is_none_or(|(least, _)| overlap < least) {
+            best = Some((overlap, n));
+        }
+        true
+    };
+    for axis in axes_a.iter().chain(&axes_b) {
+        if !consider(*axis) {
+            return None;
+        }
+    }
+    if D == 3 {
+        for edge_a in &axes_a {
+            for edge_b in &axes_b {
+                if !consider(cross(edge_a, edge_b)) {
+                    return None;
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Capsule (`half_height`, `radius`, at `pc` turned by `rc`) against a placed box; the normal
+/// points from the capsule towards the box.
+fn capsule_box<const D: usize>(
+    half_height: Real,
+    radius: Real,
+    pc: &[Real; D],
+    rc: &Rotation<D>,
+    (half, pb, rb): PlacedBox<'_, D>,
+) -> Option<Contact<D>> {
+    let (start, along) = capsule_segment(half_height, pc, rc);
+    // The segment in the box's frame, where the box is `[-half, half]`.
+    let s0 = rb.apply_inverse(sub(&start, pb));
+    let e = rb.apply_inverse(along);
+    let (sq, t) = segment_box_distance_sq(&s0, &e, half);
+    if sq > 0.0 {
+        if sq >= radius * radius {
+            return None;
+        }
+        let q = add_scaled(&s0, t, &e);
+        let mut on_box = q;
+        for i in 0..D {
+            on_box[i] = q[i].clamp(-half[i], half[i]);
+        }
+        let dist = sq.sqrt();
+        let mut n = sub(&on_box, &q);
+        for x in &mut n {
+            *x /= dist;
+        }
+        let depth = radius - dist;
+        let point = add_scaled(&q, radius - 0.5 * depth, &n);
+        return Some(to_world(
+            Contact {
+                normal: n,
+                depth,
+                point,
+            },
+            pb,
+            rb,
+        ));
+    }
+    // The segment touches or crosses the box: least overlap over the separating axes of a
+    // segment and a box (the box faces; in 2D the segment's normal, in 3D its direction crossed
+    // with each box edge), widened by the radius.
+    let centre = add_scaled(&s0, 0.5, &e);
+    let mut best: Option<(Real, [Real; D])> = None;
+    let mut consider = |axis: [Real; D]| {
+        let len_sq = dot(&axis, &axis);
+        if len_sq <= SHORT_AXIS_SQ * dot(&e, &e).max(1.0) {
+            return;
+        }
+        let len = len_sq.sqrt();
+        let mut n = axis;
+        for x in &mut n {
+            *x /= len;
+        }
+        let mut reach = radius + 0.5 * dot(&e, &n).abs();
+        for i in 0..D {
+            reach += half[i] * n[i].abs();
+        }
+        let distance = dot(&centre, &n);
+        let overlap = reach - distance.abs();
+        // From the capsule towards the box, which sits at the origin.
+        if distance > 0.0 {
+            for x in &mut n {
+                *x = -*x;
+            }
+        }
+        if best.is_none_or(|(least, _)| overlap < least) {
+            best = Some((overlap, n));
+        }
+    };
+    for i in 0..D {
+        let mut face = [0.0; D];
+        face[i] = 1.0;
+        consider(face);
+    }
+    if D == 2 {
+        let mut normal = [0.0; D];
+        normal[0] = -e[1 % D];
+        normal[1 % D] = e[0];
+        consider(normal);
+    } else if D == 3 {
+        for i in 0..D {
+            let mut edge = [0.0; D];
+            edge[i] = 1.0;
+            consider(cross(&e, &edge));
+        }
+    }
+    let (depth, n) = best?;
+    if depth <= 0.0 {
+        return None;
+    }
+    // The capsule's deepest point towards the box, then back by half the depth.
+    let (a0, a1) = (dot(&s0, &n), dot(&add_scaled(&s0, 1.0, &e), &n));
+    let tip = if (a0 - a1).abs() <= FLAT {
+        centre
+    } else if a0 > a1 {
+        s0
+    } else {
+        add_scaled(&s0, 1.0, &e)
+    };
+    let point = add_scaled(&tip, radius - 0.5 * depth, &n);
+    Some(to_world(
+        Contact {
+            normal: n,
+            depth,
+            point,
+        },
+        pb,
+        rb,
+    ))
+}
+
+#[cfg(test)]
+#[path = "contact_posed_tests.rs"]
+mod tests;

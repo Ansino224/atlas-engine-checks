@@ -1,0 +1,32 @@
+[package]
+name = "atlas-reflect-derive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+proc-macro = true
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn.workspace = true
+
+[dev-dependencies]
+atlas-core.workspace = true
+atlas-format.workspace = true
+atlas-math.workspace = true
+atlas-reflect = { workspace = true, features = ["derive"] }
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true

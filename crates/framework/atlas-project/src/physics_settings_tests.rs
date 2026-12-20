@@ -1,0 +1,273 @@
+//! The physics settings of a project (`physics.backend`, `physics.gravity`).
+
+#![expect(
+    clippy::float_cmp,
+    reason = "the numbers are read from text, not computed"
+)]
+
+use crate::testutil::Scratch;
+use crate::{
+    physics_settings, physics_settings_of, Manifest, PhysicsEngine, ProjectPhysics, ProjectSolver,
+};
+
+fn of(body: &str) -> atlas_core::Result<ProjectPhysics> {
+    physics_settings_of("settings.atl", &format!("//! atlas settings 1\n{body}\n"))
+}
+
+fn refused(body: &str, key: &str) {
+    let error = of(body).unwrap_err();
+    assert_eq!(
+        error.code().to_string(),
+        "ATL-PROJECT-0025",
+        "{body}: {error}"
+    );
+    let shown = error.to_string();
+    assert!(shown.contains(&format!("`{key}`")), "{body}: {shown}");
+    assert!(shown.contains("`settings.atl`"), "{body}: {shown}");
+}
+
+#[test]
+fn physics_backend_setting_accepts_rapier_and_refuses_unknown() {
+    let defaults = ProjectPhysics::default();
+    assert_eq!(defaults.backend, PhysicsEngine::Rapier);
+    assert_eq!(defaults.gravity, [0.0, -9.81, 0.0]);
+    assert_eq!(of("{}").unwrap(), defaults, "no section: the defaults");
+    assert_eq!(of("{ physics: { } }").unwrap(), defaults);
+    assert_eq!(
+        of("{ physics: { backend: \"rapier\" } }").unwrap(),
+        defaults
+    );
+    assert_eq!(PhysicsEngine::Rapier.name(), "rapier");
+    for bad in [
+        "{ physics: { backend: \"jolt\" } }",
+        "{ physics: { backend: \"Rapier\" } }",
+        "{ physics: { backend: \"\" } }",
+        "{ physics: { backend: 3 } }",
+    ] {
+        refused(bad, "physics.backend");
+    }
+    let error = of("{ physics: { backend: \"jolt\" } }")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("`jolt`") && error.contains("rapier"),
+        "names the value and the known backends: {error}"
+    );
+    refused("{ physics: 3 }", "physics");
+    refused("{ physics: \"rapier\" }", "physics");
+}
+
+#[test]
+fn physics_gravity_setting_reads_three_numbers() {
+    let g = |text: &str| of(&format!("{{ physics: {{ gravity: {text} }} }}")).map(|p| p.gravity);
+    assert_eq!(g("[0.0, -1.62, 0.0]").unwrap(), [0.0, -1.62, 0.0]);
+    assert_eq!(g("[1, -2, 3]").unwrap(), [1.0, -2.0, 3.0], "whole numbers");
+    assert_eq!(g("[0, 0, 0]").unwrap(), [0.0; 3], "no gravity");
+    assert_eq!(
+        g("[-4.5, 7, 0.25]").unwrap(),
+        [-4.5, 7.0, 0.25],
+        "every axis is read in order"
+    );
+    for bad in [
+        "[0.0, -9.81]",
+        "[0.0, -9.81, 0.0, 1.0]",
+        "[]",
+        "[0.0, \"down\", 0.0]",
+        "-9.81",
+        "{ x: 0.0, y: -9.81, z: 0.0 }",
+    ] {
+        refused(
+            &format!("{{ physics: {{ gravity: {bad} }} }}"),
+            "physics.gravity",
+        );
+    }
+    let shown = of("{ physics: { gravity: [0.0] } }")
+        .unwrap_err()
+        .to_string();
+    assert!(shown.contains("three numbers"), "{shown}");
+}
+
+#[test]
+fn physics_settings_come_from_the_project_settings_file() {
+    let scratch = Scratch::new();
+    let manifest = Manifest::new("p").unwrap();
+    assert_eq!(
+        physics_settings(scratch.path(), &manifest).unwrap(),
+        ProjectPhysics::default(),
+        "no settings file"
+    );
+    std::fs::write(
+        scratch.path().join(&manifest.settings),
+        "//! atlas settings 1\n{ physics: { gravity: [0.0, -3.0, 0.0] } }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        physics_settings(scratch.path(), &manifest).unwrap().gravity,
+        [0.0, -3.0, 0.0]
+    );
+    std::fs::write(
+        scratch.path().join(&manifest.settings),
+        "//! atlas settings 1\n{ physics: { backend: \"jolt\" } }\n",
+    )
+    .unwrap();
+    let error = physics_settings(scratch.path(), &manifest).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-PROJECT-0025");
+    assert!(error.to_string().contains(&manifest.settings), "{error}");
+}
+
+#[test]
+fn solver_settings_are_read_from_the_project() {
+    let defaults = ProjectSolver::default();
+    assert_eq!(
+        (
+            defaults.substeps,
+            defaults.contact_hertz,
+            defaults.depenetration_speed,
+            defaults.deep_contact
+        ),
+        (10, 150.0, 0.5, 0.02),
+        "the defaults of atlas-physics' SolverSettings"
+    );
+    assert_eq!(
+        of("{ physics: { } }").unwrap().solver,
+        defaults,
+        "absent keys"
+    );
+    let read = of(
+        "{ physics: { substeps: 4, contact_hertz: 60.0, depenetration_speed: 2, \
+                  deep_contact: 0.0 } }",
+    )
+    .unwrap()
+    .solver;
+    assert_eq!(
+        read,
+        ProjectSolver {
+            substeps: 4,
+            contact_hertz: 60.0,
+            depenetration_speed: 2.0,
+            deep_contact: 0.0
+        }
+    );
+    let one = |key: &str, value: &str| {
+        of(&format!("{{ physics: {{ {key}: {value} }} }}")).map(|p| p.solver)
+    };
+    // The ends of each range are accepted.
+    assert_eq!(one("substeps", "1").unwrap().substeps, 1);
+    assert_eq!(one("substeps", "64").unwrap().substeps, 64);
+    assert_eq!(one("contact_hertz", "1").unwrap().contact_hertz, 1.0);
+    assert_eq!(
+        one("contact_hertz", "10000").unwrap().contact_hertz,
+        10_000.0
+    );
+    assert_eq!(
+        one("depenetration_speed", "0.01")
+            .unwrap()
+            .depenetration_speed,
+        0.01
+    );
+    assert_eq!(
+        one("depenetration_speed", "100")
+            .unwrap()
+            .depenetration_speed,
+        100.0
+    );
+    assert_eq!(one("deep_contact", "1").unwrap().deep_contact, 1.0);
+    // Outside a range, a fraction of a substep, or not a number: a coded error naming the key.
+    for (key, bad) in [
+        ("substeps", "0"),
+        ("substeps", "65"),
+        ("substeps", "2.5"),
+        ("substeps", "-1"),
+        ("substeps", "\"ten\""),
+        ("contact_hertz", "0.5"),
+        ("contact_hertz", "10001"),
+        ("contact_hertz", "\"stiff\""),
+        ("depenetration_speed", "0"),
+        ("depenetration_speed", "100.5"),
+        ("deep_contact", "-0.01"),
+        ("deep_contact", "1.5"),
+        ("deep_contact", "[0.02]"),
+    ] {
+        refused(
+            &format!("{{ physics: {{ {key}: {bad} }} }}"),
+            &format!("physics.{key}"),
+        );
+    }
+    let shown = of("{ physics: { substeps: 0 } }").unwrap_err().to_string();
+    assert!(shown.contains("1 to 64"), "names the range: {shown}");
+}
+
+#[test]
+fn solver_settings_are_in_the_settings_reference() {
+    let specs = <ProjectSolver as atlas_config::Configurable>::specs();
+    let mut config = atlas_config::Config::new(Vec::new()).unwrap();
+    let read = config.register_system::<ProjectSolver>().unwrap();
+    assert_eq!(read, ProjectSolver::default(), "the spec defaults");
+    assert_eq!(specs.len(), 4);
+    // Values set in the configuration are read back, each into its own field.
+    let project = atlas_config::Layer::Project;
+    for (key, value) in [
+        ("physics.substeps", atlas_config::Value::Int(3)),
+        ("physics.contact_hertz", atlas_config::Value::Float(45.0)),
+        (
+            "physics.depenetration_speed",
+            atlas_config::Value::Float(1.5),
+        ),
+        ("physics.deep_contact", atlas_config::Value::Float(0.25)),
+    ] {
+        config.set(project, key, value).unwrap();
+    }
+    assert_eq!(
+        <ProjectSolver as atlas_config::Configurable>::read(&config),
+        ProjectSolver {
+            substeps: 3,
+            contact_hertz: 45.0,
+            depenetration_speed: 1.5,
+            deep_contact: 0.25
+        }
+    );
+    let page = config.reference_markdown();
+    for key in [
+        "physics.substeps",
+        "physics.contact_hertz",
+        "physics.depenetration_speed",
+        "physics.deep_contact",
+    ] {
+        assert!(page.contains(&format!("`{key}`")), "{key}: {page}");
+    }
+}
+
+#[test]
+fn collision_layer_settings_are_read_as_text() {
+    let defaults = ProjectPhysics::default();
+    assert_eq!(defaults.layer_names, "");
+    assert_eq!(defaults.response, "");
+    let read =
+        of("{ collision: { layer_names: \"solid, ghost\", response: \"solid:ghost=ignore\" } }")
+            .unwrap();
+    assert_eq!(read.layer_names, "solid, ghost");
+    assert_eq!(read.response, "solid:ghost=ignore");
+    assert_eq!(
+        read.gravity, defaults.gravity,
+        "the physics section keeps its defaults"
+    );
+    let names_only = of("{ collision: { layer_names: \"a\" } }").unwrap();
+    assert_eq!(
+        (
+            names_only.layer_names.as_str(),
+            names_only.response.as_str()
+        ),
+        ("a", "")
+    );
+    // Other keys of the section belong to the collision world and are left alone.
+    assert_eq!(
+        of("{ collision: { broadphase: \"grid\" } }").unwrap(),
+        defaults
+    );
+    refused("{ collision: { layer_names: 3 } }", "collision.layer_names");
+    refused(
+        "{ collision: { response: [\"a:b=sense\"] } }",
+        "collision.response",
+    );
+    refused("{ collision: 3 }", "collision");
+}

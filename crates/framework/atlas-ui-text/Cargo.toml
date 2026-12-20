@@ -1,0 +1,28 @@
+[package]
+name = "atlas-ui-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-text.workspace = true
+atlas-ui.workspace = true
+atlas-ui-style.workspace = true
+
+[dev-dependencies]
+atlas-text = { workspace = true, features = ["test-fonts"] }
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true

@@ -1,0 +1,31 @@
+[package]
+name = "atlas-ci-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+# The test helpers (`test_support`) for the tests of the other atlas-ci crates, which turn it on
+# in their dev-dependencies; never part of the built tool.
+test-support = []
+
+[dependencies]
+atlas-mcp.workspace = true
+
+[dev-dependencies]
+atlas-core.workspace = true
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true

@@ -1,0 +1,72 @@
+[package]
+name = "atlas-studio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["window"]
+# The real window and the GPU presenter. Without it the binary only writes screenshots.
+window = ["atlas-platform/window", "atlas-platform/clipboard", "atlas-platform/dialogs", "atlas-ui-host/present"]
+# Profiler zones at the pass boundaries (see `atlas-profile`). Off: they compile to nothing.
+profile = ["atlas-profile/enabled"]
+
+[dependencies]
+atlas-assets.workspace = true
+atlas-cli.workspace = true
+atlas-command.workspace = true
+atlas-config.workspace = true
+atlas-core.workspace = true
+atlas-profile.workspace = true
+atlas-format.workspace = true
+atlas-history.workspace = true
+# The Gate A chain compares the GPU picture of the model with its reference.
+atlas-image.workspace = true
+atlas-import.workspace = true
+atlas-l10n.workspace = true
+atlas-math.workspace = true
+atlas-mcp.workspace = true
+atlas-platform.workspace = true
+atlas-project.workspace = true
+atlas-reflect.workspace = true
+atlas-scene.workspace = true
+atlas-scene-render.workspace = true
+atlas-render.workspace = true
+# Vulkan next to DirectX 12 on Windows: the Studio runs on every adapter the machine has.
+atlas-rhi = { workspace = true, features = ["vulkan"] }
+# Play's runner: `cargo studio` builds `atlas` and `atlas-studio` in one cargo call, so they share
+# one feature set and the runner Play starts has the in-game debug overlay (L-runtime-26) and live
+# reload. The viewport and the runtime extract are also compared on one scene in the tests.
+atlas-runtime = { workspace = true, features = ["debug-overlay", "live-reload"] }
+# The test font draws the Gate A picture the same on every machine.
+atlas-text = { workspace = true, features = ["system-fonts", "test-fonts"] }
+atlas-ui.workspace = true
+atlas-ui-host.workspace = true
+atlas-ui-style.workspace = true
+atlas-ui-text.workspace = true
+
+[dev-dependencies]
+# One shared GPU device per test binary (L-rhi-06).
+atlas-rhi = { workspace = true, features = ["test-device"] }
+atlas-text = { workspace = true, features = ["test-fonts", "system-fonts"] }
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "atlas-studio"
+path = "src/main.rs"
+# No tests in the binary: cargo test builds and links no harness for it (atlas-ci doctests).
+test = false

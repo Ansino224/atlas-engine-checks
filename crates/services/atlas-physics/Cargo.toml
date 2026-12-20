@@ -1,0 +1,46 @@
+[package]
+name = "atlas-physics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["rapier"]
+# The Rapier backend in the default f64 precision (ADR 0043).
+rapier = ["dep:rapier3d-f64"]
+# The Rapier backend in f32, for engine builds with `precision-f32`.
+rapier-f32 = ["dep:rapier3d", "precision-f32"]
+# `Real` is f32 (ADR 0002); the Rapier backend then needs `rapier-f32`.
+precision-f32 = ["atlas-math/precision-f32"]
+
+[dependencies]
+atlas-collision.workspace = true
+atlas-core.workspace = true
+atlas-math.workspace = true
+rapier3d = { workspace = true, optional = true }
+rapier3d-f64 = { workspace = true, optional = true }
+
+[dev-dependencies]
+atlas-jobs.workspace = true
+divan.workspace = true
+
+[package.metadata.atlas]
+tier = 2
+family = "service"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "pile"
+harness = false
+# The pile runs on the Rapier backend: without it `--all-targets --no-default-features` failed.
+required-features = ["rapier"]

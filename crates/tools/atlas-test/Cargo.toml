@@ -1,0 +1,45 @@
+[package]
+name = "atlas-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-core.workspace = true
+atlas-ecs.workspace = true
+atlas-format.workspace = true
+atlas-history.workspace = true
+atlas-image.workspace = true
+atlas-input.workspace = true
+atlas-project.workspace = true
+atlas-reflect.workspace = true
+atlas-replay.workspace = true
+# Only the project runner and its pictures (`capture`, whose graphics the runtime links anyway): a
+# native project that tests with this crate builds the engine modules it chose itself, not every
+# module of the runtime.
+atlas-runtime = { path = "../../runtime/atlas-runtime", default-features = false, features = ["project", "capture"] }
+# The engine components a test reads by name.
+atlas-scene.workspace = true
+
+[dev-dependencies]
+# One shared GPU device per test binary (L-rhi-07).
+atlas-rhi = { workspace = true, features = ["test-device"] }
+proptest.workspace = true
+# The animation of a run, for the scenario that reads a pose hash; physics and scripts for the
+# sample `samples/third-person` (its character, bodies and `.as` scripts).
+atlas-runtime = { path = "../../runtime/atlas-runtime", default-features = false, features = ["project", "anim", "audio", "physics", "scripts"] }
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true

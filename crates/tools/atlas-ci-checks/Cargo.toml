@@ -1,0 +1,28 @@
+[package]
+name = "atlas-ci-checks"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-ci-core.workspace = true
+atlas-history.workspace = true
+atlas-mcp.workspace = true
+
+[dev-dependencies]
+atlas-ci-core = { workspace = true, features = ["test-support"] }
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true

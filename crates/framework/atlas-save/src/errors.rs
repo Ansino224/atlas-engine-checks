@@ -1,0 +1,25 @@
+//! Error registry for the `SAVE` domain.
+
+use atlas_core::define_errors;
+
+define_errors! {
+    REGISTRY;
+    NOT_A_SAVE = "SAVE", 1, Content, Error, "`{file}` is not an Atlas save: it does not start with the save mark", "Pick a file the game saved; a renamed or foreign file cannot be loaded.";
+    TRUNCATED = "SAVE", 2, Content, Error, "The save `{file}` ends early: {needed} more byte(s) were expected", "The file was cut short, by a full disk or a copy that stopped; load an older generation of the slot.";
+    DAMAGED = "SAVE", 3, Content, Error, "The save `{file}` is damaged: {part}", "The file changed after it was written; load an older generation of the slot.";
+    VERSION = "SAVE", 4, Content, Error, "The save `{file}` has version {found}; this build reads versions {oldest} to {current}", "A newer save needs a newer build of the game; an older one needs a build that still has its upgrade.";
+    TOO_LARGE = "SAVE", 5, Usage, Error, "The save `{slot}` is {size} bytes, more than the ceiling of {limit} bytes", "Save less (see what grows) or raise the ceiling of the game's slots; nothing was written.";
+    BAD_SLOT = "SAVE", 6, Usage, Error, "`{slot}` is not a slot name", "A slot name is 1 to 32 lowercase letters, digits, `_` or `-`.";
+    NO_SAVE = "SAVE", 7, Usage, Error, "There is no save in the slot `{slot}`", "Save to the slot first, or pick a slot from the list.";
+    IO = "SAVE", 8, Environment, Error, "Cannot {action} `{path}`: {reason}", "Check that the save folder exists, may be written and that the disk is not full.";
+    OTHER_GAME = "SAVE", 9, Content, Error, "The save `{file}` belongs to the game `{found}`, not `{expected}`", "Saves of another game cannot be loaded; pick a save of this game.";
+    BAD_WORLD = "SAVE", 10, Content, Error, "The world in the save `{file}` cannot be restored: {reason}", "The save was made by a build with other components, or it is damaged; load an older generation or a save of this build.";
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn registry_is_valid() {
+        atlas_core::validate_registry(super::REGISTRY).unwrap();
+    }
+}

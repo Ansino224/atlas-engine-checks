@@ -1,0 +1,33 @@
+[package]
+name = "atlas-spatial"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-core.workspace = true
+atlas-jobs.workspace = true
+atlas-math.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 2
+family = "service"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "spatial"
+harness = false

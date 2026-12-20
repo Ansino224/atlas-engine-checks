@@ -1,0 +1,20 @@
+//! atlas input 1
+// The actions of the sample. The character controller walks on the vector `move` and jumps on
+// `jump`; `scripts/player.as` and `scripts/camera.as` turn on `look_x`. Bindings are remapped
+// at run time without changing a script or a test (the tests give actions, not keys).
+{
+  contexts: [
+    { name: "gameplay", active: true, blocks_lower: false, actions: [
+      { name: "move_x", bindings: ["keys:A/D", "pad_axis:LeftX"], deadzone: 0.15 },
+      { name: "move_y", bindings: ["keys:S/W", "pad_axis:LeftY"], deadzone: 0.15 },
+      { name: "look_x", bindings: ["keys:Q/E", "motion:x*0.05", "pad_axis:RightX"], deadzone: 0.15 },
+      { name: "look_y", bindings: ["motion:y*-0.05", "pad_axis:RightY"], deadzone: 0.15 },
+      { name: "jump", bindings: ["key:Space", "pad:South"] },
+      { name: "pause", bindings: ["key:P", "pad:Start"] },
+    ] },
+  ],
+  vectors: [
+    { name: "move", x: "move_x", y: "move_y" },
+    { name: "look", x: "look_x", y: "look_y" },
+  ],
+}

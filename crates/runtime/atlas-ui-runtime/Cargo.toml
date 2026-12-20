@@ -1,0 +1,47 @@
+[package]
+name = "atlas-ui-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = []
+# The presenter of `atlas-ui-host`: draws the interface image over a 3D layer in a window.
+present = ["atlas-ui-host/present"]
+
+[dependencies]
+atlas-core.workspace = true
+atlas-ecs.workspace = true
+atlas-format.workspace = true
+atlas-image.workspace = true
+atlas-platform.workspace = true
+atlas-reflect.workspace = true
+atlas-scene.workspace = true
+atlas-text = { workspace = true, features = ["default-font", "test-fonts"] }
+atlas-ui.workspace = true
+atlas-ui-host.workspace = true
+atlas-ui-style.workspace = true
+atlas-ui-text.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "ui"
+harness = false
+
+[package.metadata.atlas]
+tier = 4
+family = "runtime"
+status = "experimental"
+
+[lints]
+workspace = true

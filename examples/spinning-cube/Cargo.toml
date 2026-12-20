@@ -1,0 +1,23 @@
+[package]
+name = "example-spinning-cube"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-math.workspace = true
+atlas-platform = { workspace = true, features = ["window"] }
+atlas-render.workspace = true
+atlas-rhi.workspace = true
+
+[package.metadata.atlas]
+tier = 9
+family = "example"
+status = "experimental"
+
+[lints]
+workspace = true

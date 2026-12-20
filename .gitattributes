@@ -1,0 +1,11 @@
+# Line endings: the repository stores LF; text files are checked out as LF on every system.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.html text eol=lf
+*.wav binary
+*.f32 binary
+*.ttf binary
+*.otf binary
+*.glb binary
