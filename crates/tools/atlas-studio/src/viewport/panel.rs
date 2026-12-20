@@ -368,9 +368,10 @@ impl Viewport {
 
     fn pointer(&mut self, cx: &mut PanelCx<'_>, p: &atlas_ui::input::PointerEvent) {
         // The look may end without its release (`Escape`, the focus, a menu), which is then not a
-        // click.
-        let looking = cx.shared.view.nav().looking();
-        self.press = self.press.filter(|q| q.grab != Grab::Look || looking);
+        // click; the window tells the navigator of a release before this event comes.
+        let nav = cx.shared.view.nav();
+        let held = nav.looking() || (p.kind == PointerKind::Up && nav.released());
+        self.press = self.press.filter(|q| q.grab != Grab::Look || held);
         match p.kind {
             PointerKind::Down => {
                 self.clicked = None;

@@ -31,6 +31,25 @@ fn alpha(r: &Rig, (x, y): (f64, f64)) -> u8 {
     s.data[row * s.stride + col * 4 + 3]
 }
 
+/// Whether another icon or an overlay of the view is at a point of the window.
+fn covered(r: &Rig, (x, y): (f64, f64)) -> bool {
+    let (v, tree) = (view_rect(r), r.tree());
+    let size = (f64::from(v.w), f64::from(v.h));
+    let reach = f64::from(ICON_SIZE) / 2.0 + 1.0;
+    let icons = shown(&r.studio().shared().view.draw, &camera(r), size);
+    let icon = icons.iter().any(|i| {
+        let at = (f64::from(v.x) + i.at[0], f64::from(v.y) + i.at[1]);
+        (at.0 - x).abs() < reach && (at.1 - y).abs() < reach
+    });
+    let canvas = r.under(view(r), &["marks"]);
+    let mut parts = tree.children(view(r)).filter(|n| Some(*n) != canvas);
+    icon || parts.any(|n| {
+        let p = tree.layout_abs_rect(n).unwrap();
+        let (x, y) = (x as f32, y as f32);
+        x >= p.x - 1.0 && x <= p.x + p.w + 1.0 && y >= p.y - 1.0 && y <= p.y + p.h + 1.0
+    })
+}
+
 /// A drag of the view with `Alt` held: the camera turns about what is under the pointer.
 fn orbit(r: &mut Rig) -> impl Fn(u8) -> PlatformEvent {
     let v = view_rect(r);
@@ -53,6 +72,7 @@ fn marks_follow_the_camera_without_declaration() {
     let lamp = "ent_lamps1";
     // The plate beside the glyph, inside the circle.
     let edge = f64::from(ICON_SIZE) / 2.0 - 3.0;
+    let mut clear = 0;
     for i in 2..12_u8 {
         let before = place(&r, lamp).expect("the lamp is in the view");
         let report = r.s.frame(&[turn(i)], FRAME);
@@ -62,10 +82,14 @@ fn marks_follow_the_camera_without_declaration() {
         for dx in [-edge, edge] {
             assert!(alpha(&r, (now.0 + dx, now.1)) > 0, "move {i} at {now:?}");
         }
-        // Just past the plate there is the picture alone.
+        // Just past the plate there is the picture alone, where nothing else of the view is.
         let past = (now.0, now.1 - f64::from(ICON_SIZE));
-        assert_eq!(alpha(&r, past), 0, "move {i}: nothing is left behind");
+        if !covered(&r, past) {
+            assert_eq!(alpha(&r, past), 0, "move {i}: nothing is left behind");
+            clear += 1;
+        }
     }
+    assert!(clear > 0, "the picture beside the lamp was seen");
     let_go(&mut r);
 }
 

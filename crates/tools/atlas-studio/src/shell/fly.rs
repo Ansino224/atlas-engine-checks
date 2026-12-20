@@ -44,7 +44,7 @@ impl Studio {
                     button: MouseButton::Right,
                     state: ButtonState::Released,
                 } => {
-                    view.nav_op(Navigator::stop);
+                    view.nav_op(Navigator::release);
                     false
                 }
                 PlatformEvent::FocusLost => {

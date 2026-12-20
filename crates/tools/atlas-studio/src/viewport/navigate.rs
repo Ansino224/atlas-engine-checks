@@ -46,6 +46,8 @@ pub struct Navigator {
     tapped: [bool; 6],
     fast: bool,
     looking: bool,
+    /// The last look ended with the release of its button, not by being given up.
+    released: bool,
     /// The platform holds the pointer while looking: its raw motion turns the view.
     pointer_held: bool,
     /// What the wheel made of the scene's speed.
@@ -63,6 +65,7 @@ impl Default for Navigator {
             tapped: [false; 6],
             fast: false,
             looking: false,
+            released: false,
             pointer_held: false,
             factor: 1.0,
             base: BASE_RANGE.0,
@@ -96,6 +99,7 @@ impl Navigator {
         let radius = content.map_or(0.0, |b| b.half_extents().length());
         self.base = (radius * RADIUS_SHARE).clamp(BASE_RANGE.0, BASE_RANGE.1);
         self.looking = true;
+        self.released = false;
     }
 
     /// Looking ends, and with it the fly, at once.
@@ -104,6 +108,19 @@ impl Navigator {
         self.pointer_held = false;
         self.velocity = Vec3::ZERO;
         self.tapped = [false; 6];
+    }
+
+    /// The button of the look was released: looking ends.
+    pub fn release(&mut self) {
+        self.released |= self.looking;
+        self.stop();
+    }
+
+    /// Whether the last look ended with its release: a give-up (`Escape`, the focus, a menu) is
+    /// no click.
+    #[must_use]
+    pub fn released(&self) -> bool {
+        self.released
     }
 
     /// The window lost the keys: none is held.
