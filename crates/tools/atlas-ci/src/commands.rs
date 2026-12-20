@@ -3,8 +3,8 @@
 use crate::{
     api_style, bench, beta, build_time, ci_budget, content_loss, coverage, determinism_flags, docs,
     doctests, exact_versions, flakes, formats, genericity, inputs, language, last, layers, locked,
-    loop_times, machine_load, mutants, new_error_code, nightly, quarantine, regen, root_files, run,
-    size, tools, train_host, tunables, Command,
+    loop_times, machine_load, mutants, new_error_code, nightly, quarantine, regen, release_size,
+    root_files, run, size, tools, train_host, tunables, Command,
 };
 
 /// Every command; the usage text lists them sorted by name.
@@ -143,6 +143,11 @@ pub const COMMANDS: &[Command] = &[
         name: "regen",
         summary: "regenerate every generated document the CI checks (error codes, pages, settings); --check lists stale files",
         run: regen::run,
+    },
+    Command {
+        name: "release-size",
+        summary: "the release size of the minimal and the shipped runner, and what each crate takes (--crates N rows; a fat-LTO build each)",
+        run: release_size::run,
     },
     Command {
         name: "root-files",

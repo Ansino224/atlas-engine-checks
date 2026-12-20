@@ -460,6 +460,47 @@ fn a_run_hashes_only_the_chunks_that_changed() {
     assert_eq!((written.rehashed, written.reused), (1, chunks - 1));
 }
 
+#[test]
+fn a_large_run_hashes_and_saves_the_same_at_one_and_four_threads() {
+    let folder = family();
+    let run_of = |threads: usize, slot: &str| {
+        let mut run = run_project(folder.path(), |p| {
+            p.threads(threads);
+            p.add(mover());
+        })
+        .unwrap();
+        // Enough transforms that the hash uses the threads (`atlas_replay::hash_world_on`).
+        let world = &mut run.host.sim_mut().world;
+        world
+            .spawn_bulk(vec![(LocalTransform::default(),); 40_000])
+            .unwrap();
+        let hashes: Vec<u64> = (0..3)
+            .map(|_| {
+                run.step().unwrap();
+                run.world_hash().unwrap()
+            })
+            .collect();
+        run.save_slot(slot).unwrap();
+        let file = format!(".atlas/saves/{slot}.atlsave");
+        let bytes = std::fs::read(folder.path().join(file)).unwrap();
+        let saved = atlas_save::SaveFile::decode(slot, &bytes, u64::MAX).unwrap();
+        let sections: Vec<_> = saved
+            .header()
+            .sections
+            .iter()
+            .map(|s| (s.name.clone(), saved.section(&s.name).map(<[u8]>::to_vec)))
+            .collect();
+        (run, hashes, sections)
+    };
+    let (_, one, saved_by_one) = run_of(1, "one");
+    let (mut run, four, saved_by_four) = run_of(4, "four");
+    assert_eq!(one, four);
+    assert!(saved_by_one == saved_by_four, "the sections of the saves");
+    run.step().unwrap();
+    run.load_slot("one").unwrap();
+    assert_eq!(run.world_hash().unwrap(), one[2]);
+}
+
 /// A component that changes through a shared reference, which no change tick tells.
 #[cfg(debug_assertions)]
 #[derive(Debug, Default)]

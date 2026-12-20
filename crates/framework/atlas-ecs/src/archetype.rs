@@ -70,14 +70,16 @@ impl Archetype {
         }
     }
 
-    /// Index of a chunk of that level with a free slot, creating one if needed.
-    pub fn chunk_with_space(&mut self, lod: SimLod) -> usize {
+    /// Index of a chunk of that level with a free slot, creating one if needed; `None` when the
+    /// chunks no longer fit in the 32 bits an entity's location has for them.
+    pub fn chunk_with_space(&mut self, lod: SimLod) -> Option<usize> {
         if let Some(index) = self.open[lod.index()] {
             if self.chunks[index].entities.len() < CHUNK_CAPACITY {
-                return index;
+                return Some(index);
             }
         }
         let index = self.chunks.len();
+        u32::try_from(index).ok()?;
         self.chunks.push(Chunk {
             entities: Vec::new(),
             columns: self.templates.iter().map(|t| t.new_empty()).collect(),
@@ -86,6 +88,6 @@ impl Archetype {
             phase: self.id + index as u64,
         });
         self.open[lod.index()] = Some(index);
-        index
+        Some(index)
     }
 }

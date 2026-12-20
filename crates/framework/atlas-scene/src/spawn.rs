@@ -33,7 +33,7 @@ pub fn spawn_flat<B: Bundle>(
 
 /// A copy of `flat` for one spawn of it in a run: each identifier `id` becomes the one
 /// [`StableId::derive`] gives for its prefix and `"<key>/<id>"`, and the relations and the
-/// `{ ref: id }` values inside the copy follow; a ref to an entity outside the copy stays. The
+/// `{ ref: id }` values and the entities its engine components name inside the copy follow; a ref to an entity outside the copy stays. The
 /// same `flat` and `key` always give the same copy.
 ///
 /// # Errors
@@ -51,8 +51,8 @@ pub fn spawn_copy(flat: &Flat, key: &str) -> Result<Flat> {
         .iter()
         .map(|entity| {
             let mut fields = entity.fields.clone();
-            for (_, value) in &mut fields {
-                remap_refs(value, &scope);
+            for (field, value) in &mut fields {
+                remap_refs(field, value, &scope);
             }
             FlatEntity {
                 id: rename(&entity.id),

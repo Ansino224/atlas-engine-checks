@@ -13,6 +13,7 @@ mod bytes;
 mod convert;
 mod events;
 mod joints;
+mod knocks;
 mod layers;
 mod queries;
 mod state;
@@ -35,10 +36,11 @@ use atlas_math::{Quat, Real, Vec3};
 use crate::errors::{BAD_STATE, FOREIGN_STATE, INVALID_VALUE, UNKNOWN_BODY, UNSUPPORTED};
 use crate::{
     BodyDesc, BodyId, BodyKind, BodyState, Capabilities, ContactEvent, ContactImpulse,
-    ContactPhase, ContactSample, JointDesc, JointId, Mass, Motor, PhysicsBackend, PhysicsSettings,
-    PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport, TeleportVelocity,
+    ContactPhase, ContactSample, JointDesc, JointId, JointImpulse, Mass, Motor, PhysicsBackend,
+    PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport,
+    TeleportVelocity,
 };
-use convert::{body_handle, body_id, joint_id, pose, quat, rotation, vec3, vector};
+use convert::{body_handle, body_id, pose, quat, rotation, vec3, vector};
 use events::{CollisionEvents, ForceEvents, Samples, StepEvents};
 use layers::{LayerHooks, Tag};
 use rp::dynamics::{LockedAxes, MassProperties, RigidBody, RigidBodyBuilder, RigidBodyHandle};
@@ -80,6 +82,8 @@ pub struct RapierBackend {
     collision_events: CollisionEvents,
     /// The touching and overlapping pairs of the last step (GS-3a).
     samples: Samples,
+    /// The blows the joints took up in the last step (PH-13).
+    knocks: knocks::Knocks,
 }
 
 /// The hooks of one step: the layer filters, and the push of a deep contact at one point.
@@ -241,6 +245,7 @@ impl RapierBackend {
             force_events: ForceEvents::default(),
             collision_events: CollisionEvents::default(),
             samples: Samples::default(),
+            knocks: knocks::Knocks::default(),
         })
     }
 
@@ -630,25 +635,23 @@ impl PhysicsBackend for RapierBackend {
     fn add_joint(&mut self, desc: &JointDesc) -> Result<JointId> {
         self.rigid(desc.body_a)?;
         self.rigid(desc.body_b)?;
-        let joint = joints::generic(&desc.kind, desc.anchor_a, desc.anchor_b)?;
-        let (a, b) = (body_handle(desc.body_a), body_handle(desc.body_b));
-        let handle = if desc.multibody {
-            let handle = self
-                .world
-                .multibody_joints
-                .insert(a, b, joint, true)
-                .ok_or_else(|| {
-                    err!(INVALID_VALUE, what = "a multibody joint that closes a loop")
-                })?;
-            convert::JointHandle::Multibody(handle)
-        } else {
-            convert::JointHandle::Impulse(self.world.impulse_joints.insert(a, b, joint, true))
-        };
-        Ok(joint_id(handle))
+        joints::add(&mut self.world, desc)
+    }
+
+    fn remove_joint(&mut self, joint: JointId) -> Result<()> {
+        joints::remove(&mut self.world, joint)
+    }
+
+    fn joint_bodies(&self, joint: JointId) -> Result<(BodyId, BodyId)> {
+        joints::bodies(&self.world, joint)
     }
 
     fn set_joint_motor(&mut self, joint: JointId, motor: Motor) -> Result<()> {
         joints::set_motor(&mut self.world, joint, &motor)
+    }
+
+    fn joint_impulses(&self) -> Vec<JointImpulse> {
+        joints::impulses(&self.world, &self.knocks)
     }
 
     fn step(&mut self) -> Result<StepReport> {
@@ -660,6 +663,7 @@ impl PhysicsBackend for RapierBackend {
             layers: LayerHooks(&self.settings.response),
             deep: self.settings.solver.deep_contact,
         };
+        self.knocks.collect(&self.world);
         self.world.step_with_events(&hooks, &events);
         self.tick += 1;
         for body in std::mem::take(&mut self.forced) {
@@ -766,6 +770,7 @@ impl PhysicsBackend for RapierBackend {
         self.impulses.clear();
         self.contacts.clear();
         self.samples.clear();
+        self.knocks.clear();
         self.forced.clear();
         self.removed.clear();
         Ok(())

@@ -24,15 +24,27 @@ fn waste(a: PhysRect, b: PhysRect) -> i64 {
 }
 
 fn mergeable(a: PhysRect, b: PhysRect) -> bool {
-    if touches(a, b) {
-        return true;
-    }
+    touches(a, b) || cheap(a, b)
+}
+
+/// Whether painting the union wastes little.
+fn cheap(a: PhysRect, b: PhysRect) -> bool {
     let w = waste(a, b);
     w <= MERGE_WASTE_PX || w * MERGE_WASTE_RATIO <= area(a) + area(b)
 }
 
 /// Adds a rectangle to the list under the merge rule (empty rectangles are dropped).
 pub fn add_damage(list: &mut Vec<PhysRect>, r: PhysRect) {
+    add(list, r, mergeable);
+}
+
+/// Adds a rectangle to the list, merged only when the union wastes little: the strips around a
+/// shifted list touch, and their union would be the whole list.
+pub(crate) fn add_apart(list: &mut Vec<PhysRect>, r: PhysRect) {
+    add(list, r, cheap);
+}
+
+fn add(list: &mut Vec<PhysRect>, r: PhysRect, mergeable: fn(PhysRect, PhysRect) -> bool) {
     if is_empty(r) {
         return;
     }

@@ -648,6 +648,7 @@ dependencies = [
  "atlas-audio",
  "atlas-cli",
  "atlas-format",
+ "atlas-import",
  "atlas-project",
  "atlas-runtime",
  "atlas-test",
@@ -799,6 +800,8 @@ dependencies = [
  "atlas-jobs",
  "atlas-math",
  "atlas-profile",
+ "atlas-scenarios",
+ "atlas-spatial",
  "divan",
 ]
 

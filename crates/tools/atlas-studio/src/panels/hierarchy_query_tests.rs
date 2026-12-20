@@ -8,7 +8,7 @@ use atlas_project::EntityRow;
 
 use super::super::index::{IndexCache, TreeIndex};
 use super::super::row_list::tests::entity_rows;
-use super::{Key, Query, State, Term, Test};
+use super::{lower_is, Finder, Key, Query, State, Term, Test};
 
 const SCENE: &str = "//! atlas scene 1
 {
@@ -45,9 +45,12 @@ fn found(query: &str) -> Vec<String> {
         State::Selected => id == "ent_eye001",
         State::Problem | State::Prefab => false,
     };
-    let found = Query::parse(query).find(&entities, &index, &is);
+    let found = Query::parse(query).find(&entities, &index, &is, None);
     let nodes = index.nodes();
-    found.iter().map(|at| nodes[*at].row.name.clone()).collect()
+    found
+        .iter()
+        .map(|at| index.name(&nodes[*at]).to_owned())
+        .collect()
 }
 
 #[test]
@@ -161,7 +164,7 @@ impl Rng {
 
 /// What makes the parser work: its own marks, its keys' letters and wide characters.
 const ALPHABET: [char; 16] = [
-    ' ', '\t', '"', ':', ',', '-', 't', 'c', 'i', 's', 'n', 'A', '1', 'é', '木',
+    ' ', '\t', '"', ':', ',', '-', 't', 'c', 'i', 's', 'n', 'A', '1', '\u{e9}', '\u{6728}',
     '\u{a0}', // lang-ignore
 ];
 
@@ -186,9 +189,8 @@ fn parser_never_fails_on_any_text() {
     texts.extend((0..5_000).map(|_| (0..12).map(|_| any(&mut rng)).collect()));
     for text in texts {
         let query = Query::parse(&text);
-        for mark in query.marks("Crate 1 é 木") {
-            // lang-ignore
-            assert!("Crate 1 é 木".get(mark).is_some(), "{text:?}"); // lang-ignore
+        for mark in query.marks("Crate 1 \u{e9} \u{6728}") {
+            assert!("Crate 1 \u{e9} \u{6728}".get(mark).is_some(), "{text:?}");
         }
         let (chips, rest) = Query::take_finished(&text);
         // Nothing is lost: the chips and what stays have the terms of the text.
@@ -263,15 +265,15 @@ fn the_feature_lab_filters_by_kind_component_and_problem() {
     let text = atlas_history::Hash::of(b"lab");
     let _ = cache.index(&entities, 0, text, &problems);
     let index = TreeIndex::build(&entities, &problems);
-    let found = query.find(&entities, &index, &|_, _| false);
+    let found = query.find(&entities, &index, &|_, _| false, None);
     let nodes = index.nodes();
-    let of = |at: &usize| &entities[nodes[*at].entity];
+    let of = |at: &usize| &entities[nodes[*at].entity()];
     assert!(!found.is_empty());
     for at in &found {
         assert!(problems.contains_key(of(at).id.as_str()));
         assert!(!of(at).fields.iter().any(|(n, _)| n.starts_with("Look")));
     }
-    let kinds = Query::parse("t:physics").find(&entities, &index, &|_, _| false);
+    let kinds = Query::parse("t:physics").find(&entities, &index, &|_, _| false, None);
     assert!(!kinds.is_empty() && kinds.iter().all(|at| is_physics(of(at))));
     let shown = cache.found(&BTreeSet::new(), &found);
     let mut want: BTreeSet<&str> = BTreeSet::new();
@@ -292,5 +294,116 @@ fn keys_have_their_words() {
     for key in Key::ALL {
         let query = Query::parse(&format!("{}:x ", key.word()));
         assert_eq!(query.terms[0].test, Test::Keyed(key, "x".to_owned()));
+    }
+}
+
+#[test]
+fn a_component_is_told_by_its_lowercase_name() {
+    let names = [
+        "RigidBody",
+        "rigidbody",
+        "Rigid",
+        "",
+        "\u{c1}rea",
+        "\u{212a}ey",
+        "KEY",
+    ]; // lang-ignore
+    let texts = [
+        "rigidbody",
+        "rigid",
+        "r",
+        "",
+        "\u{e1}rea",
+        "\u{e1}",
+        "key",
+        "k",
+        "body",
+    ]; // lang-ignore
+    for name in names {
+        for text in texts {
+            let low = name.to_lowercase();
+            assert_eq!(lower_is(name, text, true), low == text, "{name} {text}");
+            let starts = low.starts_with(text);
+            assert_eq!(lower_is(name, text, false), starts, "{name} {text}");
+        }
+    }
+}
+
+#[test]
+fn a_longer_query_tests_only_what_the_last_one_found() {
+    let entities = entity_rows(LAB);
+    let index = TreeIndex::build(&entities, &BTreeMap::new());
+    let all = index.nodes().len();
+    let mut finder = Finder::default();
+    let mut ask = |text: &str, built: u64| {
+        let query = Query::parse(text);
+        let found = finder.find(&query, &entities, &index, built, &|_, _| false);
+        let whole = query.find(&entities, &index, &|_, _| false, None);
+        assert_eq!(found, whole, "{text}");
+        (finder.tested, found.len())
+    };
+    let (tested, kind) = ask("t:drawn", 1);
+    assert!(
+        tested == all && 0 < kind && kind < all,
+        "a new query tests all"
+    );
+    assert_eq!(ask("t:drawn", 1).0, 0, "the same one tests nothing");
+    let (tested, crates) = ask("t:drawn c", 1);
+    assert_eq!(tested, kind, "one more term");
+    assert_eq!(ask("t:drawn cr", 1).0, crates, "a longer word");
+    assert_eq!(ask("t:drawn c", 1).0, all, "a shorter one starts again");
+    let (_, bodies) = ask("c:r", 1);
+    assert_eq!(ask("c:rigid", 1).0, bodies, "a longer component");
+    assert_eq!(ask("c:look", 1).0, all, "another component");
+    assert_eq!(ask("-c:look", 1).0, all);
+    assert_eq!(ask("-c:looks", 1).0, all, "what a negation keeps grows");
+    assert_eq!(ask("-c:looks", 2).0, all, "another index starts again");
+    let _ = ask("crate is:hidden", 2);
+    assert_eq!(ask("crates is:hidden", 2).1, 0);
+}
+
+#[test]
+fn a_finder_finds_what_a_whole_search_finds() {
+    const PARTS: [&str; 14] = [
+        "c",
+        "cr",
+        "crate",
+        "-crate",
+        "-c",
+        "t:d",
+        "t:drawn",
+        "c:l",
+        "c:look",
+        "-c:look",
+        "is:hidden",
+        "-is:locked",
+        "in:world",
+        "t:nothing",
+    ];
+    let entities = entity_rows(LAB);
+    let index = TreeIndex::build(&entities, &BTreeMap::new());
+    let mut finder = Finder::default();
+    let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+    let mut below = |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n) as usize
+    };
+    let mut words: Vec<&str> = Vec::new();
+    for step in 0..400 {
+        if below(3) == 0 && !words.is_empty() {
+            let gone = below(words.len() as u64);
+            words.remove(gone);
+        } else if words.len() < 4 {
+            words.push(PARTS[below(PARTS.len() as u64)]);
+        }
+        // Who is hidden and locked changes with no change of the scene.
+        let turn = below(3);
+        let is = |state: State, id: &str| id.len() % 3 == turn || state == State::Locked;
+        let query = Query::parse(&words.join(" "));
+        let found = finder.find(&query, &entities, &index, 1, &is);
+        let whole = query.find(&entities, &index, &is, None);
+        assert_eq!(found, whole, "step {step}: {words:?}");
     }
 }

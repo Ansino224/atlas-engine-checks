@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::hierarchy_drop::{marker, Drop};
+use super::super::inspector_parts::srgb_color;
+use super::super::number::srgb_channel;
 use super::index::{Node, TreeIndex};
 use super::query::Query;
 use super::{Hierarchy, BADGE, COUNT, EYE, GUIDE, LOCK, MARK, NAME, RENAME, ROW_H, TWISTY};
@@ -132,12 +134,12 @@ fn kind_and_role(fields: &[(String, Value)], kinds: &Kinds) -> (Kind, StudioIcon
     };
     let kind = entity_kind(components().map(|(n, _)| n.as_str()), kinds);
     // A component without a kind (an animator) stands for an empty entity.
-    let icons: Vec<StudioIcon> = components()
+    let first = components()
         .filter(|(name, _)| kinds.of(name).unwrap_or(Kind::Empty) == kind)
         .filter_map(|(name, value)| light_kind(component_icon(name), value))
-        .collect();
-    let first = ROLES.into_iter().find(|icon| icons.contains(icon));
-    (kind, first.unwrap_or(StudioIcon::Entity))
+        .filter_map(|icon| ROLES.iter().position(|role| *role == icon))
+        .min();
+    (kind, first.map_or(StudioIcon::Entity, |role| ROLES[role]))
 }
 
 /// A light component's icon by its `kind` (a sun for a directional light, a cone for a spot);
@@ -244,7 +246,7 @@ pub(super) fn tint_of(entity: &EntityRow, icon: StudioIcon) -> Option<Rgba> {
         _ => None,
     };
     let channels = [channel("r")?, channel("g")?, channel("b")?];
-    let tint = super::super::inspector_parts::swatch_color(&channels);
+    let tint = srgb_color(&channels.map(srgb_channel));
     (tint.r.max(tint.g).max(tint.b) >= TINT_FLOOR).then_some(tint)
 }
 
@@ -400,7 +402,7 @@ impl Hierarchy {
             .primary()
             .and_then(|id| index.find(id));
         let mut branch = BTreeSet::new();
-        while let Some(parent) = up.and_then(|at| index.nodes()[at].parent) {
+        while let Some(parent) = up.and_then(|at| index.nodes()[at].parent()) {
             branch.insert(parent);
             up = Some(parent);
         }
@@ -437,13 +439,14 @@ impl Hierarchy {
 
     /// The node of the row at `i` and the problem it shows, if it has one.
     fn badge(&self, shared: &Shared, i: usize, folded: bool) -> Option<Badge> {
-        let (at, nodes) = (self.rows.node(i)?, self.rows.index().nodes());
+        let (at, index) = (self.rows.node(i)?, self.rows.index());
+        let nodes = index.nodes();
         let node = nodes.get(at)?;
         let level = if folded { node.problem } else { node.own }?;
-        let under = if folded { node.descendants } else { 0 };
+        let under = if folded { node.descendants() } else { 0 };
         let held: BTreeMap<&str, Severity> = nodes[at..=at + under]
             .iter()
-            .filter_map(|n: &Node| Some((n.row.id.as_str(), n.own?)))
+            .filter_map(|n: &Node| Some((index.id(n), n.own?)))
             .collect();
         let entity = nodes[at..=at + under]
             .iter()
@@ -455,7 +458,7 @@ impl Hierarchy {
         let first = shared
             .diagnostics
             .iter()
-            .find(|d| d.level == level && d.entity.as_deref() == Some(entity.row.id.as_str()))?;
+            .find(|d| d.level == level && d.entity.as_deref() == Some(index.id(entity)))?;
         let more = shared
             .diagnostics
             .iter()
@@ -474,7 +477,7 @@ impl Hierarchy {
         };
         Some(Badge {
             level,
-            entity: entity.row.id.clone(),
+            entity: index.id(entity).to_owned(),
             tip,
         })
     }
@@ -494,12 +497,12 @@ impl Hierarchy {
     /// The guides of a row at `depth`, those of the branch of the selection stronger.
     fn guides(&self, rows: &Rows<'_>, depth: usize, node: Option<&Node>) -> Vec<Widget> {
         let nodes = self.rows.index().nodes();
-        let mut up = node.and_then(|n| n.parent);
+        let mut up = node.and_then(Node::parent);
         let mut out = Vec::new();
         for level in (0..depth).rev() {
             let strong = up.is_some_and(|at| rows.branch.contains(&at));
             out.push(guide(level, strong, rows.theme));
-            up = up.and_then(|at| nodes[at].parent);
+            up = up.and_then(|at| nodes[at].parent());
         }
         out
     }
@@ -543,14 +546,14 @@ impl Hierarchy {
         w = w.children(self.guides(rows, row.depth, node));
         w = w.child(twisty).child(type_icon);
         let folded = row.has_children && !row.expanded;
-        let count = node.filter(|_| folded).map(|n| n.descendants.to_string());
+        let count = node.filter(|_| folded).map(|n| n.descendants().to_string());
         let badge = self.badge(shared, i, folded);
         let marks = node
             .filter(|_| shared.hierarchy_look().marks)
             .and_then(|n| {
                 let scene = shared.project.as_ref()?.scene()?;
                 Some(marks_of(
-                    scene.entities().get(n.entity)?,
+                    scene.entities().get(n.entity())?,
                     row.icon,
                     &rows.kinds,
                 ))
