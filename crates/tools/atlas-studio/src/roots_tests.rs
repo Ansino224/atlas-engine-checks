@@ -393,6 +393,7 @@ impl Twins {
                     (PKey::Char('Z'), &[CTRL] as &[PKey]),
                     (PKey::Char('Y'), &[CTRL]),
                     (PKey::Char('D'), &[CTRL]),
+                    (PKey::Char('G'), &[CTRL]),
                     (PKey::Delete, &[]),
                     (PKey::Down, &[]),
                     (PKey::Right, &[]),
@@ -449,6 +450,7 @@ impl Twins {
                     commands::PALETTE,
                     commands::MENUS_CLOSE,
                     commands::LAYOUT_MENU,
+                    crate::viewport::pivot::EDIT,
                 ]);
                 self.said.push(id.to_owned());
                 self.command(id, &obj(&[]));

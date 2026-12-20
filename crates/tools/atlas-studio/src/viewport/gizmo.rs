@@ -209,6 +209,8 @@ pub struct GizmoState {
     pub space: Space,
     /// Pivot or centre.
     pub pivot_mode: PivotMode,
+    /// It moves the pivot of a group alone (*Edit Pivot*).
+    pub pivot_only: bool,
     /// The person's gizmo size as a factor (`studio.gizmo.size` over 100).
     pub scale: f64,
 }
@@ -223,6 +225,7 @@ impl Default for GizmoState {
             orient: Quat::IDENTITY,
             space: Space::default(),
             pivot_mode: PivotMode::default(),
+            pivot_only: false,
             scale: 1.0,
         }
     }

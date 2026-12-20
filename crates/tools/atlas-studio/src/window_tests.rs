@@ -192,6 +192,27 @@ fn the_studio_rests_when_nothing_changes() {
     assert!(rested(&step(&mut app, &mut driver, &gone, 3)));
 }
 
+/// GI-15: an error of the window's device is in the Console on the frame that made it, and a
+/// quiet device leaves the Studio at rest (the test above).
+#[test]
+fn a_frame_of_the_window_reports_its_gpu_errors() {
+    let Ok(gpu) = atlas_rhi::Gpu::shared_headless_software() else {
+        eprintln!("skipping GPU test: no software adapter");
+        return;
+    };
+    let mut app = windowless(Rig::new("window-gpu-errors").s);
+    app.errors = gpu.errors();
+    let mut driver = FrameDriver::new((1280, 720), 1.0);
+    step(&mut app, &mut driver, &[], 3);
+    assert!(app.session.app().shared().diagnostics.is_empty());
+    let buffer = gpu.create_buffer_with("probe", atlas_rhi::BufferUsage::UNIFORM, &[0; 16]);
+    gpu.write_buffer(&buffer, 2, &[1, 2, 3, 4]);
+    step(&mut app, &mut driver, &[], 1);
+    let kept = &app.session.app().shared().diagnostics;
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].code, "ATL-RHI-0005");
+}
+
 /// What a rest ends with starts after it: the move to the framed scene asked for after a rest of
 /// 5 s is not over in its first frame.
 #[test]

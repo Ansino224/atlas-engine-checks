@@ -114,6 +114,23 @@ fn colours(image: &Image) -> usize {
     set.len()
 }
 
+/// A GPU error fails the picture with its own code and count, and the next picture is clean.
+#[test]
+fn a_gpu_error_fails_the_picture_once_with_its_count() {
+    let Some(gpu) = gpu() else { return };
+    let folder = Folder::new();
+    let run = run_project(folder.path(), |_| {}).unwrap();
+    let mut capturer = Capturer::new(&run, Arc::clone(&gpu)).unwrap();
+    let buffer = gpu.create_buffer_with("probe", atlas_rhi::BufferUsage::UNIFORM, &[0; 16]);
+    for _ in 0..5 {
+        gpu.write_buffer(&buffer, 2, &[1, 2, 3, 4]);
+    }
+    let error = capturer.picture(&run, SIZE).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-RHI-0005");
+    assert!(error.to_string().contains("(5 times)"), "{error}");
+    capturer.picture(&run, SIZE).unwrap();
+}
+
 #[test]
 fn a_run_draws_the_same_picture_twice() {
     let Some(gpu) = gpu() else { return };

@@ -648,6 +648,7 @@ dependencies = [
  "atlas-audio",
  "atlas-cli",
  "atlas-format",
+ "atlas-import",
  "atlas-project",
  "atlas-runtime",
  "atlas-test",

@@ -56,7 +56,7 @@ atlas-platform-glue = { path = "crates/platform/atlas-platform-glue" }
 atlas-input = { path = "crates/platform/atlas-input" }
 atlas-render = { path = "crates/services/atlas-render" }
 atlas-image = { path = "crates/services/atlas-image" }
-atlas-import = { path = "crates/framework/atlas-import" }
+atlas-import = { path = "crates/framework/atlas-import", default-features = false } # `audio` only where sounds are (TG-10)
 atlas-runtime = { path = "crates/runtime/atlas-runtime" }
 atlas-ui-runtime = { path = "crates/runtime/atlas-ui-runtime" }
 atlas-scene-render = { path = "crates/runtime/atlas-scene-render" }
@@ -146,6 +146,20 @@ lto = "fat"
 codegen-units = 1
 panic = "unwind"
 strip = true
+
+# Code that runs when a program starts or a person does something, never per entity or per frame, is
+# built for size: 0.57 MB less in every runner, the start of the renderer unchanged (TG-10). Not here:
+# the script host, the saves and the GPU layers under a draw call.
+[profile.release.package.atlas-project]
+opt-level = "s"
+[profile.release.package.atlas-shader]
+opt-level = "s"
+[profile.release.package.codespan-reporting]
+opt-level = "s"
+[profile.release.package.naga]
+opt-level = "s"
+[profile.release.package.winit]
+opt-level = "s"
 
 [profile.profiling]
 inherits = "release"

@@ -588,8 +588,8 @@ pub fn load(
         entities.insert(id.0.clone(), entity);
     })?;
     let mut loader = ModelLoader::default();
-    if let Some(dir) = source.folder() {
-        loader.set_root(dir);
+    if let Some(imports) = source.imports() {
+        loader.set_folder(imports.files);
     } else {
         let source = Arc::clone(source);
         loader.set_products(Arc::new(move |entry: &str| source.read(entry)));

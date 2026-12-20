@@ -393,3 +393,12 @@ fn runner_version_names_the_engine_and_the_pack_version() {
         )]
     );
 }
+
+/// Only a folder run imports: the runner of an export opens nothing but a pack, so it links no
+/// importer (L-runner-04).
+#[test]
+fn only_a_project_folder_brings_importers() {
+    let folder = Folder::project("importers", TWO);
+    assert!(pack_source(folder.path()).imports().is_none());
+    assert!(FolderSource::new(folder.path()).imports().is_some());
+}

@@ -277,6 +277,18 @@ fn the_grid_toggle_leaves_the_grid_out_of_the_pass() {
 }
 
 #[test]
+fn screenshot_reports_a_gpu_error_in_console() {
+    let Some(gpu) = gpu() else { return };
+    let buffer = gpu.create_buffer_with("probe", atlas_rhi::BufferUsage::UNIFORM, &[0; 16]);
+    gpu.write_buffer(&buffer, 2, &[1, 2, 3, 4]);
+    let view = view_with("plain", MeshData::cuboid([0.5; 3]), None);
+    let (_, problems) = render_offscreen_reporting(&gpu, &view, (96, 64)).unwrap();
+    let lines = problem_lines(&problems);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("ATL-RHI-0005: "), "{lines:?}");
+}
+
+#[test]
 fn screenshot_reports_refused_upload_in_console() {
     let Some(gpu) = gpu() else { return };
     let view = view_with("wide", MeshData::cuboid([0.5; 3]), Some(broken_picture()));

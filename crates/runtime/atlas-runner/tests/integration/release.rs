@@ -100,6 +100,22 @@ fn exported_runner_has_no_user_path() {
     }
 }
 
+/// A game plays the products of its pack, so the importers of source files (models, pictures,
+/// sounds) are not in what it ships (L-runner-04). Their names are in any program that links them.
+#[test]
+#[ignore = "builds the release runner (fat LTO): the T3 step runs it"]
+fn exported_runner_links_no_importer() {
+    let bytes = built(false);
+    let has = |text: &str| bytes.windows(text.len()).any(|w| w == text.as_bytes());
+    let linked: Vec<String> = atlas_import::ImporterSet::standard()
+        .iter()
+        .map(|importer| importer.id().to_owned())
+        .filter(|id| has(id))
+        .collect();
+    assert_eq!(linked, Vec::<String>::new());
+    assert!(has("the load panicked: "), "the search finds what is there");
+}
+
 /// The ticks the x86 game and the x64 run are compared at.
 const X86_TICKS: u32 = 600;
 

@@ -1,7 +1,7 @@
 use crate::plan::Action;
 use crate::release_size::{
-    build_command, measure, runner_path, shipped_build_command, shipped_check_command,
-    shipped_path, shipped_row, size_row, RELEASE_SIZE_STEP,
+    measure, minimal_folder, parse_args, runner_command, runner_path, shipped_build_command,
+    shipped_check_command, shipped_path, shipped_row, size_row, RELEASE_SIZE_STEP,
 };
 use crate::steps::STEPS;
 use crate::test_support::Fixture;
@@ -13,7 +13,7 @@ fn release_size_row_is_reported() {
     assert!(over.contains("12.35 MB"), "{over}");
     assert!(over.contains("12345678 bytes"), "{over}");
     assert!(
-        over.contains("project,window"),
+        over.contains("features window"),
         "names the features: {over}"
     );
     assert!(over.ends_with("T-49 (under 5 MB): missed"), "{over}");
@@ -38,21 +38,52 @@ fn the_row_reads_the_size_of_the_built_runner() {
 }
 
 #[test]
-fn the_minimal_runner_is_the_project_runner_with_the_template_features() {
-    let cmd = build_command();
-    let args = cmd.args.join(" ");
-    assert_eq!(cmd.program, "cargo");
+fn the_minimal_runner_is_the_runner_of_an_export_without_optional_systems() {
+    let target = std::path::Path::new("t");
+    let minimal = runner_command(target, true, None);
+    let args = minimal.args.join(" ");
+    assert_eq!(minimal.program, "cargo");
     assert!(
-        args.starts_with("build --locked --release -p atlas-runtime --example project_run"),
+        args.starts_with(
+            "rustc --locked --release -p atlas-runner --target x86_64-pc-windows-msvc"
+        ),
         "the shipped release profile: {args}"
     );
+    assert!(args.contains("+crt-static"), "as it ships: {args}");
     assert!(
-        args.ends_with("--no-default-features --features project,window"),
+        args.ends_with("--target-dir t --no-default-features --features window"),
         "{args}"
     );
-    let path = runner_path(std::path::Path::new("t"));
-    assert!(path.starts_with("t/release/examples"), "{}", path.display());
-    assert!(path.to_string_lossy().contains("project_run"));
+    let map = std::path::Path::new("m.map");
+    let full = runner_command(target, false, Some(map)).args.join(" ");
+    assert!(
+        full.ends_with("--target-dir t -- -Clink-arg=/MAP:m.map"),
+        "{full}"
+    );
+    let path = runner_path(target);
+    assert!(
+        path.starts_with("t/x86_64-pc-windows-msvc/release"),
+        "{}",
+        path.display()
+    );
+    assert!(path.to_string_lossy().contains("atlas-runner"));
+    assert_ne!(minimal_folder(target), target);
+    assert_ne!(
+        runner_path(&minimal_folder(target)),
+        shipped_path(target),
+        "one build does not overwrite the other"
+    );
+}
+
+#[test]
+fn the_number_of_crates_is_an_option() {
+    let parse =
+        |args: &[&str]| parse_args(&args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
+    assert_eq!(parse(&[]), Ok(25));
+    assert_eq!(parse(&["--crates", "3"]), Ok(3));
+    assert!(parse(&["--crates", "x"]).is_err());
+    assert!(parse(&["--crates"]).is_err());
+    assert!(parse(&["--all"]).is_err());
 }
 
 #[test]

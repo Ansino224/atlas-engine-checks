@@ -13,7 +13,7 @@ use atlas_core::{bail, err, AtlasError, Result};
 use atlas_ecs::{Component, Entity, World};
 use atlas_format::StableId;
 use atlas_math::{Quat, Real, Transform, Vec3};
-use atlas_reflect::{Describe, Reflect, Value};
+use atlas_reflect::{Describe, Reflect, TypeInfo, Value};
 
 use crate::errors::{
     BAD_COMPONENT, BAD_COMPONENT_FIELD, BAD_PARENT, COMPONENT_REGISTERED, MISSING_COMPONENT_FIELD,
@@ -212,7 +212,20 @@ fn build_component<T: Describe + Default + Reflect>(
     entity: &StableId,
     value: &Value,
 ) -> Result<Pending> {
-    let info = T::type_info();
+    let mut component = T::default();
+    fill(&mut component, &T::type_info(), entity, value)?;
+    Ok(place(component))
+}
+
+/// Writes the fields of `value` over `component`, whose type is `info`, then the declared default
+/// of each field it leaves out. Not generic on purpose: a copy for every component type was
+/// 250 KB of a game (TG-10).
+fn fill(
+    component: &mut dyn Reflect,
+    info: &TypeInfo,
+    entity: &StableId,
+    value: &Value,
+) -> Result<()> {
     let Value::Struct(fields) = value else {
         bail!(
             BAD_COMPONENT,
@@ -221,7 +234,6 @@ fn build_component<T: Describe + Default + Reflect>(
             reason = format!("got {}", kind_of(value))
         );
     };
-    let mut component = T::default();
     for (at, (name, field)) in fields.iter().enumerate() {
         let problem = if !info.fields.iter().any(|f| f.name == name) {
             Some("the component has no such field".to_owned())
@@ -271,7 +283,7 @@ fn build_component<T: Describe + Default + Reflect>(
                 )
             })?;
     }
-    Ok(place(component))
+    Ok(())
 }
 
 /// `[x, y, z]` (or `[x, y, z, w]`) of finite numbers.

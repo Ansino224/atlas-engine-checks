@@ -27,6 +27,7 @@ use atlas_scene_render::{DrawTable, GpuObjects, Ids, Part, Shading, Uploads};
 use super::bridge::{Shape, ViewItem, MARKER_COLOR, MARKER_SIZE};
 use super::camera::ShadingMode;
 use super::gizmo::solids;
+use super::grouping::entered_box;
 use super::icons::selected_shapes;
 use super::meshes::MeshLibrary;
 use super::overlay::{drop_lines, grid_for, ground_lines, marks};
@@ -310,10 +311,10 @@ impl ViewportRenderer {
     }
 
     /// Queues the outline pass of the selection and the hover ([`marks`]): every mesh item of
-    /// each marked entity, the primary one last. An item whose mesh did not upload has none.
+    /// each marked entity (a group: of all its parts), the primary one last. An item whose mesh did not upload has none.
     fn outline(&mut self, view: &ViewState) {
         for m in marks(view) {
-            for item in view.draw.of(&m.entity) {
+            for item in view.draw.with_under(&m.entity) {
                 let part = self
                     .table
                     .resolve(&view.meshes, std::slice::from_ref(item))
@@ -362,6 +363,7 @@ impl ViewportRenderer {
                 .into_iter()
                 .chain(drop_lines(view))
                 .chain(selected_shapes(view))
+                .chain(entered_box(view))
             {
                 self.renderer.debug_line(line.from, line.to, line.color);
             }
@@ -502,7 +504,7 @@ pub fn render_offscreen(gpu: &Gpu, view: &ViewState, size: (u32, u32)) -> Result
 }
 
 /// As [`render_offscreen`], with the items the device refused (each is drawn as a marker) by
-/// entity and coded error, for a command-line message.
+/// entity and coded error, then the GPU errors with no entity, for a command-line message.
 ///
 /// # Errors
 /// As [`render_offscreen`].
@@ -514,14 +516,21 @@ pub fn render_offscreen_reporting(
     let mut r = ViewportRenderer::new(gpu)?;
     r.draw(gpu, view, size)?;
     let pixels = r.read(gpu)?;
-    Ok((pixels, r.take_problems()))
+    let mut problems = r.take_problems();
+    let errors = gpu.errors().take();
+    problems.extend(errors.iter().map(|e| (String::new(), e.error())));
+    Ok((pixels, problems))
 }
 
-/// One message per refused item: the entity, then the coded error with its fix line.
+/// One message per refused item: the entity when there is one, then the coded error with its fix
+/// line.
 #[must_use]
 pub fn problem_lines(problems: &[(String, AtlasError)]) -> Vec<String> {
     problems
         .iter()
-        .map(|(entity, error)| format!("{entity}: {}", coded_message(error)))
+        .map(|(entity, error)| match entity.as_str() {
+            "" => coded_message(error),
+            entity => format!("{entity}: {}", coded_message(error)),
+        })
         .collect()
 }
