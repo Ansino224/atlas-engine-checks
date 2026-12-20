@@ -74,7 +74,7 @@ impl<const D: usize> Extent<D> {
     }
 
     fn area(&self) -> f32 {
-        half_area(std::array::from_fn(|i| self.hi[i] - self.lo[i]))
+        half_area::<D>(std::array::from_fn(|i| self.hi[i] - self.lo[i]))
     }
 }
 
