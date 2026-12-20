@@ -19,6 +19,7 @@ use atlas_ui_style::Theme;
 use atlas_ui_text::{NodeText, TextBridge, TextProfile};
 
 use crate::events::{EventMapper, Mapped};
+use crate::threads::PaintThreads;
 
 /// Rounds of actions an action may cause before the host stops following them.
 const MAX_ACTION_ROUNDS: usize = 8; // fixed: a bound against an app whose actions cause actions forever
@@ -278,7 +279,9 @@ impl UiHost {
         let mut tree = UiTree::new();
         tree.set_theme(config.theme);
         tree.track_touched(true);
-        let painter = SoftPainter::new().with_glyphs(Box::new(text.clone()));
+        let painter = SoftPainter::new()
+            .with_glyphs(Box::new(text.clone()))
+            .with_bands(Box::new(PaintThreads::of_machine()));
         Self {
             tree,
             router: InputRouter::new(),
@@ -318,6 +321,14 @@ impl UiHost {
     pub fn set_images(&mut self, source: Box<dyn ImageSource>) {
         let painter = std::mem::take(&mut self.painter);
         self.painter = painter.with_images(source);
+    }
+
+    /// How many threads may paint one frame at the same time: by default half of the machine's,
+    /// up to four; with 1 the calling thread paints alone. The pixels are the same with any
+    /// number.
+    pub fn set_paint_threads(&mut self, threads: usize) {
+        let painter = std::mem::take(&mut self.painter);
+        self.painter = painter.with_bands(Box::new(PaintThreads::new(threads)));
     }
 
     /// The pixels of the last frame.

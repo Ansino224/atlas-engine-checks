@@ -24,6 +24,7 @@ mod present_gpu;
 mod present_shaders;
 pub mod roots;
 pub mod script;
+mod threads;
 
 pub use events::{EventMapper, Mapped, WHEEL_LINE_PX};
 pub use host::{FrameReport, HostConfig, Ui, UiApp, UiHost, View};
@@ -48,5 +49,7 @@ mod roots_tests;
 mod script_tests;
 #[cfg(test)]
 mod scroll_tests;
+#[cfg(test)]
+mod threads_tests;
 #[cfg(test)]
 mod walk_tests;

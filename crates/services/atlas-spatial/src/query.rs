@@ -45,13 +45,6 @@ impl<T> QueryBatch<T> {
     }
 }
 
-/// Merges the partial results of two ranges of queries, in order.
-fn concat<T>(mut a: (Vec<u32>, Vec<T>), b: (Vec<u32>, Vec<T>)) -> (Vec<u32>, Vec<T>) {
-    a.0.extend(b.0);
-    a.1.extend(b.1);
-    a
-}
-
 /// Queries are grouped into ranges of this size across the threads.
 // tunable: spatial.grain.queries (planned)
 const QUERY_GRAIN: usize = 256;
@@ -80,26 +73,58 @@ pub(crate) fn run_batch_ranges<R: Send>(
     queries: usize,
     run: impl Fn(std::ops::Range<usize>, &mut Vec<u32>, &mut Vec<R>) + Sync,
 ) -> QueryBatch<R> {
-    let (counts, items) = jobs.parallel_reduce(
+    let parts: Vec<(Vec<u32>, Vec<R>)> = jobs.parallel_reduce(
         queries,
         QUERY_GRAIN,
-        (Vec::new(), Vec::new()),
+        Vec::new(),
         |range| {
             let mut counts = Vec::with_capacity(range.len());
             let mut items = Vec::new();
             run(range, &mut counts, &mut items);
-            (counts, items)
+            vec![(counts, items)]
         },
-        concat,
+        |mut all, part| {
+            all.extend(part);
+            all
+        },
     );
-    let mut offsets = Vec::with_capacity(counts.len() + 1);
+    // Both lists are made once, at their final size.
+    let mut items = Vec::with_capacity(parts.iter().map(|(_, items)| items.len()).sum());
+    let mut offsets = Vec::with_capacity(queries + 1);
     let mut total = 0_u32;
     offsets.push(0);
-    for count in counts {
-        total = total.saturating_add(count);
-        offsets.push(total);
+    for (counts, part) in parts {
+        for count in counts {
+            total = total.saturating_add(count);
+            offsets.push(total);
+        }
+        items.extend(part);
     }
     QueryBatch { offsets, items }
+}
+
+/// Relative margin of the box of a radius query: more than the rounding of the distance it
+/// stands for.
+// fixed: eight rounding steps
+const REACH: Real = 8.0 * Real::EPSILON;
+/// Absolute margin: distances below it square to zero, so they are within any radius.
+// fixed: above the square root of the smallest positive value (2e-162 in f64, 4e-23 in f32)
+const REACH_ZERO: Real = if Real::MAX_EXP > f32::MAX_EXP {
+    1e-160_f64 as Real
+} else {
+    1e-22_f64 as Real
+};
+
+/// A box that holds every point whose computed distance to `center` is at most `radius`: a
+/// little larger than the exact one, because that distance is rounded.
+#[inline]
+pub(crate) fn reach<const D: usize>(center: [Real; D], radius: Real) -> BoxN<D> {
+    let wide = radius + radius * REACH + REACH_ZERO;
+    let far = center.map(|c| c.abs() * REACH + wide);
+    BoxN {
+        min: std::array::from_fn(|i| center[i] - far[i]),
+        max: std::array::from_fn(|i| center[i] + far[i]),
+    }
 }
 
 /// Returns the squared distance between two points.
@@ -138,18 +163,18 @@ pub(crate) fn nearest_k<const D: usize, T: Copy>(
     let limit = max_dist.min(far_sq.sqrt());
     let mut radius = cell;
     loop {
-        let reach = radius.min(limit);
+        let within = radius.min(limit);
         let mut found: Vec<(T, Real, usize)> = Vec::new();
-        candidates(&BoxN::from_center_half(center, [reach; D]), &mut |i| {
+        candidates(&reach(center, within), &mut |i| {
             let (value, pos, tie) = item(i);
             let distance = distance_sq(pos, center).sqrt();
-            if distance <= reach {
+            if distance <= within {
                 found.push((value, distance, tie));
             }
         });
         found.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.2.cmp(&b.2)));
-        let complete = found.len() >= k && found[k - 1].1 <= reach;
-        if complete || reach >= limit {
+        let complete = found.len() >= k && found[k - 1].1 <= within;
+        if complete || within >= limit {
             found.truncate(k);
             return found.into_iter().map(|(v, d, _)| (v, d)).collect();
         }

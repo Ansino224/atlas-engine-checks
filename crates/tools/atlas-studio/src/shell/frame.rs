@@ -163,7 +163,6 @@ impl Studio {
         if self.shared.notice.as_ref().is_some_and(|(at, _)| old(*at)) {
             self.shared.notice.assign(None);
         }
-        self.panels.mark_waiting();
         self.redeclare.dirty |= self.marks.changed(&self.save_view());
     }
 

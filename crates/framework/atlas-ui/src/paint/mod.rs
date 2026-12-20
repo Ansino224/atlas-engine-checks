@@ -7,6 +7,7 @@
 //!   walk that emits the list and the damage.
 //! - [`damage`]: the damage merge rule.
 //! - [`shift`]: [`Shift`], the drawn pixels a scroll moves instead of painting them again.
+//! - [`bands`]: [`Band`] and [`BandRunner`], a software paint split into rows over threads.
 //! - [`batch`]: the batching rules, a pure function over a list.
 //! - [`surface`]: [`Surface`], [`UiPainter`], [`GlyphSource`] and [`ImageSource`].
 //! - [`soft`]: [`SoftPainter`], the deterministic software implementation of [`UiPainter`].
@@ -16,6 +17,7 @@
 //! Colour pipeline: inputs are 8-bit sRGB with straight alpha; blending is premultiplied
 //! "over" **in sRGB space** on RGBA8 with integer arithmetic only (see [`soft`]).
 
+pub mod bands;
 pub mod batch;
 pub mod damage;
 pub mod geom;
@@ -29,8 +31,10 @@ pub mod surface;
 
 mod emit;
 mod raster;
+mod sample;
 mod span;
 
+pub use bands::{Band, BandRunner};
 pub use batch::{plan_batches, Batch, BatchKind, BatchPlan, ClipEntry, PlanItem};
 pub use damage::{add_damage, MAX_DAMAGE_RECTS};
 pub use list::{
@@ -51,6 +55,8 @@ pub use surface::{
 pub(crate) mod golden;
 #[cfg(test)]
 mod testfont;
+#[cfg(test)]
+mod tests_bands;
 #[cfg(test)]
 mod tests_batch;
 #[cfg(test)]

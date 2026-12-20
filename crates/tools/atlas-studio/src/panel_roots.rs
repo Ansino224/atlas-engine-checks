@@ -244,15 +244,6 @@ impl PanelHost {
         parts.iter().all(|(key, _)| at.tree.find(*key).is_some())
     }
 
-    /// A panel whose drag waits or scrolls is declared while the pointer rests.
-    pub(crate) fn mark_waiting(&mut self) {
-        for (held, decl) in self.panels.iter_mut().zip(&self.decls) {
-            if decl.is_some() && held.panel().dragging().waits {
-                held.content.mark();
-            }
-        }
-    }
-
     /// Whether a shown panel waits for a frame ([`Root::stale`]; with `clock` false,
     /// [`Root::unsettled`]).
     #[must_use]

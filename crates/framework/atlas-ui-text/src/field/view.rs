@@ -87,7 +87,8 @@ fn part(tree: &UiTree, field: UiNode, name: &str) -> Option<UiNode> {
         .find(|c| tree.local_key(*c) == Some(local))
 }
 
-/// Shows a part at `r` (relative to the field) or hides it; `true` when its layout changed.
+/// Shows a part at `r` (relative to the field) or hides it; `true` when its layout changed: one
+/// that was hidden may have been laid out empty meanwhile, so it needs a pass at the same place.
 fn place(tree: &mut UiTree, field: UiNode, name: &str, r: Option<[f32; 4]>) -> bool {
     let Some(n) = part(tree, field, name) else {
         return false;
@@ -103,10 +104,11 @@ fn place(tree: &mut UiTree, field: UiNode, name: &str, r: Option<[f32; 4]>) -> b
     if moved {
         let _ = tree.set_layout_style(n, style);
     }
-    if tree.is_visible(n) != Some(true) {
+    let hidden = tree.is_visible(n) != Some(true);
+    if hidden {
         let _ = tree.set_visible(n, true);
     }
-    moved
+    moved || hidden
 }
 
 /// Draws a selection part as a selected row (`bg_selected` under the text, whose contrast with
