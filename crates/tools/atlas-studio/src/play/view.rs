@@ -70,7 +70,7 @@ impl std::fmt::Debug for ViewAddress {
 }
 
 /// Where the Game panel's frames come from.
-pub trait FrameSource {
+pub trait FrameSource: Send {
     /// The newest frame that arrived since the last call; older ones are dropped.
     fn take(&mut self) -> Option<Frame>;
     /// Asks the run to draw at `size` (physical pixels of the panel's picture).

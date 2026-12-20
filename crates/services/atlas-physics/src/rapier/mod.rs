@@ -12,11 +12,13 @@
 mod bytes;
 mod convert;
 mod events;
+mod hooks;
 mod joints;
 mod knocks;
 mod layers;
 mod queries;
 mod state;
+mod surfaces;
 
 #[cfg(test)]
 mod events_tests;
@@ -42,13 +44,12 @@ use crate::{
 };
 use convert::{body_handle, body_id, pose, quat, rotation, vec3, vector};
 use events::{CollisionEvents, ForceEvents, Samples, StepEvents};
+use hooks::StepHooks;
 use layers::{LayerHooks, Tag};
 use rp::dynamics::{LockedAxes, MassProperties, RigidBody, RigidBodyBuilder, RigidBodyHandle};
-use rp::geometry::{Collider, ColliderHandle, SolverContact, SolverFlags};
-use rp::pipeline::{
-    ActiveEvents, ActiveHooks, ContactModificationContext, PairFilterContext, PhysicsHooks,
-    PhysicsWorld,
-};
+use rp::geometry::{Collider, ColliderHandle};
+use rp::pipeline::{ActiveEvents, ActiveHooks, PhysicsWorld};
+use surfaces::{Surface, Surfaces};
 
 /// The backend's name in saved states and project settings.
 const NAME: &str = "rapier"; // fixed: the name `physics.backend` selects
@@ -84,56 +85,8 @@ pub struct RapierBackend {
     samples: Samples,
     /// The blows the joints took up in the last step (PH-13).
     knocks: knocks::Knocks,
-}
-
-/// The hooks of one step: the layer filters, and the push of a deep contact at one point.
-struct StepHooks<'a> {
-    layers: LayerHooks<'a>,
-    /// `SolverSettings::deep_contact`.
-    deep: Option<Real>,
-}
-
-impl PhysicsHooks for StepHooks<'_> {
-    fn filter_contact_pair(&self, context: &PairFilterContext<'_>) -> Option<SolverFlags> {
-        self.layers.filter_contact_pair(context)
-    }
-
-    fn filter_intersection_pair(&self, context: &PairFilterContext<'_>) -> bool {
-        self.layers.filter_intersection_pair(context)
-    }
-
-    /// A manifold deeper than `deep` becomes one contact at the middle of its points, as deep
-    /// as its deepest. Rapier solves the points of a manifold one after the other; when every
-    /// point is deeper than its push can correct in a step, each asks for the same capped
-    /// speed, the first one solved turns the body, and nothing turns it back until it is out:
-    /// a cube spawned half inside the floor tipped 9 degrees while it rose and slid 15 cm.
-    /// One point under the middle pushes straight; the whole manifold returns once it is
-    /// shallower than `deep`.
-    fn modify_solver_contacts(&self, context: &mut ContactModificationContext<'_>) {
-        let (Some(deep), Some(manifold)) = (self.deep, context.rigid_mut()) else {
-            return;
-        };
-        let contacts = &mut *manifold.solver_contacts;
-        let deepest = contacts.iter().map(|c| c.dist).fold(0.0, Real::min);
-        if contacts.len() < 2 || deepest >= -deep {
-            return;
-        }
-        let count = contacts.len() as Real;
-        let middle = |anchor: fn(&SolverContact) -> rp::math::Vector| {
-            contacts
-                .iter()
-                .map(anchor)
-                .fold(rp::math::Vector::ZERO, |sum, a| sum + a)
-                / count
-        };
-        let (anchor1, anchor2) = (middle(|c| c.anchor1), middle(|c| c.anchor2));
-        contacts.truncate(1);
-        if let Some(one) = contacts.first_mut() {
-            one.anchor1 = anchor1;
-            one.anchor2 = anchor2;
-            one.dist = deepest;
-        }
-    }
+    /// The colliders whose surface is one-way or moves (PH-14).
+    surfaces: Surfaces,
 }
 
 fn finite(what: &str, value: Vec3) -> Result<()> {
@@ -246,6 +199,7 @@ impl RapierBackend {
             collision_events: CollisionEvents::default(),
             samples: Samples::default(),
             knocks: knocks::Knocks::default(),
+            surfaces: Surfaces::default(),
         })
     }
 
@@ -505,12 +459,17 @@ impl PhysicsBackend for RapierBackend {
             // Only a moving body is pushed out; Rapier never recycles the contacts of a
             // collider with hooks, so the others keep that saving.
             let pushed = desc.kind == BodyKind::Dynamic && !own.sensor;
-            if pushed && self.settings.solver.deep_contact.is_some() {
+            let surface = Surface::of(own);
+            if surface.is_some() || (pushed && self.settings.solver.deep_contact.is_some()) {
                 hooks |= ActiveHooks::MODIFY_SOLVER_CONTACTS;
             }
             collider = collider.active_hooks(hooks);
-            self.world
+            let inserted = self
+                .world
                 .insert_collider(collider.active_events(own_events), Some(handle));
+            if let Some(surface) = surface {
+                self.surfaces.insert(inserted.into_raw_parts(), surface);
+            }
         }
         Ok(body_id(handle))
     }
@@ -526,6 +485,9 @@ impl PhysicsBackend for RapierBackend {
             Some((*c, body, tag))
         });
         self.removed.extend(colliders);
+        for collider in rigid.colliders() {
+            self.surfaces.remove(&collider.into_raw_parts());
+        }
         self.world
             .remove_body(body_handle(body))
             .map(|_| ())
@@ -662,9 +624,12 @@ impl PhysicsBackend for RapierBackend {
         let hooks = StepHooks {
             layers: LayerHooks(&self.settings.response),
             deep: self.settings.solver.deep_contact,
+            surfaces: &self.surfaces,
+            dt: self.settings.dt,
         };
         self.knocks.collect(&self.world);
         self.world.step_with_events(&hooks, &events);
+        surfaces::keep_awake(&mut self.world, &self.surfaces);
         self.tick += 1;
         for body in std::mem::take(&mut self.forced) {
             if let Some(rigid) = self.world.bodies.get_mut(body_handle(body)) {
@@ -710,7 +675,14 @@ impl PhysicsBackend for RapierBackend {
         max_distance: Real,
         filter: QueryFilter,
     ) -> Result<Option<RayHit>> {
-        queries::cast_ray(&self.world, origin, direction, max_distance, filter)
+        queries::cast_ray(
+            &self.world,
+            &self.surfaces,
+            origin,
+            direction,
+            max_distance,
+            filter,
+        )
     }
 
     fn cast_shape(
@@ -724,6 +696,7 @@ impl PhysicsBackend for RapierBackend {
     ) -> Result<Option<ShapeHit>> {
         queries::cast_shape(
             &self.world,
+            &self.surfaces,
             probe,
             position,
             orientation,
@@ -740,7 +713,14 @@ impl PhysicsBackend for RapierBackend {
         orientation: Quat,
         filter: QueryFilter,
     ) -> Result<Vec<BodyId>> {
-        queries::overlap(&self.world, probe, position, orientation, filter)
+        queries::overlap(
+            &self.world,
+            &self.surfaces,
+            probe,
+            position,
+            orientation,
+            filter,
+        )
     }
 
     fn refresh_queries(&mut self) {
@@ -759,13 +739,14 @@ impl PhysicsBackend for RapierBackend {
         Ok(PhysicsState::new(
             NAME,
             self.tick,
-            Box::new(state::save(&self.world)),
+            Box::new(state::save(&self.world, &self.surfaces)),
         ))
     }
 
     fn restore_state(&mut self, saved: &PhysicsState) -> Result<()> {
         let data: &state::Saved = saved.data(NAME)?;
         state::restore(&mut self.world, data);
+        self.surfaces.clone_from(data.surfaces());
         self.tick = saved.tick();
         self.impulses.clear();
         self.contacts.clear();

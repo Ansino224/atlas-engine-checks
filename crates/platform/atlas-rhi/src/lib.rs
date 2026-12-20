@@ -9,6 +9,9 @@ mod caps;
 mod compute;
 #[cfg(test)]
 mod depth_tests;
+mod error_sink;
+#[cfg(test)]
+mod error_sink_tests;
 pub mod errors;
 #[cfg(test)]
 mod feature_tests;
@@ -44,6 +47,7 @@ pub use binding::{
 pub use buffer::{Buffer, BufferUsage};
 pub use caps::{Capabilities, Features, FormatCaps, Limits};
 pub use compute::{ComputePass, ComputePipeline};
+pub use error_sink::{as_error, GpuError, GpuErrors, GPU_ERRORS_KEPT};
 pub use frame::{Frame, PassDesc, RenderPass};
 pub use gpu::{AdapterInfo, DeviceKind, Gpu, TEXTURE_SIDE_CAP};
 pub use pipeline::{

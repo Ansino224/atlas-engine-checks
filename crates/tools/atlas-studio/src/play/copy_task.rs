@@ -1,18 +1,21 @@
-//! The run copy off the interface's thread (SA-15): what a Play copies, taken as it is at the
-//! press ([`CopySource`]), and the copy under way ([`CopyTask`]), which can be followed and
-//! cancelled. A Studio over a script copies on its own thread instead, so a script's frames are
-//! the same on every machine.
+//! What a run's copy is made of and what it shares with who follows it (SA-15): the project as it
+//! is at the press ([`CopySource`]), the progress and the cancel of the copy ([`CopyProgress`]),
+//! and the files that change on disk behind it ([`Late`]). The launch makes the copy
+//! ([`super::launch`]), off the interface's thread in the window.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(test)]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(test)]
 use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use atlas_cli::errors::RUN_START;
-use atlas_core::{err, Result};
+use atlas_core::Result;
 
-use super::copy::{copy_project, mirror_file};
+use super::copy::mirror_file;
+use crate::task::Cancel;
 
 /// What a run's copy is made of: the project's folder, and its documents as the session held
 /// them at the press.
@@ -44,7 +47,7 @@ impl From<PathBuf> for Prepared {
 pub struct CopyProgress {
     done: AtomicUsize,
     total: AtomicUsize,
-    cancelled: AtomicBool,
+    cancel: Cancel,
     /// A test keeps the copy from its first file on.
     #[cfg(test)]
     held: Option<Arc<AtomicBool>>,
@@ -63,7 +66,7 @@ impl CopyProgress {
 
     /// Ends the copy at the next block of a file.
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Relaxed);
+        self.cancel.cancel();
     }
 
     /// Whether the copy was cancelled: it ends at the next block of a file.
@@ -73,11 +76,26 @@ impl CopyProgress {
             .held
             .as_ref()
             .is_some_and(|h| h.load(Ordering::Relaxed))
-            && !self.cancelled.load(Ordering::Relaxed)
+            && !self.cancel.cancelled()
         {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        self.cancelled.load(Ordering::Relaxed)
+        self.cancel.cancelled()
+    }
+
+    /// What cancels it, for the task that makes the copy.
+    #[must_use]
+    pub fn canceller(&self) -> Cancel {
+        self.cancel.clone()
+    }
+
+    /// A progress that waits while `held` is set (a test's copy of any size is under way).
+    #[cfg(test)]
+    pub(crate) fn held(held: &Arc<AtomicBool>) -> Self {
+        Self {
+            held: Some(Arc::clone(held)),
+            ..Self::default()
+        }
     }
 
     /// The share of the files in the copy, percent; 0 until they are counted.
@@ -89,102 +107,57 @@ impl CopyProgress {
     }
 }
 
-/// A copy being made on a thread of its own.
-#[derive(Debug)]
-pub struct CopyTask {
-    root: PathBuf,
-    progress: Arc<CopyProgress>,
-    /// The files that changed on disk since the copy began.
-    late: Vec<String>,
-    thread: Option<JoinHandle<Result<Option<PathBuf>>>>,
+/// The files that changed on disk since a copy began: they are copied again at its end, so a run
+/// starts on what is there.
+#[derive(Debug, Default)]
+pub struct Late(Mutex<Changes>);
+
+#[derive(Debug, Default)]
+struct Changes {
+    paths: Vec<String>,
+    /// The copy is whole: nothing here copies a file any more.
+    whole: bool,
 }
 
-impl CopyTask {
-    /// Starts the copy of `source`.
+impl Late {
+    fn lock(&self) -> MutexGuard<'_, Changes> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the copy is still being made.
+    #[must_use]
+    pub fn copying(&self) -> bool {
+        !self.lock().whole
+    }
+
+    /// The file at `path` changed on disk. `false` when the copy is whole already: the caller
+    /// copies the file.
+    #[must_use]
+    pub fn changed(&self, path: &str) -> bool {
+        let mut changes = self.lock();
+        if !changes.whole && !changes.paths.iter().any(|p| p == path) {
+            changes.paths.push(path.to_owned());
+        }
+        !changes.whole
+    }
+
+    /// Copies what changed of the project at `root`, until nothing did: then the copy is whole.
     ///
     /// # Errors
-    /// `ATL-RUN-0001` when no thread can be started.
-    pub fn start(source: CopySource, progress: CopyProgress) -> Result<Self> {
-        let progress = Arc::new(progress);
-        let shared = Arc::clone(&progress);
-        let root = source.root.clone();
-        let thread = std::thread::Builder::new()
-            .name("run copy".to_owned())
-            .spawn(move || copy_project(&source, &shared))
-            .map_err(|e| err!(RUN_START, reason = format!("cannot copy the project: {e}")))?;
-        Ok(Self {
-            root,
-            progress,
-            late: Vec::new(),
-            thread: Some(thread),
-        })
-    }
-
-    /// A progress that waits while `held` is set (a test's copy of any size is under way).
-    #[cfg(test)]
-    pub(crate) fn held(held: &Arc<AtomicBool>) -> CopyProgress {
-        CopyProgress {
-            held: Some(Arc::clone(held)),
-            ..CopyProgress::default()
-        }
-    }
-
-    /// The share of the files in the copy, percent.
-    #[must_use]
-    pub fn percent(&self) -> u8 {
-        self.progress.percent()
-    }
-
-    /// Whether the copy has ended (made, failed or cancelled): [`CopyTask::finish`] does not wait.
-    #[must_use]
-    pub fn ended(&self) -> bool {
-        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
-    }
-
-    /// Ends the copy at the next block of a file. What it wrote stays (the next Play copies over
-    /// it).
-    pub fn cancel(&self) {
-        self.progress.cancel();
-    }
-
-    /// The file at `path` changed on disk after the copy began: it is copied again at the end.
-    pub fn changed(&mut self, path: &str) {
-        if !self.late.iter().any(|p| p == path) {
-            self.late.push(path.to_owned());
-        }
-    }
-
-    /// Waits for the copy and gives its folder; `None` when it was cancelled.
-    ///
-    /// # Errors
-    /// `ATL-RUN-0001` when the project cannot be read or the copy cannot be written.
-    pub fn finish(mut self) -> Result<Option<PathBuf>> {
-        let Some(thread) = self.thread.take() else {
-            return Ok(None);
-        };
-        let stopped = || err!(RUN_START, reason = "the copy of the project stopped");
-        let Some(folder) = thread.join().map_err(|_| stopped())?? else {
-            return Ok(None);
-        };
-        for path in &self.late {
-            mirror_file(&self.root, path)?;
-        }
-        Ok(Some(folder))
-    }
-
-    /// The project copied.
-    #[must_use]
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-}
-
-impl Drop for CopyTask {
-    /// Cancels the copy and waits for its last block, so nothing writes after it.
-    fn drop(&mut self) {
-        self.cancel();
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+    /// `ATL-RUN-0001` when the copy cannot be written.
+    pub fn settle(&self, root: &Path) -> Result<()> {
+        loop {
+            let paths = {
+                let mut changes = self.lock();
+                changes.whole = changes.paths.is_empty();
+                std::mem::take(&mut changes.paths)
+            };
+            if paths.is_empty() {
+                return Ok(());
+            }
+            for path in paths {
+                mirror_file(root, &path)?;
+            }
         }
     }
 }

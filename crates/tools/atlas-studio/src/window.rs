@@ -14,7 +14,7 @@ use atlas_platform::{
     run_window, App, CursorShape, Flow, FrameContext, IconPicture, InputState, NextFrame,
     PlatformEvent, VsyncMode, Window, WindowApp, WindowConfig, WindowIcon,
 };
-use atlas_rhi::{Gpu, PresentMode, Surface as WindowSurface};
+use atlas_rhi::{Gpu, GpuErrors, PresentMode, Surface as WindowSurface};
 use atlas_ui_host::script::frames;
 use atlas_ui_host::{Layer, PresentStats, Presenter};
 use atlas_ui_text::TextBridge;
@@ -73,11 +73,12 @@ fn upload_game(gfx: &mut Gfx, frame: &crate::play::Frame, generation: u64) -> Re
     Ok(true)
 }
 
-fn open(window: &Window, mode: PresentMode, gpu_timing: bool) -> Result<Gfx> {
-    let (gpu, surface) = Gpu::for_window(window.clone(), window.size(), mode)?;
+fn open(window: &Window, mode: PresentMode, timing: bool, errors: &GpuErrors) -> Result<Gfx> {
+    let (mut gpu, surface) = Gpu::for_window(window.clone(), window.size(), mode)?;
+    gpu.send_errors_to(errors);
     let presenter = Presenter::new(&gpu, &surface)?;
     let mut viewport = ViewportRenderer::new(&gpu)?;
-    if gpu_timing {
+    if timing {
         // An adapter without timestamp queries measures nothing; the view still draws.
         let _ = viewport.renderer_mut().set_gpu_timing(&gpu, true);
     }
@@ -97,7 +98,7 @@ struct View3d {
     gpu_ms: f64,
     drawn: bool,
     /// Items the device refused (drawn as markers), by entity, for the console.
-    problems: Vec<(String, atlas_core::AtlasError)>,
+    problems: crate::viewport::render::Problems,
     /// What the pass drew, for the stats plate (only after a pass).
     stats: Option<atlas_render::FrameStats>,
 }
@@ -106,6 +107,7 @@ struct StudioWindow {
     session: Session<Studio>,
     options: WindowOptions,
     gfx: Option<Gfx>,
+    errors: GpuErrors, // of every device the window had
     window: Option<Window>,
     script: VecDeque<String>,
     /// When the script's next statement runs (after a `wait`), and when it ended.
@@ -165,6 +167,7 @@ impl StudioWindow {
             session,
             options,
             gfx: None,
+            errors: GpuErrors::default(),
             window: None,
             script: VecDeque::new(),
             script_at: None,
@@ -548,7 +551,7 @@ impl StudioWindow {
         if !self.recovery.may_try(now) {
             return Ok(());
         }
-        match open(window, mode, self.options.stats) {
+        match open(window, mode, self.options.stats, &self.errors) {
             Ok(gfx) => {
                 self.gfx = Some(gfx);
                 self.recovery.recovered();
@@ -619,13 +622,8 @@ impl App for StudioWindow {
         if let Some(stats) = view3d.stats.take() {
             self.session.app_mut().set_scene_stats(stats);
         }
-        if !view3d.problems.is_empty() {
-            let shared = self.session.app_mut().shared_mut();
-            for (entity, error) in view3d.problems.drain(..) {
-                shared.report(crate::panel::Diagnostic::of(&error, Some(&entity)));
-            }
-            shared.changed = true;
-        }
+        let app = self.session.app_mut();
+        crate::gpu_errors::report(app, &mut view3d.problems, &self.errors);
         self.frame += 1;
         let total = started.elapsed();
         if !rested {
@@ -679,7 +677,7 @@ impl WindowApp for StudioWindow {
         if let Some((w, h)) = self.options.size {
             window.request_size(w, h);
         }
-        match open(window, self.mode(), self.options.stats) {
+        match open(window, self.mode(), self.options.stats, &self.errors) {
             Ok(gfx) => self.gfx = Some(gfx),
             Err(e) => *self.failure.borrow_mut() = Some(e.to_string()),
         }
@@ -736,7 +734,7 @@ pub fn run(options: &WindowOptions, text: TextBridge) -> std::result::Result<(),
     };
     let failure = Rc::new(RefCell::new(None));
     let mut session = crate::cli::window_session(text, options)?;
-    session.app_mut().shared_mut().play.set_background(true);
+    session.app_mut().set_background(true);
     crate::child::wire(session.app_mut(), options);
     // `--ui-scale` wins over the saved scale for this run (not saved).
     if (options.ui_scale - 1.0).abs() > 1e-9 {
