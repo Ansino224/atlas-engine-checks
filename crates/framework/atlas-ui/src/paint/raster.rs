@@ -146,8 +146,8 @@ impl RRect {
             return coverage_of(qx.max(qy) - radius);
         }
         // A pixel of the rectangle past the centre of a corner means that corner has a radius, so
-        // `full` is positive. Half a pixel past the arc nothing is covered, half a pixel inside it everything: only
-        // the pixels between pay for the square root.
+        // `full` is positive. Half a pixel past the arc nothing is covered, half a pixel inside
+        // it everything: only the pixels between pay for the square root.
         let d2 = qx * qx + qy * qy;
         let (out, full) = (radius + Q / 2, radius - Q / 2 + 1);
         if d2 >= out * out {
