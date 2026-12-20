@@ -1,0 +1,2 @@
+//! atlas project 1
+{ name: "third-person", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/course.atl", settings: "settings.atl" }
