@@ -1,0 +1,186 @@
+[package]
+name = "atlas-runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-anim = { workspace = true, optional = true }
+atlas-assets = { workspace = true, optional = true }
+atlas-audio = { workspace = true, optional = true }
+atlas-camera.workspace = true
+atlas-core.workspace = true
+atlas-profile.workspace = true
+atlas-ecs = { workspace = true, optional = true }
+atlas-format = { workspace = true, optional = true }
+atlas-history = { workspace = true, optional = true }
+atlas-image = { workspace = true, optional = true }
+atlas-import = { workspace = true, optional = true }
+atlas-input = { workspace = true, optional = true }
+atlas-jobs = { workspace = true, optional = true }
+atlas-math.workspace = true
+atlas-nav = { workspace = true, optional = true }
+atlas-physics = { workspace = true, optional = true }
+atlas-platform.workspace = true
+atlas-project = { workspace = true, optional = true }
+atlas-reflect = { workspace = true, optional = true }
+atlas-replay = { workspace = true, optional = true }
+atlas-render.workspace = true
+atlas-rhi = { workspace = true, optional = true }
+atlas-save = { workspace = true, optional = true }
+atlas-scene = { workspace = true, optional = true }
+atlas-scene-render = { workspace = true, optional = true }
+atlas-script-as = { workspace = true, optional = true }
+atlas-script-lua = { workspace = true, optional = true }
+atlas-sim = { workspace = true, optional = true }
+atlas-ui = { workspace = true, optional = true }
+atlas-ui-host = { workspace = true, optional = true }
+atlas-ui-runtime = { workspace = true, optional = true }
+
+[features]
+default = ["ecs-extract", "sim-host", "project", "physics", "nav", "scripts", "lua", "audio", "game-ui", "saves", "anim", "vulkan"]
+# The extraction from an ECS world (`WorldExtract`, `Renderable`, `Drawable`, `Extract`,
+# `entity_key`). Off, the runtime does not depend on `atlas-ecs`, `atlas-scene` or
+# `atlas-scene-render` (the generic loop needs none of them).
+ecs-extract = ["dep:atlas-ecs", "dep:atlas-scene", "dep:atlas-scene-render"]
+# `SimHost`: an engine simulation (`atlas-sim`) driven by any host through the `Simulation` trait,
+# drawn through the `ActiveCamera` resource when the simulation sets one.
+sim-host = ["ecs-extract", "dep:atlas-sim", "atlas-scene/sim"]
+# `run_project` and `project_main`: a project folder loaded with the project's own components and
+# systems and run through `SimHost` (ADR 0041, amendment of 2026-11-28), with the project's
+# input map, recording and replay of the input, and the scene cameras; `run_source` and
+# `runner_main`: the same run read from a cooked pack (`atlas-assets`), the prebuilt runner of
+# an exported game (build-system design section 6.2).
+project = [
+    "sim-host",
+    "dep:atlas-assets",
+    "dep:atlas-format",
+    "dep:atlas-history",
+    "dep:atlas-input",
+    "dep:atlas-project",
+    "dep:atlas-reflect",
+    "dep:atlas-replay",
+]
+# Physics in a project run: the scene components `RigidBody`, `Collider` and
+# `CharacterController`, the `Physics` resource (the Rapier backend of `atlas-physics`) and the
+# systems that step the bodies and move the characters before transform propagation; the
+# `physics_material` documents the colliders name, read through `atlas-assets` (PX-2).
+physics = ["project", "dep:atlas-physics", "atlas-assets/physics"]
+# Navigation over the scene (NAV-2): the static bodies of a run as the `NavSource` the grid bake
+# of `atlas-nav` reads (`nav::NavColliders`); the scene components `NavArea` and `PathFollower`
+# and, when the scene has a follower at load, the system that walks it (NAV-3).
+nav = ["physics", "dep:atlas-jobs", "dep:atlas-nav"]
+# Scripts as systems in a project run: the `.as` files of the project (`atlas_project::script_files`)
+# compiled at load by `atlas-script-as` against the reflected components, and run each tick
+# through `atlas-vm` with its step and memory budgets (ADR 0047 decision 2).
+scripts = ["project", "dep:atlas-script-as"]
+# Lua scripts as systems in a project run (ADR 0047, amendment of 2026-11-28): the `.lua` files
+# of the project (`atlas_project::lua_files`) loaded by `atlas-script-lua` in its deterministic
+# sandbox against the reflected components, and run each tick with an instruction budget and a
+# memory limit. A project without `.lua` files creates no Lua state.
+lua = ["project", "dep:atlas-script-as", "dep:atlas-script-lua"]
+# Sound in a project run (audio v0, ADR 0044): the scene's `AudioSource` and `AudioListener`
+# played through `atlas-audio` after each tick, outside the simulation (it never changes the
+# world or its hash). Headless runs play into the null output; the window opens the device.
+# A folder run cooks its sounds as an export does (`atlas-import`).
+audio = [
+    "project",
+    "dep:atlas-audio",
+    "atlas-assets/audio",
+    "dep:atlas-import",
+    "atlas-import/audio",
+]
+# The game interface in a project run: the `UiScreen` entities of the scene show their `.atl`
+# interface documents (`atlas-ui-runtime`), bound to the world once per tick; buttons raise input
+# actions and events for the next tick, and scripts show and hide screens.
+game-ui = ["scripts", "dep:atlas-image", "dep:atlas-ui-runtime"]
+# Saves in a project run (`saves`): slots of the world under `<project>/.atlas/saves/`
+# (`atlas-save`, three generations, a size ceiling), saved and loaded between ticks
+# (`ProjectRun::save_slot`), from systems (`SaveRequests`) and from `.as` and Lua scripts
+# (`save_slot`, `load_slot`, `delete_slot`, `slot_exists`); a load rebuilds world matrices,
+# drawn parts and physics bodies.
+saves = ["project", "dep:atlas-save"]
+# Skeletal animation in a project run (AN-4): the scene component `Animator` and, when the scene
+# has one at load, the system that plays each clip at the fixed tick (after the scripts, before
+# physics) through `atlas-anim`, with the skeleton and clip imported from the model's glTF skin
+# and animations, and the pose hash written to the component every tick.
+anim = ["project", "dep:atlas-anim", "dep:atlas-assets", "dep:atlas-import"]
+# The window loop (`run_window`). Headless builds leave it off and do not compile the windowing
+# library at all (ADR 0019).
+window = [
+    "atlas-platform/window",
+    # What an exported game says when it does not start.
+    "atlas-platform/message",
+    "dep:atlas-rhi",
+    "dep:atlas-scene-render",
+    # The engine's app icon on a game window without its own (LOGO-3).
+    "dep:atlas-image",
+    "atlas-audio?/device",
+    "atlas-ui-runtime?/present",
+    "atlas-ui-host?/present",
+]
+# The picture of a headless run at a tick (`capture`): drawn off screen through the path of a
+# window frame, on the software adapter or the card, and `--capture` of a project's own binary.
+# Off by default and in an exported game (no capture code); `atlas-test` turns it on.
+capture = ["project", "dep:atlas-rhi", "dep:atlas-image"]
+# Profiler zones at the pass boundaries (see `atlas-profile`). Off: they compile to nothing.
+profile = ["atlas-profile/enabled"]
+# The Vulkan backend next to DirectX 12 on Windows when the window is on (`atlas-rhi/vulkan`).
+# Today `atlas-rhi` turns it on by default for every crate; this names it for the day the
+# workspace takes it off by default (T-49: a Windows runner without it is 1.24 MB smaller).
+vulkan = ["atlas-rhi?/vulkan"]
+# The in-game debug overlay (`overlay`): a console of the run's log with a level filter and copy,
+# and stats (frame and tick time, entities, draw items, zones over budget with `profile`), shown
+# over the window by the project's input map action `debug_overlay` (F3 by default). Off by
+# default: no overlay code is compiled and no key is read. It never changes the simulation.
+debug-overlay = ["project", "dep:atlas-ui", "dep:atlas-ui-host", "atlas-platform/clipboard"]
+# Live reload (`live`): a window run watches its project folder (`atlas_assets::PollWatcher`)
+# and swaps in the scripts, Lua scripts, interface screens, models and pictures that changed, at
+# the next tick boundary; a file that does not load keeps the old version with `ATL-ASSET-0010`,
+# and a recording keeps each reload at its tick. Off by default and in an exported game: no
+# watcher, worker or reload code is compiled. The Studio turns it on for Play's runner.
+live-reload = ["project", "dep:atlas-assets", "dep:atlas-script-as"]
+
+[dev-dependencies]
+atlas-image.workspace = true
+atlas-jobs.workspace = true
+# One shared GPU device per test binary (L-rhi-07).
+atlas-rhi = { workspace = true, features = ["test-device"] }
+atlas-sim.workspace = true
+atlas-ui.workspace = true
+divan.workspace = true
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 4
+family = "runtime"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[example]]
+name = "project_run"
+required-features = ["window", "project"]
+
+[[bench]]
+name = "tick"
+harness = false
+required-features = ["physics"]
+
+[[bench]]
+name = "script_state"
+harness = false
+required-features = ["saves", "scripts", "lua"]
+
+[[bench]]
+name = "nav"
+harness = false
+required-features = ["nav"]
