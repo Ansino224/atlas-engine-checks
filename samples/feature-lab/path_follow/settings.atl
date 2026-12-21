@@ -1,0 +1,5 @@
+//! atlas settings 1
+{
+  // A sample never sends agent notes as GitHub issues.
+  feedback: { upload: false },
+}
