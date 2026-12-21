@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use atlas_core::Result;
 use atlas_math::Vec3;
-use atlas_platform::{ButtonState, InputState, Key, MouseButton, PlatformEvent};
+use atlas_platform::{
+    ButtonState, GamepadAxis, GamepadButton, GamepadId, InputState, Key, MouseButton, PlatformEvent,
+};
 use atlas_render::{Camera, Light};
 use proptest::prelude::*;
 
@@ -79,6 +81,122 @@ proptest! {
         round_trip(ViewInput::Scroll { dx: y, dy: x });
         round_trip(ViewInput::Text(text));
     }
+}
+
+const PAD_BUTTONS: [GamepadButton; 15] = [
+    GamepadButton::South,
+    GamepadButton::East,
+    GamepadButton::West,
+    GamepadButton::North,
+    GamepadButton::LeftBumper,
+    GamepadButton::RightBumper,
+    GamepadButton::Back,
+    GamepadButton::Start,
+    GamepadButton::Guide,
+    GamepadButton::LeftStick,
+    GamepadButton::RightStick,
+    GamepadButton::DPadUp,
+    GamepadButton::DPadDown,
+    GamepadButton::DPadLeft,
+    GamepadButton::DPadRight,
+];
+const PAD_AXES: [GamepadAxis; 6] = [
+    GamepadAxis::LeftX,
+    GamepadAxis::LeftY,
+    GamepadAxis::RightX,
+    GamepadAxis::RightY,
+    GamepadAxis::LeftTrigger,
+    GamepadAxis::RightTrigger,
+];
+
+#[test]
+fn controller_lines_round_trip_and_are_the_events_of_a_window() {
+    for id in [GamepadId(0), GamepadId(3), GamepadId(u32::MAX)] {
+        round_trip(ViewInput::PadOn(id));
+        round_trip(ViewInput::PadOff(id));
+        for button in PAD_BUTTONS {
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                round_trip(ViewInput::PadButton { id, button, state });
+            }
+        }
+        for axis in PAD_AXES {
+            for value in [-1.0, -0.25, 0.0, 1.0 / 3.0, 1.0] {
+                round_trip(ViewInput::PadAxis { id, axis, value });
+            }
+        }
+    }
+    let id = GamepadId(1);
+    assert_eq!(
+        parse_view_message("pad 1 button South down"),
+        Some(ViewMessage::Input(ViewInput::PadButton {
+            id,
+            button: GamepadButton::South,
+            state: ButtonState::Pressed,
+        }))
+    );
+    assert_eq!(
+        parse_view_message("pad 1 axis LeftX -0.5"),
+        Some(ViewMessage::Input(ViewInput::PadAxis {
+            id,
+            axis: GamepadAxis::LeftX,
+            value: -0.5,
+        }))
+    );
+    assert_eq!(
+        parse_view_message("pad 1 off"),
+        Some(ViewMessage::Input(ViewInput::PadOff(id)))
+    );
+    for bad in [
+        "pad",
+        "pad 1",
+        "pad x on",
+        "pad -1 on",
+        "pad 1 on 2",
+        "pad 1 button",
+        "pad 1 button Logo down",
+        "pad 1 button South held",
+        "pad 1 axis LeftX",
+        "pad 1 axis Wheel 0",
+        "pad 1 axis LeftX 1.5",
+        "pad 1 axis LeftX NaN",
+        "pad 1 axis LeftX inf",
+    ] {
+        assert_eq!(parse_view_message(bad), None, "{bad}");
+    }
+    // The three controller events of a window go to the run and come out the same.
+    let events = [
+        PlatformEvent::GamepadConnected(id),
+        PlatformEvent::GamepadDisconnected(id),
+        PlatformEvent::GamepadButton {
+            id,
+            button: GamepadButton::North,
+            state: ButtonState::Released,
+        },
+        PlatformEvent::GamepadAxis {
+            id,
+            axis: GamepadAxis::RightTrigger,
+            value: 0.75,
+        },
+    ];
+    for event in events {
+        let input = ViewInput::from_event(&event).expect("a controller event is input");
+        assert_eq!(input.event(), event);
+    }
+    // A value out of the axis' range is its end, and one that is no number is the rest.
+    let axis = |value| {
+        ViewInput::from_event(&PlatformEvent::GamepadAxis {
+            id,
+            axis: GamepadAxis::LeftY,
+            value,
+        })
+    };
+    let at = |value| ViewInput::PadAxis {
+        id,
+        axis: GamepadAxis::LeftY,
+        value,
+    };
+    assert_eq!(axis(2.0), Some(at(1.0)));
+    assert_eq!(axis(f64::NAN), Some(at(0.0)));
 }
 
 #[test]

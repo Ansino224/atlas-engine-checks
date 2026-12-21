@@ -11,6 +11,11 @@
 //! so ([`Heartbeat::work`], [`Heartbeat::begin_work`]) and has the longer limit
 //! [`Limits::work`]: past it, it is a hang as any other. The code of the project never does.
 //!
+//! Time that is not the run's is no hang (RR-8, [`Stillness`]): between two frames the main thread
+//! is the window system's ([`Heartbeat::between_frames`]), which may keep it for minutes while the
+//! window is minimised or dragged; and a look that comes much later than due means the whole
+//! process was suspended (the machine slept), so the stillness counts from the wake.
+//!
 //! The heartbeat only observes: systems run through `Simulation::step_observed_named`, whose
 //! observer sees the world read-only, so a watched run computes exactly what an unwatched one
 //! does. The atlas-profile zones are not read: a zone that has not ended has not left its
@@ -27,6 +32,7 @@ use atlas_core::{AtlasError, Result};
 
 use crate::project::ProjectRun;
 use crate::report::{Report, ReportKind, Reports};
+use crate::sim::RESUME;
 use crate::SimHost;
 
 /// No system has finished in this tick yet.
@@ -73,6 +79,8 @@ struct Place {
     tick: u64,
     /// Known long work of the engine ([`Limits::work`]).
     work: bool,
+    /// Between frames: the window system has the thread.
+    outside: bool,
 }
 
 /// Where the main thread is, beaten by the main loop and read by the watchdog.
@@ -97,6 +105,7 @@ impl Heartbeat {
                 zone: "runtime.start",
                 tick: 0,
                 work: false,
+                outside: false,
             }),
             last: AtomicUsize::new(NONE),
             order,
@@ -114,6 +123,21 @@ impl Heartbeat {
                 zone,
                 tick,
                 work: false,
+                outside: false,
+            },
+            NONE,
+        );
+    }
+
+    /// The main thread drew its frame and goes back to the window system until the next one.
+    pub(crate) fn between_frames(&self) {
+        let tick = lock(&self.place).tick;
+        self.set(
+            Place {
+                zone: "runtime.between-frames",
+                tick,
+                work: false,
+                outside: true,
             },
             NONE,
         );
@@ -134,6 +158,7 @@ impl Heartbeat {
                 zone,
                 tick,
                 work: true,
+                outside: false,
             },
             NONE,
         );
@@ -201,8 +226,65 @@ impl Heartbeat {
 
     /// The beats so far, and whether the main thread is in known long work.
     pub(crate) fn beats(&self) -> (u64, bool) {
+        let (beats, work, _) = self.state();
+        (beats, work)
+    }
+
+    /// The beats so far, whether the main thread is in known long work and whether it is between
+    /// frames.
+    fn state(&self) -> (u64, bool, bool) {
         let place = lock(&self.place);
-        (self.beats.load(Ordering::Relaxed), place.work)
+        (
+            self.beats.load(Ordering::Relaxed),
+            place.work,
+            place.outside,
+        )
+    }
+}
+
+/// How long the main loop has stood still, as the watchdog's looks see it.
+#[derive(Debug)]
+pub(crate) struct Stillness {
+    seen: u64,
+    since: Instant,
+    looked: Instant,
+    reported: bool,
+}
+
+impl Stillness {
+    /// Still from `now`, at the beats `heart` has.
+    pub(crate) fn new(now: Instant, heart: &Heartbeat) -> Self {
+        Self {
+            seen: heart.beats().0,
+            since: now,
+            looked: now,
+            reported: false,
+        }
+    }
+
+    /// A look at `heart` at `now`, the looks being `every` apart: the limit the main loop stood
+    /// still past, once a stall. A beat, a main thread between frames, or a look later than
+    /// [`RESUME`] past its time (the process was suspended) starts the stillness again.
+    pub(crate) fn look(
+        &mut self,
+        now: Instant,
+        heart: &Heartbeat,
+        limits: Limits,
+        every: Duration,
+    ) -> Option<Duration> {
+        let (beats, work, outside) = heart.state();
+        let woke = now.saturating_duration_since(self.looked) > every + RESUME;
+        self.looked = now;
+        if beats != self.seen || outside || woke {
+            (self.seen, self.since, self.reported) = (beats, now, false);
+            return None;
+        }
+        let after = if work { limits.work } else { limits.still };
+        if self.reported || now.saturating_duration_since(self.since) < after {
+            return None;
+        }
+        self.reported = true;
+        Some(after)
     }
 }
 
@@ -228,9 +310,7 @@ fn watch(
 ) -> Vec<PathBuf> {
     let look = (limits.still / 4).clamp(LOOK_MIN, LOOK_MAX);
     let mut written = Vec::new();
-    let (mut seen, _) = heart.beats();
-    let mut since = Instant::now();
-    let mut reported = false;
+    let mut still = Stillness::new(Instant::now(), heart);
     let (flag, wake) = &**stop;
     let mut stopped = lock(flag);
     while !*stopped {
@@ -241,12 +321,7 @@ fn watch(
         if *stopped {
             break;
         }
-        let (beats, work) = heart.beats();
-        let after = if work { limits.work } else { limits.still };
-        if beats != seen {
-            (seen, since, reported) = (beats, Instant::now(), false);
-        } else if !reported && since.elapsed() >= after {
-            reported = true;
+        if let Some(after) = still.look(Instant::now(), heart, limits, look) {
             let place = heart.place();
             let reason = format!(
                 "the main loop did not beat for {:.1} s",
@@ -331,6 +406,14 @@ impl ProjectRun {
     pub(crate) fn beat(&self, zone: &'static str) {
         if let Some(heart) = &self.heart {
             heart.enter(zone, self.ticks());
+        }
+    }
+
+    /// Tells the watchdog, when the run is watched, that the main thread drew its frame and goes
+    /// back to the window system ([`Heartbeat::between_frames`]).
+    pub(crate) fn between_frames(&self) {
+        if let Some(heart) = &self.heart {
+            heart.between_frames();
         }
     }
 

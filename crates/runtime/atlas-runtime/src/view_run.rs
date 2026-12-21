@@ -566,4 +566,8 @@ impl ViewSource for ViewProject {
     fn quit_at(&self) -> Option<u64> {
         self.source.quit_at()
     }
+
+    fn between_frames(&self) {
+        self.source.between_frames();
+    }
 }

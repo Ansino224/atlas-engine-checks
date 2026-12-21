@@ -1,17 +1,25 @@
 //! The pace of a controlled run (SA-15): a tick's work is part of its time, a stall is not made
-//! up with a burst of ticks, and the ticks themselves are the same at any pace.
+//! up with a burst of ticks, and the ticks themselves are the same at any pace. A resume (RR-8):
+//! a frame gap over a second runs one tick, and neither a machine that slept nor a window the
+//! system holds (minimised, dragged) is a hang.
 
 #![expect(clippy::unwrap_used, reason = "a test may unwrap")]
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use atlas_platform::{Clock, SystemClock};
+use atlas_core::Result;
+use atlas_platform::{App as _, Clock, FrameContext, InputState, SystemClock};
 
 use crate::project::run_project;
-use crate::{run_controlled, tick_pacer, Control, RunReport};
+use crate::watchdog::{Heartbeat, Limits, Stillness};
+use crate::{
+    run_controlled, tick_pacer, Control, LoopOptions, Presenter, ProjectSource, RunReport, View,
+    ViewSource as _, WindowLoop,
+};
 
 /// A time shared by the test, the run and the pacer; a sleep wakes `late` after its end.
 #[derive(Clone, Default)]
@@ -187,4 +195,125 @@ fn a_run_paced_by_the_real_clock_keeps_its_rate() {
     .unwrap();
     let took = start.elapsed();
     assert!(took >= Duration::from_millis(1_950), "too fast: {took:?}");
+}
+
+/// The default limit of a still main loop, and how often the watchdog looks at that limit.
+const STILL: Duration = Duration::from_secs(5);
+const LOOK: Duration = Duration::from_millis(250);
+
+/// A source of the project in `folder` whose main loop beats `heart`.
+fn watched(folder: &Folder, heart: &Arc<Heartbeat>) -> ProjectSource {
+    let mut run = run_project(&folder.0, |_| {}).unwrap();
+    run.heart = Some(Arc::clone(heart));
+    ProjectSource::new(run).unwrap()
+}
+
+/// Looks at `heart` every [`LOOK`] from `from` for `long`; the first hang found, if any.
+fn look_for(
+    still: &mut Stillness,
+    heart: &Heartbeat,
+    from: Instant,
+    long: Duration,
+) -> Option<Duration> {
+    let limits = Limits::of(STILL);
+    let mut at = from;
+    while at < from + long {
+        at += LOOK;
+        if let Some(hang) = still.look(at, heart, limits, LOOK) {
+            return Some(hang);
+        }
+    }
+    None
+}
+
+#[test]
+fn a_ten_minute_gap_runs_one_tick_and_reports_no_hang() {
+    let folder = Folder::new("resume");
+    let heart = Arc::new(Heartbeat::new(Vec::new()));
+    let mut source = watched(&folder, &heart);
+    let input = InputState::default();
+    let mut frame = |dt| source.next_view(dt, &input).unwrap().unwrap();
+    assert_eq!(frame(Duration::from_millis(20)).ticks, 1);
+    // The machine sleeps in the middle of the next frame: the watchdog's first look after the
+    // wake is ten minutes after the one before, and the main loop has not beaten since.
+    heart.enter("runtime.frame", 1);
+    let start = Instant::now();
+    let mut still = Stillness::new(start, &heart);
+    let woke = start + Duration::from_mins(10);
+    assert_eq!(still.look(woke, &heart, Limits::of(STILL), LOOK), None);
+    // The frame that took ten minutes is a resume: one tick, not a burst to catch up.
+    let resumed = frame(Duration::from_mins(10));
+    assert_eq!(resumed.ticks, 1);
+    // And the run goes on at its pace; the blend between ticks stays a blend.
+    let next = frame(Duration::from_millis(20));
+    assert_eq!(next.ticks, 1);
+    assert!((0.0..=1.0).contains(&next.alpha), "{}", next.alpha);
+    // A gap of exactly a second is still a stall made up in ticks, at most the clock's cap.
+    assert_eq!(frame(Duration::from_secs(1)).ticks, 8);
+    // A main loop that really stops after the wake is found as before.
+    assert_eq!(look_for(&mut still, &heart, woke, STILL * 2), Some(STILL));
+}
+
+/// Draws nothing and says so.
+struct Blind;
+
+impl Presenter for Blind {
+    fn present(&mut self, _view: &View, _size: (u32, u32)) -> Result<bool> {
+        Ok(false)
+    }
+}
+
+fn context(size: (u32, u32)) -> FrameContext<'static> {
+    FrameContext {
+        frame: 0,
+        delta: Duration::from_millis(20),
+        size,
+        scale_factor: 1.0,
+        events: &[],
+    }
+}
+
+#[test]
+fn a_minimised_window_is_not_a_hang() {
+    let folder = Folder::new("minimised");
+    let heart = Arc::new(Heartbeat::new(Vec::new()));
+    let mut window = WindowLoop::new(watched(&folder, &heart), Blind, LoopOptions::default());
+    let input = InputState::default();
+    // A minimised window has no area: the loop runs the ticks and draws nothing.
+    for _ in 0..3 {
+        window.frame(&context((0, 0)), &input);
+    }
+    assert_eq!(window.stats().presented, 0);
+    assert_eq!(window.stats().ticks, 3);
+    // After its frame the main thread is the window system's, which may not give it back for
+    // minutes: that is no hang.
+    let start = Instant::now();
+    let mut still = Stillness::new(start, &heart);
+    assert_eq!(
+        look_for(&mut still, &heart, start, Duration::from_mins(10)),
+        None
+    );
+    window.frame(&context((0, 0)), &input);
+    assert_eq!(window.stats().ticks, 4);
+}
+
+#[test]
+fn a_window_held_by_a_drag_is_not_a_hang_and_a_stuck_frame_is() {
+    let folder = Folder::new("drag");
+    let heart = Arc::new(Heartbeat::new(Vec::new()));
+    let mut window = WindowLoop::new(watched(&folder, &heart), Blind, LoopOptions::default());
+    let input = InputState::default();
+    window.frame(&context((640, 360)), &input);
+    window.frame(&context((640, 360)), &input);
+    // Windows holds the thread in its own loop while a person drags the window, a minute here.
+    let start = Instant::now();
+    let mut still = Stillness::new(start, &heart);
+    assert_eq!(
+        look_for(&mut still, &heart, start, Duration::from_mins(1)),
+        None
+    );
+    // A frame of the run that never ends is a hang as before.
+    heart.enter("runtime.frame", 2);
+    let later = start + Duration::from_mins(1);
+    assert_eq!(look_for(&mut still, &heart, later, STILL * 2), Some(STILL));
 }

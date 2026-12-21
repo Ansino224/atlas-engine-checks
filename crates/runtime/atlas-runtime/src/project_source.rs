@@ -242,6 +242,10 @@ impl ViewSource for ProjectSource {
     fn quit_at(&self) -> Option<u64> {
         self.run.quit_at()
     }
+
+    fn between_frames(&self) {
+        self.run.between_frames();
+    }
 }
 
 impl ProjectSource {
@@ -295,7 +299,9 @@ impl ProjectSource {
         };
         let due = match steps {
             Some(steps) => steps,
-            None => self.time.advance(dt.as_secs_f64()),
+            None => self
+                .time
+                .advance(crate::pace::frame_time(dt, self.time.dt())),
         };
         let mut ticks = 0;
         // A tick that logged an error ends the frame when the run pauses on errors; no tick runs

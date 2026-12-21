@@ -108,14 +108,27 @@ fn sim_thread_catch_up_is_capped() {
     let mut pacer = Pacer::new(start, pace);
     // On time: the next tick is due one pace later.
     assert_eq!(pacer.after_tick(start), pace);
-    // A ten-second stall: the thread runs at most MAX_CATCH_UP ticks back to back, then waits.
-    let stalled = start + Duration::from_secs(10);
+    // A half-second stall: the thread runs at most MAX_CATCH_UP ticks back to back, then waits.
+    let stalled = start + Duration::from_millis(500);
     let mut back_to_back = 0;
     while pacer.after_tick(stalled).is_zero() {
         back_to_back += 1;
         assert!(back_to_back <= 1000, "the backlog is not capped");
     }
     assert_eq!(back_to_back, MAX_CATCH_UP);
+}
+
+#[test]
+fn a_resume_of_the_simulation_thread_runs_one_tick() {
+    let pace = Duration::from_millis(10);
+    let start = Instant::now();
+    let mut pacer = Pacer::new(start, pace);
+    assert_eq!(pacer.after_tick(start), pace);
+    // The machine slept ten minutes: the tick that ran at the wake is the only one, and the next
+    // is a pace after it.
+    let woke = start + Duration::from_mins(10);
+    assert_eq!(pacer.after_tick(woke), pace);
+    assert_eq!(pacer.after_tick(woke + pace), pace);
 }
 
 #[test]

@@ -21,7 +21,7 @@ use crate::studio_support::{Rig, CTRL, SCENE, SHIFT};
 /// never a speed claim (three agents' builds stretched short guards past, 2026-12-06).
 const HANG: std::time::Duration = std::time::Duration::from_mins(5);
 
-fn rig(name: &str) -> (Rig, FakeState) {
+pub(super) fn rig(name: &str) -> (Rig, FakeState) {
     let mut r = Rig::with(name, SCENE, (1280, 720), Lang::En, ThemeChoice::Dark);
     let fake = FakeState::default();
     r.s.app_mut()
@@ -29,12 +29,12 @@ fn rig(name: &str) -> (Rig, FakeState) {
     (r, fake)
 }
 
-fn state(r: &Rig) -> PlayState {
+pub(super) fn state(r: &Rig) -> PlayState {
     r.studio().shared().play.state()
 }
 
 /// Play, the run's first line, and one frame of the size the Studio asked for.
-fn play_with_frame(r: &mut Rig, fake: &FakeState) {
+pub(super) fn play_with_frame(r: &mut Rig, fake: &FakeState) {
     r.key(PKey::F(5), &[]);
     fake.borrow_mut()
         .pending
@@ -74,7 +74,7 @@ fn click_at(r: &mut Rig, (x, y): (f64, f64)) {
 }
 
 /// A click in the middle of the Game panel's picture.
-fn capture(r: &mut Rig) {
+pub(super) fn capture(r: &mut Rig) {
     let rect = game_rect(r);
     click_at(
         r,
@@ -89,7 +89,7 @@ fn capture(r: &mut Rig) {
     );
 }
 
-fn inputs(fake: &FakeState) -> Vec<ViewInput> {
+pub(super) fn inputs(fake: &FakeState) -> Vec<ViewInput> {
     fake.borrow().inputs.clone()
 }
 

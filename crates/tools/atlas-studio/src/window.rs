@@ -633,6 +633,10 @@ impl WindowApp for StudioWindow {
     fn next_frame(&mut self) -> NextFrame {
         self.next
     }
+
+    fn reads_pads(&self) -> bool {
+        self.session.app().game_has_input()
+    }
 }
 
 /// The script statements that lose the device or the surface, as a driver reset or a display

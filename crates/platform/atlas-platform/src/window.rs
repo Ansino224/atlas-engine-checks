@@ -378,6 +378,14 @@ pub trait WindowApp: App {
 
     /// After each frame: when the next one runs. A game answers [`NextFrame::Now`].
     fn next_frame(&mut self) -> NextFrame;
+
+    /// Whether the loop reads the controllers now (with the feature `gamepad`). A game always does;
+    /// the Studio only while the game it shows has the input (L-studio-124). The controllers are
+    /// opened when it becomes `true` and closed when it becomes `false`, so a window that reads
+    /// none polls nothing.
+    fn reads_pads(&self) -> bool {
+        true
+    }
 }
 
 /// Opens a window and runs the app until it asks to exit or the window is closed by the app.
@@ -404,10 +412,10 @@ pub fn run_window<A: WindowApp>(config: &WindowConfig, app: A) -> Result<()> {
         demand: Demand::default(),
         waker: Waker(event_loop.create_proxy()),
         failure: None,
-        // Controllers are optional: a machine whose controller service cannot be opened
-        // simply has none.
         #[cfg(feature = "gamepad")]
-        pads: crate::GamepadBackend::new().ok(),
+        pads: None,
+        #[cfg(feature = "gamepad")]
+        pads_open: false,
     };
     event_loop
         .run_app(&mut runner)
@@ -427,8 +435,13 @@ struct Runner<A: WindowApp> {
     demand: Demand,
     waker: Waker,
     failure: Option<atlas_core::AtlasError>,
+    /// The controllers while the app reads them ([`WindowApp::reads_pads`]); `None` too when the
+    /// machine's controller service could not be opened (it simply has none).
     #[cfg(feature = "gamepad")]
     pads: Option<crate::GamepadBackend>,
+    /// The service was opened (or tried) since the app began to read the controllers.
+    #[cfg(feature = "gamepad")]
+    pads_open: bool,
 }
 
 impl<A: WindowApp> Runner<A> {
@@ -458,6 +471,26 @@ impl<A: WindowApp> Runner<A> {
             event_loop.exit();
         }
         self.demand.ran(Instant::now(), self.app.next_frame());
+    }
+
+    /// Reads the controllers while the app does, opening their service when it begins and closing
+    /// it when it ends.
+    #[cfg(feature = "gamepad")]
+    fn poll_pads(&mut self) {
+        if !self.app.reads_pads() {
+            (self.pads, self.pads_open) = (None, false);
+            return;
+        }
+        if !self.pads_open {
+            (self.pads, self.pads_open) = (crate::GamepadBackend::new().ok(), true);
+        }
+        if let Some(pads) = &mut self.pads {
+            let mut events = Vec::new();
+            pads.poll(&mut events);
+            for event in events {
+                self.driver.push(event);
+            }
+        }
     }
 
     /// Whether the loop drives the frames ([`driven`]); a window its app shows is driven until
@@ -513,13 +546,7 @@ impl<A: WindowApp> ApplicationHandler for Runner<A> {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         #[cfg(feature = "gamepad")]
-        if let Some(pads) = &mut self.pads {
-            let mut events = Vec::new();
-            pads.poll(&mut events);
-            for event in events {
-                self.driver.push(event);
-            }
-        }
+        self.poll_pads();
         if self.window.is_none() {
             return;
         }

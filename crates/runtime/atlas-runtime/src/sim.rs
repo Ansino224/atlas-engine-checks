@@ -15,6 +15,9 @@ use crate::{Snapshot, SnapshotPipe};
 /// `atlas_core::FixedTime`, so both modes drop the same backlog.
 // fixed: equals the cap of FixedTime (a test checks it)
 pub(crate) const MAX_CATCH_UP: u32 = 8;
+/// A frame gap, or a delay of the simulation thread, longer than this is a **resume** (RR-8): the
+/// machine slept or something held the process; one tick runs, never a burst to catch up.
+pub(crate) const RESUME: Duration = Duration::from_secs(1); // fixed: runtime-robustness section 6; the longest stall still made up (at most MAX_CATCH_UP ticks)
 
 /// The pace of the simulation thread: when the next tick is due. Behind by more than
 /// [`MAX_CATCH_UP`] ticks, it drops the rest of the backlog and keeps the pace from there.
@@ -33,7 +36,13 @@ impl Pacer {
     }
 
     /// Records that a tick ran and returns how long to wait, from `now`, before the next one.
+    /// Behind by more than a second it is a resume (the machine slept): the tick that ran is the
+    /// only one, and the next is a pace after it.
     pub(crate) fn after_tick(&mut self, now: Instant) -> Duration {
+        if now.saturating_duration_since(self.next_due) > RESUME {
+            self.next_due = now + self.pace;
+            return self.pace;
+        }
         self.next_due += self.pace;
         let cap = self.pace.saturating_mul(MAX_CATCH_UP);
         if now.saturating_duration_since(self.next_due) >= cap {

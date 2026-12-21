@@ -122,6 +122,12 @@ pub trait ViewSource {
     /// after the frame that ran it ([`LoopStats::quit`]). A source with no game says `None`; a
     /// source that wraps another forwards it.
     fn quit_at(&self) -> Option<u64>;
+
+    /// The frame is drawn and the main thread goes back to the window system until the next one,
+    /// which may hold it for long (a minimised window, a drag of it, a machine that sleeps): a
+    /// watched run tells its watchdog, so that is no hang (RR-8). A source that wraps another
+    /// forwards it.
+    fn between_frames(&self) {}
 }
 
 impl ViewSource for AppLoop {
@@ -283,6 +289,7 @@ impl<S: ViewSource, P: Presenter> WindowLoop<S, P> {
         } else {
             self.stats.skipped += 1;
         }
+        self.source.between_frames();
         Ok(())
     }
 }

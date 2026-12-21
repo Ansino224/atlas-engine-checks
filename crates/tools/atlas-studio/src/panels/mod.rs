@@ -47,6 +47,8 @@ pub fn builtin() -> Vec<Box<dyn Panel>> {
 #[cfg(test)]
 mod game_input_tests;
 #[cfg(test)]
+mod game_pad_tests;
+#[cfg(test)]
 mod game_tests;
 #[cfg(test)]
 mod hierarchy_row_tests;

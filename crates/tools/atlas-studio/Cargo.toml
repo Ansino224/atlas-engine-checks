@@ -14,7 +14,7 @@ doctest = false
 [features]
 default = ["window"]
 # The real window and the GPU presenter. Without it the binary only writes screenshots.
-window = ["atlas-platform/window", "atlas-platform/clipboard", "atlas-platform/dialogs", "atlas-ui-host/present", "dep:raw-window-handle"]
+window = ["atlas-platform/window", "atlas-platform/clipboard", "atlas-platform/dialogs", "atlas-platform/gamepad", "atlas-ui-host/present", "dep:raw-window-handle"]
 # Profiler zones at the pass boundaries (see `atlas-profile`). Off: they compile to nothing.
 profile = ["atlas-profile/enabled"]
 

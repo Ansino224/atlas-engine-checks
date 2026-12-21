@@ -52,6 +52,10 @@ impl ViewSource for UiSource {
     fn quit_at(&self) -> Option<u64> {
         self.inner.quit_at()
     }
+
+    fn between_frames(&self) {
+        self.inner.between_frames();
+    }
 }
 
 /// The interface part of the window's presenter.

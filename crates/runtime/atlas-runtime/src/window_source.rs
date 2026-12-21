@@ -72,6 +72,14 @@ impl ViewSource for WindowSource {
             Self::Ui(source) => source.quit_at(),
         }
     }
+
+    fn between_frames(&self) {
+        match self {
+            Self::Plain(source) => source.between_frames(),
+            #[cfg(feature = "game-ui")]
+            Self::Ui(source) => source.between_frames(),
+        }
+    }
 }
 
 /// The source of a run shown on the desktop, in a window or in the Studio's view: with the

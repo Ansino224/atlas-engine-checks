@@ -12,12 +12,18 @@
 //! | `scroll <dx> <dy>` | the wheel, in lines |
 //! | `text <hex>` | typed text, its UTF-8 bytes as hex (at most [`TEXT_MAX`] bytes) |
 //! | `focus on\|off` | the game got or lost the input (`off` releases what it held) |
+//! | `pad <n> on\|off` | controller `n` was plugged in or unplugged (`off` releases what it held) |
+//! | `pad <n> button <name> down\|up` | a controller button (`South`, `East`, `West`, `North`, `LeftBumper`, `RightBumper`, `Back`, `Start`, `Guide`, `LeftStick`, `RightStick`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`) |
+//! | `pad <n> axis <name> <value>` | a controller axis at `-1..=1` (`LeftX`, `LeftY`, `RightX`, `RightY`, `LeftTrigger`, `RightTrigger`) |
 //!
-//! Every number is finite and within [`COORD_MAX`]; a line outside this table is ignored, so an
+//! The Studio reads controllers only while the game has the input (L-studio-124). Every number is
+//! finite and within [`COORD_MAX`]; a line outside this table is ignored, so an
 //! older run reads none of these lines and a newer Studio needs no new header version. The run
 //! applies at most [`INPUT_PER_FRAME`] messages a frame and leaves the rest for the next one.
 
-use atlas_platform::{ButtonState, Key, MouseButton, PlatformEvent};
+use atlas_platform::{
+    ButtonState, GamepadAxis, GamepadButton, GamepadId, Key, MouseButton, PlatformEvent,
+};
 
 /// The largest coordinate or motion a line carries.
 pub const COORD_MAX: f64 = 1_048_576.0; // fixed: 2^20, far above any frame (the cap is 4M pixels)
@@ -57,6 +63,35 @@ const BUTTONS: [(MouseButton, &str); 5] = [
     (MouseButton::Back, "Back"),
     (MouseButton::Forward, "Forward"),
 ]; // fixed: every named variant of `MouseButton`
+
+/// Controller buttons by name, spelled as their variant.
+const PAD_BUTTONS: [(GamepadButton, &str); 15] = [
+    (GamepadButton::South, "South"),
+    (GamepadButton::East, "East"),
+    (GamepadButton::West, "West"),
+    (GamepadButton::North, "North"),
+    (GamepadButton::LeftBumper, "LeftBumper"),
+    (GamepadButton::RightBumper, "RightBumper"),
+    (GamepadButton::Back, "Back"),
+    (GamepadButton::Start, "Start"),
+    (GamepadButton::Guide, "Guide"),
+    (GamepadButton::LeftStick, "LeftStick"),
+    (GamepadButton::RightStick, "RightStick"),
+    (GamepadButton::DPadUp, "DPadUp"),
+    (GamepadButton::DPadDown, "DPadDown"),
+    (GamepadButton::DPadLeft, "DPadLeft"),
+    (GamepadButton::DPadRight, "DPadRight"),
+]; // fixed: every variant of `GamepadButton`
+
+/// Controller axes by name, spelled as their variant.
+const PAD_AXES: [(GamepadAxis, &str); 6] = [
+    (GamepadAxis::LeftX, "LeftX"),
+    (GamepadAxis::LeftY, "LeftY"),
+    (GamepadAxis::RightX, "RightX"),
+    (GamepadAxis::RightY, "RightY"),
+    (GamepadAxis::LeftTrigger, "LeftTrigger"),
+    (GamepadAxis::RightTrigger, "RightTrigger"),
+]; // fixed: every variant of `GamepadAxis`
 
 /// One input event of the Game view.
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +137,28 @@ pub enum ViewInput {
     Text(String),
     /// The game got (`true`) or lost the input.
     Focus(bool),
+    /// A controller was plugged in.
+    PadOn(GamepadId),
+    /// A controller was unplugged: what it held is released.
+    PadOff(GamepadId),
+    /// A controller button changed state.
+    PadButton {
+        /// Which controller.
+        id: GamepadId,
+        /// Which button.
+        button: GamepadButton,
+        /// Down or up.
+        state: ButtonState,
+    },
+    /// A controller axis moved to `value`, within `-1..=1`.
+    PadAxis {
+        /// Which controller.
+        id: GamepadId,
+        /// Which axis.
+        axis: GamepadAxis,
+        /// Where it is.
+        value: f64,
+    },
 }
 
 impl ViewInput {
@@ -134,6 +191,23 @@ impl ViewInput {
             }
             PlatformEvent::FocusGained => Self::Focus(true),
             PlatformEvent::FocusLost => Self::Focus(false),
+            PlatformEvent::GamepadConnected(id) => Self::PadOn(*id),
+            PlatformEvent::GamepadDisconnected(id) => Self::PadOff(*id),
+            PlatformEvent::GamepadButton { id, button, state } => Self::PadButton {
+                id: *id,
+                button: *button,
+                state: *state,
+            },
+            // As the input state reads it: out of range is the end, no number is the rest.
+            PlatformEvent::GamepadAxis { id, axis, value } => Self::PadAxis {
+                id: *id,
+                axis: *axis,
+                value: if value.is_finite() {
+                    value.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                },
+            },
             _ => return None,
         })
     }
@@ -157,6 +231,18 @@ impl ViewInput {
             Self::Text(text) => PlatformEvent::Text(text.clone()),
             Self::Focus(true) => PlatformEvent::FocusGained,
             Self::Focus(false) => PlatformEvent::FocusLost,
+            Self::PadOn(id) => PlatformEvent::GamepadConnected(*id),
+            Self::PadOff(id) => PlatformEvent::GamepadDisconnected(*id),
+            Self::PadButton { id, button, state } => PlatformEvent::GamepadButton {
+                id: *id,
+                button: *button,
+                state: *state,
+            },
+            Self::PadAxis { id, axis, value } => PlatformEvent::GamepadAxis {
+                id: *id,
+                axis: *axis,
+                value: *value,
+            },
         }
     }
 
@@ -180,6 +266,15 @@ impl ViewInput {
             Self::Scroll { dx, dy } => format!("scroll {dx:e} {dy:e}"),
             Self::Text(text) => format!("text {}", hex(text.as_bytes())),
             Self::Focus(on) => format!("focus {}", if *on { "on" } else { "off" }),
+            Self::PadOn(id) => format!("pad {} on", id.0),
+            Self::PadOff(id) => format!("pad {} off", id.0),
+            Self::PadButton { id, button, state } => {
+                let name = named(&PAD_BUTTONS, button);
+                format!("pad {} button {name} {}", id.0, pressed(state))
+            }
+            Self::PadAxis { id, axis, value } => {
+                format!("pad {} axis {} {value:e}", id.0, named(&PAD_AXES, axis))
+            }
         }
     }
 
@@ -225,9 +320,50 @@ impl ViewInput {
                 "off" => Self::Focus(false),
                 _ => return None,
             },
+            "pad" => parse_pad(words)?,
             _ => return None,
         })
     }
+}
+
+fn parse_pad<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<ViewInput> {
+    let id = GamepadId(words.next()?.parse().ok()?);
+    Some(match words.next()? {
+        "on" => ViewInput::PadOn(id),
+        "off" => ViewInput::PadOff(id),
+        "button" => {
+            let button = by_name(&PAD_BUTTONS, words.next()?)?;
+            let state = match words.next()? {
+                "down" => ButtonState::Pressed,
+                "up" => ButtonState::Released,
+                _ => return None,
+            };
+            ViewInput::PadButton { id, button, state }
+        }
+        "axis" => {
+            let axis = by_name(&PAD_AXES, words.next()?)?;
+            // NaN fails the comparison and an infinity is over the range.
+            let value = words
+                .next()?
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.abs() <= 1.0)?;
+            ViewInput::PadAxis { id, axis, value }
+        }
+        _ => return None,
+    })
+}
+
+/// The name of `value` in `names`, which has every value.
+fn named<T: PartialEq>(names: &[(T, &'static str)], value: &T) -> &'static str {
+    names
+        .iter()
+        .find(|(v, _)| v == value)
+        .map_or("", |(_, n)| n)
+}
+
+fn by_name<T: Copy>(names: &[(T, &str)], name: &str) -> Option<T> {
+    names.iter().find(|(_, n)| *n == name).map(|(v, _)| *v)
 }
 
 fn pair<'a>(words: &mut impl Iterator<Item = &'a str>) -> Option<(f64, f64)> {

@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use atlas_platform::{ButtonState, Key, MouseButton, PlatformEvent};
+use atlas_platform::{ButtonState, GamepadAxis, GamepadId, Key, MouseButton, PlatformEvent};
 use atlas_runtime::camera::CameraAt;
 use atlas_runtime::ViewInput;
 use atlas_ui::layout::PhysRect;
@@ -41,6 +41,9 @@ pub(super) struct PlayShell {
     held: Vec<MouseButton>,
     /// The pointer was over the Studio's own controls at its last move.
     outside: bool,
+    /// The controller axes the game was last told are away from rest: they are brought back when
+    /// the input goes back to the Studio (L-studio-124).
+    moved: Vec<(GamepadId, GamepadAxis)>,
 }
 
 impl PlayShell {
@@ -77,7 +80,11 @@ fn route(event: &PlatformEvent, shift: bool) -> Route {
         | PlatformEvent::MouseMove { .. }
         | PlatformEvent::MouseDelta { .. }
         | PlatformEvent::MouseButton { .. }
-        | PlatformEvent::Scroll { .. } => Route::Game,
+        | PlatformEvent::Scroll { .. }
+        | PlatformEvent::GamepadConnected(_)
+        | PlatformEvent::GamepadDisconnected(_)
+        | PlatformEvent::GamepadButton { .. }
+        | PlatformEvent::GamepadAxis { .. } => Route::Game,
         _ => Route::Studio,
     }
 }
@@ -283,10 +290,26 @@ impl Studio {
     }
 
     /// Whether the game has the keyboard and mouse (a click in the Game panel, until `Shift+F1`
-    /// or the end of the run).
+    /// or the end of the run), and so the controllers, which the window reads only then
+    /// (L-studio-124).
     #[must_use]
     pub fn game_has_input(&self) -> bool {
         self.play.capture
+    }
+
+    /// Notes what the game is told of a controller axis, so it is brought back to rest when the
+    /// input goes back.
+    fn note_axis(&mut self, input: &ViewInput) {
+        match input {
+            ViewInput::PadAxis { id, axis, value } => {
+                self.play.moved.retain(|m| *m != (*id, *axis));
+                if value.abs() > 0.0 {
+                    self.play.moved.push((*id, *axis));
+                }
+            }
+            ViewInput::PadOff(id) => self.play.moved.retain(|(pad, _)| pad != id),
+            _ => {}
+        }
     }
 
     /// The Game panel's picture while it can take the input: a Game run running or paused, its
@@ -306,8 +329,19 @@ impl Studio {
         self.play.capture = false;
         self.play.held.clear();
         self.redeclare.dirty = true;
-        self.shared
-            .play_op(|p| p.game_mut().input(ViewInput::Focus(false)));
+        let moved = std::mem::take(&mut self.play.moved);
+        self.shared.play_op(|p| {
+            let game = p.game_mut();
+            game.input(ViewInput::Focus(false));
+            // The focus lets go of the buttons; the axes come back to rest here.
+            for (id, axis) in moved {
+                game.input(ViewInput::PadAxis {
+                    id,
+                    axis,
+                    value: 0.0,
+                });
+            }
+        });
     }
 
     /// Gives the input back to the Studio when the game has it.
@@ -417,6 +451,7 @@ impl Studio {
                     other => ViewInput::from_event(other),
                 };
                 if let Some(input) = input {
+                    self.note_axis(&input);
                     self.shared.play_op(|p| p.game_mut().input(input));
                 }
             }
