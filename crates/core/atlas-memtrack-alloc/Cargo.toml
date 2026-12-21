@@ -1,0 +1,42 @@
+[package]
+name = "atlas-memtrack-alloc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[package.metadata.atlas]
+tier = 0
+family = "core"
+status = "experimental"
+
+# The workspace lints with one change: `unsafe_code` is `deny`, not `forbid`, so the
+# allocator calls of this crate can carry `#[expect(unsafe_code, reason = ...)]` (ADR 0040: the
+# counting allocator of the ledger in docs/dependencies.md). Every other
+# lint is the workspace's; keep the two lists equal.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+undocumented_unsafe_blocks = "deny"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
