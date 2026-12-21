@@ -1,0 +1,426 @@
+//! atlas golden_replay 1
+{
+  scenario: "animation",
+  engine: "0.1.0",
+  every: 5,
+  checkpoints: [
+    {
+      tick: 5,
+      hash: "b508a2624232aa5585ff0eae59e746a44ffd21ae3dc2c7a91239802c1da8e081",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 4038472670054185726,
+        },
+      ],
+    },
+    {
+      tick: 10,
+      hash: "e36180b8e61fd34e443328c95878029a65cc1d37413845a6158ad7b6ecdc5a57",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15311021332101002286,
+        },
+      ],
+    },
+    {
+      tick: 15,
+      hash: "5949c120bb061fd6b425ee8f8716996d7d1f90087a5d5a77e82547f16e8f508f",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6495450263063210417,
+        },
+      ],
+    },
+    {
+      tick: 20,
+      hash: "6afd5410da0066081858d92b219d7c94e09e8aa9966ff525115d0cccd27d3306",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 5706153189285487415,
+        },
+      ],
+    },
+    {
+      tick: 25,
+      hash: "7e92929e8fed7a74567d89e2e6da0b59f9b25cb5f425be9bb1ccdf7bc313f90c",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 13298459233853102772,
+        },
+      ],
+    },
+    {
+      tick: 30,
+      hash: "df4b7b5ef9caaacce15b4ef81c14b088cff9d9c0578053c0faaa05f3229ad8cd",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 538034842245671959,
+        },
+      ],
+    },
+    {
+      tick: 35,
+      hash: "26866f50e921f37b9040dc6972282958e7cfa5cf0559b98fbaf54d95f7d68cc3",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15836955470447166940,
+        },
+      ],
+    },
+    {
+      tick: 40,
+      hash: "d0d2f419f4776b860de638dda46b79c8929a3db18b14bb5463c0533d120be352",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 615949145874873669,
+        },
+      ],
+    },
+    {
+      tick: 45,
+      hash: "5a3b31d437fb43a01264040a94083710013816a09dd22491b477bd108efc3f6c",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 4375122087102291935,
+        },
+      ],
+    },
+    {
+      tick: 50,
+      hash: "b9a6a7e611966d7d73e0953f96b5c43264964b48874e1ac4397781bffebef1cf",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 7856138880385176920,
+        },
+      ],
+    },
+    {
+      tick: 55,
+      hash: "54543c25aa94726d590f08a8d8cccfb2eb8e0a47d5a4a773ec307dc770b60b59",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 5077521155962667633,
+        },
+      ],
+    },
+    {
+      tick: 60,
+      hash: "f9fe09623acdcbad49f2b42eb373bb15e1b11a28e4853c2f6cc94e97d25c7a6d",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15702576269047795317,
+        },
+      ],
+    },
+    {
+      tick: 65,
+      hash: "463a582fa103a6dccd99117a68a2244c0eccd9b78a68ca22392b47e9c534176d",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6864476240774206396,
+        },
+      ],
+    },
+    {
+      tick: 70,
+      hash: "1a464d932412d7fae8195f515d043f68c4f0a8387339bd71ffa5b566a27a303e",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 16877828076729428738,
+        },
+      ],
+    },
+    {
+      tick: 75,
+      hash: "06339a738b9657155cf42053b0b9a8df09fe79b773db0f59fb3e039b4cb81018",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 3888137066522149159,
+        },
+      ],
+    },
+    {
+      tick: 80,
+      hash: "594b55d690b65754e8c98b1f9ac704e2185a2a0e52d3ef9c852ec7533e2687e1",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6990575221474931392,
+        },
+      ],
+    },
+    {
+      tick: 85,
+      hash: "da6f04e6a5ae69a7efde749dc95f952a4186090a818175c60e38ea8e5f824a92",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 10344044414095909769,
+        },
+      ],
+    },
+    {
+      tick: 90,
+      hash: "f66a4122918dd919189a89da76a5362588d6923507342e954b41a8acd8d2ea9b",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 4011454021033007553,
+        },
+      ],
+    },
+    {
+      tick: 95,
+      hash: "96617be4afcc88cf37519d8d2cf636b127885a21939bcae70be108c73a5f9934",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 13318119780350555584,
+        },
+      ],
+    },
+    {
+      tick: 100,
+      hash: "975c3ba07e629b7df40f45b6a3a12117d4016da09a068fe977ab66935aa7bcd2",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 8455528497183387325,
+        },
+      ],
+    },
+    {
+      tick: 105,
+      hash: "5e20a7d6c6c2433cb467abe2b5bbcf1579523ad9f11fd05b670d454815d88dae",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 12407713378912824543,
+        },
+      ],
+    },
+    {
+      tick: 110,
+      hash: "a4f9fd8f14594d29b6c14ab40900031ec6a97b36c34c0438d9a51cacef5cc313",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15108188254628280327,
+        },
+      ],
+    },
+    {
+      tick: 115,
+      hash: "14d3a5c51159c64c1b0722805918fa579ae4703a99acf1a48bfae6e2895a4aae",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 3910586868562013782,
+        },
+      ],
+    },
+    {
+      tick: 120,
+      hash: "a49991b56390d8661d7937569e400714ef95a0df33449977299b1a563db35730",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 3154042299874788550,
+        },
+      ],
+    },
+    {
+      tick: 125,
+      hash: "2f03f044690a0452dc1f88a0294aff0d3d50fad67c9dc255e99cd8257d36293d",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 13553454695968003113,
+        },
+      ],
+    },
+    {
+      tick: 130,
+      hash: "46f77cb789dcc72c6ee0dcf2ef7275058f9000b4d30bc724487ebf19b1c770b0",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 9340665150803246129,
+        },
+      ],
+    },
+    {
+      tick: 135,
+      hash: "4bef51347e579f799a67e0716fb71fdf3e6803ce424e3cd3b1537df372669ed5",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 2181174590677128470,
+        },
+      ],
+    },
+    {
+      tick: 140,
+      hash: "32b8de8f22cf83993eb8c7ab25ae099e558288bcf0bc09465daa07e4ff34e0fc",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 7727260130757867231,
+        },
+      ],
+    },
+    {
+      tick: 145,
+      hash: "7f77d28d8a9a1bea8e2b3e9dace9f48224a5c36c572ba204adbc7b4a4e66e217",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15912100835231536646,
+        },
+      ],
+    },
+    {
+      tick: 150,
+      hash: "5ec3be2f68a347314977d8871984250b6c36ea95f0519b443a0a2bbbc171fbae",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 12163667636426726130,
+        },
+      ],
+    },
+    {
+      tick: 155,
+      hash: "5949c120bb061fd6b425ee8f8716996d7d1f90087a5d5a77e82547f16e8f508f",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6495450263063210417,
+        },
+      ],
+    },
+    {
+      tick: 160,
+      hash: "6afd5410da0066081858d92b219d7c94e09e8aa9966ff525115d0cccd27d3306",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 5706153189285487415,
+        },
+      ],
+    },
+    {
+      tick: 165,
+      hash: "7e92929e8fed7a74567d89e2e6da0b59f9b25cb5f425be9bb1ccdf7bc313f90c",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 13298459233853102772,
+        },
+      ],
+    },
+    {
+      tick: 170,
+      hash: "df4b7b5ef9caaacce15b4ef81c14b088cff9d9c0578053c0faaa05f3229ad8cd",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 538034842245671959,
+        },
+      ],
+    },
+    {
+      tick: 175,
+      hash: "61410973e5124755e9fa8982b2e1eaea77a14936600ef34e1b175f1cb99080a7",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 2087990487804511983,
+        },
+      ],
+    },
+    {
+      tick: 180,
+      hash: "9ca10c1d7a74d5c2696e4a88155a705782a2689082440ecafcd8324f708caaf5",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6263123656463528798,
+        },
+      ],
+    },
+    {
+      tick: 185,
+      hash: "54649eeb182300eaf2ee0f788c9d332e0318dc291898c53a7b88a6a90152806d",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 5385768850752431180,
+        },
+      ],
+    },
+    {
+      tick: 190,
+      hash: "87301d41d192f7f96621acc19689cff032ef5dbccc23735614b74c006176e104",
+      state: [
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6788740935632613485,
+        },
+      ],
+    },
+  ],
+}
