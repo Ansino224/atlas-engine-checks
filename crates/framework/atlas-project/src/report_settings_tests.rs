@@ -48,6 +48,21 @@ fn report_settings_read_both_keys() {
 }
 
 #[test]
+fn the_crash_watcher_is_on_until_the_project_turns_it_off() {
+    assert!(ProjectReports::default().crash_watcher);
+    assert!(of("{ runtime: {} }").unwrap().crash_watcher);
+    let off = of("{ runtime: { crash_watcher: false } }").unwrap();
+    assert!(!off.crash_watcher);
+    assert!(
+        of("{ runtime: { crash_watcher: true } }")
+            .unwrap()
+            .crash_watcher
+    );
+    refused("{ runtime: { crash_watcher: 0 } }", "runtime.crash_watcher");
+    refused("{ runtime: 1 }", "runtime");
+}
+
+#[test]
 fn report_settings_accept_the_edges_and_zero_turns_the_watchdog_off() {
     assert_eq!(of("{ reports: { keep: 1 } }").unwrap().keep, 1);
     assert_eq!(of("{ reports: { keep: 1000 } }").unwrap().keep, 1000);

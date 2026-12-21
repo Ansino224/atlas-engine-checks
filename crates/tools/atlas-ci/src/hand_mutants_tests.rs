@@ -225,8 +225,18 @@ fn a_mutant_that_changes_nothing_is_refused() {
 /// the run before still held.
 #[test]
 fn a_build_whose_program_is_held_is_tried_again_and_a_wrong_text_is_not() {
-    let held = "error: linking with `link.exe` failed: exit code: 1104\nLINK : fatal error LNK1104: cannot open file 'a.exe'";
-    for (why, builds) in [(held, 3), ("error[E0308]: mismatched types", 1)] {
+    for (why, held) in [
+        (
+            "error: linking with `link.exe` failed: exit code: 1104",
+            true,
+        ),
+        (
+            "error: linking with `rust-lld.exe` failed: exit code: 1",
+            true,
+        ),
+        ("error[E0308]: mismatched types", false),
+    ] {
+        let builds = if held { 3 } else { 1 };
         let tries = RefCell::new(0);
         let (lines, _) = judge(&fixture(), &|file, only_builds| {
             if file == FILE {
@@ -236,12 +246,12 @@ fn a_build_whose_program_is_held_is_tried_again_and_a_wrong_text_is_not() {
                 return (Some(false), red("t"));
             }
             *tries.borrow_mut() += 1;
-            let good = why == held && *tries.borrow() % 3 == 0;
+            let good = held && *tries.borrow() % 3 == 0;
             (Some(good), why.to_string())
         })
         .unwrap();
         assert_eq!(*tries.borrow(), builds * 2, "two mutants: {why}");
-        let caught = if why == held { 2 } else { 0 };
+        let caught = if held { 2 } else { 0 };
         assert!(
             lines[3].starts_with(&format!("hand mutants: {caught} of 2 caught")),
             "{lines:?}"

@@ -1,7 +1,9 @@
 //! The crash and hang report settings of a project: how many report folders a run keeps under
 //! `.atlas/reports/` (`reports.keep`, default 20) and how long the main loop may stop beating
 //! before the hang watchdog writes a report (`watchdog.seconds`, default 5; 0 turns the
-//! watchdog off). Each project sets its own; nothing here changes the engine or another project.
+//! watchdog off), and whether an exported game is watched by a second process that reports a
+//! crash (`runtime.crash_watcher`, default true). Each project sets its own; nothing here changes
+//! the engine or another project.
 //!
 //! ```text
 //! //! atlas settings 1
@@ -26,6 +28,10 @@ const KEEP: &str = "keep"; // fixed: the settings key of the reports kept
 const WATCHDOG: &str = "watchdog"; // fixed: the settings key prefix of the hang watchdog
 /// The key of the watchdog time, under [`WATCHDOG`].
 const SECONDS: &str = "seconds"; // fixed: the settings key of the watchdog time
+/// The section of the settings that holds the crash watcher.
+const RUNTIME: &str = "runtime"; // fixed: the settings key prefix of an exported game's run
+/// The key of the crash watcher, under [`RUNTIME`].
+const CRASH_WATCHER: &str = "crash_watcher"; // fixed: the settings key of the crash watcher
 /// The most report folders a project may keep.
 const MAX_KEEP: u64 = 1000; // fixed: a bound on the disk a crash loop can fill
 /// The shortest watchdog time (a shorter one would report ordinary slow frames).
@@ -40,14 +46,17 @@ pub struct ProjectReports {
     pub keep: usize,
     /// Seconds without a heartbeat of the main loop before a hang report; 0 is off.
     pub watchdog_seconds: f64,
+    /// Whether an exported game runs watched by a small process that reports a crash.
+    pub crash_watcher: bool,
 }
 
 impl Default for ProjectReports {
-    /// Twenty reports, and a hang after five seconds.
+    /// Twenty reports, a hang after five seconds, and a watched game.
     fn default() -> Self {
         Self {
             keep: 20,
             watchdog_seconds: 5.0,
+            crash_watcher: true,
         }
     }
 }
@@ -76,12 +85,14 @@ fn section<'a>(
 }
 
 /// The report settings of the settings text `text` (read from `file`): the defaults
-/// ([`ProjectReports::default`]) with `reports.keep` and `watchdog.seconds` where they are set.
+/// ([`ProjectReports::default`]) with `reports.keep`, `watchdog.seconds` and
+/// `runtime.crash_watcher` where they are set.
 ///
 /// # Errors
-/// The parse error of the settings document; `ATL-PROJECT-0027` naming the key when `reports`
-/// or `watchdog` is not a struct, `reports.keep` is not a whole number from 1 to 1000, or
-/// `watchdog.seconds` is not 0 or a number from 0.1 to 3600.
+/// The parse error of the settings document; `ATL-PROJECT-0027` naming the key when `reports`,
+/// `watchdog` or `runtime` is not a struct, `reports.keep` is not a whole number from 1 to 1000,
+/// `watchdog.seconds` is not 0 or a number from 0.1 to 3600, or `runtime.crash_watcher` is not
+/// true or false.
 pub fn report_settings_of(file: &str, text: &str) -> Result<ProjectReports> {
     let bad = |key: &str, reason: &str| -> AtlasError {
         err!(BAD_REPORT_SETTING, key = key, file = file, reason = reason)
@@ -121,6 +132,14 @@ pub fn report_settings_of(file: &str, text: &str) -> Result<ProjectReports> {
                     "it must be 0 (off) or a number of seconds from 0.1 to 3600",
                 )
             })?;
+    }
+    let runtime = section(&document.value, RUNTIME, &bad)?;
+    if let Some(watcher) = runtime.and_then(|s| s.field(CRASH_WATCHER)) {
+        let Value::Bool(on) = watcher else {
+            let key = format!("{RUNTIME}.{CRASH_WATCHER}");
+            return Err(bad(&key, "it must be true or false"));
+        };
+        out.crash_watcher = *on;
     }
     Ok(out)
 }

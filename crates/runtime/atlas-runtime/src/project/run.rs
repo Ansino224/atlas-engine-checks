@@ -78,6 +78,8 @@ pub struct ProjectRun {
     pub(crate) heart: Option<Arc<crate::watchdog::Heartbeat>>,
     /// The log tail of the run, when something reads it (reports, the overlay).
     pub(crate) tail: Option<Arc<atlas_core::LogTail>>,
+    /// The panics of the process, when the `main` of a game runs it.
+    pub(crate) panics: Option<Arc<crate::report::PanicReports>>,
     /// Pause on error, shared with the loop that reads the control lines.
     pub(crate) errors: Arc<crate::ErrorPause>,
     /// The tick that asked to quit (`quit_game`, GS-2b); the loops end after it.

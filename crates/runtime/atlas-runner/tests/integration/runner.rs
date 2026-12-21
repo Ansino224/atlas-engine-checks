@@ -16,15 +16,15 @@ use atlas_assets::{cook, reach, PackManifest, Project, ProjectPath};
 use atlas_project::ProjectRules;
 
 /// The runner under test.
-const RUNNER: &str = env!("CARGO_BIN_EXE_atlas-runner");
+pub(crate) const RUNNER: &str = env!("CARGO_BIN_EXE_atlas-runner");
 /// The project name of the fixture (its user data folder).
 const GAME: &str = "fallgame";
 
 /// A folder of its own under the system's temporary folder, removed at the end.
-struct Temp(PathBuf);
+pub(crate) struct Temp(PathBuf);
 
 impl Temp {
-    fn new(test: &str) -> Self {
+    pub(crate) fn new(test: &str) -> Self {
         let path = std::env::temp_dir().join(format!(
             "atlas-runner-{test}-{}-{}",
             std::process::id(),
@@ -36,7 +36,7 @@ impl Temp {
         Self(path)
     }
 
-    fn dir(&self, name: &str) -> PathBuf {
+    pub(crate) fn dir(&self, name: &str) -> PathBuf {
         let path = self.0.join(name);
         std::fs::create_dir_all(&path).unwrap();
         path
@@ -63,7 +63,7 @@ fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// A copy of the fixture project in `temp`.
-fn project(temp: &Temp, name: &str) -> PathBuf {
+pub(crate) fn project(temp: &Temp, name: &str) -> PathBuf {
     let dir = temp.0.join(name);
     copy_dir(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/game"),
@@ -74,7 +74,7 @@ fn project(temp: &Temp, name: &str) -> PathBuf {
 
 /// The pack of the project in `dir`, needing `features`: what the project reaches from its
 /// manifest, each file as it is.
-fn cook_pack(dir: &Path, features: &[&str]) -> Vec<u8> {
+pub(crate) fn cook_pack(dir: &Path, features: &[&str]) -> Vec<u8> {
     let files = Project::open(dir).unwrap();
     let limits = atlas_format::Limits::project();
     let reached = reach(&files, &["project.atl"], &[&ProjectRules], &limits).unwrap();
@@ -95,7 +95,7 @@ fn cook_pack(dir: &Path, features: &[&str]) -> Vec<u8> {
 }
 
 /// The features the fixture needs.
-const NEEDS: [&str; 3] = ["physics", "saves", "scripts"];
+pub(crate) const NEEDS: [&str; 3] = ["physics", "saves", "scripts"];
 
 /// The result hash of `atlas run` on the folder after `ticks` ticks (the data path of `atlas
 /// run` is `atlas_runtime::run_project` with no registration).
@@ -108,7 +108,7 @@ fn atlas_run_hash(dir: &Path, ticks: u64) -> String {
 }
 
 /// Runs `exe` with `args` in `cwd`, with `user` as the user's data folder.
-fn run_in(exe: &Path, args: &[&str], cwd: &Path, user: &Path) -> Output {
+pub(crate) fn run_in(exe: &Path, args: &[&str], cwd: &Path, user: &Path) -> Output {
     Command::new(exe)
         .args(args)
         .current_dir(cwd)
@@ -118,7 +118,7 @@ fn run_in(exe: &Path, args: &[&str], cwd: &Path, user: &Path) -> Output {
         .unwrap()
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(crate) fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
@@ -139,7 +139,7 @@ fn result_of(output: &Output, ticks: u64) -> String {
 }
 
 /// Every file under `dir`, relative, sorted.
-fn files_under(dir: &Path) -> Vec<String> {
+pub(crate) fn files_under(dir: &Path) -> Vec<String> {
     fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let entry = entry.unwrap();

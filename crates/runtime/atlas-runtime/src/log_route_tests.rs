@@ -149,7 +149,7 @@ fn a_muted_error_is_filed_and_in_the_report_but_not_printed() {
     let filed = std::fs::read_to_string(tail.log_path().unwrap()).unwrap();
     assert!(filed.contains("error run ATL-RUN-0004"), "{filed}");
     let reports = Reports::new(folder.path(), 5, Arc::clone(&tail));
-    let (result, report) = guarded(&reports, || -> atlas_core::Result<()> {
+    let (result, report) = guarded(&reports, None, || -> atlas_core::Result<()> {
         Err(AtlasError::Internal("stop".into()))
     });
     assert!(result.is_err());

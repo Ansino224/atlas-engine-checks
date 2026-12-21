@@ -199,6 +199,8 @@ mod view_texture_tests;
 mod view_textures;
 #[cfg(feature = "project")]
 mod watchdog;
+#[cfg(feature = "project")]
+mod watcher;
 #[cfg(feature = "window")]
 mod window;
 mod window_loop;
@@ -287,6 +289,8 @@ mod overlay_off_tests;
 mod overlay_tests;
 #[cfg(all(test, feature = "project"))]
 mod pace_tests;
+#[cfg(all(test, feature = "project"))]
+mod panic_hook_tests;
 #[cfg(all(test, feature = "physics"))]
 mod physics_body_tests;
 #[cfg(all(test, feature = "physics"))]

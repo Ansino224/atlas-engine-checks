@@ -116,6 +116,7 @@ impl RunBuild {
             log_settings: self.settings.log,
             heart: None,
             tail: None,
+            panics: None,
             errors: std::sync::Arc::default(),
             quit: None,
             ran: 0,

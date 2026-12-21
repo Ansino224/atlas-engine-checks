@@ -10,3 +10,4 @@ mod release;
 mod run_values;
 mod runner;
 mod script_names;
+mod watcher;

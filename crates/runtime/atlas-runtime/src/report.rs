@@ -6,13 +6,14 @@
 //! folder the oldest beyond the project's `reports.keep` are removed; a folder whose name is not
 //! a report's is never touched.
 //!
-//! A panic is caught with `std::panic::catch_unwind` around the run, never with a process-wide
-//! panic hook (no global state).
+//! A panic is caught with `std::panic::catch_unwind` around the run. A library entry installs no
+//! process-wide panic hook (no global state); the `main` of a game does ([`PanicReports`]), so a
+//! panic of any thread is a report, also one that nothing catches.
 
 use std::fmt::Write as _;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use atlas_core::{err, AtlasError, LogTail, Result};
@@ -23,6 +24,10 @@ pub const REPORTS_FOLDER: &str = ".atlas/reports"; // fixed: the report folder o
 /// Lines of the log a report keeps.
 pub(crate) const LOG_LINES: usize = 200; // fixed: enough to see what led to the failure
 
+/// Reports the panic hook writes in one run. A system that panics is skipped and runs again at the
+/// next tick: without a bound it would fill the folder and push out the first one, which tells most.
+const HOOK_REPORTS: usize = 3; // fixed: the first panic and what came right after it
+
 /// What a report is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReportKind {
@@ -32,6 +37,8 @@ pub(crate) enum ReportKind {
     Fatal,
     /// The main loop stopped beating.
     Hang,
+    /// The process ended without a word, told by its watcher (see [`watcher`](crate::watcher)).
+    Crash,
 }
 
 impl ReportKind {
@@ -40,6 +47,7 @@ impl ReportKind {
             Self::Panic => "panic",
             Self::Fatal => "fatal",
             Self::Hang => "hang",
+            Self::Crash => "crash",
         }
     }
 }
@@ -184,6 +192,36 @@ impl Reports {
     /// # Errors
     /// `ATL-PROJECT-0005` when the folder or a file cannot be written or the old ones listed.
     pub(crate) fn write_at(&self, report: &Report<'_>, unix_s: u64, pid: u32) -> Result<PathBuf> {
+        let mut log = String::new();
+        for line in self.tail.last(LOG_LINES) {
+            log.push_str(&line.plain());
+            log.push('\n');
+        }
+        self.write_files(report, (unix_s, pid), &[("log.txt", &log)])
+    }
+
+    /// Writes the `report` of the process `pid` that is gone, with its last `log` lines and, as
+    /// `errors.txt`, the last it said on standard error.
+    ///
+    /// # Errors
+    /// As [`Reports::write_at`].
+    pub(crate) fn write_crash(
+        &self,
+        report: &Report<'_>,
+        pid: u32,
+        log: &str,
+        errors: &str,
+    ) -> Result<PathBuf> {
+        let files = [("log.txt", log), ("errors.txt", errors)];
+        self.write_files(report, (now_s(), pid), &files)
+    }
+
+    fn write_files(
+        &self,
+        report: &Report<'_>,
+        (unix_s, pid): (u64, u32),
+        files: &[(&str, &str)],
+    ) -> Result<PathBuf> {
         std::fs::create_dir_all(&self.root).map_err(|e| io("create", &self.root, &e))?;
         let base = folder_name(unix_s, pid);
         let mut folder = self.root.join(&base);
@@ -205,13 +243,10 @@ impl Reports {
         let _ = writeln!(text, "features: {}", build_features().join(", "));
         let file = folder.join("report.txt");
         std::fs::write(&file, text).map_err(|e| io("write", &file, &e))?;
-        let mut log = String::new();
-        for line in self.tail.last(LOG_LINES) {
-            log.push_str(&line.plain());
-            log.push('\n');
+        for (name, text) in files {
+            let file = folder.join(name);
+            std::fs::write(&file, text).map_err(|e| io("write", &file, &e))?;
         }
-        let file = folder.join("log.txt");
-        std::fs::write(&file, log).map_err(|e| io("write", &file, &e))?;
         self.prune()?;
         Ok(folder)
     }
@@ -235,6 +270,93 @@ impl Reports {
     }
 }
 
+/// The panics of the run of a game, told by the process-wide hook that the `main` of the runner
+/// installs. The hook runs on the thread that panics, before anything catches it, so a second
+/// panic or an abort on the way out loses nothing.
+#[derive(Debug, Default)]
+pub(crate) struct PanicReports(Mutex<Panics>);
+
+#[derive(Debug, Default)]
+struct Panics {
+    reports: Option<Arc<Reports>>,
+    seen: usize,
+    /// The newest report.
+    folder: Option<PathBuf>,
+    /// Whether the last panic has one.
+    told: bool,
+}
+
+impl PanicReports {
+    fn lock(&self) -> MutexGuard<'_, Panics> {
+        // Plain values: a panic elsewhere cannot leave them half-written.
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The next panics are written to `reports`.
+    pub(crate) fn write_to(&self, reports: Arc<Reports>) {
+        self.lock().reports = Some(reports);
+    }
+
+    /// Whether a thread panicked.
+    pub(crate) fn any(&self) -> bool {
+        self.lock().seen > 0
+    }
+
+    /// The newest report of a panic.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        self.lock().folder.clone()
+    }
+
+    /// A panic with the message `reason` at `place`: one of the first [`HOOK_REPORTS`] writes a
+    /// report. One that cannot be written is still counted.
+    pub(crate) fn note(&self, reason: &str, place: &str) {
+        let mut panics = self.lock();
+        panics.seen += 1;
+        panics.told = false;
+        if panics.seen > HOOK_REPORTS {
+            return;
+        }
+        let Some(reports) = panics.reports.clone() else {
+            return;
+        };
+        let report = Report {
+            kind: ReportKind::Panic,
+            reason,
+            place: Some(place),
+        };
+        if let Ok(folder) = reports.write(&report) {
+            panics.folder = Some(folder);
+            panics.told = true;
+        }
+    }
+
+    /// The report of the panic that ended the run: the hook's, else one written now.
+    fn ended(&self, write: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
+        let mut panics = self.lock();
+        if !panics.told {
+            panics.folder = write().or(panics.folder.take());
+            panics.told = true;
+        }
+        panics.folder.clone()
+    }
+
+    /// Makes every panic of the process come here, after the hook there was (the one line of the
+    /// standard library on standard error). Only the `main` of a game may call it.
+    pub(crate) fn install(self: &Arc<Self>) {
+        let before = std::panic::take_hook();
+        let panics = Arc::clone(self);
+        std::panic::set_hook(Box::new(move |info| {
+            before(info);
+            let thread = std::thread::current();
+            let mut place = format!("thread `{}`", thread.name().unwrap_or("without a name"));
+            if let Some(at) = info.location() {
+                let _ = write!(place, " at {}:{}", at.file(), at.line());
+            }
+            panics.note(&panic_text(info.payload()), &place);
+        }));
+    }
+}
+
 /// The text of a panic payload.
 pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     payload
@@ -246,9 +368,11 @@ pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 
 /// Runs `run`; a panic or an error it returns writes a report. Returns the result (a panic is
 /// `Internal` with its message) and the report folder when one was written. A report that
-/// cannot be written leaves the result as it is and no folder.
+/// cannot be written leaves the result as it is and no folder. With `panics`, a panic the hook
+/// reported already is not written again.
 pub(crate) fn guarded<T>(
     reports: &Reports,
+    panics: Option<&PanicReports>,
     run: impl FnOnce() -> Result<T>,
 ) -> (Result<T>, Option<PathBuf>) {
     let (error, kind, reason) = match catch_unwind(AssertUnwindSafe(run)) {
@@ -268,5 +392,10 @@ pub(crate) fn guarded<T>(
         reason: &reason,
         place: None,
     };
-    (Err(error), reports.write(&report).ok())
+    let write = || reports.write(&report).ok();
+    let folder = match panics {
+        Some(panics) if kind == ReportKind::Panic => panics.ended(write),
+        _ => write(),
+    };
+    (Err(error), folder)
 }
