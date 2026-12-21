@@ -334,7 +334,7 @@ fn steps_asked_while_the_entry_scene_loads_run_once_it_is_there() {
     assert!(source.run().scene_loading(), "the read waits for the gate");
     let held = crate::view_run::loading_frame(&mut source, 2, &input);
     assert!(held.is_some(), "a frame of the load");
-    assert_eq!(source.run().report().unwrap().ticks, 0, "no tick yet");
+    assert_eq!(source.run_mut().report().unwrap().ticks, 0, "no tick yet");
     go.send(()).unwrap();
     let start = Instant::now();
     while source.run().scene_loading() {
@@ -344,7 +344,7 @@ fn steps_asked_while_the_entry_scene_loads_run_once_it_is_there() {
     }
     source.paused_view(Duration::ZERO, 0, &input).unwrap();
     assert_eq!(
-        source.run().report().unwrap().ticks,
+        source.run_mut().report().unwrap().ticks,
         2,
         "the two steps asked during the load"
     );
