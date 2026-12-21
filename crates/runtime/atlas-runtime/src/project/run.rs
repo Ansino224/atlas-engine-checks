@@ -186,6 +186,7 @@ impl ProjectRun {
         }
         let world = &mut self.host.sim_mut().world;
         let mut lines = self.meshes.resolve_made(world);
+        lines.extend(self.meshes.preload_warnings());
         lines.extend(self.lights.refresh(world)?);
         self.pending.extend(lines);
         Ok(())

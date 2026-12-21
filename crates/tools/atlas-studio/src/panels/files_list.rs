@@ -7,7 +7,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use atlas_assets::{Project, ProjectPath};
-use atlas_core::{err, AtlasError, Result};
+use atlas_core::{AtlasError, Result};
 
 /// The file of the folders the person folded (the person's layer of the project folder).
 pub const FOLDED_FILE: &str = ".atlas/studio-files.atl"; // fixed: the person's layer of the project folder

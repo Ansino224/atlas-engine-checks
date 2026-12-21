@@ -55,6 +55,8 @@ pub struct SceneMeshes {
     waiting: Vec<Waiting>,
     /// The files each prefab of the library draws, by name: what [`SceneMeshes::preload`] loads.
     prefabs: PrefabFiles,
+    /// The files preloaded that have not settled: one that fails is told then (L-runtime-72).
+    preloaded: BTreeSet<String>,
     /// What is left of the upload budget of the frame the passes run in, once a presenter said
     /// a frame began ([`SceneMeshes::begin_frame`]); without one each pass has its own.
     frame: Option<Budget>,
@@ -351,29 +353,6 @@ impl SceneMeshes {
     /// Whether an entity of the entry scene still waits for its parts: tick 0 waits (BL-2).
     pub(crate) fn scene_loading(&self) -> bool {
         self.waiting.iter().any(|w| w.entry)
-    }
-
-    /// Starts loading the files of the prefab `prefab` (on the worker when the run loads in the
-    /// background, else in place). Answers nothing; `Err` with the line of a prefab the library
-    /// does not have.
-    pub(crate) fn preload(&mut self, prefab: &str) -> std::result::Result<(), String> {
-        let Some(files) = self.prefabs.get(prefab) else {
-            let error = atlas_core::AtlasError::coded(atlas_core::Diagnostic::new(
-                &atlas_scene::errors::UNKNOWN_PREFAB,
-                &[
-                    ("instance", "preload".to_owned()),
-                    ("host", "the run".to_owned()),
-                    ("prefab", prefab.to_owned()),
-                ],
-            ));
-            return Err(format!("atlas run: warning: {error}"));
-        };
-        for (path, kind) in files {
-            let (loader, library) = (&mut self.loader, &mut self.library);
-            self.loads.request(loader, library, path, *kind);
-            self.loads.keep(path);
-        }
-        Ok(())
     }
 
     /// How many bytes of models and pictures nothing draws stay.
@@ -680,6 +659,9 @@ pub fn load(
         .collect();
     Ok((meshes, lines))
 }
+
+#[path = "scene_preload.rs"]
+mod preload;
 
 #[cfg(feature = "live-reload")]
 #[path = "scene_retry.rs"]

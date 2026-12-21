@@ -283,7 +283,12 @@ impl ProjectSource {
             }
         }
         self.run.begin_frame();
-        let held = std::mem::take(&mut self.held);
+        // While the entry scene loads (a loading frame) the steps stay held.
+        let held = if self.run.scene_loading() {
+            0
+        } else {
+            std::mem::take(&mut self.held)
+        };
         let steps = match steps {
             Some(steps) => Some(steps.saturating_add(held)),
             None => (held > 0).then_some(held),

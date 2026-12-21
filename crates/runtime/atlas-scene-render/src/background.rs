@@ -239,7 +239,8 @@ impl Loads {
     /// Whether the first load of `path` is on the worker.
     #[must_use]
     pub fn is_waiting(&self, path: &str) -> bool {
-        matches!(self.files.get(path), Some(f) if matches!(f.state, State::Waiting(_)))
+        let tried_again = |f: &File| matches!(f.state, State::Failed { .. }) && f.again.is_some();
+        matches!(self.files.get(path), Some(f) if matches!(f.state, State::Waiting(_)) || tried_again(f))
     }
 
     /// The library name of `path`, once it is loaded.

@@ -3,8 +3,6 @@
 //! code; a prefab the run does not have, or a file of it that is missing, is a coded warning and
 //! the run goes on. Written before the code.
 
-#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
-
 use crate::project::run_project;
 use crate::scene_load_tests::{write_model, Folder};
 
@@ -63,12 +61,12 @@ fn a_script_preloads_a_prefab_and_an_unknown_one_is_a_warning() {
         let mut run = run_project(folder.path(), |_| {}).unwrap();
         assert!(run.meshes.model_names().is_empty(), "{file}: nothing yet");
         run.step().unwrap();
+        let lines = run.diagnostic_lines().unwrap();
         assert_eq!(
             run.meshes.model_names().len(),
             1,
-            "{file}: the model of the prefab, before any spawn"
+            "{file}: the model of the prefab, before any spawn: {lines:?}"
         );
-        let lines = run.diagnostic_lines().unwrap();
         let unknown: Vec<_> = lines
             .iter()
             .filter(|l| l.contains("`none`") && l.contains("ATL-SCENE-0003"))
