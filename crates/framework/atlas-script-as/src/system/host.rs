@@ -200,14 +200,18 @@ impl<'a> EcsHost<'a> {
     }
 
     /// `spawn` (the handle, or `-1`) or `despawn` (whether the request was taken), kept until
-    /// the call ends well.
-    fn spawn_call(&mut self, link: &Link, args: &[Value]) -> Result<Value> {
+    /// the call ends well; `preload`, asked at once, answers nothing.
+    fn spawn_call(&mut self, link: &Link, args: &[Value]) -> Result<Option<Value>> {
         match (link, args) {
-            (Link::Spawn(prefab), [Value::F64(x), Value::F64(y), Value::F64(z)]) => Ok(Value::I64(
-                self.spawn_calls.spawn(self.spawns, prefab, [*x, *y, *z]),
+            (Link::Spawn(prefab), [Value::F64(x), Value::F64(y), Value::F64(z)]) => Ok(Some(
+                Value::I64(self.spawn_calls.spawn(self.spawns, prefab, [*x, *y, *z])),
             )),
-            (Link::Despawn, [Value::I64(id)]) => {
-                Ok(Value::Bool(self.spawn_calls.despawn(self.spawns, *id)))
+            (Link::Despawn, [Value::I64(id)]) => Ok(Some(Value::Bool(
+                self.spawn_calls.despawn(self.spawns, *id),
+            ))),
+            (Link::Preload(prefab), []) => {
+                SpawnCalls::preload(self.spawns, prefab);
+                Ok(None)
             }
             _ => Err(internal("a spawn call has the wrong arguments".to_owned())),
         }
@@ -384,11 +388,7 @@ impl Host for EcsHost<'_> {
             }
             Link::Game(call) => Some(call.answer(self.game, &mut self.wishes, args)?),
             Link::Contact(at, layer) => Some(self.contact(*at, layer.as_deref(), args)?),
-            Link::Spawn(_) | Link::Despawn => Some(self.spawn_call(link, args)?),
-            Link::Preload(prefab) => {
-                SpawnCalls::preload(self.spawns, prefab);
-                None
-            }
+            Link::Spawn(_) | Link::Despawn | Link::Preload(_) => self.spawn_call(link, args)?,
             Link::Log(call, category, text) => {
                 self.log_line(call, category, text)?;
                 None

@@ -639,10 +639,11 @@ pub fn load(
         loader,
         ..SceneMeshes::default()
     };
-    if background.0 {
+    let (background, hook) = background;
+    if background {
         meshes.load_in_background();
     }
-    if let Some(hook) = background.1 {
+    if let Some(hook) = hook {
         meshes.loads.set_hook(Some(hook));
     }
     let mut problems = Vec::new();
