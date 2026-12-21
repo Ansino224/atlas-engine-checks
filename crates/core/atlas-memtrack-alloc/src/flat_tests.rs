@@ -1,0 +1,136 @@
+//! The check sees what stays and nothing else, and the allocator keeps the system's behaviour.
+
+use std::collections::VecDeque;
+
+use crate::{flat, process_handles, Counting};
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
+
+#[test]
+fn a_cycle_that_keeps_nothing_is_flat() {
+    let figures = flat(500, String::new, |text| {
+        text.clear();
+        text.push_str(&vec!["word"; 20].join(" "));
+    })
+    .unwrap();
+    assert!(figures.to_string().starts_with("2000 cycles"), "{figures}");
+}
+
+#[test]
+fn a_bounded_cache_is_flat_once_it_is_full() {
+    flat(300, VecDeque::new, |kept: &mut VecDeque<Vec<u8>>| {
+        kept.push_back(vec![0; 100]);
+        if kept.len() > 200 {
+            kept.pop_front();
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_list_that_only_grows_is_a_leak_and_its_place_is_told() {
+    // Four bytes a cycle, and its room doubles only now and then.
+    let leak = flat(500, Vec::new, |list: &mut Vec<u32>| list.push(1)).unwrap_err();
+    assert!(leak.to_string().contains("a cycle keeps memory"), "{leak}");
+}
+
+#[test]
+fn a_block_per_cycle_is_told_with_the_code_that_asked_for_it() {
+    #[inline(never)]
+    fn keep_one(kept: &mut Vec<Vec<u8>>) {
+        kept.push(vec![1; 40]);
+    }
+    let leak = flat(100, Vec::new, keep_one).unwrap_err();
+    assert!(leak.to_string().contains("keep_one"), "{leak}");
+}
+
+#[test]
+fn a_file_left_open_is_a_leak() {
+    if process_handles().is_none() {
+        return;
+    }
+    let open = || std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+    flat(50, || (), |()| drop(open())).unwrap();
+}
+
+#[test]
+fn a_handle_that_stays_is_a_leak() {
+    if process_handles().is_none() {
+        return;
+    }
+    // With room for all of them, only the handles grow.
+    let room = || Vec::with_capacity(1000);
+    let leak = flat(50, room, |files| {
+        files.push(std::fs::File::open(std::env::current_exe().unwrap()).unwrap());
+    })
+    .unwrap_err();
+    assert!(leak.to_string().contains("1.000 handles"), "{leak}");
+}
+
+#[test]
+fn a_cycle_that_fails_is_not_flat() {
+    let leak = flat(
+        10,
+        || (),
+        |()| assert!(std::hint::black_box(false), "the cycle broke"),
+    );
+    assert!(leak.unwrap_err().to_string().contains("the cycle broke"));
+}
+
+#[test]
+fn an_open_file_is_one_handle_more() {
+    // Other tests of this binary open and close handles meanwhile, so many are opened at once.
+    let Some(before) = process_handles() else {
+        return;
+    };
+    let file = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+    let files: Vec<_> = (0..500).map(|_| file.try_clone().unwrap()).collect();
+    assert!(process_handles().unwrap() >= before + 400);
+    drop(files);
+}
+
+#[test]
+fn random_requests_through_it_keep_their_bytes() {
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = |below: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % below as u64) as usize
+    };
+    let mut blocks: Vec<(u8, Vec<u8>)> = Vec::new();
+    for _ in 0..20_000 {
+        match next(4) {
+            0 => blocks.push((0, vec![0; next(5000)])),
+            1 => {
+                let fill = next(256) as u8;
+                let size = next(300);
+                blocks.push((fill, std::iter::repeat_n(fill, size).collect()));
+            }
+            2 if !blocks.is_empty() => {
+                let at = next(blocks.len());
+                let (fill, block) = &mut blocks[at];
+                block.resize(next(9000), *fill);
+                block.shrink_to_fit();
+            }
+            _ if !blocks.is_empty() => {
+                let at = next(blocks.len());
+                let (fill, block) = blocks.swap_remove(at);
+                assert!(block.iter().all(|b| *b == fill));
+            }
+            _ => {}
+        }
+    }
+    assert!(blocks.iter().all(|(fill, b)| b.iter().all(|x| x == fill)));
+}
+
+#[test]
+fn an_aligned_block_keeps_its_alignment() {
+    #[repr(align(256))]
+    struct Wide(#[expect(dead_code, reason = "its place is what counts")] [u8; 256]);
+    let blocks: Vec<Box<Wide>> = (0..64).map(|_| Box::new(Wide([7; 256]))).collect();
+    for block in &blocks {
+        assert_eq!(std::ptr::from_ref(&**block).addr() % 256, 0);
+    }
+}
