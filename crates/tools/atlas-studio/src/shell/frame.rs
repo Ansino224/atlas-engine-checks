@@ -76,6 +76,12 @@ impl Studio {
         &mut self.panels
     }
 
+    /// The mark `name` that is drawn over a panel's picture.
+    #[cfg(test)]
+    pub(crate) fn mark(&self, name: &str) -> Option<&atlas_ui::paint::Stamp> {
+        self.panels.mark(name)
+    }
+
     /// Whether the next frame declares whatever happens (the interface changed, or follows the
     /// layout of a change). A Studio command queued from outside a frame comes through
     /// [`Studio::shared_mut`], which marks the shell dirty, so the window runs the frame that

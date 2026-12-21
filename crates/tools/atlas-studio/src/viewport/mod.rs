@@ -24,10 +24,12 @@
 //! - [`pick`]: rays against items, and the click rules of the selection.
 //! - [`snap`]: the snap state and steps of a drag, saved as a person setting.
 //! - [`state`]: the viewport's part of the document model and its dirty flag.
+//! - [`axes`]: the axis gizmo of the picture, which turns with the camera.
 //! - [`panel`]: the `atlas.viewport` panel (camera and selection input).
 //! - [`render`]: the 3D pass into a texture (`atlas-render`).
 //! - [`composite`]: the picture copied into the software surface (no window).
 
+pub mod axes;
 pub mod bridge;
 pub mod camera;
 pub mod composite;
@@ -78,6 +80,8 @@ mod grouping_look_tests;
 mod grouping_tests;
 #[cfg(test)]
 mod icon_tests;
+#[cfg(test)]
+pub(crate) mod layer_tests;
 #[cfg(test)]
 mod lights_tests;
 #[cfg(test)]

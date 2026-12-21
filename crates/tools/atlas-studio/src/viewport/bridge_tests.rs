@@ -6,11 +6,11 @@
     reason = "the expected values are exact by construction"
 )]
 
-use atlas_math::{Quat, Vec3};
+use atlas_math::{Mat4, Quat, Vec3};
 use atlas_project::ComponentTypes;
 use atlas_reflect::Value;
 
-use super::bridge::{local_transform, SceneDraw, Shape};
+use super::bridge::{local_transform, SceneDraw, Shape, ViewItem};
 use crate::project::{obj, text, Project};
 use crate::studio_support::Folder;
 
@@ -255,4 +255,59 @@ fn studio_incremental_sync_still_touches_only_changed_entities() {
     assert_eq!(loader.imports(), 1, "the cache by content hash");
     assert_eq!(draw.of("ent_model")[0].matrix.w_axis.y, 4.0);
     assert_eq!(draw.of("ent_ground"), ground_before.as_slice());
+}
+
+/// Models that are there or still load, and how often they were built.
+struct Coming {
+    there: bool,
+    built: usize,
+}
+
+impl atlas_scene_render::ModelSource for Coming {
+    fn items(
+        &mut self,
+        entity: &str,
+        _: &Value,
+        matrix: Mat4,
+    ) -> atlas_core::Result<Vec<ViewItem>> {
+        self.built += 1;
+        Ok(vec![ViewItem {
+            entity: entity.to_owned(),
+            shape: Shape::Cuboid,
+            matrix,
+            color: [1.0; 4],
+            texture: None,
+            material: None,
+        }])
+    }
+
+    fn ready(&mut self, _: &Value) -> bool {
+        self.there
+    }
+}
+
+#[test]
+fn a_new_version_still_on_its_way_keeps_the_last_one_drawn() {
+    let scene = "//! atlas scene 1
+{ entities: [ { id: \"ent_statue\", transform: {}, Mesh: { path: \"a.gltf\", color: [] } } ] }
+";
+    let dir = Folder::project("bridge-renew", scene);
+    let project = Project::open(dir.path(), crate::studio_support::components()).unwrap();
+    let scene = project.scene().unwrap();
+    let mut models = Coming {
+        there: true,
+        built: 0,
+    };
+    let mut draw = SceneDraw::default();
+    draw.sync_with(scene, &mut models);
+    models.there = false;
+    draw.renew(scene, &["ent_statue".to_owned()], &mut models);
+    assert_eq!((draw.of("ent_statue").len(), models.built), (1, 1));
+    assert!(draw.waiting().contains("ent_statue"));
+    assert!(draw.icon("ent_statue").is_none(), "no placeholder over it");
+    assert_eq!(draw.arrived(scene, &mut models).updated, 0);
+    models.there = true;
+    assert_eq!(draw.arrived(scene, &mut models).updated, 1);
+    assert_eq!(models.built, 2);
+    assert!(draw.waiting().is_empty());
 }

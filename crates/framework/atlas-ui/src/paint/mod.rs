@@ -11,6 +11,7 @@
 //! - [`batch`]: the batching rules, a pure function over a list.
 //! - [`surface`]: [`Surface`], [`UiPainter`], [`GlyphSource`] and [`ImageSource`].
 //! - [`soft`]: [`SoftPainter`], the deterministic software implementation of [`UiPainter`].
+//! - [`stamp`]: [`Stamp`], the drawing of a node that is not in the tree, for a canvas.
 //! - [`profile`]: [`PaintProfile`], where the time of a software paint goes.
 //! - [`png`]: a dependency-free PNG writer for golden images.
 //!
@@ -27,6 +28,7 @@ pub mod png;
 pub mod profile;
 pub mod shift;
 pub mod soft;
+pub mod stamp;
 pub mod surface;
 
 mod emit;
@@ -47,6 +49,7 @@ pub use pass::{
 pub use profile::{PaintProfile, Phase, PHASES};
 pub use shift::Shift;
 pub use soft::SoftPainter;
+pub use stamp::Stamp;
 pub use surface::{
     GlyphBitmap, GlyphSource, ImageSource, ImageView, PaintStats, Surface, UiPainter,
 };
@@ -75,3 +78,5 @@ mod tests_props;
 mod tests_shift;
 #[cfg(test)]
 mod tests_soft;
+#[cfg(test)]
+mod tests_stamp;

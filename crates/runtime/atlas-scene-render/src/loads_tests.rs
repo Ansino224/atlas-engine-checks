@@ -309,7 +309,11 @@ fn an_entity_waits_for_the_last_of_its_files() {
             &mut given,
             Budget::unlimited(),
         );
-        assert_eq!(models.ready(&mesh), there, "never drawn without its picture");
+        assert_eq!(
+            models.ready(&mesh),
+            there,
+            "never drawn without its picture"
+        );
         b.loads.finish(&mut b.loader, &mut b.library);
     }
 }

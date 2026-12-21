@@ -16,6 +16,7 @@ use crate::paint::geom::{
 };
 use crate::paint::list::{DrawCmd, DrawList, Fill};
 use crate::paint::pass::PaintHooks;
+use crate::paint::shift::NodeCmds;
 use crate::{NodeKind, UiNode};
 
 /// Everything the commands of a node depend on.
@@ -57,6 +58,15 @@ fn shadow_of(level: Elevation) -> Option<(f32, f32, u8)> {
 }
 
 impl NodeOut {
+    /// What was built, as it is compared.
+    pub(crate) fn cmds(&self) -> NodeCmds<'_> {
+        NodeCmds {
+            cmds: &self.cmds,
+            points: &self.points,
+            pre: self.pre,
+        }
+    }
+
     fn push(&mut self, cmd: DrawCmd, clip: Option<PhysRect>) {
         let Some(bounds) = cmd.bounds(&self.points) else {
             return;
@@ -154,13 +164,13 @@ pub(crate) fn emit(inp: &NodeIn<'_>, hooks: &mut dyn PaintHooks, out: &mut NodeO
             let base = u32::try_from(out.points.len()).unwrap_or(u32::MAX);
             let custom = std::mem::take(&mut out.custom);
             out.points.extend_from_slice(&custom.points);
+            // Its groups and clips too, when each has its end: those of other nodes stay theirs.
+            let balanced = custom.is_balanced();
             for cmd in &custom.cmds {
-                let mut cmd = *cmd;
-                if let DrawCmd::Polyline { first, .. } = &mut cmd {
-                    *first = first.saturating_add(base);
-                }
                 if cmd.draws() {
-                    out.push(cmd, clip);
+                    out.push(cmd.moved_points(base), clip);
+                } else if balanced {
+                    out.cmds.push(*cmd);
                 }
             }
             out.custom = custom;

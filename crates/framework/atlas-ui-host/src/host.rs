@@ -10,8 +10,8 @@ use atlas_ui::layout::{
     Direction, Edges, LayoutStats, LayoutSurface, Len, Measure, MeasureCall, PhysRect, Size,
 };
 use atlas_ui::paint::{
-    ImageRef, ImageSource, PaintFrame, PaintHooks, PaintProfile, PaintState, PaintStats,
-    SoftPainter, Surface, TextPlacement, UiPainter,
+    DrawList, ImageRef, ImageSource, PaintFrame, PaintHooks, PaintProfile, PaintState, PaintStats,
+    SoftPainter, Stamp, Surface, TextPlacement, UiPainter,
 };
 use atlas_ui::{Action, Decl, InputEvent, NodeKind, ReconcileStats, UiNode, UiTree, WidgetKey};
 use atlas_ui_style::component::StyleValues;
@@ -124,6 +124,13 @@ pub trait UiApp {
         None
     }
 
+    /// What a canvas node shows besides its nodes, in order, clipped like a child of it. When
+    /// the answer changes the app marks the node ([`UiTree::mark_paint`]); what moved is painted
+    /// alone, with no declaration, style or layout.
+    fn stamps(&self, _node: UiNode) -> &[Stamp] {
+        &[]
+    }
+
     /// The image an image node shows (from the source given with [`UiHost::set_images`]);
     /// `None` draws nothing.
     fn image(&self, _node: UiNode) -> Option<ImageRef> {
@@ -191,6 +198,7 @@ impl Measure for NodeMeasure<'_> {
 struct TextHooks<'a> {
     text: &'a TextBridge,
     app: &'a dyn UiApp,
+    scale: f32,
 }
 
 impl PaintHooks for TextHooks<'_> {
@@ -211,6 +219,13 @@ impl PaintHooks for TextHooks<'_> {
 
     fn image(&mut self, node: UiNode) -> Option<ImageRef> {
         self.app.image(node)
+    }
+
+    fn custom(&mut self, node: UiNode, _rect: PhysRect, out: &mut DrawList) {
+        let (app, scale) = (self.app, self.scale);
+        for stamp in app.stamps(node) {
+            stamp.draw(node, scale, self, out);
+        }
     }
 }
 
@@ -667,6 +682,7 @@ impl UiHost {
         let mut hooks = TextHooks {
             text: &self.text,
             app: &*app,
+            scale: self.mapper.scale() as f32,
         };
         atlas_profile::zone!(
             "ui.paint_pass",

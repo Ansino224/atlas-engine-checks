@@ -139,9 +139,9 @@ pub fn stage(
 }
 
 /// What the uploads of one frame may take: a 4 MiB picture and what is small beside it.
-pub const FRAME_UPLOADS: usize = 8 * 1024 * 1024; // tunable: bytes a frame
+pub const FRAME_UPLOADS: usize = 8 * 1024 * 1024; // fixed: bytes, the budget of BL-1
 /// The files nothing draws stay loaded up to this much: an undo or another scene has them at once.
-pub const UNUSED_BYTES: usize = 256 * 1024 * 1024; // tunable: the pictures and meshes of a few rooms
+pub const UNUSED_BYTES: usize = 256 * 1024 * 1024; // fixed: bytes, the pictures and meshes of a few rooms
 
 /// The names a renderer was given so far ([`FrameModels`]).
 #[derive(Clone, Debug, Default)]

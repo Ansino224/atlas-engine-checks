@@ -8,12 +8,12 @@
 use atlas_math::Vec3;
 use atlas_project::ComponentTypes;
 
+use super::axes::{axis_balls, AXES_SIZE, BALL_SIZE};
 use super::bridge_tests::SCENE;
 use super::camera::{Projection, ShadingMode, ViewportCamera};
 use super::gizmo::Axis;
 use super::overlay::{
-    axis_balls, drop_lines, grid_for, ground_lines, marks, LineKind, Mark, Marked, AXES_SIZE,
-    BALL_SIZE, HOVER, OUTLINE, SELECTION,
+    drop_lines, grid_for, ground_lines, marks, LineKind, Mark, Marked, HOVER, OUTLINE, SELECTION,
 };
 use super::state::ViewState;
 use crate::project::Project;

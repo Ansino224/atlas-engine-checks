@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use atlas_ui::commands::CommandBridge;
 use atlas_ui::containers::DockTree;
 use atlas_ui::layout::{LayoutStyle, Len};
+use atlas_ui::paint::Stamp;
 use atlas_ui::widgets::{Widget, Widgets};
 use atlas_ui::{Decl, InputRouter, LocalKey, NodeKind, UiNode, UiTree, WidgetKey};
 use atlas_ui_host::{Input, Model, Root, Watched};
@@ -42,6 +43,9 @@ pub(super) struct Held {
     panel: Watched<Box<dyn Panel>>,
     content: Root,
     header: Root,
+    /// What its marks read, and the marks ([`Panel::marks`]) with the canvas they are drawn in.
+    layer: Root,
+    marks: (Option<UiNode>, Vec<Stamp>),
 }
 
 impl Held {
@@ -52,6 +56,8 @@ impl Held {
             panel: Watched::new(panel),
             content: Root::default(),
             header: Root::default(),
+            layer: Root::default(),
+            marks: (None, Vec::new()),
         }
     }
 
@@ -63,10 +69,47 @@ impl Held {
         self.id
     }
 
-    /// The panel, to react to something.
-    pub(super) fn touch(&mut self) -> &mut dyn Panel {
-        self.content.mark();
-        &mut **self.panel
+    /// Has the panel react to something: it is declared again unless its face says that nothing
+    /// of its own shows otherwise.
+    pub(super) fn react<R>(&mut self, work: impl FnOnce(&mut dyn Panel) -> R) -> R {
+        let before = self.panel.face();
+        let (result, same) = self.panel.change_if(
+            |p| {
+                let result = work(&mut **p);
+                (result, before.is_some() && p.face() == before)
+            },
+            |(_, same)| !same,
+        );
+        if !same {
+            self.content.mark();
+        }
+        self.layer.mark();
+        result
+    }
+
+    /// Draws its marks again: over the layout of this frame.
+    fn draw_marks(&mut self, shared: &Shared, tree: &mut UiTree, at: (u64, &TextBridge)) {
+        let (panel, slot, path) = (&self.panel, slot_key(self.id), self.panel.layer());
+        let (time_ms, text) = at;
+        let marks = self.layer.declare(shared, tree, time_ms, |seen| {
+            let slot = seen.find(slot);
+            let node = slot.and_then(|s| seen.at(s, &[CONTENT]));
+            let canvas = node.and_then(|n| seen.at(n, path));
+            let view = PanelView {
+                shared,
+                tree: seen,
+                node,
+                text,
+            };
+            (canvas, panel.marks(&view))
+        });
+        if marks != self.marks {
+            self.marks = marks;
+            if let Some(canvas) = self.marks.0 {
+                // The canvas was found in this tree.
+                let _ = tree.mark_paint(canvas);
+            }
+        }
     }
 
     fn declare_content(&mut self, shared: &Shared, at: Around<'_>) -> PanelDecl {
@@ -245,7 +288,7 @@ impl PanelHost {
     }
 
     /// Whether a shown panel waits for a frame ([`Root::stale`]; with `clock` false,
-    /// [`Root::unsettled`]).
+    /// [`Root::unsettled`]). Its marks never do: they are drawn over the layout of their frame.
     #[must_use]
     pub(crate) fn stale(&self, shared: &Shared, tree: &UiTree, clock: bool) -> bool {
         let shown = self.panels.iter().zip(&self.decls);
@@ -259,6 +302,47 @@ impl PanelHost {
                 }
             })
         })
+    }
+
+    /// Before the layout: the nodes of the shown panels that move by themselves.
+    pub(crate) fn turn(&self, shared: &Shared, tree: &mut UiTree) {
+        for (held, decl) in self.panels.iter().zip(&self.decls) {
+            let slot = tree.find(slot_key(held.id)).filter(|_| decl.is_some());
+            if let Some(node) = slot.and_then(|s| path_from(tree, s, &[CONTENT.to_owned()])) {
+                held.panel.turn(shared, tree, node);
+            }
+        }
+    }
+
+    /// After the layout: the marks of the shown panels that are stale, or with `all` every one.
+    pub(crate) fn draw_marks(
+        &mut self,
+        shared: &Shared,
+        tree: &mut UiTree,
+        at: (u64, &TextBridge),
+        all: bool,
+    ) {
+        for (held, decl) in self.panels.iter_mut().zip(&self.decls) {
+            let has = decl.is_some() && !held.panel.layer().is_empty();
+            if has && (all || held.layer.stale(shared, tree)) {
+                held.draw_marks(shared, tree, at);
+            }
+        }
+    }
+
+    /// The mark `name` of any panel.
+    #[cfg(test)]
+    pub(crate) fn mark(&self, name: &str) -> Option<&Stamp> {
+        let name = LocalKey::named(name);
+        let mut all = self.panels.iter().flat_map(|p| &p.marks.1);
+        all.find(|m| m.name == name)
+    }
+
+    /// The marks drawn in a canvas.
+    #[must_use]
+    pub fn stamps(&self, canvas: UiNode) -> &[Stamp] {
+        let held = self.panels.iter().find(|p| p.marks.0 == Some(canvas));
+        held.map_or(&[], |p| &p.marks.1)
     }
 
     /// The panel and the part of it (`header` or `content`) that a part of a frame report is.
@@ -376,3 +460,7 @@ fn find_mut<'a>(decl: &'a mut Decl, name: &str) -> Option<&'a mut Decl> {
     }
     decl.children.iter_mut().find_map(|c| find_mut(c, name))
 }
+
+#[cfg(test)]
+#[path = "panel_roots_tests.rs"]
+mod tests;
