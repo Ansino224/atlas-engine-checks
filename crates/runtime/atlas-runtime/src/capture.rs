@@ -352,6 +352,7 @@ impl Shots {
             let taken = run.work("capture.picture", || {
                 write_png(&shot.file, &capturer.picture(run, size)?)
             });
+            capturer.frames.warnings().for_each(&mut *out);
             if taken.is_err() {
                 // What the device said of the failure.
                 for error in capturer.frames.errors().unsaid() {

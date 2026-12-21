@@ -568,3 +568,40 @@ fn a_development_run_of_a_native_project_is_not_an_export() {
     assert!(game.native(&[&folder], true).is_none());
     assert_eq!(game.native(&["--pack", &pack], false).unwrap().code, 0);
 }
+
+/// The GPU errors a game survived are nobody's message at a normal close, but they fail the runs
+/// of a tool (`atlas export --verify`, `--frames`).
+#[test]
+fn only_a_persons_run_survives_gpu_errors() {
+    let game = Game::new("a-persons");
+    for (args, a_persons) in [
+        (RunnerArgs::default(), true),
+        (
+            RunnerArgs {
+                frames: Some(3),
+                ..RunnerArgs::default()
+            },
+            false,
+        ),
+        (
+            RunnerArgs {
+                headless: true,
+                ..RunnerArgs::default()
+            },
+            false,
+        ),
+    ] {
+        let mut seen = None;
+        let play = |run: ProjectRun, args: &RunArgs, out: &mut dyn FnMut(String)| {
+            seen = Some(run.a_persons);
+            no_window(run, args, out)
+        };
+        assert_eq!(game.run_as(&args, |_| {}, play).code, 0);
+        assert_eq!(seen, Some(a_persons), "{args:?}");
+    }
+    let own = crate::project::run_project(game.builder.path(), |_| {}).unwrap();
+    assert!(
+        !own.a_persons,
+        "a run of the project's folder is a creator's"
+    );
+}

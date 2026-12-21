@@ -8,6 +8,8 @@
 #[cfg(all(feature = "project", feature = "window"))]
 use std::sync::Arc;
 
+#[cfg(all(feature = "project", feature = "window"))]
+use atlas_core::Result;
 use atlas_rhi::GpuError;
 
 /// The line of `error`: `atlas run: error: ATL-RHI-0005: <message> (10 times)`.
@@ -29,6 +31,23 @@ impl RunLog {
             tail: run.tail.clone(),
             pause: Arc::clone(run.errors()),
         }
+    }
+
+    /// How the run `ended`, its last lines said ([`RunLog::end`]). The GPU errors it survived are
+    /// the failure of a run a creator or a tool started; a person who closes an exported game
+    /// after them closed it well (`a_persons`), and they stay in its log with their counts.
+    pub(crate) fn ended<T>(
+        &self,
+        ended: Result<T>,
+        (reload, errors): (&crate::window_recovery::Reload, &atlas_rhi::GpuErrors),
+        a_persons: bool,
+    ) -> Result<T> {
+        self.end(reload, errors);
+        let ended = ended?;
+        if !a_persons {
+            errors.check()?;
+        }
+        Ok(ended)
     }
 
     /// The run ended: the lines its presenter handed after the source's last frame and the GPU

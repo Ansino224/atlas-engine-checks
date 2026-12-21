@@ -158,6 +158,21 @@ pub(super) fn render_0017() -> AtlasError {
     warnings.into_iter().next().unwrap_or_else(unexpected)
 }
 
+pub(super) fn render_0020() -> AtlasError {
+    // What `Renderer::take_warnings` holds after a driver refused the shadow pass, which no
+    // program can make a driver do.
+    let reason = atlas_core::err!(
+        atlas_rhi::errors::PIPELINE_FAILED,
+        label = "atlas-render shadow",
+        reason = "the driver ran out of memory"
+    );
+    atlas_core::err!(
+        atlas_render::errors::PASS_OFF,
+        pass = "the sun's shadows",
+        reason = reason
+    )
+}
+
 pub(super) fn render_0018() -> AtlasError {
     // What `Renderer::render_views` answers when a host that checks no loop (a project run
     // refuses them at load with ATL-SCENE-0023) gives it a camera that sees its own texture.

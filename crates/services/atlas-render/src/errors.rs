@@ -22,6 +22,7 @@ define_errors! {
     CASCADE_SETTING = "RENDER", 17, Usage, Warning, "The sun's shadow setting {what} = {requested} is out of range or inconsistent: {used} is used", "Keep render.shadow.directional.cascades from 1 to 4, first_far from 1 to 200 and below the distance, overlap from 0 to 0.5 and lambda from 0 to 1; render.shadow.contact.length from 0.01 to 2, steps from 4 to 64 and thickness from 0.005 to 1.";
     VIEW_READS_ITSELF = "RENDER", 18, Usage, Error, "The view `{view}` draws an item that shows the view itself", "Leave the item out of the layers of that camera: a texture cannot be read while it is drawn into.";
     TEXTURE_IN_USE = "RENDER", 19, Usage, Error, "Texture {texture} cannot be removed: material {material} samples it", "Remove the materials that name the texture first, then the texture.";
+    PASS_OFF = "RENDER", 20, Environment, Warning, "The graphics device refused {pass}, so it is off: {reason}", "Update the graphics driver; everything else is still drawn.";
 }
 
 #[cfg(test)]

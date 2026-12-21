@@ -135,8 +135,8 @@ const HELD_TRIES: usize = 20; // fixed: ten seconds; a scan of one test program 
 const HELD_WAIT: Duration = Duration::from_millis(500); // fixed: nothing next to a build
 
 /// Builds the tests of the tree. Windows may hold the test program that just ran (an antivirus
-/// reads it), and the linker then cannot write the next one: that says nothing of the code, so
-/// the build is tried again.
+/// reads it, a test left it running), and the linker then cannot write the next one. Whatever the
+/// linker says, the code did compile, so the build is tried again.
 fn builds(
     tree: &Path,
     test: &[String],
@@ -147,7 +147,7 @@ fn builds(
         if start(tree, &build_only(test), log, None)? == Some(true) {
             return Ok(true);
         }
-        if !read_log(log).contains("LNK1104") {
+        if !read_log(log).contains("error: linking with") {
             return Ok(false);
         }
         std::thread::sleep(HELD_WAIT);

@@ -406,9 +406,10 @@ impl ViewportRenderer {
         atlas_scene_render::apply_lights(&mut self.renderer, lights);
         self.renderer
             .render(gpu, target, &camera, &look.light, &items, CLEAR)?;
-        if let Some(warning) = self.renderer.take_light_warning() {
-            self.problems.push((String::new(), warning));
-        }
+        let mut warnings = self.renderer.take_warnings();
+        warnings.extend(self.renderer.take_light_warning());
+        let of_no_entity = warnings.into_iter().map(|w| (String::new(), w));
+        self.problems.extend(of_no_entity);
         self.drawn = Some((view.generation(), size.0, size.1));
         self.passes += 1;
         Ok(true)

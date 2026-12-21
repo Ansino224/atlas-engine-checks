@@ -38,6 +38,14 @@ pub(crate) fn prepare(renderer: &mut Renderer, objects: &GpuObjects, s: &Snapsho
     Ok(())
 }
 
+/// What `renderer` has to tell since it was last asked (a pass the device refused, an
+/// anti-aliasing it lacks), as lines of the run.
+#[cfg(any(feature = "project", feature = "window"))]
+pub(crate) fn warnings_of(renderer: &mut Renderer) -> impl Iterator<Item = String> {
+    let warnings = renderer.take_warnings().into_iter();
+    warnings.map(|warning| format!("atlas run: warning: {warning}"))
+}
+
 /// The run's changes taken and uploaded; a failure is the warning line of the run.
 #[cfg(feature = "project")]
 pub(crate) fn follow(
@@ -189,6 +197,12 @@ impl GpuFrames {
         &self.errors
     }
 
+    /// What the renderer of a capture has to tell, as lines of the run.
+    #[cfg(feature = "capture")]
+    pub(crate) fn warnings(&mut self) -> impl Iterator<Item = String> {
+        warnings_of(&mut self.renderer)
+    }
+
     /// How many times the device was made again.
     #[cfg(test)]
     pub(crate) fn recoveries(&self) -> u64 {
@@ -273,6 +287,9 @@ impl GpuFrames {
                 Some((_, guard)) => guard.reload().warn(line),
                 None => return Err(atlas_core::AtlasError::Internal(line)),
             }
+        }
+        if let Some((_, guard)) = &self.recovery {
+            warnings_of(&mut self.renderer).for_each(|line| guard.reload().warn(line));
         }
         prepare(&mut self.renderer, &self.objects, s)?;
         let target = match self.target.take() {

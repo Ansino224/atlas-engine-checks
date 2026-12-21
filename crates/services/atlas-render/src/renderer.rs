@@ -7,22 +7,22 @@
 use atlas_core::{err, AtlasError, Result};
 use atlas_math::{Real, Vec3};
 use atlas_rhi::{
-    BindGroup, BindLayout, BlendMode, Buffer, BufferUsage, CullMode, DepthMode, Gpu, PassTimer,
-    PipelineDesc, PrimitiveTopology, RenderPipeline, SamplerDesc, StepMode, Texture, TextureFormat,
-    VertexAttribute, VertexFormat, VertexLayout,
+    BindLayout, Buffer, BufferUsage, Gpu, PassTimer, SamplerDesc, Texture, TextureFormat,
+    VertexAttribute, VertexFormat,
 };
 
 use crate::aa::{resolve_aa, RenderSettings, ResolvedAa, ShadowFilter};
 use crate::contact::{contact_floats, ContactShadow, DepthPrepass, UNIFORM_FLOATS};
 use crate::cull::Frustum;
 use crate::instances::{Instances, MeshInfo, View, INSTANCE_BYTES};
-use crate::layers::{GridDrawer, OverlayDrawer};
+use crate::layers::{GridDrawer, LineDrawer, OverlayDrawer};
 use crate::lighting::{globals, sky_floats, SceneLighting, GLOBALS_FLOATS};
 use crate::lit::{gpu_texture, instance_bytes, GpuTexture, LitPipelines, Shared};
 use crate::mesh::{mesh_centre, mesh_radius};
 use crate::outline::OutlineDrawer;
+use crate::pass_off::{refused, PassesOff};
 use crate::pbr::{lit_bindings, Materials, ShadowMap};
-use crate::plan::{check_items, check_texture, reversed, FrameStats, PlanCache, DEPTH_FORMAT};
+use crate::plan::{check_items, check_texture, FrameStats, PlanCache, DEPTH_FORMAT};
 use crate::pool::TexturePool;
 use crate::post::PostChain;
 use crate::shadow::{shadow_floats, ShadowView, SunShadow, SHADOW_FLOATS};
@@ -35,7 +35,6 @@ use crate::{
 };
 
 const SHADER: &str = include_str!("shader.wgsl");
-const DEBUG_SHADER: &str = include_str!("debug.wgsl");
 /// Bytes of the globals uniform (see `lighting::globals`), the contact shadows' and the
 /// sky's floats last.
 // fixed: GPU uniform layout
@@ -78,54 +77,6 @@ pub(crate) struct DebugLine {
     pub(crate) from: Vec3,
     pub(crate) to: Vec3,
     pub(crate) color: [f32; 4],
-}
-
-/// The pipeline and buffers that draw debug lines.
-struct LineDrawer {
-    pipeline: RenderPipeline,
-    bind_group: BindGroup,
-    vertices: Buffer,
-    capacity: u64,
-}
-
-impl LineDrawer {
-    /// The debug-line pipeline drawing into `color_format` with `samples`, and its first buffer.
-    fn new(gpu: &Gpu, globals: &Buffer, color_format: TextureFormat, samples: u32) -> Result<Self> {
-        let shader = gpu.create_shader("atlas-render debug lines", DEBUG_SHADER)?;
-        let pipeline = reversed(
-            gpu,
-            &PipelineDesc {
-                label: "atlas-render debug lines",
-                shader: &shader,
-                vertex_entry: "vs",
-                fragment_entry: "fs",
-                vertex_buffers: &[VertexLayout {
-                    stride: LINE_VERTEX_STRIDE,
-                    step: StepMode::Vertex,
-                    attributes: vec![
-                        attribute(0, 0, VertexFormat::Float32x3),
-                        attribute(12, 1, VertexFormat::Float32x4),
-                    ],
-                }],
-                color_format,
-                depth_format: Some(DEPTH_FORMAT),
-                topology: PrimitiveTopology::LineList,
-                cull: CullMode::None,
-                uniform_buffers: 1,
-                bind_layout: None,
-                blend: BlendMode::Opaque,
-                samples,
-            },
-            DepthMode::Write,
-        )?;
-        let bind_group = gpu.create_bind_group(&pipeline, &[globals]);
-        Ok(Self {
-            pipeline,
-            bind_group,
-            vertices: line_buffer(gpu, INITIAL_LINE_VERTICES),
-            capacity: INITIAL_LINE_VERTICES,
-        })
-    }
 }
 
 struct GpuMesh {
@@ -182,13 +133,15 @@ pub struct Renderer {
     shader_error: Option<String>,
     grade: Grade,
     lighting: Option<SceneLighting>,
-    lines: LineDrawer,
+    lines: Option<LineDrawer>,
     pub(crate) pending_lines: Vec<DebugLine>,
-    grid: GridDrawer,
-    overlay: OverlayDrawer,
+    grid: Option<GridDrawer>,
+    overlay: Option<OverlayDrawer>,
     /// The selection and hover outlines of editors.
-    outline: OutlineDrawer,
-    sky: SkyDrawer,
+    outline: Option<OutlineDrawer>,
+    sky: Option<SkyDrawer>,
+    /// The passes the device refused.
+    off: PassesOff,
     lights: Vec<LocalLight>,
     light_warning: Option<AtlasError>,
     materials: Materials,
@@ -283,8 +236,21 @@ impl Renderer {
     ///
     /// # Errors
     /// `ATL-RHI-0009` for a sample count that a format of the frame lacks on this device;
-    /// `ATL-RHI-0003` or `ATL-RHI-0011` if the built-in shader or pipeline is rejected.
+    /// `ATL-RHI-0003` or `ATL-RHI-0011` if the shader or a pipeline of the lit meshes is
+    /// rejected. A pass a frame can do without is off then ([`Renderer::take_warnings`]).
     pub fn with_aa(gpu: &Gpu, color_format: TextureFormat, aa: ResolvedAa) -> Result<Self> {
+        match Self::made(gpu, color_format, aa) {
+            Err(error) if aa.samples > 1 && refused(&error) => {
+                let mut single = Self::made(gpu, color_format, ResolvedAa { samples: 1, ..aa })?;
+                single.off.off("multisampling", &error);
+                Ok(single)
+            }
+            made => made,
+        }
+    }
+
+    /// [`Renderer::with_aa`] at the samples of `aa` alone.
+    fn made(gpu: &Gpu, color_format: TextureFormat, aa: ResolvedAa) -> Result<Self> {
         let samples = aa.samples;
         let scene_format = aa.scene_format(color_format);
         let caps = gpu.capabilities();
@@ -299,11 +265,14 @@ impl Renderer {
                 detail = format!("{samples} samples (1, and 2, 4 or 8 where the device has them)")
             ));
         }
+        let mut off = PassesOff::default();
+        let (post, aa) = PostChain::new(gpu, color_format, aa, &mut off)?;
+        let (samples, scene_format) = (aa.samples, aa.scene_format(color_format));
         let layout = gpu.create_bind_layout("atlas-render lit", &lit_bindings())?;
         let pipelines = LitPipelines::new(gpu, SHADER, scene_format, samples, &layout)?;
         let globals = gpu.create_buffer_with("globals", BufferUsage::UNIFORM, &[0; GLOBALS_SIZE]);
-        let shadow_map = ShadowMap::new(gpu, &globals)?;
-        let prepass = DepthPrepass::new(gpu, &globals)?;
+        let shadow_map = ShadowMap::new(gpu, &globals, &mut off)?;
+        let prepass = DepthPrepass::new(gpu, &globals, &mut off)?;
         let materials = Materials::new(gpu, scene_format, samples)?;
         let mut sampler_cache = SamplerCache::default();
         let white = gpu_texture(
@@ -321,16 +290,16 @@ impl Renderer {
             ),
             upload(gpu, (1, 1), &[255; 4], false)?,
         )?;
-        let lines = LineDrawer::new(gpu, &globals, color_format, samples)?;
-        let grid = GridDrawer::new(gpu, &globals, color_format, samples)?;
-        let overlay = OverlayDrawer::new(gpu, &globals, color_format, samples)?;
-        let outline = OutlineDrawer::new(gpu, &globals, color_format, samples)?;
-        let sky = SkyDrawer::new(gpu, &globals, scene_format, samples)?;
-        let post = if aa.post_chain() {
-            Some(PostChain::new(gpu, color_format, samples)?)
-        } else {
-            None
-        };
+        let lines = LineDrawer::new(gpu, &globals, color_format, samples);
+        let lines = off.optional("the debug lines", lines)?;
+        let grid = GridDrawer::new(gpu, &globals, color_format, samples);
+        let grid = off.optional("the grid", grid)?;
+        let overlay = OverlayDrawer::new(gpu, &globals, color_format, samples);
+        let overlay = off.optional("the overlay", overlay)?;
+        let outline = OutlineDrawer::new(gpu, &globals, color_format, samples);
+        let outline = off.optional("the outlines", outline)?;
+        let sky = SkyDrawer::new(gpu, &globals, scene_format, samples);
+        let sky = off.optional("the sky", sky)?;
         Ok(Self {
             pipelines,
             globals,
@@ -364,6 +333,7 @@ impl Renderer {
             overlay,
             outline,
             sky,
+            off,
             lights: Vec::new(),
             light_warning: None,
             materials,
@@ -495,7 +465,7 @@ impl Renderer {
     /// group made again when its texture was replaced).
     fn prepare_contact(&mut self, gpu: &Gpu, target: &Texture, shadow: bool) -> Result<()> {
         self.prepass_size = None;
-        if self.contact.is_none() || !shadow {
+        if self.contact.is_none() || !shadow || !self.prepass.works() {
             return Ok(());
         }
         let display = (target.width(), target.height());
@@ -591,7 +561,7 @@ impl Renderer {
             BufferUsage::VERTEX
         };
         let bounds = (mesh_centre(mesh), mesh_radius(mesh));
-        let skin = self.skins.make(gpu, mesh, bounds)?;
+        let skin = self.skins.make(gpu, mesh, bounds);
         let id = self.meshes.insert(GpuMesh {
             vertices: gpu.create_buffer_with("mesh vertices", usage, &bytes(&interleaved)),
             indices: gpu.create_buffer_with("mesh indices", BufferUsage::INDEX, &indices),
@@ -720,7 +690,9 @@ impl Renderer {
         let view = View {
             camera: camera.position,
             frustum: frustum.as_ref(),
-            keep_casters: casters && self.sun_shadow.is_some_and(|s| s.is_usable()),
+            keep_casters: casters
+                && self.shadow_map.works()
+                && self.sun_shadow.is_some_and(|s| s.is_usable()),
             layers: (mask != u32::MAX).then_some((stack, mask)),
         };
         self.batch.build(items, view, &info);

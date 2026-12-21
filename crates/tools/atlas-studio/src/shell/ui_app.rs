@@ -65,6 +65,7 @@ impl UiApp for Studio {
             &self.text,
             dock_root,
         );
+        self.panels.turn(&self.shared, ui.tree);
         let menu = Self::node(ui.tree, &[crate::look::PANEL_MENU]);
         if let Some((key, anchor)) = self.panels.take_menu(ui.tree, dock_root, menu) {
             let mut out = Output::default();
@@ -237,6 +238,10 @@ impl UiApp for Studio {
     fn image(&self, node: UiNode) -> Option<atlas_ui::paint::ImageRef> {
         self.start_image(node)
     }
+
+    fn stamps(&self, node: UiNode) -> &[atlas_ui::paint::Stamp] {
+        self.panels.stamps(node)
+    }
 }
 
 impl Studio {
@@ -353,6 +358,9 @@ impl Studio {
                 }
             }
         }
+        let at = (self.time_ms, &self.text);
+        let all = self.roots.every_frame();
+        self.panels.draw_marks(&self.shared, ui.tree, at, all);
         self.roots_wait(ui.tree);
         again
     }

@@ -111,7 +111,7 @@ fn panic_writes_a_report_folder() {
     let project = Folder::new("{}");
     let tail = tail_with(&["atlas run: started demo", "atlas run: tick 1 fine"]);
     let reports = Reports::new(project.path(), 20, tail);
-    let (result, path) = guarded(&reports, || -> atlas_core::Result<()> {
+    let (result, path) = guarded(&reports, None, || -> atlas_core::Result<()> {
         panic!("the extract lost its camera")
     });
     let error = result.unwrap_err();
@@ -146,11 +146,11 @@ fn panic_writes_a_report_folder() {
 fn a_fatal_error_writes_a_report_and_a_clean_run_writes_none() {
     let project = Folder::new("{}");
     let reports = Reports::new(project.path(), 20, tail_with(&[]));
-    let (result, path) = guarded(&reports, || Ok(7));
+    let (result, path) = guarded(&reports, None, || Ok(7));
     assert_eq!(result.unwrap(), 7);
     assert!(path.is_none());
     assert!(folders(&project.reports()).is_empty());
-    let (result, path) = guarded(&reports, || -> atlas_core::Result<()> {
+    let (result, path) = guarded(&reports, None, || -> atlas_core::Result<()> {
         Err(AtlasError::InvalidArgument("the tick failed".into()))
     });
     assert!(result.is_err());

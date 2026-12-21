@@ -116,8 +116,10 @@ impl RunBuild {
             log_settings: self.settings.log,
             heart: None,
             tail: None,
+            panics: None,
             errors: std::sync::Arc::default(),
             quit: None,
+            a_persons: false,
             ran: 0,
             #[cfg(feature = "debug-overlay")]
             overlay_toggles: self.settings.overlay_toggles,

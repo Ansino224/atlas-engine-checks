@@ -456,8 +456,12 @@ impl StudioWindow {
     /// `ATL-RHI-0010` when the device was lost too often or cannot be made again.
     fn reopen(&mut self, error: Option<atlas_core::AtlasError>) -> Result<()> {
         self.gfx = None;
-        // Its picture was on the device that is gone: it is drawn again.
-        if let Some(shot) = self.shot.take() {
+        // Its picture was on the device that is gone: it is drawn again, while its project is
+        // the one shown.
+        let project = self.session.app().shared().project.as_ref();
+        let root = project.and_then(|p| p.root());
+        let shot = self.shot.take().filter(|s| root == Some(s.root.as_path()));
+        if let Some(shot) = shot {
             self.queued = Some(shot.root);
         }
         let (now, mode) = (Instant::now(), self.mode());

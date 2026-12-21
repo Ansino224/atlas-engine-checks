@@ -195,3 +195,52 @@ fn a_failed_run_says_what_was_left() {
     RunLog::of(&run).end(&reload, &errors);
     assert_eq!(tail.last(100).len(), 2);
 }
+
+/// How a run that met three GPU errors `ended`, a person's or not; what it gives and the last line
+/// of its log.
+fn ended_after_errors(ended: Result<()>, a_persons: bool) -> Option<(Result<()>, String)> {
+    let gpu = gpu()?;
+    let folder = Folder::new();
+    let (run, tail) = folder.run();
+    let (reload, errors): (Reload, GpuErrors) = (Reload::default(), gpu.errors());
+    bad_call(&gpu);
+    reload.say(&errors);
+    bad_call(&gpu);
+    bad_call(&gpu);
+    let given = RunLog::of(&run).ended(ended, (&reload, &errors), a_persons);
+    let lines = tail.last(100);
+    assert_eq!(lines.len(), 2, "said once and then its count: {lines:?}");
+    assert!(lines.iter().all(|l| l.code == "ATL-RHI-0005"), "{lines:?}");
+    Some((given, lines[1].message.clone()))
+}
+
+#[test]
+fn a_person_who_closes_a_game_that_survived_gpu_errors_closed_it_well() {
+    let Some((given, last)) = ended_after_errors(Ok(()), true) else {
+        return;
+    };
+    assert!(given.is_ok(), "{given:?}");
+    assert!(last.ends_with("(3 times)"), "{last}");
+}
+
+#[test]
+fn a_creators_run_that_survived_gpu_errors_still_fails() {
+    let Some((given, last)) = ended_after_errors(Ok(()), false) else {
+        return;
+    };
+    let error = given.unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-RHI-0005", "{error}");
+    assert!(error.to_string().ends_with("(3 times)"), "{error}");
+    assert!(last.ends_with("(3 times)"), "{last}");
+}
+
+#[test]
+fn the_error_that_ended_a_game_stays_its_failure() {
+    for a_persons in [true, false] {
+        let broken = atlas_core::AtlasError::Internal("it broke".to_owned());
+        let Some((given, _)) = ended_after_errors(Err(broken), a_persons) else {
+            return;
+        };
+        assert!(given.unwrap_err().to_string().contains("it broke"));
+    }
+}

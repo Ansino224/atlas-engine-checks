@@ -19,7 +19,7 @@
 //! clears `PAINT` on the nodes it visits.
 //!
 //! Damage. A rebuilt node whose commands or bounds really differ damages its old and new
-//! bounds (its whole old and new subtree when it clips or fades its children, or when the
+//! bounds (a canvas: those of each command that differs; its whole old and new subtree when it clips or fades its children, or when the
 //! children it kept are painted in another order); a new node damages its bounds as it is
 //! emitted and a node that disappeared damages its old bounds, so adding or removing a child
 //! never repaints its parent's whole subtree; a new scale or
@@ -80,7 +80,8 @@ pub trait PaintHooks {
     fn image(&mut self, _node: UiNode) -> Option<ImageRef> {
         None
     }
-    /// Extra commands of a canvas node, in physical pixels.
+    /// Extra commands of a canvas node, in physical pixels; groups and clips only when the list
+    /// is balanced. A change of one of them repaints where it was and is, not the whole canvas.
     fn custom(&mut self, _node: UiNode, _rect: PhysRect, _out: &mut DrawList) {}
 }
 
@@ -159,6 +160,46 @@ pub struct PaintPassStats {
     pub visited: usize,
     /// Nodes whose commands were rebuilt.
     pub emitted: usize,
+}
+
+/// The bounds of the commands that are not the same at the same place of the two lists: every
+/// other pixel is drawn by the same commands in the same order. `None` when a group or a clip
+/// differs, which reaches further than its own command.
+fn differing(old: NodeCmds<'_>, new: NodeCmds<'_>) -> Option<Vec<PhysRect>> {
+    let line = |n: &NodeCmds<'_>, first: u32, len: u32| {
+        let (from, len) = (first as usize, len as usize);
+        n.points
+            .get(from..from.checked_add(len)?)
+            .map(<[_]>::to_vec)
+    };
+    let mut out = Vec::new();
+    for k in 0..old.cmds.len().max(new.cmds.len()) {
+        let pair = (old.cmds.get(k), new.cmds.get(k));
+        if let (Some(a), Some(b)) = pair {
+            let same = match (a, b) {
+                (DrawCmd::Polyline { first, len, .. }, DrawCmd::Polyline { first: to, .. }) => {
+                    let mut there = *a;
+                    if let DrawCmd::Polyline { first, .. } = &mut there {
+                        *first = *to;
+                    }
+                    there == *b && line(&old, *first, *len) == line(&new, *to, *len)
+                }
+                _ => a == b,
+            };
+            if same {
+                continue;
+            }
+        }
+        for (cmd, list) in [(pair.0, &old), (pair.1, &new)] {
+            if let Some(cmd) = cmd {
+                if !cmd.draws() {
+                    return None;
+                }
+                out.extend(cmd.bounds(list.points));
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The result of a pass.
@@ -273,13 +314,8 @@ impl Walk<'_> {
         let (e, list) = (&self.state.entries[i], &mut self.out.list);
         let base = u32::try_from(list.points.len()).unwrap_or(u32::MAX);
         list.points.extend_from_slice(&e.points);
-        for cmd in &e.cmds[..e.pre] {
-            let mut cmd = *cmd;
-            if let DrawCmd::Polyline { first, .. } = &mut cmd {
-                *first = first.saturating_add(base);
-            }
-            list.cmds.push(cmd);
-        }
+        let before = e.cmds[..e.pre].iter();
+        list.cmds.extend(before.map(|c| c.moved_points(base)));
         self.acc.push(None);
     }
 
@@ -552,18 +588,19 @@ impl UiTree {
             Mode::Own
         };
         let moved = w.scrolled.as_ref().filter(|_| above.moved).map(|s| {
-            let new = NodeCmds {
-                cmds: &sc.cmds,
-                points: &sc.points,
-                pre: sc.pre,
-            };
-            if had && s.follows(e.cmds(), new) {
+            if had && s.follows(e.cmds(), sc.cmds()) {
                 Mode::Nothing
             } else {
                 changed
             }
         });
         let same = had && e.cmds == sc.cmds && e.points == sc.points && e.own == sc.own;
+        // The marks of a canvas lie apart: what is between them stays.
+        let canvas = matches!(self.kind[i], NodeKind::Canvas | NodeKind::GraphCanvas);
+        let still = had && canvas && moved.is_none() && e.rect == rect && e.clip == above.clip;
+        let spots = (still && !same)
+            .then(|| differing(e.cmds(), sc.cmds()))
+            .flatten();
         e.occupied = true;
         e.generation = self.generation[i];
         e.rect = rect;
@@ -579,7 +616,15 @@ impl UiTree {
         e.cmds.extend_from_slice(&sc.cmds);
         e.points.clear();
         e.points.extend_from_slice(&sc.points);
-        (changed, moved)
+        let Some(spots) = spots else {
+            return (changed, moved);
+        };
+        for spot in spots {
+            let seen = above.clip.map_or(Some(spot), |c| intersect(spot, c));
+            w.damage(seen);
+            w.state.marks.fixed.extend(seen);
+        }
+        (Mode::Nothing, moved)
     }
 
     /// What the children of node `i` inherit. `steady`: the node itself is painted as in the

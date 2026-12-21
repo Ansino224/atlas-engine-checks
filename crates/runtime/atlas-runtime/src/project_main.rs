@@ -567,7 +567,11 @@ fn run_loaded_inner(
     let mut out = |line: String| {
         route.line(line, &mut *out);
     };
-    let (result, folder) = guarded(&reports, || {
+    let panics = run.panics.clone();
+    if let Some(panics) = &panics {
+        panics.write_to(Arc::clone(&reports));
+    }
+    let (result, folder) = guarded(&reports, panics.as_deref(), || {
         if let Some(channel) = channel {
             return viewed(run, args, channel, poll, &mut out).map(|()| None);
         }
@@ -721,8 +725,8 @@ fn windowed(
 /// game (built as one, given `--pack`, or with `<exe stem>.atlaspack` beside it; no project folder
 /// named) follows the runner contract instead ([`runner_main`](crate::runner_main)).
 pub fn project_main(setup: impl FnOnce(&mut Project)) -> ExitCode {
-    use crate::runner_main::{runner_process, wants_pack, NATIVE_EXPORT};
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    use crate::runner_main::{process_args, runner_process, wants_pack, NATIVE_EXPORT};
+    let args = process_args();
     let exe = std::env::current_exe().unwrap_or_default();
     if wants_pack(&args, &exe, NATIVE_EXPORT) {
         return runner_process(&args, setup);

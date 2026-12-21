@@ -224,6 +224,17 @@ impl InputState {
         self.pads.get(&id).is_some_and(|pad| !pad.gone)
     }
 
+    /// The controllers unplugged this frame, in id order (one plugged in again in the same frame
+    /// is not among them).
+    #[must_use]
+    pub fn gamepads_lost(&self) -> Vec<GamepadId> {
+        self.pads
+            .iter()
+            .filter(|(_, pad)| pad.gone)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// Whether the button of the controller is held.
     #[must_use]
     pub fn gamepad_button_down(&self, id: GamepadId, button: GamepadButton) -> bool {

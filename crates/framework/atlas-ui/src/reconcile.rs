@@ -14,7 +14,7 @@ use crate::dirty::Dirty;
 use crate::errors::DUPLICATE_KEY;
 use crate::key::WidgetKey;
 use crate::layout::LayoutStyle;
-use crate::tree::{UiTree, NONE};
+use crate::tree::{StaleNode, UiNode, UiTree, NONE};
 
 /// What one reconcile step did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -214,6 +214,41 @@ impl UiTree {
         if structure {
             self.mark(p, Dirty::STRUCTURE.with(Dirty::LAYOUT).with(Dirty::PAINT));
         }
+    }
+
+    /// Puts these children of `parent` last among its children, in this order (the last one is
+    /// painted over and hit before the others), with no declaration: a declaration of the parent
+    /// puts them back in the order it gives. A node that is no child of `parent` is left alone;
+    /// nothing changes when they are there already.
+    ///
+    /// # Errors
+    /// A handle is stale; nothing changed.
+    pub fn raise_children(
+        &mut self,
+        parent: UiNode,
+        order: &[UiNode],
+    ) -> std::result::Result<(), StaleNode> {
+        let p = self.slot(parent)?;
+        let mut slots = Vec::with_capacity(order.len());
+        for &node in order {
+            slots.push(self.slot(node)?);
+        }
+        slots.retain(|&n| self.parent[n] == p as u32);
+        let mut last = self.last_child[p];
+        let there = slots.iter().rev().all(|&n| {
+            let same = n as u32 == last;
+            last = if same { self.prev[n] } else { NONE };
+            same
+        });
+        if there {
+            return Ok(());
+        }
+        for &n in &slots {
+            self.unlink(n);
+            self.link_before(p, n, NONE);
+        }
+        self.mark(p, Dirty::STRUCTURE.with(Dirty::LAYOUT).with(Dirty::PAINT));
+        Ok(())
     }
 
     /// A new unlinked node holding the declared data.

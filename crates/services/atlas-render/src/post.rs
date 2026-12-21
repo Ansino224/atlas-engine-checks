@@ -5,13 +5,15 @@
 //! sharpener, or a plain bilinear scale bring the picture to the display size. Each pass reads
 //! one texture through its own small uniform block (`post.wgsl`).
 
-use atlas_core::Result;
+use atlas_core::{AtlasError, Result};
 use atlas_rhi::{
     AddressMode, BindGroup, BindLayout, Binding, BlendMode, Buffer, BufferUsage, CullMode,
     DepthMode, FilterMode, Gpu, PipelineDesc, PrimitiveTopology, RenderPass, RenderPipeline,
     Resource, Sampler, SamplerDesc, Texture, TextureFormat,
 };
 
+use crate::aa::ResolvedAa;
+use crate::pass_off::PassesOff;
 use crate::plan::{reversed, DEPTH_FORMAT};
 use crate::renderer::bytes;
 use crate::shaders::{self, Program};
@@ -53,6 +55,16 @@ impl Stage {
         Self::ALL.into_iter().find(|s| s.pass_name() == name)
     }
 
+    /// What the warning of a refused pass calls it.
+    fn described(self) -> &'static str {
+        match self {
+            Self::Tonemap => "the passes after the scene (anti-aliasing and render scale)",
+            Self::Fxaa => "the FXAA pass",
+            Self::Sharpen => "the sharpening pass",
+            Self::Scale => "the render scale",
+        }
+    }
+
     fn index(self) -> usize {
         match self {
             Self::Tonemap => 0,
@@ -87,16 +99,27 @@ pub(crate) struct PostChain {
     layout: BindLayout,
     sampler: Sampler,
     params: Vec<Buffer>,
-    pipelines: Vec<RenderPipeline>,
+    /// Of the passes the chain runs.
+    pipelines: Vec<(Stage, RenderPipeline)>,
 }
 
 impl PostChain {
-    /// The chain for an output of `color_format`: the tone-map pass draws into `samples`
-    /// samples per pixel beside the scene's depth, the others into one sample without depth.
+    /// The chain `aa` needs for an output of `color_format` (`None` when it needs none), and the
+    /// anti-aliasing left when the device refuses a pass, which is `off`: without the tone map
+    /// there is no chain, and the scene is graded as it is drawn. The tone-map pass draws into
+    /// the samples of `aa` beside the scene's depth, the others into one sample without depth.
     ///
     /// # Errors
-    /// `ATL-RHI-0003` or `ATL-RHI-0011` if the shader or a pipeline is rejected.
-    pub(crate) fn new(gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<Self> {
+    /// Any error but a refused shader or pipeline.
+    pub(crate) fn new(
+        gpu: &Gpu,
+        color_format: TextureFormat,
+        aa: ResolvedAa,
+        off: &mut PassesOff,
+    ) -> Result<(Option<Self>, ResolvedAa)> {
+        if !aa.post_chain() {
+            return Ok((None, aa));
+        }
         let layout = gpu.create_bind_layout(
             "atlas-render post",
             &[
@@ -106,9 +129,11 @@ impl PostChain {
             ],
         )?;
         let source = shaders::source(Program::Post)?;
-        let shader = gpu.create_shader("atlas-render post", &source)?;
-        let mut pipelines = Vec::new();
-        for stage in Stage::ALL {
+        let shader = gpu.create_shader("atlas-render post", &source);
+        let Some(shader) = off.optional(Stage::Tonemap.described(), shader)? else {
+            return Ok((None, ResolvedAa::OFF));
+        };
+        let mut pipeline_of = |stage: Stage| {
             let tonemap = stage == Stage::Tonemap;
             let desc = PipelineDesc {
                 label: stage.pass_name(),
@@ -123,20 +148,46 @@ impl PostChain {
                 uniform_buffers: 0,
                 bind_layout: Some(&layout),
                 blend: BlendMode::Opaque,
-                samples: if tonemap { samples } else { 1 },
+                samples: if tonemap { aa.samples } else { 1 },
             };
-            pipelines.push(reversed(gpu, &desc, DepthMode::Off)?);
+            let made = off.optional(stage.described(), reversed(gpu, &desc, DepthMode::Off))?;
+            Ok::<_, AtlasError>(made.map(|pipeline| (stage, pipeline)))
+        };
+        let Some(tonemap) = pipeline_of(Stage::Tonemap)? else {
+            return Ok((None, ResolvedAa::OFF));
+        };
+        let mut pipelines = vec![tonemap];
+        let mut left = aa;
+        if aa.fxaa {
+            let made = pipeline_of(Stage::Fxaa)?;
+            left.fxaa = made.is_some();
+            pipelines.extend(made);
+        }
+        if aa.sharpen > 0.0 {
+            let made = pipeline_of(Stage::Sharpen)?;
+            left.sharpen = made.as_ref().map_or(0.0, |_| aa.sharpen);
+            pipelines.extend(made);
+        }
+        // The last of those two brings the picture to its size; a pass of its own without them.
+        if aa.scale < 1.0 && pipelines.len() == 1 {
+            let made = pipeline_of(Stage::Scale)?;
+            left.scale = made.as_ref().map_or(1.0, |_| aa.scale);
+            pipelines.extend(made);
+        }
+        if !left.post_chain() {
+            return Ok((None, left));
         }
         let params = Stage::ALL
             .iter()
             .map(|_| gpu.create_buffer_with("post", BufferUsage::UNIFORM, &[0; POST_FLOATS * 4]))
             .collect();
-        Ok(Self {
+        let chain = Self {
             layout,
             sampler: gpu.create_sampler(&SamplerDesc::new(FilterMode::Linear, AddressMode::Clamp)),
             params,
             pipelines,
-        })
+        };
+        Ok((Some(chain), left))
     }
 
     /// Writes the uniform block of `stage`.
@@ -182,7 +233,7 @@ impl PostChain {
 
     /// Draws `stage` with `group` (from [`PostChain::group`]).
     pub(crate) fn draw(&self, pass: &mut RenderPass<'_>, stage: Stage, group: &BindGroup) {
-        if let Some(pipeline) = self.pipelines.get(stage.index()) {
+        if let Some((_, pipeline)) = self.pipelines.iter().find(|(s, _)| *s == stage) {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(group);
             pass.draw(3, 0..1);

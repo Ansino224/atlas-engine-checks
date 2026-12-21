@@ -357,6 +357,7 @@ impl GpuPresenter {
         {
             self.guard.reload().warn(line);
         }
+        crate::frames::warnings_of(&mut g.renderer).for_each(|line| self.guard.reload().warn(line));
         let s = &view.snapshot;
         prepare(&mut g.renderer, &self.objects, s)?;
         let layers = Layers {
@@ -541,13 +542,16 @@ fn run_shaded<S: ViewSource>(
     let mut presenter = GpuPresenter::new(run.meshes, (run.textures, run.materials), shading);
     // No source to hand the uploads again: the presenter keeps them.
     presenter.keep = true;
-    run_presented(
+    let errors = presenter.errors.clone();
+    let stats = run_presented(
         &run.window,
         run.options,
         presenter,
         (source, |_, _| {}),
         (None, None),
-    )
+    )?;
+    errors.check()?;
+    Ok(stats)
 }
 
 /// The window of a game: `window` as given, with the engine's app icon when it has no icon of
@@ -575,7 +579,8 @@ fn app_icon() -> Option<WindowIcon> {
 }
 
 /// Runs `source` and `presenter` in a window (see [`run_window`]), obeying the control lines
-/// when given and holding the pointer the scripts sharing the [`PointerShare`] ask for.
+/// when given and holding the pointer the scripts sharing the [`PointerShare`] ask for. The GPU
+/// errors the run survived are the caller's to check.
 fn run_presented<S: ViewSource>(
     window: &WindowConfig,
     options: LoopOptions,
@@ -596,14 +601,13 @@ fn run_presented<S: ViewSource>(
         holding: false,
         caught: false,
     });
-    let (reload, errors) = (presenter.reload(), presenter.errors.clone());
+    let reload = presenter.reload();
     let mut window_loop = WindowLoop::new(source, presenter, options);
     let host = Host(&mut window_loop, controls, (feed, reload), seat);
     atlas_platform::run_window(&window, host)?;
     if let Some(error) = window_loop.take_failure() {
         return Err(error);
     }
-    errors.check()?;
     Ok(window_loop.stats())
 }
 
@@ -616,7 +620,8 @@ fn run_presented<S: ViewSource>(
 /// [`shading`](crate::ProjectRun::shading).
 ///
 /// # Errors
-/// As [`run_window`].
+/// As [`run_window`]; an exported game a person plays keeps the GPU errors it survived in its
+/// log.
 #[cfg(feature = "project")]
 #[expect(
     clippy::needless_pass_by_value,
@@ -631,7 +636,7 @@ pub fn run_project_window(
     run.begin_work("runtime.set-up");
     let run = with_audio(run).loading_in_background();
     let pointer = Some(run.pointer());
-    let log = RunLog::of(&run);
+    let (log, a_persons) = (RunLog::of(&run), run.a_persons);
     let (source, presenter) = project_window(run, desktop_source)?;
     let (reload, errors) = (presenter.reload(), presenter.errors.clone());
     let feed: Feed<WindowSource> = WindowSource::serve;
@@ -642,8 +647,7 @@ pub fn run_project_window(
         (source, feed),
         (controls, pointer),
     );
-    log.end(&reload, &errors);
-    ended
+    log.ended(ended, (&reload, &errors), a_persons)
 }
 
 /// The source and the presenter of the loaded project `run` in a window, its source made by

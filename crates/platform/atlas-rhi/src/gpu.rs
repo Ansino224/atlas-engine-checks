@@ -68,9 +68,10 @@ pub struct Gpu {
     caps: Capabilities,
     /// The turn of [`Gpu::pipeline_turn`], on DirectX 12 only; one per device.
     pipelines: Option<Arc<Mutex<()>>>,
-    /// Every pipeline made through this value is refused ([`Gpu::inject_pipeline_failure`]).
+    /// The pipelines made through this value that are refused: a part of their label and how
+    /// many are left ([`Gpu::inject_pipeline_failure_of`]).
     #[cfg(any(test, feature = "test-device"))]
-    refuse_pipelines: std::sync::atomic::AtomicBool,
+    refuse_pipelines: Mutex<Vec<(String, u32)>>,
     /// Taken when the device is dropped and released after every field above has dropped
     /// (fields drop in declaration order): the device closes inside the process-wide turn.
     closing: Option<Turn>,
@@ -329,7 +330,7 @@ impl Gpu {
                 pipelines: (details.backend == wgpu::Backend::Dx12)
                     .then(|| Arc::new(Mutex::new(()))),
                 #[cfg(any(test, feature = "test-device"))]
-                refuse_pipelines: std::sync::atomic::AtomicBool::new(false),
+                refuse_pipelines: Mutex::default(),
                 closing: None,
             },
             adapter,
@@ -457,7 +458,7 @@ impl Gpu {
             caps: self.caps.clone(),
             pipelines: self.pipelines.clone(),
             #[cfg(any(test, feature = "test-device"))]
-            refuse_pipelines: std::sync::atomic::AtomicBool::new(false),
+            refuse_pipelines: Mutex::default(),
             closing: None,
         }
     }
@@ -500,10 +501,7 @@ impl Gpu {
     pub(crate) fn pipeline<T>(&self, label: &str, work: impl FnOnce() -> T) -> Result<T> {
         let (made, error) = self.caught(work);
         #[cfg(any(test, feature = "test-device"))]
-        let error = if self
-            .refuse_pipelines
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
+        let error = if self.refuses(label) {
             Some(wgpu::Error::Internal {
                 source: "injected".into(),
                 description: "a test refused the pipeline".to_owned(),
@@ -517,12 +515,35 @@ impl Gpu {
         }
     }
 
+    #[cfg(any(test, feature = "test-device"))]
+    fn refuses(&self, label: &str) -> bool {
+        let mut parts = self
+            .refuse_pipelines
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let refused = parts
+            .iter_mut()
+            .find(|(part, left)| *left > 0 && label.contains(part.as_str()));
+        refused.is_some_and(|(_, left)| {
+            *left -= 1;
+            true
+        })
+    }
+
     /// Refuses every pipeline made through this value from now on, as a driver that cannot build
     /// them does.
     #[cfg(any(test, feature = "test-device"))]
     pub fn inject_pipeline_failure(&self) {
+        self.inject_pipeline_failure_of("", u32::MAX);
+    }
+
+    /// Refuses the next `times` pipelines whose label holds `part`.
+    #[cfg(any(test, feature = "test-device"))]
+    pub fn inject_pipeline_failure_of(&self, part: &str, times: u32) {
         self.refuse_pipelines
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((part.to_owned(), times));
     }
 
     /// Returns the selected adapter.

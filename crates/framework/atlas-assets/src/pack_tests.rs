@@ -619,3 +619,54 @@ fn a_checked_entry_is_read_again_without_a_copy() {
         ]
     );
 }
+
+/// Some files of a pack on disk are read without the rest of it.
+#[test]
+fn a_pack_file_gives_one_entry_without_reading_the_others() {
+    let dir = std::env::temp_dir().join(format!("atlas-pack-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("game.atlaspack");
+    let mut writer = PackWriter::new(manifest());
+    let long = b"a text that is much the same a text that is much the same ".repeat(99);
+    let rock = vec![7, 8, 9];
+    for (name, kind, data) in [
+        ("scenes/main.atl", EntryKind::Scene, long.clone()),
+        ("textures/rock.tex", EntryKind::Texture, rock.clone()),
+    ] {
+        writer.add(name, kind, data).unwrap();
+    }
+    let whole = writer.finish().unwrap();
+    let open = |bytes: &[u8]| {
+        std::fs::write(&path, bytes).unwrap();
+        crate::PackFile::open(&path)
+    };
+    let mut file = open(&whole).unwrap();
+    assert_eq!(file.read("scenes/main.atl").unwrap().as_ref(), Some(&long));
+    assert_eq!(
+        file.read("textures/rock.tex").unwrap().as_ref(),
+        Some(&rock)
+    );
+    assert_eq!(file.read("textures/none.tex").unwrap(), None);
+    // A damaged entry is refused, and the ones beside it are read.
+    let mut damaged = whole.clone();
+    let at = whole.windows(3).position(|w| w == [7, 8, 9]).unwrap();
+    damaged[at] ^= 1;
+    let mut file = open(&damaged).unwrap();
+    let refused = file.read("textures/rock.tex").unwrap_err();
+    assert_eq!(refused.code().to_string(), "ATL-PACK-0003");
+    assert!(file.read("scenes/main.atl").unwrap().is_some());
+    drop(file);
+    let longer = open(&[whole.as_slice(), b"more"].concat()).unwrap_err();
+    assert_eq!(longer.code().to_string(), "ATL-PACK-0002");
+    // Damaged bytes never panic, and never give other data.
+    for bytes in mutations(&whole, 300) {
+        if let Ok(mut file) = open(&bytes) {
+            for (row, data) in [("scenes/main.atl", &long), ("textures/rock.tex", &rock)] {
+                if let Ok(read) = file.read(row) {
+                    assert_eq!(read.as_ref(), Some(data));
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

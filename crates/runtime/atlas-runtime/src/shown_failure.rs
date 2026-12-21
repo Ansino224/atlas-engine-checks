@@ -110,6 +110,63 @@ pub(crate) fn show(
     if let Some(log) = log {
         text = format!("{text}\nLog: {}", log.display());
     }
+    say(dialogs, game, text)
+}
+
+/// Whether `error` is of the graphics, whose sentence says more than that the game broke.
+pub(crate) fn is_graphics(error: &AtlasError) -> bool {
+    error.code().domain() == GRAPHICS
+}
+
+/// What the person of a game that broke reads (RR-3, RR-17): a panic, a native crash, an abort.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Crash {
+    /// The game is gone.
+    Stopped,
+    /// The game is gone: there was no memory left for it.
+    Memory,
+    /// A thread of it was lost, and the game went on until its end.
+    Part,
+}
+
+impl Crash {
+    fn sentence(self) -> &'static str {
+        match self {
+            Self::Stopped => "The game stopped working.",
+            Self::Memory => "The game ran out of memory.",
+            Self::Part => "A part of the game stopped working.",
+        }
+    }
+}
+
+/// Shows that the game `game` broke, with the `code` to look up and where its `report` is (without
+/// one, its `log`), and waits until the person closes it.
+///
+/// # Errors
+/// `ATL-PLATFORM-0006` when there is no message box.
+pub(crate) fn show_crash(
+    dialogs: &mut Dialogs,
+    game: &str,
+    crash: Crash,
+    code: Option<&str>,
+    (report, log): (Option<&Path>, Option<&Path>),
+) -> Result<()> {
+    let saved = report.map_or("", |_| " A report was saved.");
+    let code = code.map(|code| format!("Code: {code}"));
+    let place = match (report, log) {
+        (Some(report), _) => Some(format!("Report: {}", report.display())),
+        (None, log) => log.map(|log| format!("Log: {}", log.display())),
+    };
+    let mut text = format!("{}{saved}", crash.sentence());
+    let details: Vec<String> = code.into_iter().chain(place).collect();
+    if !details.is_empty() {
+        text = format!("{text}\n\n{}", details.join("\n"));
+    }
+    say(dialogs, game, text)
+}
+
+/// Shows the message `text` of `game` and waits until the person closes it.
+fn say(dialogs: &mut Dialogs, game: &str, text: String) -> Result<()> {
     let request = DialogRequest {
         kind: DialogKind::Message { text },
         title: game.to_owned(),

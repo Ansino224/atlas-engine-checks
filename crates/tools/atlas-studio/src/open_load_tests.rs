@@ -19,6 +19,7 @@ use crate::project::{obj, text};
 use crate::session::{Session, ThemeChoice};
 use crate::strings::Lang;
 use crate::studio_support::{components, options, Folder, Rig, FRAME};
+use crate::viewport::layer_tests as marks;
 use crate::viewport::render::ViewportRenderer;
 
 /// How long a test waits for a load before it calls it hung: a guard, never a speed claim.
@@ -256,6 +257,40 @@ fn a_scene_opens_before_its_files_are_read() {
 }
 
 #[test]
+fn the_marks_follow_the_camera_while_parts_arrive() {
+    let mut b = Bench::open("marks", SCENE, &[MODEL], None);
+    b.r.settle();
+    let rocks = ["ent_rock1", "ent_rock2", "ent_rock3"];
+    let turn = marks::orbit(&mut b.r);
+    for i in 2..8_u8 {
+        let before = marks::place(&b.r, rocks[0]).unwrap();
+        let report = b.r.s.frame(&[turn(i)], FRAME);
+        assert_eq!(report.declared, 0, "move {i}: {:?}", report.parts);
+        let now = marks::place(&b.r, rocks[0]).unwrap();
+        assert!((now.0 - before.0).abs() > 0.1, "move {i}: the view turned");
+        for rock in rocks {
+            let at = marks::place(&b.r, rock).unwrap();
+            let plate = (at.0 - 9.0, at.1);
+            assert!(marks::alpha(&b.r, plate) > 0, "move {i}: {rock} at {at:?}");
+        }
+    }
+    marks::let_go(&mut b.r);
+    let at = rocks.map(|rock| marks::place(&b.r, rock).unwrap());
+    let pose = |b: &Bench| {
+        let camera = b.view().shown_camera();
+        (camera.eye(), camera.target)
+    };
+    let before = pose(&b);
+    b.release(MODEL);
+    b.arrive();
+    assert_eq!(pose(&b), before, "the person moved it: it stays");
+    for (rock, at) in rocks.iter().zip(at) {
+        assert_eq!(marks::place(&b.r, rock), None, "{rock} is drawn");
+        assert_eq!(marks::alpha(&b.r, at), 0, "nothing of its mark is left");
+    }
+}
+
+#[test]
 fn the_same_model_in_many_entities_is_read_once() {
     let rock = |n| format!("{{ id: \"ent_rock{n}\", Mesh: {{ path: \"{MODEL}\", color: [] }} }},");
     let rocks: Vec<String> = (0..200).map(rock).collect();
@@ -392,7 +427,10 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
         b.run(PROJECT_CLOSE, None);
         // The window makes the project's picture of the view as it was, then it goes.
         assert_eq!(b.view().draw.len(), 4, "round {round}");
-        assert!(b.r.s.app_mut().take_picture(true).is_some(), "round {round}");
+        assert!(
+            b.r.s.app_mut().take_picture(true).is_some(),
+            "round {round}"
+        );
         b.r.settle();
         let view = b.view();
         assert!(view.draw.is_empty());
@@ -416,6 +454,28 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
     }
     assert_eq!(names[1], names[3]);
     assert_ne!(names[1], names[2], "never the file of the project before");
+}
+
+#[test]
+fn a_project_opened_over_another_reads_its_own_files() {
+    let mut b = Bench::open("over", SCENE, &[], None);
+    b.arrive();
+    let names = |b: &Bench| -> Vec<String> {
+        let names = b.view().meshes.model_names();
+        names.map(str::to_owned).collect()
+    };
+    let before = names(&b);
+    // The same scene and the same path, other files.
+    let other = project("over-other", SCENE);
+    write(other.path(), MODEL, &[TRI, b"  "].concat());
+    b.r.s.app_mut().open(other.path()).unwrap();
+    b.r.s.frame(&[], FRAME);
+    b.arrive();
+    let after = names(&b);
+    assert_eq!((before.len(), after.len()), (1, 1));
+    assert_ne!(before, after, "never the file of the project before");
+    assert_eq!(b.view().draw.len(), 4);
+    assert_eq!(b.read(MODEL), 2);
 }
 
 #[test]

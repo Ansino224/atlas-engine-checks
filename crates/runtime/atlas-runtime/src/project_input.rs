@@ -281,7 +281,7 @@ impl KeptKeys {
                     self.pads.push(button);
                 }
             }
-            return Some(InputState::default());
+            return Some(lost_pads(raw));
         }
         self.keys.retain(|k| raw.key_down(*k));
         self.buttons.retain(|b| raw.mouse_down(*b));
@@ -295,7 +295,7 @@ impl KeptKeys {
     /// `raw` without the kept keys and buttons, as the action map reads it (held, or pressed
     /// and released inside the frame).
     fn without_kept(&self, raw: &InputState) -> InputState {
-        let mut game = InputState::default();
+        let mut game = lost_pads(raw);
         let (x, y) = raw.mouse_position();
         game.apply(&PlatformEvent::MouseMove { x, y });
         let (dx, dy) = raw.mouse_delta();
@@ -346,6 +346,18 @@ impl KeptKeys {
         }
         game
     }
+}
+
+/// An idle input in which the controllers unplugged this frame leave: a game that pauses on it
+/// does so under the open console too.
+#[cfg(feature = "debug-overlay")]
+fn lost_pads(raw: &InputState) -> InputState {
+    let mut game = InputState::default();
+    for id in raw.gamepads_lost() {
+        game.apply(&PlatformEvent::GamepadConnected(id));
+        game.apply(&PlatformEvent::GamepadDisconnected(id));
+    }
+    game
 }
 
 /// Gives `game` a key or button that is `down`, or was pressed and released in the frame.

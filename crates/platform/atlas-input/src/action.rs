@@ -88,6 +88,9 @@ pub enum Binding {
         /// Multiplier.
         scale: f64,
     },
+    /// A controller was unplugged: value 1 in the frame it leaves, 0 in every other. An action a
+    /// game pauses on.
+    GamepadLost,
     /// Two controller buttons making one axis, like [`Binding::KeyPair`].
     GamepadButtonPair {
         /// Button that pushes the value towards `-1`.

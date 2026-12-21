@@ -50,7 +50,7 @@ const SCENE: &str = "//! atlas scene 1
 }
 ";
 
-fn rig(test: &str) -> Rig {
+pub(crate) fn rig(test: &str) -> Rig {
     Rig::with(test, SCENE, (1280, 720), Lang::En, ThemeChoice::Dark)
 }
 
@@ -76,9 +76,7 @@ fn mouse(pressed: bool) -> PlatformEvent {
 
 /// The middle of an entity's icon on the surface.
 fn icon_at(r: &Rig, id: &str) -> (f64, f64) {
-    let view = view_node(r.tree(), r.panel(ID).unwrap()).unwrap();
-    let node = r.under(view, &[icon_name(id).as_str()]).expect("an icon");
-    let rect = r.tree().layout_abs_rect(node).unwrap();
+    let rect = r.mark(&icon_name(id)).expect("an icon");
     assert!(
         (rect.w - ICON_SIZE).abs() < 0.5 && (rect.h - ICON_SIZE).abs() < 0.5,
         "{rect:?}"
@@ -316,13 +314,12 @@ fn icons_are_away_while_a_run_is_live() {
     let rect = view_rect(&r);
     let size = (f64::from(rect.w), f64::from(rect.h));
     let all = |r: &Rig| super::icons::covered(r.studio().shared(), ([0.0; 2], size.into()), size);
-    assert!(!all(&r).is_empty());
+    assert!(!all(&r).is_empty() && r.mark(&icon_name("ent_lamps1")).is_some());
     r.key(atlas_platform::Key::F(5), &[]);
     r.settle();
     assert!(r.studio().shared().play.state().is_live());
     assert!(all(&r).is_empty(), "nothing to pick in a run");
-    let theme = r.tree().style_context().theme();
-    assert!(super::icons::widgets(r.studio().shared(), size, theme).is_empty());
+    assert_eq!(r.mark(&icon_name("ent_lamps1")), None);
 }
 
 #[test]
@@ -350,16 +347,8 @@ fn an_icon_behind_a_wall_is_dimmed() {
         r.settle();
     };
     let alpha = |r: &Rig, id: &str| {
-        let rect = view_rect(r);
-        let size = (f64::from(rect.w), f64::from(rect.h));
-        let theme = r.tree().style_context().theme();
-        let key = atlas_ui::Decl::named(&icon_name(id), super::labels::MARK).local;
-        super::icons::widgets(r.studio().shared(), size, theme)
-            .into_iter()
-            .find(|w| w.decl.local == key)
-            .and_then(|w| w.decl.overrides.and_then(|o| o.bg))
-            .map(|c| c.a)
-            .expect("an icon with a plate")
+        let icon = r.studio().mark(&icon_name(id)).expect("an icon");
+        icon.style.bg.a
     };
     look_from(&mut r, 0.0);
     let behind = alpha(&r, "ent_lamps1");
@@ -385,17 +374,11 @@ fn an_icon_behind_a_wall_is_dimmed() {
     assert_eq!(alpha(&r, "ent_lamps1"), clear);
     // Its name label is fainter behind the wall, whole from the other side.
     let label = |r: &Rig| {
-        let rect = view_rect(r);
-        let size = (f64::from(rect.w), f64::from(rect.h));
-        let key = super::labels::label_name("ent_lamps1");
-        let key = atlas_ui::Decl::named(&key, super::labels::MARK).local;
-        super::labels::name_labels(r.studio().shared(), size, &|_| None, &[])
-            .into_iter()
-            .find(|w| w.decl.local == key)
-            .map(|w| w.decl.overrides.and_then(|o| o.opacity_pct))
-            .expect("a label")
+        let label = super::labels::label_name("ent_lamps1");
+        let label = r.studio().mark(&label).expect("a label");
+        label.style.opacity_pct
     };
-    assert_eq!(label(&r), Some(50));
+    assert_eq!(label(&r), 50);
     look_from(&mut r, std::f64::consts::PI);
-    assert_eq!(label(&r), None);
+    assert_eq!(label(&r), 100);
 }

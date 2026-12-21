@@ -25,7 +25,9 @@ impl Renderer {
     /// with lines that stay one pixel wide and fade with distance and at a grazing view. It is
     /// drawn once and then forgotten, like the debug lines.
     pub fn set_grid(&mut self, grid: Grid) {
-        self.grid.pending = Some(grid);
+        if let Some(drawer) = &mut self.grid {
+            drawer.pending = Some(grid);
+        }
     }
 
     /// Queues a flat-coloured triangle for the overlay pass of the next [`Renderer::render`]:
@@ -33,8 +35,8 @@ impl Renderer {
     /// is drawn at 35 percent of its alpha. A non-finite point or colour drops the triangle.
     pub fn overlay_triangle(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [f32; 4]) {
         let finite = [a, b, c].iter().all(|p| p.is_finite()) && color.iter().all(|v| v.is_finite());
-        if finite {
-            self.overlay.pending.push(OverlayTriangle {
+        if let Some(overlay) = self.overlay.as_mut().filter(|_| finite) {
+            overlay.pending.push(OverlayTriangle {
                 points: [a, b, c],
                 color,
             });
@@ -48,15 +50,22 @@ impl Renderer {
     }
 
     pub(super) fn draw_lines(&self, pass: &mut atlas_rhi::RenderPass<'_>, vertices: u32) {
-        pass.set_pipeline(&self.lines.pipeline);
-        pass.set_bind_group(&self.lines.bind_group);
-        pass.set_vertex_buffer(0, &self.lines.vertices);
+        let Some(lines) = &self.lines else {
+            return;
+        };
+        pass.set_pipeline(&lines.pipeline);
+        pass.set_bind_group(&lines.bind_group);
+        pass.set_vertex_buffer(0, &lines.vertices);
         pass.draw(vertices, 0..1);
     }
 
     /// Uploads the queued lines (camera-relative, converted to `f32` only after the
     /// subtraction in `f64`), forgets them and returns the number of vertices to draw.
     pub(super) fn upload_lines(&mut self, gpu: &Gpu, camera: &Camera) -> u32 {
+        let Some(lines) = &mut self.lines else {
+            self.pending_lines.clear();
+            return 0;
+        };
         let mut data = Vec::with_capacity(self.pending_lines.len() * 2 * LINE_VERTEX_FLOATS);
         for line in self.pending_lines.drain(..) {
             for end in [line.from, line.to] {
@@ -66,12 +75,12 @@ impl Renderer {
             }
         }
         let count = u64::try_from(data.len() / LINE_VERTEX_FLOATS).unwrap_or(0);
-        if count > self.lines.capacity {
-            self.lines.capacity = count.next_power_of_two();
-            self.lines.vertices = line_buffer(gpu, self.lines.capacity);
+        if count > lines.capacity {
+            lines.capacity = count.next_power_of_two();
+            lines.vertices = line_buffer(gpu, lines.capacity);
         }
         if !data.is_empty() {
-            gpu.write_buffer(&self.lines.vertices, 0, &bytes(&data));
+            gpu.write_buffer(&lines.vertices, 0, &bytes(&data));
         }
         u32::try_from(count).unwrap_or(u32::MAX)
     }

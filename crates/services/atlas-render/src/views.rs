@@ -12,6 +12,7 @@ use atlas_rhi::{
 };
 
 use crate::lit::GpuTexture;
+use crate::pass_off::PassesOff;
 use crate::plan::{FrameStats, PlanCache};
 use crate::pool::TexturePool;
 use crate::renderer::bytes;
@@ -260,6 +261,8 @@ pub(crate) struct Views {
     /// The view being drawn and its texture id, which none of its items may show.
     pub(crate) drawing: Option<(String, usize)>,
     lay: Option<LayDrawer>,
+    /// The device refused the pass that lays them: the interface shows none.
+    refused: bool,
 }
 
 impl Views {
@@ -274,14 +277,21 @@ impl Views {
         target: &Texture,
         rects: &[ViewRect],
         textures: &Slots<GpuTexture>,
+        off: &mut PassesOff,
     ) -> Result<()> {
-        if rects.is_empty() || self.live.is_empty() {
+        if rects.is_empty() || self.live.is_empty() || self.refused {
             return Ok(());
         }
         let format = target.format();
-        let mut drawer = match self.lay.take().filter(|d| d.format == format) {
-            Some(drawer) => drawer,
-            None => LayDrawer::new(gpu, format)?,
+        let mut drawer = if let Some(kept) = self.lay.take().filter(|d| d.format == format) {
+            kept
+        } else {
+            let made = LayDrawer::new(gpu, format);
+            let Some(drawer) = off.optional("the view textures of the interface", made)? else {
+                self.refused = true;
+                return Ok(());
+            };
+            drawer
         };
         let live = &self.live;
         let done = drawer.draw(gpu, target, rects, &|name| {

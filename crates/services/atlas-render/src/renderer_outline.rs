@@ -23,8 +23,8 @@ impl Renderer {
                 count = self.meshes.len()
             ));
         }
-        if outline.is_finite() {
-            self.outline.pending.push(outline);
+        if let Some(drawer) = self.outline.as_mut().filter(|_| outline.is_finite()) {
+            drawer.pending.push(outline);
         }
         Ok(())
     }
@@ -32,13 +32,16 @@ impl Renderer {
     /// Number of outlines queued for the next frame.
     #[must_use]
     pub fn pending_outlines(&self) -> usize {
-        self.outline.pending.len()
+        self.outline.as_ref().map_or(0, |o| o.pending.len())
     }
 
     /// Records the mask pass: every outlined mesh, flat, one instance each.
     pub(super) fn draw_outline_mask(&self, pass: &mut atlas_rhi::RenderPass<'_>) {
-        self.outline.begin_mask(pass);
-        for (i, o) in self.outline.drawn.iter().enumerate() {
+        let Some(outline) = &self.outline else {
+            return;
+        };
+        outline.begin_mask(pass);
+        for (i, o) in outline.drawn.iter().enumerate() {
             let (Some(mesh), Ok(at)) = (self.meshes.get(o.mesh), u32::try_from(i)) else {
                 continue;
             };

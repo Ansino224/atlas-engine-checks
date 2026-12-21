@@ -430,3 +430,37 @@ fn the_window_path_feeds_input_to_each_tick() {
         .unwrap();
     assert_eq!(still.ticks, 0);
 }
+
+/// A pad that leaves in the middle of a push stops what it moved, and the replay of the run
+/// stops at the same tick.
+#[test]
+fn a_run_whose_pad_was_unplugged_replays_to_the_same_world() {
+    let game = Game::new();
+    let pad = GamepadId(0);
+    let push = PlatformEvent::GamepadAxis {
+        id: pad,
+        axis: GamepadAxis::LeftX,
+        value: 1.0,
+    };
+    let script = [
+        (0, PlatformEvent::GamepadConnected(pad)),
+        (10, push),
+        (40, PlatformEvent::GamepadDisconnected(pad)),
+        (70, PlatformEvent::GamepadConnected(pad)),
+    ];
+    // Until the tick before it leaves, then the whole run: it moves no further after.
+    let mut until = game.run();
+    play(&mut until, 40, &script);
+    let left_at = place(&mut until, "ent_player1");
+    assert!(left_at[0] > 0.5, "{left_at:?}");
+    let mut run = game.run();
+    run.record();
+    play(&mut run, 90, &script);
+    assert_eq!(place(&mut run, "ent_player1"), left_at, "nobody pushes it");
+    let recorded = run.report().unwrap();
+    let recording = run.take_recording().unwrap();
+    let mut replay = game.run();
+    replay.replay(&recording).unwrap();
+    play(&mut replay, 90, &[]);
+    assert_eq!(replay.report().unwrap(), recorded);
+}

@@ -346,6 +346,10 @@ fn scalar_specs() -> Vec<Spec> {
             .scope(Scope::Engine)
             .apply(Apply::Restart)
             .doc("Crash and hang reports kept under `.atlas/reports/`; the oldest beyond this count are removed"),
+        Spec::new("runtime.crash_watcher", reports.crash_watcher)
+            .scope(Scope::Engine)
+            .apply(Apply::Restart)
+            .doc("An exported game is watched by a small process that writes a report and shows a message when the game crashes"),
         Spec::new("watchdog.seconds", reports.watchdog_seconds)
             .range(0.0, 3600.0)
             .unit("s")
@@ -509,7 +513,8 @@ pub fn settings_markdown(config: &Config) -> String {
 ///
 /// # Errors
 /// The error of the reader of that section, naming its key; a layer setting the collision world
-/// refuses is `ATL-PROJECT-0025`. The `format` keys are held whole by their declaration.
+/// refuses is `ATL-PROJECT-0025`. The `format` and `runtime` keys are held whole by their
+/// declaration.
 pub(crate) fn check_section(file: &str, text: &str, key: &str) -> Result<()> {
     match key.split('.').next().unwrap_or_default() {
         "audio" => preload_sounds_of(file, text).map(drop),

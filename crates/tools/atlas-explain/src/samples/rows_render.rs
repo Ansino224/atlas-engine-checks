@@ -94,4 +94,9 @@ pub(super) const ROWS: &[Sample] = &[
         "A picture removed while a material still samples it",
         render_0019
     ),
+    sample!(
+        "ATL-RENDER-0020",
+        "A graphics driver that cannot build the pipeline of the shadows",
+        render_0020
+    ),
 ];

@@ -10,9 +10,9 @@ use crate::skin::{SkinPath, SkinStats};
 
 impl Renderer {
     /// Deforms skinned meshes on `path` from the next palette set ([`SkinPath::Gpu`] by
-    /// default).
+    /// default; always the CPU when the device refused the compute pipeline).
     pub fn set_skinning(&mut self, path: SkinPath) {
-        self.skins.path = path;
+        self.skins.set_path(path);
     }
 
     /// Where skinned meshes are deformed.
@@ -57,8 +57,14 @@ impl Renderer {
     /// the GPU path uploads the palettes once).
     pub(super) fn prepare_skins(&mut self, gpu: &Gpu) -> Result<()> {
         let meshes = &self.meshes;
-        self.skins
-            .prepare(gpu, &|id| meshes.get(id).map(|m| &m.vertices))
+        let vertices = |id| meshes.get(id).map(|m| &m.vertices);
+        self.skins.prepare(gpu, &vertices, &mut self.off)
+    }
+
+    /// Whether the compute pipeline that skins was made.
+    #[cfg(test)]
+    pub(crate) fn has_skin_pipeline(&self) -> bool {
+        self.skins.has_pipeline()
     }
 
     /// The vertex buffer of skinned mesh `mesh`, read back.

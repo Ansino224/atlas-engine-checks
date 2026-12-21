@@ -468,13 +468,10 @@ impl Writes {
                     reason = format!("`{}` is not a folder to write into", source.name())
                 )),
             },
-            Self::User(base) => {
-                let root = user_root(base, name);
-                Ok(DataFolders {
-                    saves: root.join(USER_SAVES),
-                    reports: root.join(USER_REPORTS),
-                })
-            }
+            Self::User(base) => Ok(DataFolders {
+                saves: user_root(base, name).join(USER_SAVES),
+                reports: user_reports(base, name),
+            }),
         }
     }
 }
@@ -488,6 +485,11 @@ fn user_root(base: &Path, name: &str) -> PathBuf {
 /// The logs of the game `name` in the user's data folder `base`.
 pub(crate) fn user_logs(base: &Path, name: &str) -> PathBuf {
     user_root(base, name).join(USER_LOGS)
+}
+
+/// The reports of the game `name` in the user's data folder `base`.
+pub(crate) fn user_reports(base: &Path, name: &str) -> PathBuf {
+    user_root(base, name).join(USER_REPORTS)
 }
 
 /// The user's data folder that holds one folder per game: `APPDATA` on Windows, else

@@ -219,6 +219,7 @@ fn a_pad_that_is_unplugged_and_plugged_in_again_inside_one_frame_stays_connected
         s.gamepad_connected(PAD),
         "it is not dropped at the next frame"
     );
+    assert!(s.gamepads_lost().is_empty(), "nobody has to pause");
 }
 
 #[test]
@@ -243,4 +244,54 @@ fn an_event_from_a_pad_that_was_dropped_registers_it_again_with_a_clean_state() 
         !s.gamepad_button_down(PAD, GamepadButton::South),
         "what it held before is gone"
     );
+}
+
+#[test]
+fn an_unplugged_pad_releases_its_buttons() {
+    let mut s = InputState::default();
+    let held = [
+        connect(PAD),
+        connect(OTHER),
+        button(PAD, GamepadButton::South, ButtonState::Pressed),
+        button(OTHER, GamepadButton::South, ButtonState::Pressed),
+        axis(PAD, GamepadAxis::LeftX, -1.0),
+        axis(PAD, GamepadAxis::RightTrigger, 1.0),
+        axis(OTHER, GamepadAxis::LeftX, 0.5),
+    ];
+    frame(&mut s, &held);
+    assert!(s.gamepads_lost().is_empty());
+    frame(&mut s, &[PlatformEvent::GamepadDisconnected(PAD)]);
+    assert!(!s.gamepad_button_down(PAD, GamepadButton::South));
+    assert!(s.gamepad_button_just_released(PAD, GamepadButton::South));
+    for at_rest in [GamepadAxis::LeftX, GamepadAxis::RightTrigger] {
+        assert!(s.gamepad_axis(PAD, at_rest).abs() < f64::EPSILON);
+    }
+    assert_eq!(s.gamepads_lost(), [PAD], "in the same frame");
+    // The other one still holds what it held.
+    assert!(s.gamepad_button_down(OTHER, GamepadButton::South));
+    assert!((s.gamepad_axis(OTHER, GamepadAxis::LeftX) - 0.5).abs() < f64::EPSILON);
+    frame(&mut s, &[]);
+    assert!(s.gamepads_lost().is_empty(), "said once");
+}
+
+#[test]
+fn a_pad_unplugged_while_the_window_has_no_focus_holds_nothing_after() {
+    let mut s = InputState::default();
+    frame(
+        &mut s,
+        &[
+            connect(PAD),
+            button(PAD, GamepadButton::East, ButtonState::Pressed),
+            axis(PAD, GamepadAxis::LeftY, 1.0),
+        ],
+    );
+    frame(&mut s, &[PlatformEvent::FocusLost]);
+    frame(&mut s, &[PlatformEvent::GamepadDisconnected(PAD)]);
+    assert_eq!(s.gamepads_lost(), [PAD]);
+    assert!(s.gamepad_axis(PAD, GamepadAxis::LeftY).abs() < f64::EPSILON);
+    frame(&mut s, &[PlatformEvent::FocusGained]);
+    assert!(s.gamepads().is_empty());
+    frame(&mut s, &[connect(PAD)]);
+    assert!(!s.gamepad_button_down(PAD, GamepadButton::East));
+    assert!(s.gamepad_axis(PAD, GamepadAxis::LeftY).abs() < f64::EPSILON);
 }

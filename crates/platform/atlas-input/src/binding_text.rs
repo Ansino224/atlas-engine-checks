@@ -11,6 +11,7 @@
 //! | `pad:South` | [`Binding::GamepadButton`] |
 //! | `pad_axis:LeftX`, `pad_axis:LeftY*-1` | [`Binding::GamepadAxis`] |
 //! | `pad_axis:LeftY+`, `pad_axis:LeftY-` | [`Binding::GamepadHalfAxis`] (the push up, the push down) |
+//! | `pad:unplugged` | [`Binding::GamepadLost`] |
 //! | `pads:DPadLeft/DPadRight` | [`Binding::GamepadButtonPair`] |
 
 use std::fmt;
@@ -91,6 +92,9 @@ const PAD_BUTTONS: [GamepadButton; 15] = [
     GamepadButton::DPadLeft,
     GamepadButton::DPadRight,
 ]; // fixed: every variant of `GamepadButton`
+
+/// What a `pad:` binding says for a controller that leaves.
+const UNPLUGGED: &str = "unplugged"; // fixed: the text of `Binding::GamepadLost`, no button's name
 
 /// Every controller axis.
 const PAD_AXES: [GamepadAxis; 6] = [
@@ -228,6 +232,7 @@ impl Binding {
                     Self::Scroll { axis, scale }
                 }
             }
+            "pad" if rest == UNPLUGGED => Self::GamepadLost,
             "pad" => Self::GamepadButton(
                 by_name(&PAD_BUTTONS, rest).ok_or_else(|| unknown("controller button"))?,
             ),
@@ -308,6 +313,7 @@ impl fmt::Display for Binding {
             Self::Scroll { axis, scale } => {
                 write!(f, "scroll:{}{}", axis_name(axis), scale_text(scale))
             }
+            Self::GamepadLost => write!(f, "pad:{UNPLUGGED}"),
             Self::GamepadButton(button) => write!(f, "pad:{button:?}"),
             Self::GamepadAxis { axis, scale } => {
                 write!(f, "pad_axis:{axis:?}{}", scale_text(scale))

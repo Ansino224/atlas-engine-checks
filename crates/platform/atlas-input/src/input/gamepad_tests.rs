@@ -293,3 +293,38 @@ fn a_pad_tap_inside_one_frame_is_still_a_press_and_then_a_release() {
     rig.frame(&[]);
     assert!(rig.input.just_released(jump) && !rig.input.down(jump));
 }
+
+#[test]
+fn an_action_says_that_a_pad_was_unplugged_once() {
+    let map = ActionMap::new()
+        .bind("pause", Binding::GamepadLost)
+        .bind("pause", Binding::Key(Key::Escape));
+    let mut rig = Rig::new(map);
+    let pause = rig.input.id("pause").unwrap();
+    rig.frame(&[
+        PlatformEvent::GamepadConnected(PAD),
+        PlatformEvent::GamepadConnected(OTHER),
+    ]);
+    assert!(!rig.down("pause"));
+    rig.frame(&[PlatformEvent::GamepadDisconnected(PAD)]);
+    assert!(rig.input.just_pressed(pause));
+    rig.frame(&[]);
+    assert!(!rig.down("pause") && rig.input.just_released(pause));
+    rig.frame(&[PlatformEvent::GamepadDisconnected(OTHER)]);
+    assert!(rig.input.just_pressed(pause), "each pad that leaves");
+}
+
+#[test]
+fn the_first_pad_that_leaves_does_not_release_what_the_second_holds() {
+    let map = ActionMap::new().bind("fire", Binding::GamepadButton(GamepadButton::West));
+    let mut rig = Rig::new(map);
+    let fire = rig.input.id("fire").unwrap();
+    rig.frame(&[
+        press(PAD, GamepadButton::West),
+        press(OTHER, GamepadButton::West),
+    ]);
+    rig.frame(&[PlatformEvent::GamepadDisconnected(PAD)]);
+    assert!(rig.down("fire") && !rig.input.just_released(fire));
+    rig.frame(&[PlatformEvent::GamepadDisconnected(OTHER)]);
+    assert!(rig.input.just_released(fire));
+}

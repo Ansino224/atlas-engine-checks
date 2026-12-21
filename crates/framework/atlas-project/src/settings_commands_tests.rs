@@ -322,6 +322,7 @@ fn read_only_and_out_of_range_are_refused() {
         ("physics.substeps", Value::Int(65), "ATL-CFG-0003"),
         ("physics.substeps", text("four"), "ATL-CFG-0002"),
         ("physics.substeps", floats(&[4.0]), "ATL-CFG-0002"),
+        ("runtime.crash_watcher", Value::Int(1), "ATL-CFG-0002"),
         ("render.aa.mode", text("best"), "ATL-CFG-0004"),
         ("physics.backend", text("other"), "ATL-CFG-0004"),
         ("no.such_key", Value::Int(1), "ATL-CFG-0001"),
