@@ -1,0 +1,166 @@
+//! Sound in a running project: `AudioSource` entities played on start through the null output,
+//! heard from the `AudioListener`, with coded errors for a bad sound at load.
+
+#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::project::run_project;
+
+/// A temporary project folder with a scene and a short sound, removed on drop.
+pub(crate) struct Folder(PathBuf);
+
+impl Folder {
+    pub(crate) fn new(scene: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir =
+            std::env::temp_dir().join(format!("atlas-runtime-audio-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("scenes")).unwrap();
+        std::fs::create_dir_all(dir.join("sounds")).unwrap();
+        std::fs::write(
+            dir.join("project.atl"),
+            "//! atlas project 1\n{ name: \"level\", engine_api: \"0.1..0.2\", trust: \"full\", \
+             entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("settings.atl"), "//! atlas settings 1\n{}\n").unwrap();
+        std::fs::write(dir.join("scenes/main.atl"), scene).unwrap();
+        std::fs::write(dir.join("sounds/beep.wav"), beep()).unwrap();
+        std::fs::write(dir.join("sounds/broken.wav"), &beep()[..30]).unwrap();
+        Self(dir)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A 16-bit mono WAV at 48 kHz: 0.1 s of a square wave at half scale.
+pub(crate) fn beep() -> Vec<u8> {
+    let data: Vec<u8> = (0..4800)
+        .flat_map(|n| (if n / 24 % 2 == 0 { 16_384i16 } else { -16_384 }).to_le_bytes())
+        .collect();
+    let mut out = b"RIFF".to_vec();
+    out.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    for (v, n) in [
+        (16u32, 4),
+        (1, 2),
+        (1, 2),
+        (48_000, 4),
+        (96_000, 4),
+        (2, 2),
+        (16, 2),
+    ] {
+        out.extend_from_slice(&v.to_le_bytes()[..n]);
+    }
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out.extend_from_slice(&data);
+    out
+}
+
+fn source(id: &str, sound: &str, play_on_start: bool, bus: &str) -> String {
+    format!(
+        "    {{ id: \"{id}\", transform: {{ position: [3.0, 0.0, -1.0] }}, AudioSource: {{ \
+         sound: \"{sound}\", volume: 1.0, looping: true, spatial: true, \
+         play_on_start: {play_on_start}, bus: \"{bus}\", range: 20.0 }} }},\n"
+    )
+}
+
+pub(crate) const LISTENER: &str =
+    "    { id: \"ent_ears1\", transform: { position: [0.0, 0.0, 0.0] }, \
+                        AudioListener: { volume: 1.0 } },\n";
+
+pub(crate) fn scene(entities: &str) -> String {
+    format!("//! atlas scene 1\n{{\n  entities: [\n{entities}  ],\n}}\n")
+}
+
+#[test]
+fn runtime_plays_audio_source_on_start_with_null_backend() {
+    let folder = Folder::new(&scene(&format!(
+        "{}{}{LISTENER}",
+        source("ent_speaker1", "sounds/beep.wav", true, "effects"),
+        source("ent_later1", "sounds/beep.wav", false, "music"),
+    )));
+    let mut run = run_project(folder.path(), |_| {}).unwrap();
+    let stats = run.audio_stats().unwrap();
+    assert_eq!((stats.frames, stats.mix.playing), (0, 0));
+    run.step().unwrap();
+    let stats = run.audio_stats().unwrap();
+    assert_eq!(stats.frames, 800, "one tick of 48 kHz at 60 Hz");
+    assert_eq!(stats.mix.playing, 1, "only the source played on start");
+    assert!(stats.peak > 0.05, "it is heard: peak {}", stats.peak);
+    for _ in 0..59 {
+        run.step().unwrap();
+    }
+    let stats = run.audio_stats().unwrap();
+    assert_eq!((stats.frames, stats.mix.playing), (48_000, 1));
+    // Audio stays out of the simulation: no system was added for it.
+    assert!(!run
+        .system_order()
+        .unwrap()
+        .iter()
+        .any(|s| s.contains("audio")));
+
+    // A scene without a source has no audio at all.
+    let quiet = Folder::new(&scene(LISTENER));
+    let run = run_project(quiet.path(), |_| {}).unwrap();
+    assert!(run.audio_stats().is_none());
+
+    // A bad sound stops the load with its code.
+    for (sound, bus, code) in [
+        ("sounds/broken.wav", "effects", "ATL-AUDIO-0001"),
+        ("../outside.wav", "effects", "ATL-AUDIO-0006"),
+        ("sounds/beep.wav", "voices", "ATL-AUDIO-0005"),
+    ] {
+        let bad = Folder::new(&scene(&source("ent_broken1", sound, true, bus)));
+        let error = run_project(bad.path(), |_| {}).unwrap_err();
+        assert_eq!(error.code().to_string(), code, "{sound} {bus}: {error}");
+    }
+}
+
+#[test]
+fn unchanged_sources_do_not_allocate_per_tick() {
+    let folder = Folder::new(&scene(&format!(
+        "{}{}{LISTENER}",
+        source("ent_speaker1", "sounds/beep.wav", true, "effects"),
+        source("ent_speaker2", "sounds/beep.wav", true, "music"),
+    )));
+    let mut run = run_project(folder.path(), |_| {}).unwrap();
+    for _ in 0..60 {
+        run.step().unwrap();
+    }
+    // Each source is prepared once, when it is first seen; a tick that changes nothing copies
+    // none (the per-tick path keeps a record per entity instead of a list of copies).
+    assert_eq!(run.audio.as_ref().unwrap().prepared(), 2);
+    assert_eq!(run.audio_stats().unwrap().mix.playing, 2);
+
+    // A despawned source stops its voice; the other keeps playing.
+    let world = &mut run.host.sim_mut().world;
+    let mut speaker = None;
+    world
+        .for_each::<(&crate::project::SceneId,)>(|e, (id,)| {
+            if id.0 == "ent_speaker1" {
+                speaker = Some(e);
+            }
+        })
+        .unwrap();
+    assert!(world.despawn(speaker.unwrap()));
+    run.step().unwrap();
+    assert_eq!(run.audio_stats().unwrap().mix.playing, 1);
+    for _ in 0..10 {
+        run.step().unwrap();
+    }
+    assert_eq!(run.audio_stats().unwrap().mix.playing, 1);
+    assert_eq!(run.audio.as_ref().unwrap().prepared(), 2);
+}
