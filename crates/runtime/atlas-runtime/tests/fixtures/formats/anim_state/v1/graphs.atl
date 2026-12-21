@@ -1,0 +1,72 @@
+//! atlas anim_state 1
+{
+  graphs: [
+    {
+      index: 1,
+      generation: 0,
+      id: "ent_hero1",
+      model: "models/rig.gltf",
+      graph: "anims/hero.atl",
+      params: [
+        {
+          name: "speed",
+          float: 1.5,
+        },
+        {
+          name: "grounded",
+          bool: false,
+        },
+      ],
+      state: "move",
+      phase: 0.25,
+      cycles: 3,
+      fade: {
+        from: "idle",
+        from_phase: 0.5,
+        from_cycles: 1,
+        elapsed: 0.125,
+        duration: 0.25,
+      },
+    },
+    {
+      index: 4,
+      generation: 2,
+      id: "ent_other1",
+      model: "models/rig.gltf",
+      graph: "anims/hero.atl",
+      params: [],
+      state: "jump",
+      phase: 0.0,
+      cycles: 0,
+      fade: {
+        frozen: [
+          [0.0, 1.0, -2.5, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+          [0.5, 0.0, 0.0, 0.0, 0.25, 0.0, 0.75, 1.0, 2.0, 1.0],
+        ],
+        root_weight: 0.75,
+        elapsed: 0.0625,
+        duration: 0.5,
+      },
+    },
+  ],
+  pending: [
+    {
+      index: 1,
+      generation: 0,
+      name: "speed",
+      float: 0.1,
+    },
+    {
+      index: 1,
+      generation: 0,
+      name: "grounded",
+      bool: true,
+    },
+    {
+      index: 4,
+      generation: 2,
+      name: "jump",
+      trigger: true,
+    },
+  ],
+}
