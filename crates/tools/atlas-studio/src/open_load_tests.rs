@@ -276,14 +276,14 @@ fn the_marks_follow_the_camera_while_parts_arrive() {
     }
     marks::let_go(&mut b.r);
     let at = rocks.map(|rock| marks::place(&b.r, rock).unwrap());
-    let eye = b.view().shown_camera();
+    let pose = |b: &Bench| {
+        let camera = b.view().shown_camera();
+        (camera.eye(), camera.target)
+    };
+    let before = pose(&b);
     b.release(MODEL);
     b.arrive();
-    assert_eq!(
-        b.view().shown_camera(),
-        eye,
-        "the person moved it: it stays"
-    );
+    assert_eq!(pose(&b), before, "the person moved it: it stays");
     for (rock, at) in rocks.iter().zip(at) {
         assert_eq!(marks::place(&b.r, rock), None, "{rock} is drawn");
         assert_eq!(marks::alpha(&b.r, at), 0, "nothing of its mark is left");
@@ -454,6 +454,28 @@ fn a_closed_project_leaves_nothing_in_memory_or_on_the_gpu() {
     }
     assert_eq!(names[1], names[3]);
     assert_ne!(names[1], names[2], "never the file of the project before");
+}
+
+#[test]
+fn a_project_opened_over_another_reads_its_own_files() {
+    let mut b = Bench::open("over", SCENE, &[], None);
+    b.arrive();
+    let names = |b: &Bench| -> Vec<String> {
+        let names = b.view().meshes.model_names();
+        names.map(str::to_owned).collect()
+    };
+    let before = names(&b);
+    // The same scene and the same path, other files.
+    let other = project("over-other", SCENE);
+    write(other.path(), MODEL, &[TRI, b"  "].concat());
+    b.r.s.app_mut().open(other.path()).unwrap();
+    b.r.s.frame(&[], FRAME);
+    b.arrive();
+    let after = names(&b);
+    assert_eq!((before.len(), after.len()), (1, 1));
+    assert_ne!(before, after, "never the file of the project before");
+    assert_eq!(b.view().draw.len(), 4);
+    assert_eq!(b.read(MODEL), 2);
 }
 
 #[test]
