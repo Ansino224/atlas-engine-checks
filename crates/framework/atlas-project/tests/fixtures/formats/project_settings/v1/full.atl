@@ -1,0 +1,6 @@
+//! atlas settings 1
+{
+  format: { max_values: 2000000 },
+  profile: { budgets: { ui: { layout: 2 }, physics: 1.5 } },
+  physics: { backend: "rapier", gravity: [0.0, -1.62, 0.0] },
+}
