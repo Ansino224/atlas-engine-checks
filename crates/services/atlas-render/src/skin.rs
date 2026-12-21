@@ -21,6 +21,7 @@ use atlas_rhi::{
 
 use crate::errors::INVALID_MESH;
 use crate::mesh::MeshData;
+use crate::pass_off::PassesOff;
 use crate::renderer::bytes;
 
 const SHADER: &str = include_str!("skin.wgsl");
@@ -108,7 +109,10 @@ impl Compute {
 /// The skinned meshes of a renderer, by mesh id.
 #[derive(Default)]
 pub(crate) struct Skins {
+    /// Set with [`Skins::set_path`].
     pub(crate) path: SkinPath,
+    /// The device refused the compute side: the CPU deforms every mesh.
+    refused: bool,
     meshes: BTreeMap<usize, SkinnedMesh>,
     /// Every palette, `MATRIX_FLOATS` floats per matrix, each mesh at its offset.
     palette: Vec<f32>,
@@ -177,6 +181,11 @@ fn skinned_bounds(palette: &[[f32; 16]], (centre, radius): (Vec3, Real)) -> (Vec
 }
 
 impl Skins {
+    /// Deforms on `path` from now on; on the CPU when the device refused the compute side.
+    pub(crate) fn set_path(&mut self, path: SkinPath) {
+        self.path = if self.refused { SkinPath::Cpu } else { path };
+    }
+
     /// The skinned side of `mesh` (validated) on the GPU, for [`Skins::add`]; `None` without a
     /// skin.
     pub(crate) fn make(
@@ -313,6 +322,7 @@ impl Skins {
         &mut self,
         gpu: &Gpu,
         vertices: &dyn Fn(usize) -> Option<&'v Buffer>,
+        off: &mut PassesOff,
     ) -> Result<()> {
         self.stats = SkinStats::default();
         let dirty = self.meshes.values().filter(|m| m.dirty);
@@ -322,6 +332,13 @@ impl Skins {
         }
         self.stats.meshes = count;
         self.stats.vertices = vertex_total;
+        // Made with the first palette: a mesh at rest needs no pipeline. One the device refuses
+        // leaves the CPU path, from this frame on.
+        if self.path == SkinPath::Gpu && self.compute.is_none() && !self.refused {
+            self.compute = off.optional("the skinning on the GPU", Compute::new(gpu))?;
+            self.refused = self.compute.is_none();
+            self.set_path(self.path);
+        }
         match self.path {
             SkinPath::Cpu => self.skin_on_cpu(gpu, vertices),
             SkinPath::Gpu => self.upload_palette(gpu, vertices),
@@ -394,9 +411,6 @@ impl Skins {
             gpu.write_buffer(buffer, 0, &bytes(&self.palette));
         }
         self.stats.palette_uploads = 1;
-        if self.compute.is_none() {
-            self.compute = Some(Compute::new(gpu)?);
-        }
         let (Some((palette, _)), Some(compute)) = (&self.gpu_palette, &self.compute) else {
             return Ok(());
         };

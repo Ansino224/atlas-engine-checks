@@ -90,7 +90,7 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | error-code | 3.4.0 | BSL-1.0 | runner | https://github.com/DoumanAsh/error-code |
 | fastrand | 2.5.0 | Apache-2.0 OR MIT | build or test | https://github.com/smol-rs/fastrand |
 | find-msvc-tools | 0.1.14 | MIT OR Apache-2.0 | build or test | https://github.com/rust-lang/cc-rs |
-| fnv | 1.0.7 | Apache-2.0 / MIT | build or test | https://github.com/servo/rust-fnv |
+| fnv | 1.0.7 | Apache-2.0 / MIT | runner | https://github.com/servo/rust-fnv |
 | foldhash | 0.2.0 | Zlib | runner | https://github.com/orlp/foldhash |
 | font-types | 0.12.7 | MIT OR Apache-2.0 | runner | https://github.com/googlefonts/fontations |
 | fontique | 0.12.0 | Apache-2.0 OR MIT | runner | https://github.com/linebender/parley |
@@ -103,8 +103,8 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | gethostname | 1.1.0 | Apache-2.0 | other platforms | https://codeberg.org/swsnr/gethostname.rs.git |
 | getrandom | 0.3.4 | MIT OR Apache-2.0 | build or test | https://github.com/rust-random/getrandom |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 | build or test | https://github.com/rust-random/getrandom |
-| gilrs | 0.11.2 | Apache-2.0/MIT | optional feature | https://gitlab.com/gilrs-project/gilrs |
-| gilrs-core | 0.6.8 | Apache-2.0/MIT | optional feature | https://gitlab.com/gilrs-project/gilrs |
+| gilrs | 0.11.2 | Apache-2.0/MIT | runner | https://gitlab.com/gilrs-project/gilrs |
+| gilrs-core | 0.6.8 | Apache-2.0/MIT | runner | https://gitlab.com/gilrs-project/gilrs |
 | glam | 0.30.10 | MIT OR Apache-2.0 | runner | https://github.com/bitshifter/glam-rs |
 | glam | 0.31.1 | MIT OR Apache-2.0 | runner | https://github.com/bitshifter/glam-rs |
 | glam | 0.32.1 | MIT OR Apache-2.0 | runner | https://github.com/bitshifter/glam-rs |
@@ -328,8 +328,8 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | unicode-width | 0.2.2 | MIT OR Apache-2.0 | runner | https://github.com/unicode-rs/unicode-width |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT | runner | https://github.com/hsivonen/utf8_iter |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT | runner | https://github.com/hsivonen/utf_types |
-| uuid | 1.27.0 | Apache-2.0 OR MIT | optional feature | https://github.com/uuid-rs/uuid |
-| vec_map | 0.8.2 | MIT/Apache-2.0 | optional feature | https://github.com/contain-rs/vec-map |
+| uuid | 1.27.0 | Apache-2.0 OR MIT | runner | https://github.com/uuid-rs/uuid |
+| vec_map | 0.8.2 | MIT/Apache-2.0 | runner | https://github.com/contain-rs/vec-map |
 | version_check | 0.9.5 | MIT/Apache-2.0 | build or test | https://github.com/SergioBenitez/version_check |
 | wait-timeout | 0.2.1 | MIT/Apache-2.0 | build or test | https://github.com/alexcrichton/wait-timeout |
 | walkdir | 2.5.0 | Unlicense/MIT | other platforms | https://github.com/BurntSushi/walkdir |

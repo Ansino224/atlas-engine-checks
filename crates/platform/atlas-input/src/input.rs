@@ -208,6 +208,7 @@ fn binding_value(binding: &Binding, raw: &InputState, claimed: &[(Key, Key)]) ->
             positive,
             scale,
         } => strongest_half(raw, axis, positive) * scale,
+        Binding::GamepadLost => pressed(!raw.gamepads_lost().is_empty()),
         Binding::GamepadButtonPair { negative, positive } => {
             pressed(pad_button_held(raw, positive)) - pressed(pad_button_held(raw, negative))
         }

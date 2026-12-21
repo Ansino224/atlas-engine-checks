@@ -191,12 +191,15 @@ impl Renderer {
         let Some(settings) = self.sun_shadow.filter(SunShadow::is_usable) else {
             return Ok(None);
         };
-        if self.batch.runs().iter().all(|r| r.blend) {
+        if !self.shadow_map.works() || self.batch.runs().iter().all(|r| r.blend) {
             return Ok(None);
         }
         let side = settings.atlas_side(gpu.max_texture_side());
         self.shadow_map
-            .set_slope_bias(gpu, &self.globals, settings.slope_bias)?;
+            .set_slope_bias(gpu, &self.globals, settings.slope_bias, &mut self.off)?;
+        if !self.shadow_map.works() {
+            return Ok(None);
+        }
         if self.shadow_map.resize(gpu, side)? {
             self.rebind_textures(gpu)?;
         }

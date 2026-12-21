@@ -1,4 +1,4 @@
-//! The two passes drawn over the scene: the ground grid (alpha blended, tested against the scene
+//! The passes drawn over the scene: the debug lines, the ground grid (alpha blended, tested against the scene
 //! depth, never written to it) and the overlay triangles (a faint pass that ignores depth, then
 //! a tested one at full strength, so a part hidden behind geometry stays visible).
 
@@ -21,6 +21,59 @@ const GRID_SHADER: &str = include_str!("grid.wgsl");
 const DEBUG_SHADER: &str = include_str!("debug.wgsl");
 /// The part of the far plane the grid quad may reach.
 const GRID_REACH: Real = 0.9; // fixed: its corners stay inside the far plane
+
+/// The pipeline and buffers that draw debug lines.
+pub(crate) struct LineDrawer {
+    pub(crate) pipeline: RenderPipeline,
+    pub(crate) bind_group: BindGroup,
+    pub(crate) vertices: Buffer,
+    pub(crate) capacity: u64,
+}
+
+impl LineDrawer {
+    /// The debug-line pipeline drawing into `color_format` with `samples`, and its first buffer.
+    pub(crate) fn new(
+        gpu: &Gpu,
+        globals: &Buffer,
+        color_format: TextureFormat,
+        samples: u32,
+    ) -> Result<Self> {
+        let shader = gpu.create_shader("atlas-render debug lines", DEBUG_SHADER)?;
+        let pipeline = reversed(
+            gpu,
+            &PipelineDesc {
+                label: "atlas-render debug lines",
+                shader: &shader,
+                vertex_entry: "vs",
+                fragment_entry: "fs",
+                vertex_buffers: &[VertexLayout {
+                    stride: LINE_VERTEX_STRIDE,
+                    step: StepMode::Vertex,
+                    attributes: vec![
+                        attribute(0, 0, VertexFormat::Float32x3),
+                        attribute(12, 1, VertexFormat::Float32x4),
+                    ],
+                }],
+                color_format,
+                depth_format: Some(DEPTH_FORMAT),
+                topology: PrimitiveTopology::LineList,
+                cull: CullMode::None,
+                uniform_buffers: 1,
+                bind_layout: None,
+                blend: BlendMode::Opaque,
+                samples,
+            },
+            DepthMode::Write,
+        )?;
+        let bind_group = gpu.create_bind_group(&pipeline, &[globals]);
+        Ok(Self {
+            pipeline,
+            bind_group,
+            vertices: line_buffer(gpu, INITIAL_LINE_VERTICES),
+            capacity: INITIAL_LINE_VERTICES,
+        })
+    }
+}
 
 /// The grid pipeline and the grid queued for the next frame.
 pub(crate) struct GridDrawer {

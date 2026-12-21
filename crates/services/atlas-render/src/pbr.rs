@@ -20,6 +20,7 @@ use crate::errors::UNKNOWN_MATERIAL;
 use crate::instances::{Facing, Instances, Run, INSTANCE_BYTES};
 use crate::lighting::GLOBALS_FLOATS;
 use crate::lit::{vertex_layouts, Entries, GpuTexture, LitPipelines, Shared};
+use crate::pass_off::PassesOff;
 use crate::plan::DEPTH_FORMAT;
 use crate::renderer::bytes;
 use crate::shaders::{self, Program};
@@ -379,11 +380,8 @@ struct CascadeDraw {
 pub(crate) struct ShadowMap {
     pub(crate) map: Texture,
     pub(crate) sampler: Sampler,
-    pipeline: RenderPipeline,
-    /// The pass's group over the frame's globals: the first cascade's matrix is the first.
-    group: BindGroup,
-    /// Per later cascade, a block of the globals' size holding its matrix, and its group.
-    blocks: Vec<(Buffer, BindGroup)>,
+    /// `None` when the device refused the pass: no shadow is drawn.
+    pass: Option<ShadowPass>,
     slope_bias: f32,
     instances: Buffer,
     capacity: u64,
@@ -399,13 +397,18 @@ pub(crate) struct ShadowMap {
     pub(crate) warnings: Vec<AtlasError>,
 }
 
+/// What the depth-only pass is drawn with.
+struct ShadowPass {
+    pipeline: RenderPipeline,
+    /// The pass's group over the frame's globals: the first cascade's matrix is the first.
+    group: BindGroup,
+    /// Per later cascade, a block of the globals' size holding its matrix, and its group.
+    blocks: Vec<(Buffer, BindGroup)>,
+}
+
 /// The depth-only pipeline of the shadow pass, each caster pushed away from the light by
 /// `slope_bias` times its depth slope (reverse-Z: away is smaller).
-fn shadow_pipeline(
-    gpu: &Gpu,
-    globals: &Buffer,
-    slope_bias: f32,
-) -> Result<(RenderPipeline, BindGroup)> {
+fn shadow_pass(gpu: &Gpu, globals: &Buffer, slope_bias: f32) -> Result<ShadowPass> {
     let source = shaders::source(Program::Casters)?;
     let shader = gpu.create_shader("atlas-render shadow", &source)?;
     let pipeline = gpu.create_pipeline_with(
@@ -432,8 +435,11 @@ fn shadow_pipeline(
             targets: Some(&[]),
         },
     )?;
-    let group = gpu.create_bind_group(&pipeline, &[globals]);
-    Ok((pipeline, group))
+    Ok(ShadowPass {
+        group: gpu.create_bind_group(&pipeline, &[globals]),
+        blocks: cascade_blocks(gpu, &pipeline),
+        pipeline,
+    })
 }
 
 fn depth_map(gpu: &Gpu, side: u32) -> Result<Texture> {
@@ -448,6 +454,8 @@ fn depth_map(gpu: &Gpu, side: u32) -> Result<Texture> {
 
 /// The byte offset of the first shadow matrix in the globals block.
 const SHADOW_MATRIX_OFFSET: u64 = ((GLOBALS_FLOATS - SHADOW_FLOATS) * 4) as u64; // fixed: the globals layout, shadow last
+/// What the warning of a refused pass calls it.
+const SHADOWS: &str = "the sun's shadows"; // fixed: the words of a message
 /// The cascade instance buffer's first size, in instances.
 const FIRST_CAPACITY: u64 = 64; // fixed: grows to the next power of two of the frame's casters
 
@@ -473,16 +481,13 @@ fn instance_buffer(gpu: &Gpu, capacity: u64) -> Buffer {
 
 impl ShadowMap {
     /// A one-texel map (bound while no shadow is drawn) and the pass's pipeline with the default
-    /// slope bias.
-    pub(crate) fn new(gpu: &Gpu, globals: &Buffer) -> Result<Self> {
+    /// slope bias, `off` when the device refuses it.
+    pub(crate) fn new(gpu: &Gpu, globals: &Buffer, off: &mut PassesOff) -> Result<Self> {
         let slope_bias = crate::SunShadow::default().slope_bias;
-        let (pipeline, group) = shadow_pipeline(gpu, globals, slope_bias)?;
         Ok(Self {
             map: depth_map(gpu, 1)?,
             sampler: gpu.create_comparison_sampler(Compare::GreaterEqual),
-            blocks: cascade_blocks(gpu, &pipeline),
-            pipeline,
-            group,
+            pass: off.optional(SHADOWS, shadow_pass(gpu, globals, slope_bias))?,
             slope_bias,
             instances: instance_buffer(gpu, FIRST_CAPACITY),
             capacity: FIRST_CAPACITY,
@@ -495,16 +500,22 @@ impl ShadowMap {
         })
     }
 
-    /// Makes the pass's pipeline again when `slope_bias` is not the one it has.
+    /// Whether the device took the pass.
+    pub(crate) fn works(&self) -> bool {
+        self.pass.is_some()
+    }
+
+    /// Makes the pass's pipeline again when `slope_bias` is not the one it has; `off` when the
+    /// device refuses it now.
     pub(crate) fn set_slope_bias(
         &mut self,
         gpu: &Gpu,
         globals: &Buffer,
         slope_bias: f32,
+        off: &mut PassesOff,
     ) -> Result<()> {
         if self.slope_bias.to_bits() != slope_bias.to_bits() {
-            (self.pipeline, self.group) = shadow_pipeline(gpu, globals, slope_bias)?;
-            self.blocks = cascade_blocks(gpu, &self.pipeline);
+            self.pass = off.optional(SHADOWS, shadow_pass(gpu, globals, slope_bias))?;
             self.slope_bias = slope_bias;
         }
         Ok(())
@@ -531,7 +542,8 @@ impl ShadowMap {
         cascades: &Cascades,
         camera: Vec3,
     ) {
-        for (k, (block, _)) in self.blocks.iter().enumerate() {
+        let blocks = self.pass.iter().flat_map(|pass| &pass.blocks);
+        for (k, (block, _)) in blocks.enumerate() {
             if k + 1 < cascades.views().len() {
                 let matrix = cascade_matrix(cascades, k + 1, camera);
                 gpu.write_buffer(block, SHADOW_MATRIX_OFFSET, &bytes(&matrix));
@@ -602,18 +614,18 @@ impl ShadowMap {
             Some(timing) => frame.begin_pass_timed(gpu, &desc, timing)?,
             None => frame.begin_pass(gpu, &desc)?,
         };
-        let Some(cascades) = &self.last else {
+        let (Some(cascades), Some(shadow)) = (&self.last, &self.pass) else {
             return Ok(());
         };
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(&shadow.pipeline);
         pass.set_vertex_buffer(1, &self.instances);
         let tile = cascades.tile();
         for k in 0..cascades.views().len() {
             let (x, y) = cascades.tile_origin(k);
             pass.set_viewport(x, y, tile, tile);
             let group = match k.checked_sub(1) {
-                Some(later) => self.blocks.get(later).map(|(_, g)| g),
-                None => Some(&self.group),
+                Some(later) => shadow.blocks.get(later).map(|(_, g)| g),
+                None => Some(&shadow.group),
             };
             let Some(group) = group else { continue };
             pass.set_bind_group(group);

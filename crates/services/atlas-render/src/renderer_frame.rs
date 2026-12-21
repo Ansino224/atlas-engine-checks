@@ -183,6 +183,15 @@ impl Renderer {
         std::mem::take(&mut self.aa_warnings)
     }
 
+    /// What a host tells its user of this renderer, each once: the anti-aliasing that went down a
+    /// step (`ATL-RENDER-0016`) and each pass the device refused, which is off
+    /// (`ATL-RENDER-0020`).
+    pub fn take_warnings(&mut self) -> Vec<AtlasError> {
+        let mut warnings = self.take_aa_warnings();
+        warnings.extend(self.off.take());
+        warnings
+    }
+
     /// Sets the filter of the sun's shadow edge drawn from now on ([`ShadowFilter::Pcf3x3`] by
     /// default).
     pub fn set_shadow_filter(&mut self, filter: ShadowFilter) {
@@ -247,9 +256,10 @@ impl Renderer {
         let shadow = self.prepare_frame(gpu, target, (camera, light))?;
         atlas_profile::zone!("render.skin", self.prepare_skins(gpu)?);
         let line_vertices = self.upload_lines(gpu, camera);
-        let grid = self.grid.upload(gpu, camera);
-        let overlay = self.overlay.upload(gpu, camera);
-        let outlines = self.outline.upload(gpu, camera.position);
+        let grid = self.grid.as_mut().is_some_and(|g| g.upload(gpu, camera));
+        let overlay = self.overlay.as_mut().map_or(0, |o| o.upload(gpu, camera));
+        let outline = self.outline.as_mut();
+        let outlines = outline.map_or(0, |o| o.upload(gpu, camera.position));
         self.plan_frame(
             target.format(),
             (grid, shadow.as_ref().map(|(_, _, side)| *side)),
@@ -321,9 +331,9 @@ impl Renderer {
         };
 
         let post_groups = self.post_bindings(gpu, plan, &texture_of, (display, scaled))?;
-        let outline_group = match plan.mask.and_then(&texture_of) {
-            Some(mask) => Some(self.outline.group(gpu, mask)?),
-            None => None,
+        let outline_group = match (plan.mask.and_then(&texture_of), &self.outline) {
+            (Some(mask), Some(outline)) => Some(outline.group(gpu, mask)?),
+            _ => None,
         };
         let drawn = Drawn {
             line_vertices,
@@ -447,20 +457,28 @@ impl Renderer {
     fn draw_pass(&self, pass: &mut atlas_rhi::RenderPass<'_>, name: &str, drawn: &Drawn<'_>) {
         match name {
             "scene" => {
-                if drawn.sky && self.lighting.is_some_and(|l| l.sky) {
-                    self.sky.draw(pass);
+                let shown = drawn.sky && self.lighting.is_some_and(|l| l.sky);
+                if let Some(sky) = self.sky.as_ref().filter(|_| shown) {
+                    sky.draw(pass);
                 }
                 self.draw_scene(pass, false);
             }
-            "grid" => self.grid.draw(pass),
+            "grid" => {
+                if let Some(grid) = &self.grid {
+                    grid.draw(pass);
+                }
+            }
             "transparent" => self.draw_scene(pass, true),
-            "overlay-hidden" => self.overlay.draw(pass, drawn.overlay, true),
-            "overlay" => self.overlay.draw(pass, drawn.overlay, false),
+            "overlay-hidden" | "overlay" => {
+                if let Some(overlay) = &self.overlay {
+                    overlay.draw(pass, drawn.overlay, name == "overlay-hidden");
+                }
+            }
             "debug-lines" => self.draw_lines(pass, drawn.line_vertices),
             "outline-mask" => self.draw_outline_mask(pass),
             "outline" => {
-                if let Some(group) = drawn.outline {
-                    self.outline.draw_edge(pass, group);
+                if let (Some(outline), Some(group)) = (&self.outline, drawn.outline) {
+                    outline.draw_edge(pass, group);
                 }
             }
             name => {

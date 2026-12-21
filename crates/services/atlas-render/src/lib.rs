@@ -61,6 +61,9 @@ mod ortho_tests;
 mod outline;
 #[cfg(test)]
 mod outline_tests;
+mod pass_off;
+#[cfg(test)]
+mod pass_off_tests;
 mod pbr;
 mod plan;
 mod pool;

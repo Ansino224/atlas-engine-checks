@@ -84,6 +84,9 @@ pub struct ProjectRun {
     pub(crate) errors: Arc<crate::ErrorPause>,
     /// The tick that asked to quit (`quit_game`, GS-2b); the loops end after it.
     pub(crate) quit: Option<u64>,
+    /// A person plays this run of an exported game: the GPU errors it survives are lines of its
+    /// log, not a failure.
+    pub(crate) a_persons: bool,
     /// The ticks this process ran ([`ProjectRun::ticks`]); a load does not change it.
     pub(crate) ran: u64,
     /// The keys that show and hide the debug overlay, from the project's input map.

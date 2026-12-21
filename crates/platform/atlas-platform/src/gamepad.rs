@@ -6,6 +6,8 @@
 //! buttons are bumpers, the two analogue triggers are axes (`0` to `1`), the sticks are axes
 //! (`-1` to `1`, up is positive), and the directional pad is four buttons.
 
+use std::collections::BTreeMap;
+
 use atlas_core::{err, Result};
 use gilrs::{Axis, Button, Event, EventType, Gilrs};
 
@@ -103,9 +105,56 @@ pub(crate) fn translate(id: GamepadId, event: Raw) -> Option<PlatformEvent> {
     }
 }
 
+/// The place of each controller, its [`GamepadId`]: the lowest free one for a new controller,
+/// and for one that comes back the place it had, when nobody took it meanwhile.
+#[derive(Debug, Default)]
+pub(crate) struct Places {
+    /// The system's number of the controller in each place, `None` for an empty one.
+    taken: Vec<Option<usize>>,
+    /// The last place of each controller seen.
+    last: BTreeMap<usize, usize>,
+}
+
+impl Places {
+    /// The Atlas event for one system event of its controller number `pad`. An event of a
+    /// controller that is not connected is dropped: the thread that reads a controller may
+    /// still report its last reading after it was unplugged, which held a stick for ever.
+    pub(crate) fn event(&mut self, pad: usize, event: Raw) -> Option<PlatformEvent> {
+        let here = self.taken.iter().position(|t| *t == Some(pad));
+        let place = match (here, event) {
+            // The system reports a controller that was there at the start twice.
+            (Some(_), Raw::Connected) => return None,
+            (None, Raw::Connected) => self.sit(pad),
+            (Some(place), Raw::Disconnected) => {
+                self.taken[place] = None;
+                place
+            }
+            (place, _) => place?,
+        };
+        let id = GamepadId(u32::try_from(place).unwrap_or(u32::MAX));
+        translate(id, event)
+    }
+
+    /// Gives `pad` a place.
+    fn sit(&mut self, pad: usize) -> usize {
+        let free = |place: &usize| self.taken.get(*place).is_some_and(Option::is_none);
+        let old = self.last.get(&pad).copied().filter(free);
+        let place = old
+            .or_else(|| self.taken.iter().position(Option::is_none))
+            .unwrap_or(self.taken.len());
+        if place == self.taken.len() {
+            self.taken.push(None);
+        }
+        self.taken[place] = Some(pad);
+        self.last.insert(pad, place);
+        place
+    }
+}
+
 /// Reads the controllers of the machine.
 pub struct GamepadBackend {
     gilrs: Gilrs,
+    places: Places,
 }
 
 impl std::fmt::Debug for GamepadBackend {
@@ -122,7 +171,10 @@ impl GamepadBackend {
     /// `ATL-PLATFORM-0003` if the system API cannot be opened.
     pub fn new() -> Result<Self> {
         Gilrs::new()
-            .map(|gilrs| Self { gilrs })
+            .map(|gilrs| Self {
+                gilrs,
+                places: Places::default(),
+            })
             .map_err(|e| err!(GAMEPAD_FAILED, reason = e))
     }
 
@@ -130,8 +182,7 @@ impl GamepadBackend {
     /// already connected when the backend is made are reported as connected by the first call.
     pub fn poll(&mut self, out: &mut Vec<PlatformEvent>) {
         while let Some(Event { id, event, .. }) = self.gilrs.next_event() {
-            let id = GamepadId(u32::try_from(usize::from(id)).unwrap_or(u32::MAX));
-            out.extend(translate(id, raw_of(&event)));
+            out.extend(self.places.event(usize::from(id), raw_of(&event)));
         }
     }
 }

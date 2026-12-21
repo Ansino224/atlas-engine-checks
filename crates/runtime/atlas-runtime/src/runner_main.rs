@@ -291,6 +291,7 @@ fn run_pack(
     let (started, result) = match loaded {
         Ok(mut run) => {
             run.tail = Some(Arc::clone(&tail));
+            run.a_persons = args.is_a_persons();
             run.panics.clone_from(&panics);
             (true, play(run, &run_args, out))
         }

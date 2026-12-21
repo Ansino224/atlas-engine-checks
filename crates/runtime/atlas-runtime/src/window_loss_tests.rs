@@ -247,3 +247,26 @@ fn a_required_pipeline_that_fails_is_a_start_that_failed() {
     assert_eq!(error.code().to_string(), "ATL-RHI-0011", "{error}");
     assert_eq!(crate::shown_failure::exit_code(&error, true), 2);
 }
+
+/// A pass the device refuses is off: the game is drawn, and its log says it once.
+#[test]
+fn a_refused_optional_pass_is_one_line_of_the_log() {
+    let made = Game::with(|gpu| gpu.inject_pipeline_failure_of("atlas-render shadow", u32::MAX));
+    let Ok(mut game) = made.inspect_err(|e| {
+        assert_eq!(e.code().to_string(), "ATL-RHI-0001", "{e}");
+        eprintln!("skipping the GPU test: {e}"); // api-style: allow(print) a skipped test says so
+    }) else {
+        return;
+    };
+    let mut lines = Vec::new();
+    for _ in 0..5 {
+        assert_eq!(game.frames(1), Flow::Continue);
+        lines.extend(game.reload.take_lines());
+    }
+    assert_eq!(game.presented(), 5);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].starts_with("atlas run: warning: ATL-RENDER-0020: "),
+        "{lines:?}"
+    );
+}

@@ -302,6 +302,7 @@ fn bindings_read_back_from_their_text() {
             "pad:DPadLeft",
             Binding::GamepadButton(GamepadButton::DPadLeft),
         ),
+        ("pad:unplugged", Binding::GamepadLost),
         (
             "pad_axis:RightTrigger*-1.0",
             Binding::GamepadAxis {
@@ -403,6 +404,7 @@ fn any_binding() -> impl Strategy<Value = Binding> {
     let scale = prop_oneof![Just(1.0), -1.0e6..1.0e6_f64];
     let axis = prop_oneof![Just(Axis::X), Just(Axis::Y)];
     prop_oneof![
+        Just(Binding::GamepadLost),
         key.clone().prop_map(Binding::Key),
         (key.clone(), key.clone())
             .prop_map(|(negative, positive)| Binding::KeyPair { negative, positive }),

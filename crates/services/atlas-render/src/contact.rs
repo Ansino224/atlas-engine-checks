@@ -29,6 +29,7 @@ use atlas_rhi::{
 use crate::errors::CASCADE_SETTING;
 use crate::lighting::{GLOBALS_FLOATS, SKY_FLOATS};
 use crate::lit::vertex_layouts;
+use crate::pass_off::PassesOff;
 use crate::plan::{DEPTH_CLEAR, DEPTH_FORMAT};
 use crate::shaders::{self, Program};
 use crate::Camera;
@@ -258,8 +259,8 @@ pub fn contact_shadow_of(config: &Config) -> Option<ContactShadow> {
 /// The depth prepass of the contact shadows: its depth-only pipeline over the frame's globals
 /// and the texture it fills (one texel until a frame with contact shadows sizes it).
 pub(crate) struct DepthPrepass {
-    pipeline: RenderPipeline,
-    group: BindGroup,
+    /// `None` when the device refused the pipeline: no contact shadow is drawn.
+    pass: Option<(RenderPipeline, BindGroup)>,
     pub(crate) depth: Texture,
 }
 
@@ -274,9 +275,22 @@ fn prepass_texture(gpu: &Gpu, (width, height): (u32, u32)) -> Result<Texture> {
 }
 
 impl DepthPrepass {
+    /// The prepass pipeline, `off` when the device refuses it, and a one-texel texture.
+    pub(crate) fn new(gpu: &Gpu, globals: &Buffer, off: &mut PassesOff) -> Result<Self> {
+        Ok(Self {
+            pass: off.optional("the contact shadows", Self::pipeline(gpu, globals))?,
+            depth: prepass_texture(gpu, (1, 1))?,
+        })
+    }
+
+    /// Whether the device took the pipeline.
+    pub(crate) fn works(&self) -> bool {
+        self.pass.is_some()
+    }
+
     /// The prepass pipeline (the camera's view, reversed depth written, no culling so a mirrored
-    /// or double-sided instance needs no other pipeline) and a one-texel texture.
-    pub(crate) fn new(gpu: &Gpu, globals: &Buffer) -> Result<Self> {
+    /// or double-sided instance needs no other pipeline) and its group.
+    fn pipeline(gpu: &Gpu, globals: &Buffer) -> Result<(RenderPipeline, BindGroup)> {
         let source = shaders::source(Program::Casters)?;
         let shader = gpu.create_shader("atlas-render depth prepass", &source)?;
         let pipeline = gpu.create_pipeline_with(
@@ -301,11 +315,7 @@ impl DepthPrepass {
             },
         )?;
         let group = gpu.create_bind_group(&pipeline, &[globals]);
-        Ok(Self {
-            pipeline,
-            group,
-            depth: prepass_texture(gpu, (1, 1))?,
-        })
+        Ok((pipeline, group))
     }
 
     /// Makes the texture `size` pixels if it is not; `true` when it was replaced (every bind
@@ -339,9 +349,11 @@ impl DepthPrepass {
             Some(timing) => frame.begin_pass_timed(gpu, &desc, timing)?,
             None => frame.begin_pass(gpu, &desc)?,
         };
-        pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(&self.group);
-        draw(&mut pass);
+        if let Some((pipeline, group)) = &self.pass {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(group);
+            draw(&mut pass);
+        }
         Ok(())
     }
 }

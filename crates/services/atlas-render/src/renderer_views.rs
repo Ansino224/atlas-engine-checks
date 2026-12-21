@@ -66,7 +66,8 @@ impl Renderer {
     /// # Errors
     /// An error of the graphics layer.
     pub fn lay_views(&mut self, gpu: &Gpu, target: &Texture, rects: &[ViewRect]) -> Result<()> {
-        self.views.lay(gpu, target, rects, &self.textures)
+        self.views
+            .lay(gpu, target, rects, &self.textures, &mut self.off)
     }
 
     /// The size of the texture of the view `name`, while it is alive.
