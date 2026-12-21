@@ -1,0 +1,37 @@
+//! atlas scenario 1
+// Zone shift lock: `shift_lock` turns it on, `look_x` turns the player and the camera an eighth
+// of a turn to the right (half a second at a quarter turn a second): the camera stands 1.5 m right
+// of the line behind the player, over the right shoulder, and the player faces the camera's yaw,
+// so a metre forward goes 0.71 m along +x and 0.71 m along -z. `shift_lock` again turns it off: the camera
+// is back behind the player. A headless run has no pointer to hold, so the scripts'
+// `pointer_hold` answers no and nothing else changes. (A test reads the place, not the rotation:
+// `LocalTransform` is not among the components a scenario reads.)
+{
+  name: "shift_lock",
+  tags: ["feature-lab", "scripts"],
+  threads: [1, 4],
+  steps: [
+    { id: "lock", input: { action: "shift_lock", value: 1.0 } },
+    { id: "lock_held", wait: { ticks: 1 } },
+    { id: "lock_up", input: { action: "shift_lock", value: 0.0 } },
+    { id: "look_right", input: { action: "look_x", value: 1.0 } },
+    { id: "turning", wait: { ticks: 30 } },
+    { id: "look_still", input: { action: "look_x", value: 0.0 } },
+    { id: "settle", wait: { ticks: 1 } },
+    { id: "over_the_shoulder_x", check: { entity: "ent_camera1", field: "CameraFollow.offset.x", equals: -3.18198052, within: 0.001 } },
+    { id: "over_the_shoulder_z", check: { entity: "ent_camera1", field: "CameraFollow.offset.z", equals: 5.30330086, within: 0.001 } },
+    { id: "forward", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "walking", wait: { ticks: 15 } },
+    { id: "stop", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "stopping", wait: { ticks: 20 } },
+    { id: "faces_the_yaw_x", check: { entity: "ent_player1", field: "position.x", equals: 0.70710678, within: 0.01 } },
+    { id: "faces_the_yaw_z", check: { entity: "ent_player1", field: "position.z", equals: -0.70710678, within: 0.01 } },
+    { id: "unlock", input: { action: "shift_lock", value: 1.0 } },
+    { id: "unlock_held", wait: { ticks: 1 } },
+    { id: "unlock_up", input: { action: "shift_lock", value: 0.0 } },
+    { id: "unlocked", wait: { ticks: 1 } },
+    { id: "behind_x", check: { entity: "ent_camera1", field: "CameraFollow.offset.x", equals: -4.24264069, within: 0.001 } },
+    { id: "behind_z", check: { entity: "ent_camera1", field: "CameraFollow.offset.z", equals: 4.24264069, within: 0.001 } },
+    { id: "replay", golden: { file: "tests/replays/shift_lock.atl", ticks: 30, every: 10 } },
+  ],
+}
