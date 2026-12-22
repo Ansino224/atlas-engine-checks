@@ -1,0 +1,6 @@
+//! atlas prefs 1
+{
+  theme: "light",
+  accent: "violet",
+  ui_scale: 115,
+}
