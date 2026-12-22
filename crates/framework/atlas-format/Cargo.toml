@@ -1,0 +1,33 @@
+[package]
+name = "atlas-format"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-config.workspace = true
+atlas-core.workspace = true
+atlas-math.workspace = true
+atlas-reflect.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "format_speed"
+harness = false
