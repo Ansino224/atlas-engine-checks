@@ -232,7 +232,13 @@ fn a_lane_let_go_does_not_wait_for_its_running_task_nor_run_the_queued_ones() {
     });
     let queued = Arc::new(AtomicUsize::new(0));
     let ran = Arc::clone(&queued);
-    let _later = lane.submit(move || ran.fetch_add(1, Ordering::SeqCst));
+    let mark = Arc::new(());
+    let held = Arc::clone(&mark);
+    let _later = lane.submit_then(
+        Priority::Normal,
+        move || ran.fetch_add(1, Ordering::SeqCst),
+        move || drop(held),
+    );
     running.recv_timeout(HANG).expect("the task started");
     let (let_go, gone) = mpsc::channel();
     thread::spawn(move || {
@@ -241,8 +247,8 @@ fn a_lane_let_go_does_not_wait_for_its_running_task_nor_run_the_queued_ones() {
     });
     gone.recv_timeout(HANG)
         .expect("let go returned while its task still ran");
-    // The queued task was dropped when the lane was let go: only this test holds its counter.
-    assert_eq!(Arc::strong_count(&queued), 1, "the queued task is let go");
+    // The queued job was dropped when the lane was let go: only this test holds its mark.
+    assert_eq!(Arc::strong_count(&mark), 1, "the queued job is let go");
     go.send(()).unwrap();
     running_task.wait().unwrap();
     assert_eq!(
