@@ -1,0 +1,61 @@
+//! atlas install_manifest 1
+{
+  groups: [
+    {
+      group: "release/0.1.0-beta.1",
+      files: [
+        {
+          path: "engines/0.1.0-beta.1/release.atl",
+          size: 12,
+          sha256: "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        },
+        {
+          path: "engines/0.1.0-beta.1/bin/atlas.exe",
+          size: 4096,
+          sha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+        },
+      ],
+      folders: ["engines", "engines/0.1.0-beta.1", "engines/0.1.0-beta.1/bin"],
+      registrations: [],
+      derived: [],
+    },
+    {
+      group: "hub",
+      files: [
+        {
+          path: "hub/atlas-hub.exe",
+          size: 8192,
+          sha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7",
+        },
+      ],
+      folders: ["hub"],
+      registrations: [
+        {
+          kind: "shortcut",
+          location: "C:\\Users\\someone\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Atlas Hub.lnk",
+          value: "",
+        },
+        {
+          kind: "uninstall_key",
+          location: "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AtlasEngine",
+          value: "",
+        },
+      ],
+      derived: [],
+    },
+    {
+      group: "caches",
+      files: [],
+      folders: [],
+      registrations: [],
+      derived: ["cache", "logs", "update"],
+    },
+    {
+      group: "settings",
+      files: [],
+      folders: ["config", "state"],
+      registrations: [],
+      derived: [],
+    },
+  ],
+}
