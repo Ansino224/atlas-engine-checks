@@ -82,7 +82,6 @@ impl SceneMeshes {
                 });
             }
         }
-        self.replacing |= self.loads.background();
         Ok(())
     }
 

@@ -189,7 +189,10 @@ impl Seen {
 }
 
 #[test]
-#[cfg_attr(not(feature = "window"), ignore = "a runner without a window plays only headless")]
+#[cfg_attr(
+    not(feature = "window"),
+    ignore = "a runner without a window plays only headless"
+)]
 fn a_panic_on_a_worker_thread_writes_a_report() {
     let seen = Seen::of("worker");
     // The game went on: it ended well, and the person learns that a part of it did not.
@@ -214,7 +217,10 @@ fn a_panic_on_a_worker_thread_writes_a_report() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "window"), ignore = "a runner without a window plays only headless")]
+#[cfg_attr(
+    not(feature = "window"),
+    ignore = "a runner without a window plays only headless"
+)]
 fn a_panic_that_ends_the_game_is_a_report_and_one_message() {
     let seen = Seen::of("ends");
     assert_eq!(seen.code, 1);
@@ -230,7 +236,10 @@ fn a_panic_that_ends_the_game_is_a_report_and_one_message() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "window"), ignore = "a runner without a window plays only headless")]
+#[cfg_attr(
+    not(feature = "window"),
+    ignore = "a runner without a window plays only headless"
+)]
 fn a_panic_while_loading_is_a_report_under_the_name_of_the_pack() {
     let seen = Seen::of("load");
     assert_eq!(seen.code, 2);
@@ -240,7 +249,10 @@ fn a_panic_while_loading_is_a_report_under_the_name_of_the_pack() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "window"), ignore = "a runner without a window plays only headless")]
+#[cfg_attr(
+    not(feature = "window"),
+    ignore = "a runner without a window plays only headless"
+)]
 fn many_panics_write_a_few_reports_and_one_message() {
     let seen = Seen::of("many");
     let reports = seen.reports();
@@ -255,7 +267,10 @@ fn many_panics_write_a_few_reports_and_one_message() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "window"), ignore = "a runner without a window plays only headless")]
+#[cfg_attr(
+    not(feature = "window"),
+    ignore = "a runner without a window plays only headless"
+)]
 fn a_panic_without_a_folder_to_write_still_shows_the_message() {
     let seen = Seen::of("denied");
     assert!(
@@ -268,7 +283,10 @@ fn a_panic_without_a_folder_to_write_still_shows_the_message() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "window"), ignore = "a runner without a window plays only headless")]
+#[cfg_attr(
+    not(feature = "window"),
+    ignore = "a runner without a window plays only headless"
+)]
 fn a_run_without_a_panic_leaves_nothing() {
     let seen = Seen::of("well");
     assert_eq!((seen.code, seen.messages.len()), (0, 0));

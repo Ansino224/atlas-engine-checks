@@ -68,3 +68,31 @@ fn a_changed_model_is_read_again_on_the_worker_while_the_old_one_is_drawn() {
         run.meshes.model_names()
     );
 }
+
+#[test]
+fn a_changed_model_that_fails_on_the_worker_keeps_the_old_one_with_a_warning() {
+    let folder = Folder::new();
+    write_model(folder.path(), "body", 16, 8, false);
+    let mut run = run_project(folder.path(), |_| {})
+        .unwrap()
+        .loading_in_background();
+    let entity = make(&mut run, BODY);
+    run.step().unwrap();
+    settle(&mut run);
+    let first = shapes(&run, entity);
+    assert_eq!(models(&first), 2, "drawn");
+    let _ = run.diagnostic_lines().unwrap();
+
+    std::fs::write(folder.path().join(BODY), "not a model").unwrap();
+    let world = &mut run.host.sim_mut().world;
+    run.meshes.reload(BODY, world).unwrap();
+    settle(&mut run);
+    assert_eq!(shapes(&run, entity), first, "the old version stays");
+    let lines = run.diagnostic_lines().unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("warning") && l.contains("ATL-")),
+        "{lines:?}"
+    );
+}

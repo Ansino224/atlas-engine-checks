@@ -477,6 +477,8 @@ impl SceneMeshes {
             let start = std::time::Instant::now();
             let more = &mut || start.elapsed() < JOIN_TIME;
             let arrived = self.loads.join(&mut self.loader, &mut self.library, more);
+            // A version read again replaced one an entity may draw: forgotten when none does.
+            self.replacing |= arrived.iter().any(|a| a.cause.is_some());
             // A file read again that failed keeps its last version: told once, as a warning.
             for again in arrived.into_iter().filter(|a| a.cause.is_some()) {
                 problems.extend(again.error.map(|error| (again.path, error)));
