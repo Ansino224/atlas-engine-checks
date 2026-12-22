@@ -1,0 +1,122 @@
+# The hosted checks of the public snapshot (scripts/public_snapshot.py copies this file there).
+# The tooling crates atlas-ci* test the private repository itself, so their tests stay local, and so
+# does the test that reads every module document. The machine has no graphics card: GPU tests use
+# the software adapter or skip with a message, and the two that draw 300 frames against a clock stay local. Measurements are never taken here.
+#
+# A push to main runs every check. scripts/hosted.py starts a run on a branch check/<name>: every check, or
+# the one command it gives; what that command changes in the tree comes back as the artifact `changes`.
+name: checks
+run-name: ${{ inputs.tag || 'snapshot' }}
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Name of the run
+        default: ""
+      command:
+        description: One bash command instead of every check
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}-${{ inputs.command && github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: ${{ !inputs.command }}
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: format
+            run: cargo fmt --all -- --check
+          - name: clippy
+            # The runtime with fewer features too, as `atlas-ci` does: a name used only with a feature passes the first command.
+            run: >-
+              cargo clippy --locked --workspace --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features project,window --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features physics --all-targets -- -D warnings
+          - name: tests
+            run: >-
+              cargo test --locked --workspace --no-fail-fast
+              --exclude atlas-ci --exclude atlas-ci-core --exclude atlas-ci-checks
+              -- --skip every_workspace_crate_is_in_docs_crates_with_a_module_document
+              --skip hidden_example_has_no_visible_main_window_while_running
+              --skip hidden_run_reports_the_same_gpu_validation_result
+          - name: f32
+            run: >-
+              cargo test --locked --no-fail-fast -p atlas-math -p atlas-spatial -p atlas-collision -p atlas-physics
+              --no-default-features --features atlas-math/precision-f32,atlas-physics/rapier-f32
+          - name: wasm32
+            # The one check of 32-bit pointers (L-ci-67, ADR 0049): the crates the web target can build today. Left out: those
+            # that need Lua's C compiler, a window or the graphics card. A new engine crate without them goes in this list.
+            run: >-
+              rustup target add wasm32-unknown-unknown
+              && cargo check --locked --lib --target wasm32-unknown-unknown
+              -p atlas-config -p atlas-core -p atlas-handles -p atlas-jobs -p atlas-math -p atlas-profile
+              -p atlas-assets -p atlas-command -p atlas-determinism -p atlas-ecs -p atlas-format -p atlas-import
+              -p atlas-l10n -p atlas-lang -p atlas-project -p atlas-reflect -p atlas-replay -p atlas-save
+              -p atlas-scenarios -p atlas-scene -p atlas-script-as -p atlas-sim -p atlas-text -p atlas-ui-host
+              -p atlas-ui-style -p atlas-ui-text -p atlas-ui -p atlas-vm -p atlas-wire -p atlas-input
+              -p atlas-ui-runtime -p atlas-anim -p atlas-audio -p atlas-camera -p atlas-collision
+              -p atlas-history -p atlas-image -p atlas-nav -p atlas-physics -p atlas-shader -p atlas-spatial
+              -p atlas-spline
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: actions/cache@v4
+        if: matrix.name != 'format'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+      - run: ${{ matrix.run }}
+        env:
+          CARGO_INCREMENTAL: 0
+
+  command:
+    if: ${{ inputs.command }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ hashFiles('Cargo.lock') }}
+      - name: The command
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: 0
+          COMMAND: ${{ inputs.command }}
+        run: eval "$COMMAND"
+      - name: What it changed
+        if: always()
+        shell: bash
+        run: |
+          echo "/target/" >> .git/info/exclude
+          git add -A
+          git diff --cached --binary > "$RUNNER_TEMP/changes.patch"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: changes
+          path: ${{ runner.temp }}/changes.patch
