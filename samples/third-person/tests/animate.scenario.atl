@@ -1,0 +1,50 @@
+//! atlas scenario 1
+// Milestone M7 (proof step 2 of Gate B): the player's mannequin stands idle on the moving
+// platform, turns, walks at half and at full stick, jumps while walking, lands back into the
+// walk, stops, and jumps from standing. The trace keeps the mannequin's pose hash at every tick,
+// the same at one and at four threads, and two pictures (mid-walk, and in the air 30 ticks after
+// the first jump) are compared with tests/images. `move` is what the controller walks on; `move_y` is the
+// stick it is made of, which `scripts/player.as` reads, so both are given.
+{
+  name: "animate",
+  tags: ["gameplay", "m7"],
+  threads: [1, 4],
+  trace: { file: "tests/replays/animate.atl", every: 1, fields: [
+    { entity: "ent_mannequin1", field: "Animator.pose_hash" },
+  ] },
+  steps: [
+    { id: "idle", wait: { ticks: 60 } },
+    { id: "look_back", input: { action: "look_x", value: 1.0 } },
+    { id: "turning", wait: { ticks: 120 } },
+    { id: "look_still", input: { action: "look_x", value: 0.0 } },
+
+    { id: "half_stick", input: { action: "move", value: [0.0, 0.5] } },
+    { id: "half_stick_y", input: { action: "move_y", value: 0.5 } },
+    { id: "walk_slowly", wait: { ticks: 60 } },
+    { id: "full_stick", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "full_stick_y", input: { action: "move_y", value: 1.0 } },
+    { id: "walk", wait: { ticks: 42 } },
+    { id: "walk_picture", capture: { name: "animate_walk", tick: 282, size: [320, 180] } },
+    { id: "walk_on", wait: { ticks: 18 } },
+
+    { id: "jump", input: { action: "jump", value: 1.0 } },
+    { id: "jump_held", wait: { ticks: 1 } },
+    { id: "jump_up", input: { action: "jump", value: 0.0 } },
+    { id: "rise", wait: { ticks: 29 } },
+    { id: "jump_picture", capture: { name: "animate_jump", tick: 330, size: [320, 180] } },
+    { id: "in_the_air", check: { entity: "ent_player1", field: "position.y", equals: 2.15, within: 0.1 } },
+    { id: "feet_under_the_capsule", check: { entity: "ent_mannequin1", field: "position.y", equals: 1.23, within: 0.1 } },
+    { id: "fall", wait: { ticks: 50 } },
+    { id: "landed", check: { entity: "ent_player1", field: "position.y", equals: 0.92, within: 0.01 } },
+    { id: "feet_on_the_ground", check: { entity: "ent_mannequin1", field: "position.y", equals: 0.0, within: 0.01 } },
+    { id: "walked_straight", check: { entity: "ent_player1", field: "position.x", equals: 0.0, within: 0.01 } },
+
+    { id: "let_go", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "let_go_y", input: { action: "move_y", value: 0.0 } },
+    { id: "stand", wait: { ticks: 40 } },
+    { id: "jump_again", input: { action: "jump", value: 1.0 } },
+    { id: "jump_again_held", wait: { ticks: 1 } },
+    { id: "jump_again_up", input: { action: "jump", value: 0.0 } },
+    { id: "land_to_idle", wait: { ticks: 99 } },
+  ],
+}
