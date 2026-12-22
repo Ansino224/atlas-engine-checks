@@ -1,0 +1,20 @@
+//! atlas scenario 1
+// 1 000 agents walk to three seeded goals each, the same at one and at four threads: the counts
+// and three agents every second, every agent's place once while they all walk.
+{
+  name: "walk",
+  threads: [1, 4],
+  trace: { file: "tests/replays/walk_counts.atl", every: 60, fields: [
+    { entity: "ent_world1", field: "Crowd.reached" },
+    { entity: "ent_world1", field: "Crowd.unreachable" },
+    { entity: "ent_world1", field: "Crowd.resting" },
+    { entity: "ent_agent0000", field: "position" },
+    { entity: "ent_agent0500", field: "position" },
+    { entity: "ent_agent0999", field: "position" },
+  ] },
+  steps: [
+    { id: "all_walk", golden: { file: "tests/replays/walk.atl", ticks: 300, every: 300 } },
+    { id: "to_the_end", wait: { ticks: 3300 } },
+    { id: "all_rest", check: { entity: "ent_world1", field: "Crowd.resting", equals: 1000 } },
+  ],
+}
