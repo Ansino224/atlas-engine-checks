@@ -10,17 +10,22 @@ use atlas_history::Hash;
 use super::accessors::Accessors;
 use super::doc::{array, index_in, opt_text, Component, GltfDoc, PrimitiveDef, Shape};
 use super::json::Json;
-use super::nodes::{parents, Node};
-use super::report::{Cause, ElementKind, Notes, GAP};
+use super::nodes::{parents, under, Local, Node};
+use super::report::{Cause, ElementKind, Notes, GAP, SHEAR_GAP};
 use super::{damaged, scaled, within, Digest, GltfLimits};
 use crate::errors::{SKIN_ATTRIBUTE, SKIN_JOINT};
 
 const HASH_TAG: &str = "atlas.skeleton.v1"; // fixed: versions the content hash; change it when the layout changes
 const INFLUENCES: usize = 4; // fixed: the influences per vertex of a skinned mesh product
 const UNWEIGHTED: &str = "atlas-import 3b"; // fixed: the module page's rule for a vertex with no weight
+const UNEVEN: f64 = 1e-6; // fixed: scales of the axes of a node nearer than this (of the largest) are the same
+const STILL: Local = ([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]); // fixed: the identity transform
 const IDENTITY: [f32; 16] = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ]; // fixed: the identity matrix
+
+/// A translation, a rotation (x, y, z, w) and a scale.
+pub type JointFrame = ([f32; 3], [f32; 4], [f32; 3]);
 
 /// One joint of a skeleton, in the order of the skin (the order `JOINTS_n` indices refer to).
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +45,10 @@ pub struct Joint {
     /// The inverse bind matrix, column-major, its translation times the unit factor (the
     /// identity when the skin has none).
     pub inverse_bind: [f32; 16],
+    /// The nodes between the joint and its `parent` (or, for a root joint, the top of the scene)
+    /// as one translation, rotation (x, y, z, w) and scale, the unit factor applied; `None` when
+    /// they change nothing. The pose and the tracks of the joint are inside it.
+    pub above: Option<JointFrame>,
 }
 
 /// A skeleton: the joints of one glTF skin.
@@ -106,11 +115,17 @@ pub(super) fn parse_skins(
     Ok(skins)
 }
 
+/// Whether a scale stretches its axes by different factors.
+fn is_uneven([x, y, z]: &[f64; 3]) -> bool {
+    let largest = x.abs().max(y.abs()).max(z.abs());
+    (x - y).abs().max((x - z).abs()) > UNEVEN * largest
+}
+
 #[expect(
     clippy::cast_possible_truncation,
     reason = "the product holds f32; node transforms are checked to be finite"
 )]
-fn single<const N: usize>(values: [f64; N]) -> [f32; N] {
+pub(super) fn single<const N: usize>(values: [f64; N]) -> [f32; N] {
     values.map(|v| v as f32)
 }
 
@@ -125,6 +140,7 @@ pub(super) fn skeleton(
     label: String,
     nodes: &[Node],
     (unit, limits): (f64, &GltfLimits),
+    said: &mut Notes,
 ) -> Result<SkeletonProduct> {
     let skin = &doc.skins[at];
     let what = format!("the inverse bind matrices of skin {at}");
@@ -156,17 +172,20 @@ pub(super) fn skeleton(
         .enumerate()
         .map(|(joint, node)| (*node, joint))
         .collect();
+    let mut uneven = false;
     let mut joints = Vec::with_capacity(skin.joints.len());
     for (joint, &node) in skin.joints.iter().enumerate() {
         // The nearest ancestor that is a joint; the walk is bounded, so a cycle cannot hang it.
         let mut up = parent[node];
         let mut found = None;
+        let mut above = STILL;
         for _ in 0..nodes.len() {
             let Some(ancestor) = up else { break };
             if let Some(joint) = joint_of.get(&ancestor) {
                 found = Some(*joint);
                 break;
             }
+            above = under(&nodes[ancestor].local, &above);
             up = parent[ancestor];
         }
         let mut inverse_bind = IDENTITY;
@@ -179,6 +198,7 @@ pub(super) fn skeleton(
             )));
         }
         let (translation, rotation, scale) = nodes[node].local;
+        uneven |= is_uneven(&above.2);
         joints.push(Joint {
             name: nodes[node].label(node),
             node,
@@ -187,7 +207,16 @@ pub(super) fn skeleton(
             rotation: single(rotation),
             scale: single(scale),
             inverse_bind,
+            above: (above != STILL).then(|| (single(above.0), single(above.1), single(above.2))),
         });
+    }
+    if uneven {
+        said.add(
+            (format!("/skins/{at}"), ElementKind::Skin),
+            Cause::Gap(SHEAR_GAP),
+            format!("the skeleton of {label}"),
+            "a node above a joint scales its axes unevenly, and the slant this gives a turned joint is left out",
+        );
     }
     let content_hash = digest(&label, &joints);
     Ok(SkeletonProduct {
@@ -213,6 +242,10 @@ fn digest(label: &str, joints: &[Joint]) -> Hash {
                 .chain(&joint.scale)
                 .chain(&joint.inverse_bind),
         );
+        // Only a joint with nodes above it feeds them, so any other skeleton keeps its hash.
+        if let Some((translation, rotation, scale)) = &joint.above {
+            digest.floats(translation.iter().chain(rotation).chain(scale));
+        }
     }
     digest.finish()
 }

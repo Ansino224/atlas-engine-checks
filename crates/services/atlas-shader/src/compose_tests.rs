@@ -254,3 +254,39 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn an_option_chosen_later_becomes_a_branch() {
+    let text = "@if(a) const A: f32 = 1.0;\nfn f() -> f32 {\n    var x = 1.0;\n    @if(a && b) { x = 2.0; }\n    @if(a && c) {\n        x = 3.0;\n    }\n    @if(!a || c) {\n        x = 4.0;\n    }\n    return x;\n}\n";
+    let lib = library(&[("w::m", text)]);
+    let options = Options::new().with("b").later("a", "later()");
+    let composed = lib.compose("w::m", &options).unwrap();
+    // What is known decides; the rest is asked when the shader runs. The declaration stays.
+    assert_eq!(
+        composed.text(),
+        "       const A: f32 = 1.0;\nfn f() -> f32 {\n    var x = 1.0;\n    if (later()) { x = 2.0; }\n    if (!(later())) {\n        x = 4.0;\n    }\n    return x;\n}\n"
+    );
+    assert_eq!(composed.source_map().origin(5).unwrap().line, 8);
+    let named: Vec<&str> = composed.named_options().iter().map(|n| &**n).collect();
+    assert_eq!(named, ["a", "b", "c"]);
+    // With the option known, the other form is as before.
+    let on = lib.compose("w::m", &Options::new().with("a")).unwrap();
+    assert!(!on.text().contains("x = 2.0") && !on.text().contains("if ("));
+}
+
+#[test]
+fn an_option_chosen_later_needs_a_block_with_no_else() {
+    for item in [
+        "@if(a) x = 2.0;",
+        "@if(a) if x > 0.0 { x = 2.0; }",
+        "@if(a) { x = 2.0; } else { x = 3.0; }",
+    ] {
+        let text = format!("fn f() {{\n    var x = 1.0;\n    {item}\n}}\n");
+        let lib = library(&[("w::m", &text)]);
+        let options = Options::new().later("a", "later()");
+        let error = lib.compose("w::m", &options).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-SHADER-0001", "{item}");
+        assert_eq!(error.to_diagnostic().location.unwrap().line, 3, "{item}");
+        assert!(error.to_string().contains("not `static`"), "{error}");
+    }
+}

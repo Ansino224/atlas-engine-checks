@@ -9,7 +9,7 @@ use std::time::Duration;
 use atlas_core::{err, Result};
 use atlas_install::{
     Fetch, Group, InstallRequest, Keep, Places, Registry, SignIn, Source, Sources,
-    UninstallRequest, UpdateCheck, Watch, CLASSES_KEY, MANIFEST_FILE, UNINSTALL_KEY,
+    UninstallRequest, UpdateCheck, Watch, CLASSES_KEY, MANIFEST_FILE, ROOT_NAME, UNINSTALL_KEY,
 };
 
 use crate::cli::{refused, Command, Outcome};
@@ -17,8 +17,6 @@ use crate::engine_identity::{Role, COMPANY};
 use crate::errors::USAGE;
 
 const USE: &str = "atlas install --from <payload zip or release folder> [--root <folder>] [--yes]"; // fixed: the usage line of the command
-/// The install folder under `%LOCALAPPDATA%` (section 3).
-pub(crate) const ROOT_NAME: &str = "Atlas"; // fixed: the layout of the beta installer, section 3
 /// The Start menu's programs folder under `%APPDATA%` (section 5).
 const START_MENU: [&str; 4] = ["Microsoft", "Windows", "Start Menu", "Programs"]; // fixed: section 5
 
@@ -27,7 +25,7 @@ const START_MENU: [&str; 4] = ["Microsoft", "Windows", "Start Menu", "Programs"]
 pub struct InstallArgs {
     /// `--from`: the payload zip or release folder, relative to the current folder.
     pub from: PathBuf,
-    /// `--root`: the install folder, relative to the current folder; `%LOCALAPPDATA%\Atlas`
+    /// `--root`: the install folder, relative to the current folder; `%LOCALAPPDATA%\Atlas Engine`
     /// without it.
     pub root: Option<PathBuf>,
     /// `--yes`: agree to adopt the folders a development build made.
@@ -64,7 +62,7 @@ pub(crate) fn parse(rest: &[&str]) -> Result<Command> {
 }
 
 /// The places of an install from the environment `var`: the folder `root` (or
-/// `%LOCALAPPDATA%\Atlas`), the Start menu under `%APPDATA%`, the uninstall key, the person's
+/// `%LOCALAPPDATA%\Atlas Engine`), the Start menu under `%APPDATA%`, the uninstall key, the person's
 /// classes, the system folders and the person's own.
 ///
 /// # Errors
@@ -214,7 +212,7 @@ const COPY_WAIT: Duration = Duration::from_mins(1); // fixed: far above a progra
 /// The arguments of `atlas uninstall`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UninstallArgs {
-    /// `--root`: the install folder; `%LOCALAPPDATA%\Atlas` without it.
+    /// `--root`: the install folder; `%LOCALAPPDATA%\Atlas Engine` without it.
     pub root: Option<PathBuf>,
     /// `--dry-run`: print the plan, remove nothing.
     pub dry_run: bool,
@@ -310,23 +308,39 @@ pub(crate) fn parse_doctor(rest: &[&str]) -> Result<Command> {
     }
 }
 
-/// `atlas uninstall` on the install folder `root` with the traces and the registry given: what
-/// the tests call. Without `--yes` (or with `--dry-run`) it prints the plan and removes nothing.
+/// The uninstall `args` ask for of the install folder `root`; `states` are the person's state
+/// folders ([`atlas_install::person_states`]).
+///
+/// # Errors
+/// `ATL-CLI-0001` when `--keep` names no group.
+pub(crate) fn uninstall_request(
+    args: &UninstallArgs,
+    root: &Path,
+    states: Vec<PathBuf>,
+    traces: Watch,
+) -> Result<UninstallRequest> {
+    Ok(UninstallRequest {
+        root: root.to_path_buf(),
+        keep: args.keep()?,
+        projects: Vec::new(),
+        traces,
+        states,
+    })
+}
+
+/// `atlas uninstall` on the install folder `root` with the person's state folders, the traces and
+/// the registry given: what the tests call. Without `--yes` (or with `--dry-run`) it prints the
+/// plan and removes nothing.
 pub(crate) fn uninstall_with(
     args: &UninstallArgs,
     root: &Path,
+    states: Vec<PathBuf>,
     traces: Watch,
     registry: &mut dyn Registry,
 ) -> Outcome {
-    let keep = match args.keep() {
-        Ok(keep) => keep,
+    let request = match uninstall_request(args, root, states, traces) {
+        Ok(request) => request,
         Err(error) => return refused(&error),
-    };
-    let request = UninstallRequest {
-        root: root.to_path_buf(),
-        keep,
-        projects: Vec::new(),
-        traces,
     };
     if args.dry_run || !args.yes {
         return match atlas_install::uninstall_plan(&request) {
@@ -425,7 +439,11 @@ pub(crate) fn machine_places(cwd: &Path, root: Option<&PathBuf>) -> Result<(Plac
             .find(|(n, _)| *n == name)
             .map(|(_, value)| value.clone())
     };
-    let places = places_from(root.map(|root| cwd.join(root)), &var)?;
+    // Without --root: the install this program belongs to, else the default folder.
+    let own = std::env::current_exe()
+        .ok()
+        .and_then(|exe| atlas_install::install_root_of(&exe));
+    let places = places_from(root.map(|root| cwd.join(root)).or(own), &var)?;
     let app_data = PathBuf::from(var("APPDATA").unwrap_or_default());
     let watch = Watch::of(&places, &app_data);
     Ok((places, watch))
@@ -455,7 +473,7 @@ pub enum SourceAction {
 pub struct SourceArgs {
     /// What to do.
     pub action: SourceAction,
-    /// `--root`: the install folder; `%LOCALAPPDATA%\Atlas` without it.
+    /// `--root`: the install folder; `%LOCALAPPDATA%\Atlas Engine` without it.
     pub root: Option<PathBuf>,
 }
 
@@ -610,6 +628,31 @@ fn inside(exe: &Path, root: &Path) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The hand-over of section 6 step 3: a program `exe` inside the install folder starts a copy
+/// of itself with `start` and ends, after the check of step 1, so that it refuses itself, with
+/// its exit code, while a Hub or a Studio runs. `None` when this program does the work.
+pub(crate) fn copy_first(
+    args: &UninstallArgs,
+    request: &UninstallRequest,
+    exe: Option<&Path>,
+    start: &mut dyn FnMut(&Path) -> Result<PathBuf>,
+) -> Option<Outcome> {
+    let copies = args.yes && !args.dry_run && args.from_copy.is_none();
+    let exe = exe.filter(|exe| copies && inside(exe, &request.root))?;
+    let started = atlas_install::uninstall_check(request).and_then(|()| start(exe));
+    Some(match started {
+        Ok(copy) => Outcome {
+            code: 0,
+            stdout: vec![format!(
+                "atlas uninstall: continuing from a temporary copy, {}",
+                copy.display()
+            )],
+            stderr: Vec::new(),
+        },
+        Err(error) => refused(&error),
+    })
+}
+
 /// `atlas uninstall` on this machine. A program inside the install folder copies itself to the
 /// temporary folder and lets the copy finish (section 6 step 3); the copy waits for it to end,
 /// uninstalls, and leaves the removal of its own folder to a detached system command.
@@ -618,26 +661,22 @@ pub(crate) fn run_uninstall(cwd: &Path, args: &UninstallArgs) -> Outcome {
         Ok(found) => found,
         Err(error) => return refused(&error),
     };
+    let variables = process_install_variables();
+    let local = variables.into_iter().find(|(n, _)| *n == "LOCALAPPDATA");
+    let local = local.filter(|(_, value)| !value.is_empty());
+    let local = local.map(|(_, value)| PathBuf::from(value));
+    let states = atlas_install::person_states(local.as_deref());
+    let request = match uninstall_request(args, &places.root, states, watch) {
+        Ok(request) => request,
+        Err(error) => return refused(&error),
+    };
     let exe = std::env::current_exe().ok();
-    let start_copy = args.yes && !args.dry_run && args.from_copy.is_none();
-    if let Some(exe) = exe
-        .as_ref()
-        .filter(|exe| start_copy && inside(exe, &places.root))
-    {
-        let started = atlas_install::copy_to_temp(exe, &std::env::temp_dir()).and_then(|copy| {
-            atlas_install::start_copy(&copy, &args.for_copy(exe), cwd).map(|()| copy)
-        });
-        return match started {
-            Ok(copy) => Outcome {
-                code: 0,
-                stdout: vec![format!(
-                    "atlas uninstall: continuing from a temporary copy, {}",
-                    copy.display()
-                )],
-                stderr: Vec::new(),
-            },
-            Err(error) => refused(&error),
-        };
+    let mut start = |exe: &Path| -> Result<PathBuf> {
+        let copy = atlas_install::copy_to_temp(exe, &std::env::temp_dir())?;
+        atlas_install::start_copy(&copy, &args.for_copy(exe), cwd).map(|()| copy)
+    };
+    if let Some(outcome) = copy_first(args, &request, exe.as_deref(), &mut start) {
+        return outcome;
     }
     if let Some(parent) = &args.from_copy {
         let _ = atlas_install::wait_for_exit(parent, COPY_WAIT);
@@ -645,7 +684,8 @@ pub(crate) fn run_uninstall(cwd: &Path, args: &UninstallArgs) -> Outcome {
     let outcome = uninstall_with(
         args,
         &places.root,
-        watch,
+        request.states,
+        request.traces,
         &mut atlas_install::SystemRegistry,
     );
     if args.from_copy.is_some() {
@@ -664,6 +704,9 @@ pub(crate) fn run_residue(cwd: &Path, root: Option<&PathBuf>) -> Outcome {
     }
 }
 
+#[cfg(all(test, windows))]
+#[path = "install_place_tests.rs"]
+mod place_tests;
 #[cfg(test)]
 #[path = "install_commands_tests.rs"]
 mod tests;

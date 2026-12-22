@@ -220,3 +220,53 @@ proptest::proptest! {
         }
     }
 }
+
+/// Far from the ray's origin the shape keeps its size: a ray that passes half a radius from the
+/// centre hits at the depth the circle has there, and one that passes beside it misses.
+#[test]
+fn a_ray_from_far_away_meets_a_small_ball_and_capsule_where_they_are() {
+    // Ten thousand radii in f32, a thousand million in f64.
+    let (radius, far) = if Real::MANTISSA_DIGITS > f32::MANTISSA_DIGITS {
+        (real(0.01), real(1.0e7))
+    } else {
+        (real(0.05), real(500.0))
+    };
+    // A direction with no zero, and one square to it.
+    let along = [real(2.0) / 3.0, real(1.0) / 3.0, real(2.0) / 3.0];
+    let across = [real(1.0) / 3.0, real(2.0) / 3.0, real(-2.0) / 3.0];
+    let ball = Shape::<3>::ball(radius);
+    let capsule = Shape::<3>::capsule(radius, radius);
+    // What the coordinates themselves round to at that distance.
+    let step = far * Real::EPSILON;
+    for fraction in [0.0, 0.5, 0.9, 1.1, 2.0] {
+        let aside = real(fraction) * radius;
+        let mut origin = [0.0; 3];
+        for i in 0..3 {
+            origin[i] = across[i] * aside - along[i] * far;
+        }
+        let hit = ball.ray_cast([0.0; 3], origin, along, 2.0 * far);
+        let span = ball.ray_span([0.0; 3], origin, along, 2.0 * far);
+        assert_eq!(hit, span.map(|(enter, _)| enter), "{fraction}");
+        if fraction > 1.0 {
+            assert_eq!(hit, None, "{fraction} radii aside");
+        } else {
+            let deep = (radius * radius - aside * aside).sqrt();
+            let (enter, exit) = span.unwrap();
+            let slack = 16.0 * step / (deep / radius);
+            assert!((enter - (far - deep)).abs() <= slack, "{fraction} {enter}");
+            assert!((exit - (far + deep)).abs() <= slack, "{fraction} {exit}");
+        }
+        // The capsule stands along y: seen from x its middle is a cylinder as wide as the ball.
+        let from = [-far, real(0.3) * radius, aside];
+        let span = capsule.ray_span([0.0; 3], from, [1.0, 0.0, 0.0], 2.0 * far);
+        if fraction > 1.0 {
+            assert_eq!(span, None, "{fraction} radii aside");
+        } else {
+            let deep = (radius * radius - aside * aside).sqrt();
+            let (enter, exit) = span.unwrap();
+            let slack = 16.0 * step / (deep / radius);
+            assert!((enter - (far - deep)).abs() <= slack, "{fraction} {enter}");
+            assert!((exit - (far + deep)).abs() <= slack, "{fraction} {exit}");
+        }
+    }
+}

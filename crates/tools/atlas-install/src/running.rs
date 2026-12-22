@@ -134,18 +134,24 @@ pub fn refuse_if_running(state: &Path) -> Result<()> {
     refuse(&running(state)?)
 }
 
-/// [`refuse_if_running`] under any of `states`, but for this process.
+/// [`refuse_if_running`] under any of `states`, leaving out the process `but` (an update holds
+/// a lock itself): the one rule of the uninstall, the update and the check an uninstaller makes
+/// before its temporary copy starts.
 ///
 /// # Errors
 /// `ATL-INSTALL-0016`, or `0007` when a folder cannot be read.
-#[cfg(feature = "payload")]
-pub(crate) fn refuse_others(states: &[PathBuf]) -> Result<()> {
+pub fn refuse_running(states: &[PathBuf], but: Option<u32>) -> Result<()> {
     let mut found = Vec::new();
+    let mut seen: Vec<&PathBuf> = Vec::new();
     for state in states {
-        found.extend(running(state)?);
+        if !seen.contains(&state) {
+            seen.push(state);
+            found.extend(running(state)?);
+        }
     }
-    found.retain(|r| r.pid != std::process::id());
+    found.retain(|r| Some(r.pid) != but);
     found.sort();
+    found.dedup();
     refuse(&found)
 }
 

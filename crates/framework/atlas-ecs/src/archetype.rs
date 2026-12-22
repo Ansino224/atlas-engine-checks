@@ -33,6 +33,8 @@ pub(crate) struct Archetype {
     pub chunks: Vec<Chunk>,
     /// Last open chunk of each level of detail.
     open: [Option<usize>; SimLod::COUNT],
+    /// Released chunks of each level, to be filled before a new one is made.
+    free: [Vec<usize>; SimLod::COUNT],
 }
 
 impl Archetype {
@@ -45,6 +47,7 @@ impl Archetype {
             templates,
             chunks: Vec::new(),
             open: [None; SimLod::COUNT],
+            free: [const { Vec::new() }; SimLod::COUNT],
         }
     }
 
@@ -58,10 +61,12 @@ impl Archetype {
 
     /// Gives back the memory of a chunk that has no entity left, unless it is the open chunk of
     /// its level (the next spawn or move fills it). A released chunk keeps its place, so the
-    /// locations of other entities stay valid.
+    /// locations of other entities stay valid, and waits there to be filled again. An emptied
+    /// chunk loses no more entities, so it waits only once.
     pub fn release_if_empty(&mut self, chunk: usize) {
         let lod = self.chunks[chunk].lod;
         if self.chunks[chunk].entities.is_empty() && self.open[lod.index()] != Some(chunk) {
+            self.free[lod.index()].push(chunk);
             let chunk = &mut self.chunks[chunk];
             chunk.entities.shrink_to_fit();
             for column in &mut chunk.columns {
@@ -70,13 +75,18 @@ impl Archetype {
         }
     }
 
-    /// Index of a chunk of that level with a free slot, creating one if needed; `None` when the
+    /// Index of a chunk of that level with a free slot: the open one, a released one, or a
+    /// new one; `None` when the
     /// chunks no longer fit in the 32 bits an entity's location has for them.
     pub fn chunk_with_space(&mut self, lod: SimLod) -> Option<usize> {
         if let Some(index) = self.open[lod.index()] {
             if self.chunks[index].entities.len() < CHUNK_CAPACITY {
                 return Some(index);
             }
+        }
+        if let Some(index) = self.free[lod.index()].pop() {
+            self.open[lod.index()] = Some(index);
+            return Some(index);
         }
         let index = self.chunks.len();
         u32::try_from(index).ok()?;

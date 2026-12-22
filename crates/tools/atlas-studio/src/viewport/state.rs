@@ -356,6 +356,8 @@ impl ViewState {
     /// they changed.
     pub fn set_project_render(&mut self, render: atlas_project::ProjectRender) {
         if render != *self.project_render {
+            self.loader
+                .set_shader_rules(atlas_runtime::project_shader_rules(&render));
             self.project_render.assign(render);
             self.touch();
         }

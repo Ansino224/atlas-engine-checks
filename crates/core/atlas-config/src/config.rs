@@ -623,7 +623,11 @@ impl Config {
         hasher.finish()
     }
 
-    pub(crate) fn check(&self, layer: Layer, key: &str, value: Value) -> Result<Value> {
+    /// What [`Config::set`] would store for `value`, without storing it.
+    ///
+    /// # Errors
+    /// The errors of [`Config::set`].
+    pub fn check(&self, layer: Layer, key: &str, value: Value) -> Result<Value> {
         let Some(spec) = self.specs.get(key) else {
             return Err(err!(UNKNOWN_KEY, key = key));
         };

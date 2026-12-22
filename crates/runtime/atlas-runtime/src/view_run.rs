@@ -518,25 +518,29 @@ fn switch(overlay: &mut crate::overlay::DebugOverlay, on: bool) {
 /// A frame of `source` while an entity of the entry scene of its run still waits for its files
 /// (BL-2, a run that loads in the background): the finished loads are joined and the run is
 /// drawn as it is, with no tick, so the window or view answers, draws and closes while the scene
-/// loads. `None` once nothing of the entry scene waits: the frame goes on as usual, and its
-/// ticks are the first, so tick 0 sees the whole scene and when the files ended changes nothing.
+/// loads; the `steps` asked meanwhile are kept for the first frame after it (L-runtime-72).
+/// `None` once nothing of the entry scene waits: the frame goes on as usual, and its ticks are
+/// the first, so tick 0 sees the whole scene and when the files ended changes nothing.
 ///
 /// # Errors
 /// As [`ProjectSource::paused_view`](crate::ProjectSource).
 #[cfg(feature = "project")]
 pub(crate) fn loading_frame(
     source: &mut crate::ProjectSource,
+    steps: u32,
     input: &InputState,
 ) -> Option<Result<Option<View>>> {
     if !source.run().scene_loading() {
         return None;
     }
+    source.run_mut().begin_frame();
     if let Err(error) = source.run_mut().resolve_looks() {
         return Some(Err(error));
     }
     if !source.run().scene_loading() {
         return None;
     }
+    source.hold(steps);
     Some(source.paused_view(Duration::ZERO, 0, input))
 }
 
@@ -544,7 +548,7 @@ pub(crate) fn loading_frame(
 impl ViewSource for ViewProject {
     fn next_view(&mut self, dt: Duration, input: &InputState) -> Result<Option<View>> {
         self.framed(input, |source| {
-            loading_frame(source, input).unwrap_or_else(|| source.next_view(dt, input))
+            loading_frame(source, 0, input).unwrap_or_else(|| source.next_view(dt, input))
         })
     }
 
@@ -555,7 +559,8 @@ impl ViewSource for ViewProject {
         input: &InputState,
     ) -> Result<Option<View>> {
         self.framed(input, |source| {
-            loading_frame(source, input).unwrap_or_else(|| source.paused_view(dt, steps, input))
+            loading_frame(source, steps, input)
+                .unwrap_or_else(|| source.paused_view(dt, steps, input))
         })
     }
 

@@ -57,6 +57,9 @@ fn no_window(
     run_loaded_reported(run, &args, &mut || None, &mut |_| {}, out)
 }
 
+/// What a project says to keep the log of every run.
+const LOGS: &str = "reports: { log_every_run: true }"; // fixed: the fields of a test's project
+
 /// A system that ends the run in its first tick.
 fn fails(p: &mut Project) {
     p.add(
@@ -67,7 +70,16 @@ fn fails(p: &mut Project) {
 
 impl Game {
     fn new(tag: &str) -> Self {
+        Self::asking(tag, "")
+    }
+
+    /// A game whose project settings are `fields`.
+    fn asking(tag: &str, fields: &str) -> Self {
         let builder = Folder::project(&format!("{tag}-builder"), TWO);
+        builder.write(
+            "settings.atl",
+            &format!("//! atlas settings 1\n{{ {fields} }}\n"),
+        );
         let game = Self {
             dist: Folder::new(&format!("{tag}-dist")),
             user: Folder::new(&format!("{tag}-user")),
@@ -344,7 +356,7 @@ fn headless_and_verify_never_show_a_window() {
 
 #[test]
 fn log_is_in_the_user_folder_and_bounded() {
-    let game = Game::new("bounded");
+    let game = Game::asking("bounded", LOGS);
     let seen = game.started(
         |_| {},
         |run, args, out| {
@@ -383,7 +395,7 @@ fn log_is_in_the_user_folder_and_bounded() {
 
 #[test]
 fn two_runs_keep_the_last_logs_only() {
-    let game = Game::new("keep");
+    let game = Game::asking("keep", LOGS);
     std::fs::create_dir_all(game.logs()).unwrap();
     let put = |name: &str| std::fs::write(game.logs().join(name), "x").unwrap();
     for n in 1..=KEEP_LOGS + 2 {
@@ -604,4 +616,64 @@ fn only_a_persons_run_survives_gpu_errors() {
         !own.a_persons,
         "a run of the project's folder is a creator's"
     );
+}
+
+/// RR-26: a run that ended well leaves no file and no folder; one that failed, or said an error,
+/// leaves its log.
+#[test]
+fn a_clean_run_leaves_no_log_unless_the_project_asks() {
+    let game = Game::new("clean");
+    assert_eq!(game.started(|_| {}, no_window).code, 0);
+    assert_eq!(std::fs::read_dir(game.user.path()).unwrap().count(), 0);
+    // The log is there while the game runs, for what may end it.
+    let seen = game.started(
+        |_| {},
+        |run, args, out| {
+            assert!(run.tail.as_ref().unwrap().log_path().unwrap().is_file());
+            no_window(run, args, out)
+        },
+    );
+    assert_eq!(seen.code, 0);
+    let said = game.started(
+        |_| {},
+        |run, args, out| {
+            let line = "atlas run: error: tick 1 ATL-RUN-0004 it broke";
+            run.tail.as_ref().unwrap().push(LogLine::run_line(0, line));
+            no_window(run, args, out)
+        },
+    );
+    assert_eq!(said.code, 0);
+    assert!(game.log().contains("ATL-RUN-0004"), "{}", game.log());
+    std::fs::remove_dir_all(game.logs()).unwrap();
+    assert_eq!(game.started(fails, no_window).code, 1);
+    assert!(game.log().contains("broken"), "{}", game.log());
+    let asks = Game::asking("clean-kept", LOGS);
+    assert_eq!(asks.started(|_| {}, no_window).code, 0);
+    assert_eq!(asks.log_names().len(), 1);
+}
+
+/// RR-26: the log of a game with an id is in the folder of the id, also when its pack is refused
+/// after its project was read; the message has the name.
+#[test]
+fn the_log_of_a_game_with_an_id_is_in_the_folder_of_the_id() {
+    let game = Game::new("id");
+    game.builder.write(
+        "project.atl",
+        "//! atlas project 1\n{ name: \"keeper\", id: \"keeper-0123\", engine_api: \"0.1..0.2\", \
+         trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
+    );
+    for (features, code) in [(&[][..], 1), (&["warp-drive"][..], 2)] {
+        std::fs::write(
+            game.pack(),
+            pack_with(game.builder.path(), manifest(features)),
+        )
+        .unwrap();
+        let seen = game.started(fails, no_window);
+        assert_eq!(seen.code, code);
+        assert_eq!(seen.messages.last().unwrap().title, "keeper");
+        let folder = game.user.path().join("keeper-0123");
+        assert_eq!(std::fs::read_dir(folder.join("logs")).unwrap().count(), 1);
+        std::fs::remove_dir_all(folder).unwrap();
+        assert!(!game.user.path().join("keeper").exists());
+    }
 }

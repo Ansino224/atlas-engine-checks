@@ -62,6 +62,8 @@ pub struct RunOptions {
     pub record: Option<PathBuf>,
     /// `--replay <file>`: give the ticks the input of the recording in the file.
     pub replay: Option<PathBuf>,
+    /// `--record-pipelines`: add the shader variants of the run to `shaders/warm-up.txt`.
+    pub record_pipelines: bool,
     /// `--camera-at <eye> <target>`: Play from here, the scene's first camera placed there.
     pub camera_at: Option<atlas_runtime::camera::CameraAt>,
     /// `--capture <tick>:<file.png>` with its size and adapter: the pictures of the run.
@@ -69,7 +71,7 @@ pub struct RunOptions {
 }
 
 /// The program and arguments of a native run of `dir`: `cargo run --release -- <dir>
-/// [--frames N] [--places] [--control] [--window] [--record <file>] [--replay <file>]
+/// [--frames N] [--places] [--control] [--window] [--record-pipelines] [--record <file>] [--replay <file>]
 /// [--camera-at <eye> <target>] [--capture <tick>:<file.png>]... [--capture-size <w>x<h>]
 /// [--capture-adapter software|card]` (the binary takes the pictures when its `atlas-runtime` has
 /// the feature `capture`).
@@ -92,6 +94,7 @@ pub fn cargo_invocation(
         (run.places, "--places"),
         (run.control, "--control"),
         (options.window, "--window"),
+        (options.record_pipelines, "--record-pipelines"),
     ];
     args.extend(switches.iter().filter(|s| s.0).map(|s| OsString::from(s.1)));
     for (flag, file) in [("--record", &options.record), ("--replay", &options.replay)] {

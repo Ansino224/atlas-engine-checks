@@ -26,9 +26,11 @@ use crate::log_settings::log_settings_of;
 use crate::manifest::Manifest;
 use crate::pack_settings::pack_include_of;
 use crate::physics_settings::{physics_settings_of, PhysicsEngine, ProjectPhysics, ProjectSolver};
+use crate::player_settings::{kept_player_settings_of, player_settings_of, player_specs};
 use crate::render_settings::{render_settings_of, ProjectRender};
 use crate::report_settings::{report_settings_of, ProjectReports};
 use crate::run_settings::{run_specs, run_values_of};
+use crate::save_kinds::{save_kinds_file_of, SAVE_KINDS_FILE};
 use crate::scripts::script_files_of;
 use crate::view_settings::{view_settings_of, ProjectView};
 
@@ -298,6 +300,14 @@ pub(crate) fn document_keys() -> Vec<DocumentKey> {
             "A dynamic body lower than this is removed; unset is no limit",
         ),
         key(
+            "player_settings.keep",
+            "list",
+            Value::Null,
+            "",
+            (Scope::Presentation, Apply::Restart),
+            "The `display.*` and `audio.volume.*` settings an exported game keeps for the person playing when `player_settings.enabled` is true; unset is every one",
+        ),
+        key(
             "profile.budgets",
             "table",
             Value::Struct(Vec::new()),
@@ -342,15 +352,27 @@ fn scalar_specs() -> Vec<Spec> {
             .scope(Scope::Simulation)
             .apply(Apply::Restart)
             .doc("The physics backend that steps the bodies"),
+        Spec::new("player_settings.enabled", false)
+            .scope(Scope::Presentation)
+            .apply(Apply::Restart)
+            .doc("Whether an exported game keeps the window and sound settings the person playing changes, in a file of the person's data folder; off, no such file is read or made"),
         Spec::new("reports.keep", whole(reports.keep))
             .range(1.0, 1000.0)
             .scope(Scope::Engine)
             .apply(Apply::Restart)
             .doc("Crash and hang reports kept under `.atlas/reports/`; the oldest beyond this count are removed"),
+        Spec::new("reports.log_every_run", reports.log_every_run)
+            .scope(Scope::Engine)
+            .apply(Apply::Restart)
+            .doc("Whether an exported game keeps the log of a run that ended well, the last 5; the log of a run that failed, said an error or was cut is always kept"),
         Spec::new("runtime.crash_watcher", reports.crash_watcher)
             .scope(Scope::Engine)
             .apply(Apply::Restart)
             .doc("An exported game is watched by a small process that writes a report and shows a message when the game crashes"),
+        Spec::new("saves.kinds", SAVE_KINDS_FILE)
+            .scope(Scope::Simulation)
+            .apply(Apply::Restart)
+            .doc("The document of the project's save kinds: what each kind of save keeps; without that file the game has none"),
         Spec::new("watchdog.seconds", reports.watchdog_seconds)
             .range(0.0, 3600.0)
             .unit("s")
@@ -383,6 +405,13 @@ fn render_specs() -> Vec<Spec> {
         spec("layer_names", "".into(), "Names of the render layers after layer 0, which is always `default`, separated by commas: up to 31"),
         spec("scale", d.scale.into(), "Render size over display size; below 1 the 3D picture is drawn smaller and scaled up")
             .range(0.25, 1.0),
+        spec("shader.features", ProjectRender::EVERY_FEATURE.into(), "The features the materials of the project may use, separated by commas: `all`, or only those named; an option of a material type that needs another one is compiled out, with its variants"),
+        spec("shader.pending", d.shader_pending.into(), "What an item shows while the pipelines of its material are made: `ubershader` the slower variant of the type that fits every choice once there is one, `skip` nothing, `placeholder` the plain lit model")
+            .choices(&ProjectRender::SHADER_PENDING),
+        spec("shader.pipeline_budget", int(d.shader_pipelines), "The most pipelines of a material type; a set of six draws one variant")
+            .range(6.0, 16384.0),
+        spec("shader.variant_budget", int(d.shader_variants), "The most shaders of a material type: over it its options of the highest rank become constants of the pipeline or branches")
+            .range(1.0, 2048.0),
         spec("shadow.contact", d.shadow_contact.into(), "Contact shadows for the sun: a short ray toward it through a depth prepass restores the shadow where thin things touch the ground"),
         spec("shadow.contact.length", d.shadow_contact_length.into(), "How far the contact ray reaches toward the sun, metres")
             .range(0.01, 2.0),
@@ -488,6 +517,7 @@ pub fn settings_catalogue() -> Result<Config> {
     config.register(ProjectFeedback::specs())?;
     config.register(ProjectSolver::specs())?;
     config.register(ProjectView::specs())?;
+    config.register(player_specs())?;
     config.register(render_specs())?;
     config.register(scalar_specs())?;
     config.register(document_keys().iter().map(DocumentKey::spec).collect())?;
@@ -519,9 +549,12 @@ pub fn settings_markdown(config: &Config) -> String {
 /// declaration.
 pub(crate) fn check_section(file: &str, text: &str, key: &str) -> Result<()> {
     match key.split('.').next().unwrap_or_default() {
-        "audio" => preload_sounds_of(file, text).map(drop),
+        "audio" => {
+            preload_sounds_of(file, text)?;
+            player_settings_of(file, Some(text)).map(drop)
+        }
         "boot" => run_values_of(file, text).map(drop),
-        "camera" | "display" => view_settings_of(file, text).map(drop),
+        "camera" => view_settings_of(file, text).map(drop),
         "collision" => {
             let physics = physics_settings_of(file, text)?;
             let names = &physics.layer_names;
@@ -532,14 +565,20 @@ pub(crate) fn check_section(file: &str, text: &str, key: &str) -> Result<()> {
             }
             Ok(())
         }
+        "display" => {
+            view_settings_of(file, text)?;
+            player_settings_of(file, Some(text)).map(drop)
+        }
         "feedback" => feedback_settings_of(file, text).map(drop),
         "input" => named_file(file, text).map(drop),
         "log" => log_settings_of(file, text).map(drop),
         "pack" => pack_include_of(file, text).map(drop),
         "physics" => physics_settings_of(file, text).map(drop),
+        "player_settings" => kept_player_settings_of(file, Some(text)).map(drop),
         "profile" => profile_budgets_of(file, text).map(drop),
         "render" => render_settings_of(file, text).map(drop),
         "reports" | "watchdog" => report_settings_of(file, text).map(drop),
+        "saves" => save_kinds_file_of(file, text).map(drop),
         "scripts" => script_files_of(file, text).map(drop),
         _ => Ok(()),
     }

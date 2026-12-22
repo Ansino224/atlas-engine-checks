@@ -20,18 +20,18 @@ fn main() {
     for game in GAMES {
         let bytes = Game::start(game).and_then(|mut game| {
             game.run.save_slot("size").ok()?;
-            let slots = atlas_save::SaveSlots::new(game.folder.join(".atlas/saves"), NAMES[0]);
-            let others = atlas_save::SaveSlots::new(game.folder.join(".atlas/saves"), NAMES[1]);
-            let save = slots.read("size").or_else(|_| others.read("size")).ok()?;
+            let text = std::fs::read_to_string(game.folder.join("project.atl")).ok()?;
+            let manifest = atlas_project::Manifest::parse("project.atl", &text).ok()?;
+            let slots =
+                atlas_save::SaveSlots::new(game.folder.join(".atlas/saves"), &manifest.name)
+                    .with_id(manifest.id.as_deref().unwrap_or_default());
+            let save = slots.read("size").ok()?;
             Some(save.file.section("scripts").map_or(0, <[u8]>::len))
         });
         println!("{game}: {bytes:?} bytes of script state");
     }
     divan::main();
 }
-
-/// The names of the games, which a slot is read with.
-const NAMES: [&str; 2] = ["bench", "third-person"];
 
 /// A run of a project in the temporary folder, removed on drop.
 struct Game {

@@ -61,6 +61,8 @@ atlas-ui-text.workspace = true
 raw-window-handle = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The leak checks count what the test program holds.
+atlas-memtrack-alloc.workspace = true
 # One shared GPU device per test binary (L-rhi-06).
 atlas-rhi = { workspace = true, features = ["test-device"] }
 atlas-text = { workspace = true, features = ["test-fonts", "system-fonts"] }

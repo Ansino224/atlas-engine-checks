@@ -7,7 +7,7 @@ The save `{file}` belongs to the game `{found}`, not `{expected}`
 - Severity: error
 - Kind: problem in content
 - Defined in: `atlas-save`
-- What to do: Saves of another game cannot be loaded; pick a save of this game.
+- What to do: A save of another game is neither loaded nor written over; use another slot, or move the file to the folder of its game.
 
 ## Example: A save of another game in this game's slot
 

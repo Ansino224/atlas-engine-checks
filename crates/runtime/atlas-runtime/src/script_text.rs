@@ -11,7 +11,8 @@
 //! ```
 //!
 //! - A value is its name, its type and what it holds. A number that is not finite is its bits
-//!   (`f64_bits`), so the value that comes back is the same to the last bit; a text that is not
+//!   (`f64_bits`), so the value that comes back is the same to the last bit; the bits of a NaN are
+//!   the processor's and no script reads them, so every NaN is written alike; a text that is not
 //!   UTF-8 is `hex`. A key of a table that is such a text is a list with its hexadecimal digits.
 //! - `gone` (no value) is what the file of a Lua script makes and the script took away; `late` is
 //!   a global the script made while it ran.
@@ -42,6 +43,20 @@ const MAX_DEPTH: usize = 80; // fixed: over 2 * STATE_DEPTH + 6
 const MAX_TEXT: usize = 2 << 20; // fixed: the longest Lua text in hexadecimal
 /// The last sound number a save may give: far from the end of the count.
 const MAX_SOUNDS: u64 = 1 << 62; // fixed: no run starts this many sounds
+
+/// The bits of every NaN, those of the world hash (ADR 0025).
+const NAN_64: u64 = 0x7ff8_0000_0000_0000; // fixed: part of the format
+/// The bits of every NaN of 32 bits.
+const NAN_32: u32 = 0x7fc0_0000; // fixed: part of the format
+
+/// The bits of `f`, the same for every NaN.
+fn bits_of(f: f64) -> u64 {
+    if f.is_nan() {
+        NAN_64
+    } else {
+        f.to_bits()
+    }
+}
 
 /// What one script knows.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,9 +99,12 @@ fn variable(name: &str, value: ScriptValue) -> Value {
         ScriptValue::U32(u) => ("u32", Value::UInt(u64::from(u))),
         ScriptValue::U64(u) => ("u64", Value::UInt(u)),
         ScriptValue::F32(f) if f.is_finite() => ("f32", Value::Float(f64::from(f))),
-        ScriptValue::F32(f) => ("f32_bits", Value::UInt(u64::from(f.to_bits()))),
+        ScriptValue::F32(f) => {
+            let bits = if f.is_nan() { NAN_32 } else { f.to_bits() };
+            ("f32_bits", Value::UInt(u64::from(bits)))
+        }
         ScriptValue::F64(f) if f.is_finite() => ("f64", Value::Float(f)),
-        ScriptValue::F64(f) => ("f64_bits", Value::UInt(f.to_bits())),
+        ScriptValue::F64(f) => ("f64_bits", Value::UInt(bits_of(f))),
     };
     Value::List(entry(text(name), ty, Some(data)))
 }
@@ -95,7 +113,7 @@ fn variable(name: &str, value: ScriptValue) -> Value {
 mod lua {
     use std::fmt::Write as _;
 
-    use super::{entry, float, signed, text, LuaKey, LuaValue, Value};
+    use super::{bits_of, entry, float, signed, text, LuaKey, LuaValue, Value};
 
     fn hex(bytes: &[u8]) -> String {
         let mut out = String::with_capacity(bytes.len() * 2);
@@ -149,7 +167,7 @@ mod lua {
             LuaValue::Bool(b) => ("bool", Some(Value::Bool(*b))),
             LuaValue::Int(i) => ("int", Some(Value::Int(*i))),
             LuaValue::Float(f) if f.is_finite() => ("float", Some(Value::Float(*f))),
-            LuaValue::Float(f) => ("f64_bits", Some(Value::UInt(f.to_bits()))),
+            LuaValue::Float(f) => ("f64_bits", Some(Value::UInt(bits_of(*f)))),
             LuaValue::Text(bytes) => match std::str::from_utf8(bytes) {
                 Ok(read) => ("text", Some(text(read))),
                 Err(_) => ("hex", Some(Value::Str(hex(bytes)))),

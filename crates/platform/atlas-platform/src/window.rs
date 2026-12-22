@@ -22,6 +22,10 @@ use crate::{
     MouseButton, NextFrame, PlatformEvent, SystemClock,
 };
 
+mod mode;
+
+use mode::FrameCap;
+
 /// Pixels that count as one scrolled line when a device reports pixel deltas (trackpads).
 // tunable: input.scroll_pixels_per_line (planned)
 const PIXELS_PER_LINE: f64 = 40.0;
@@ -255,6 +259,7 @@ pub struct Window {
     may_show: bool,
     /// The window shows an icon in the taskbar: its button is redrawn when it shows.
     retitle: bool,
+    cap: FrameCap,
 }
 
 /// Ends the rest of a window's loop from any thread ([`NextFrame::After`]): the loop runs a frame
@@ -409,6 +414,7 @@ pub fn run_window<A: WindowApp>(config: &WindowConfig, app: A) -> Result<()> {
         window: None,
         driver: FrameDriver::new((0, 0), 1.0),
         pacer: FramePacer::new(SystemClock::new(), config.target_fps),
+        cap: FrameCap::of(config.target_fps),
         demand: Demand::default(),
         waker: Waker(event_loop.create_proxy()),
         failure: None,
@@ -432,6 +438,8 @@ struct Runner<A: WindowApp> {
     window: Option<Window>,
     driver: FrameDriver,
     pacer: FramePacer<SystemClock>,
+    /// The frame cap, which the window changes ([`Window::set_target_fps`]).
+    cap: FrameCap,
     demand: Demand,
     waker: Waker,
     failure: Option<atlas_core::AtlasError>,
@@ -455,6 +463,7 @@ impl<A: WindowApp> Runner<A> {
             waker: self.waker.clone(),
             may_show: may_show(&self.config),
             retitle: self.config.icon.is_some() && self.config.taskbar,
+            cap: self.cap.clone(),
         };
         let (width, height) = window.size();
         self.driver.push(PlatformEvent::Resized { width, height });
@@ -466,6 +475,7 @@ impl<A: WindowApp> Runner<A> {
     }
 
     fn run_frame(&mut self, event_loop: &ActiveEventLoop) {
+        self.pacer.set_target(self.cap.get());
         let delta = self.pacer.wait();
         if self.driver.step(&mut self.app, delta) == Flow::Exit {
             event_loop.exit();

@@ -5,6 +5,16 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MonitorId(pub u64);
 
+impl MonitorId {
+    /// The identity of the monitor the system calls `name`: `\\.\DISPLAY2` of Windows and the
+    /// `DISPLAY2` (or `display2`) a setting gives it are the same one.
+    #[must_use]
+    pub fn named(name: &str) -> Self {
+        let plain = name.strip_prefix(r"\\.\").unwrap_or(name);
+        Self(atlas_math::fnv1a64(plain.to_ascii_uppercase().as_bytes()))
+    }
+}
+
 /// A resolution, refresh rate and colour depth a monitor can be driven at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct VideoMode {
@@ -98,6 +108,18 @@ pub enum MonitorChoice {
     Id(MonitorId),
 }
 
+impl MonitorChoice {
+    /// The choice `display.monitor` names: `current`, `primary` or the name of a monitor.
+    #[must_use]
+    pub fn named(name: &str) -> Self {
+        match name {
+            "current" => Self::Current,
+            "primary" => Self::Primary,
+            name => Self::Id(MonitorId::named(name)),
+        }
+    }
+}
+
 /// Which video mode an exclusive request means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VideoModeChoice {
@@ -136,6 +158,18 @@ pub enum ModeKind {
 }
 
 impl WindowMode {
+    /// The mode `display.mode` names (`windowed`, `maximized`, `borderless`, `exclusive`) on the
+    /// monitor `monitor`; [`WindowMode::Windowed`] for any other name.
+    #[must_use]
+    pub fn named(name: &str, monitor: MonitorChoice) -> Self {
+        match name {
+            "maximized" => Self::Maximized,
+            "borderless" => Self::Borderless(monitor),
+            "exclusive" => Self::Exclusive(monitor, VideoModeChoice::Desktop),
+            _ => Self::Windowed,
+        }
+    }
+
     /// The kind of this mode. Kinds are ordered from the least to the most demanding, which is
     /// the reverse of the fallback ladder.
     #[must_use]

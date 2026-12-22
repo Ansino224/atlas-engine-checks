@@ -6,7 +6,9 @@
 
 use atlas_core::fuzz::mutations;
 use atlas_core::AtlasError;
-use atlas_shader::{MaterialType, ParamKind, TextureRole};
+use atlas_shader::{
+    Features, MaterialType, OptionKind, OptionMode, ParamKind, TextureRole, DEFAULT_MODE,
+};
 
 use crate::testutil::Scratch;
 use crate::{
@@ -185,7 +187,8 @@ fn a_bad_type_names_its_field() {
             "//! atlas material_type 1\n{ template: \"shaders/a.wgsl\" }\n".to_owned(),
         ),
         ("0001", "kind", ty("kind: \"post\"")),
-        ("0001", "options", ty("options: []")),
+        ("0001", "options", ty("options: 3")),
+        ("0001", "passes", ty("passes: []")),
         ("0001", "params", ty("params: 3")),
         ("0001", "params[0]", ty("params: [3]")),
         ("0001", "params[0].kind", param("kind: \"mat4\"")),
@@ -296,6 +299,8 @@ fn an_export_reaches_every_file_of_a_material() {
     );
     dir.write("shaders/deep/noise.wgsl", "const N: f32 = 1.0;\n");
     dir.write("shaders/unused.wgsl", "");
+    // The accepted shaders are for a check of the project: neither packed nor left over.
+    dir.write("shaders/variants.txt", "//! atlas shader_variants 1\n");
     let project = Project::open(dir.path()).unwrap();
     let reach = || {
         let packed = |named: &crate::Named| {
@@ -332,4 +337,125 @@ fn an_export_reaches_every_file_of_a_material() {
     assert!(problems[0]
         .to_string()
         .contains("import project::deep::noise"));
+}
+
+/// A flag of a feature, one of three and 2 to 5.
+const OPTIONS: &str = "options: [ { id: \"o_moss\", name: \"moss\", kind: \"bool\", feature: \"moss\" },\n    { id: \"o_detail\", name: \"detail\", kind: \"enum\", values: [\"low\", \"mid\", \"high\"], default: \"mid\", rank: 3, cost: 2, mode: \"static\", pinned: true },\n    { id: \"o_layers\", name: \"layers\", kind: \"range\", range: [2, 5], default: 4 } ]";
+
+fn with_options(body: &str) -> atlas_core::Result<MaterialType> {
+    let text = format!("//! atlas material_type 1\n{{ template: \"project::paint\", {body} }}\n");
+    material_type_of("a.material-type.atl", &text)
+}
+
+#[test]
+fn a_type_reads_its_options_and_a_material_chooses() {
+    let ty = with_options(OPTIONS).unwrap();
+    let [moss, detail, layers] = ty.options() else {
+        panic!("{:?}", ty.options())
+    };
+    assert_eq!((&*moss.id, &*moss.name), ("o_moss", "moss"));
+    assert_eq!((&moss.kind, moss.mode), (&OptionKind::Bool, DEFAULT_MODE));
+    assert_eq!((moss.default, moss.rank, moss.pinned), (0, 0, false));
+    assert_eq!(moss.feature.as_deref(), Some("moss"));
+    assert_eq!((detail.default, detail.rank, detail.cost), (1, 3, 2));
+    assert_eq!((detail.mode, detail.pinned), (OptionMode::Static, true));
+    assert_eq!(layers.kind, OptionKind::Range { min: 2, max: 5 });
+    assert_eq!(layers.default, 2, "the third choice");
+    let said = |body: &str| {
+        let values = material_of("m.atl", &material(body)).unwrap().resolve(&ty);
+        ty.describe_options(values.unwrap().options)
+    };
+    assert_eq!(said(""), "o_moss=false,o_detail=mid,o_layers=4");
+    let body = "options: { o_layers: 2, o_moss: true, o_detail: \"high\" }";
+    assert_eq!(said(body), "o_moss=true,o_detail=high,o_layers=2");
+    for (code, field, body) in [
+        ("0001", "options", "options: [1]"),
+        ("0001", "options.moss", "options: { moss: true }"),
+        ("0003", "options.o_moss", "options: { o_moss: 1 }"),
+        (
+            "0003",
+            "options.o_detail",
+            "options: { o_detail: \"huge\" }",
+        ),
+        ("0003", "options.o_detail", "options: { o_detail: 1 }"),
+        ("0003", "options.o_layers", "options: { o_layers: 6 }"),
+        ("0003", "options.o_layers", "options: { o_layers: 2.5 }"),
+    ] {
+        let error = material_of("m.atl", &material(body))
+            .and_then(|m| m.resolve(&ty))
+            .unwrap_err();
+        let code = format!("ATL-MATERIAL-{code}");
+        assert_eq!(refused(&error, "m.atl", field), code, "{body}");
+    }
+}
+
+#[test]
+fn a_bad_option_names_its_field() {
+    for (code, field, body) in [
+        ("0001", "kind", ""),
+        ("0001", "kind", "kind: \"f32\""),
+        ("0001", "values", "kind: \"enum\""),
+        ("0001", "values", "kind: \"enum\", values: [1, 2]"),
+        ("0001", "values", "kind: \"enum\", values: [\"one\"]"),
+        (
+            "0001",
+            "values",
+            "kind: \"bool\", values: [\"on\", \"off\"]",
+        ),
+        ("0001", "range", "kind: \"range\""),
+        ("0001", "range", "kind: \"range\", range: [0, 64]"),
+        ("0001", "range", "kind: \"range\", range: [-1, 3]"),
+        (
+            "0001",
+            "range",
+            "kind: \"enum\", range: [0, 3], values: [\"a\", \"b\"]",
+        ),
+        (
+            "0003",
+            "default",
+            "kind: \"range\", range: [1, 3], default: 0",
+        ),
+        ("0003", "default", "kind: \"bool\", default: \"on\""),
+        ("0001", "mode", "kind: \"bool\", mode: \"fast\""),
+        ("0001", "rank", "kind: \"bool\", rank: -1"),
+        ("0001", "pinned", "kind: \"bool\", pinned: 1"),
+        ("0001", "colour", "kind: \"bool\", colour: 1"),
+    ] {
+        let error = with_options(&format!(
+            "options: [ {{ id: \"o_a\", name: \"a\", {body} }} ]"
+        ));
+        let field = format!("options[0].{field}");
+        assert_eq!(
+            refused(&error.unwrap_err(), "a.material-type.atl", &field),
+            format!("ATL-MATERIAL-{code}"),
+            "{body}"
+        );
+    }
+}
+
+/// The project leaves out a feature: a material that turns it on is refused by name; one that
+/// says it is off, or says nothing, is as before.
+#[test]
+fn stripped_feature_used_by_a_material_is_atl_shader_0012() {
+    let ty = with_options(OPTIONS).unwrap().stripped(&Features::only([]));
+    let resolve = |body: &str| {
+        let read = material_of("paint/red.material.atl", &material(body)).unwrap();
+        read.resolve(&ty)
+    };
+    let error = resolve("options: { o_moss: true }").unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-SHADER-0012");
+    for said in [
+        "paint/red.material.atl",
+        "o_moss",
+        "`moss`",
+        "render.shader.features",
+    ] {
+        assert!(error.to_string().contains(said), "{error}");
+    }
+    let bits = resolve("").unwrap().options;
+    assert_eq!(ty.describe_options(bits), "o_detail=mid,o_layers=4");
+    assert_eq!(resolve("options: { o_moss: false }").unwrap().options, bits);
+    // A value that never fitted is still the material's fault.
+    let error = resolve("options: { o_moss: 3 }").unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-MATERIAL-0003");
 }

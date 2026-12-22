@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 
 use atlas_core::{AtlasError, Diagnostic, ErrorInfo, Location, Result};
 
-use crate::errors::{BAD_REFERENCE, BAD_VALUE, INVALID_MATERIAL};
+use crate::errors::{BAD_REFERENCE, BAD_VALUE, INVALID_MATERIAL, STRIPPED_FEATURE};
 use crate::layout::{ParamKind, ParamLayout};
+use crate::options::ShaderOption;
 use crate::reflect::{Binding, BindingKind};
 
 /// The most parameters of a type: a block of 64 `vec4`, far under the smallest uniform limit.
@@ -24,6 +25,8 @@ const PAIRS_BEFORE_DEPTH: u32 = 4; // fixed: 6 to 13
 const AFTER_DEPTH: u32 = 15; // fixed: the lit pass layout
 /// The member after the parameters: a bit per slot the material gives a texture.
 pub(crate) const BOUND: &str = "bound_textures"; // fixed: not a parameter's member, those start with `p_`
+/// The member after it, for a type with options: the choices of the material.
+pub(crate) const OPTION_BITS: &str = "option_bits"; // fixed: not a parameter's member either
 
 /// One parameter of a material type.
 #[derive(Clone, Debug, PartialEq)]
@@ -92,6 +95,9 @@ pub struct MaterialType {
     template: String,
     params: Vec<Param>,
     textures: Vec<TextureSlot>,
+    pub(crate) options: Vec<ShaderOption>,
+    /// The options whose feature the project leaves out.
+    pub(crate) left_out: Vec<ShaderOption>,
 }
 
 /// The error `def` of the material document `path`, which is its place (a field has no line).
@@ -119,8 +125,24 @@ pub fn bad_material_value(path: &str, field: &str, reason: &str) -> AtlasError {
     document_error(&BAD_VALUE, path, field, reason)
 }
 
+/// `ATL-SHADER-0012`: the material document `path` turns on `option`, whose `feature` the project
+/// leaves out.
+#[must_use]
+pub fn stripped_option(path: &str, option: &str, feature: &str) -> AtlasError {
+    let params = [("path", path), ("option", option), ("feature", feature)];
+    let params = params.map(|(name, value)| (name, value.to_owned()));
+    AtlasError::coded(Diagnostic::new(&STRIPPED_FEATURE, &params).at(Location::new(path, 1, 1)))
+}
+
+/// Whether a shader can hold `name` as a part of a longer one.
+pub(crate) fn is_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_lowercase())
+        && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 /// Checks the ids and names of one list: names a shader can hold, nothing twice.
-fn check_names<'a>(
+pub(crate) fn check_names<'a>(
     file: &str,
     list: &str,
     items: impl Iterator<Item = (&'a str, &'a str)>,
@@ -133,10 +155,7 @@ fn check_names<'a>(
         if id.is_empty() {
             return Err(refuse("id", "it is empty"));
         }
-        let mut bytes = name.bytes();
-        let usable = bytes.next().is_some_and(|b| b.is_ascii_lowercase())
-            && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        if !usable {
+        if !is_name(name) {
             let reason = "a name is a small letter, then small letters, digits and `_`";
             return Err(refuse("name", reason));
         }
@@ -188,6 +207,8 @@ impl MaterialType {
             template: template.to_owned(),
             params,
             textures,
+            options: Vec::new(),
+            left_out: Vec::new(),
         })
     }
 
@@ -231,6 +252,8 @@ impl MaterialType {
                 slot("occlusion", TextureRole::Orm),
                 slot("emissive", TextureRole::Emissive),
             ],
+            options: Vec::new(),
+            left_out: Vec::new(),
         }
     }
 
@@ -284,14 +307,14 @@ impl MaterialType {
         )
     }
 
-    /// Whether the type has a block: it declares a parameter or a slot.
+    /// Whether the type has a block: it declares a parameter, a slot or an option.
     #[must_use]
     pub fn has_block(&self) -> bool {
-        !self.params.is_empty() || !self.textures.is_empty()
+        !self.params.is_empty() || !self.textures.is_empty() || !self.options.is_empty()
     }
 
-    /// The block: each parameter as the member `p_<name>`, then which textures are bound.
-    /// Nothing for a type that declares nothing.
+    /// The block: each parameter as the member `p_<name>`, then which textures are bound, then,
+    /// for a type with options, the choices. Nothing for a type that declares nothing.
     #[must_use]
     pub fn layout(&self) -> ParamLayout {
         let mut members: Vec<(String, ParamKind)> = self
@@ -301,6 +324,9 @@ impl MaterialType {
             .collect();
         if self.has_block() {
             members.push((BOUND.to_owned(), ParamKind::U32));
+        }
+        if !self.options.is_empty() {
+            members.push((OPTION_BITS.to_owned(), ParamKind::U32));
         }
         ParamLayout::new(&members)
     }
@@ -321,9 +347,10 @@ impl MaterialType {
     }
 
     /// The bytes of the block of a material with `values` (one per parameter; a missing one is
-    /// the default) and a texture in the slots `bound` says.
+    /// the default), a texture in the slots `bound` says and the choices `options`
+    /// ([`MaterialType::option_bits`]). Every variant of the type reads the same block.
     #[must_use]
-    pub fn block(&self, values: &[[f64; 4]], bound: &[bool]) -> Vec<u8> {
+    pub fn block(&self, values: &[[f64; 4]], bound: &[bool], options: u32) -> Vec<u8> {
         let layout = self.layout();
         let mut bytes = vec![0; layout.size() as usize];
         let mut put = |offset: u32, word: [u8; 4]| {
@@ -352,6 +379,9 @@ impl MaterialType {
                 .enumerate()
                 .fold(0_u32, |bits, (i, on)| bits | (u32::from(*on) << i));
             put(field.offset, bits.to_ne_bytes());
+        }
+        if let Some(field) = layout.fields().get(self.params.len() + 1) {
+            put(field.offset, options.to_ne_bytes());
         }
         bytes
     }

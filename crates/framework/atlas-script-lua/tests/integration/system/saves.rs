@@ -8,8 +8,8 @@ use atlas_script_as::{Frame, SaveCall, Saves};
 
 use super::common::{self, at_rest, get, load, mover};
 
-/// Slots a test can use: `kept` has a save, names with a capital are refused, and so is a
-/// load of a slot with no save.
+/// Slots a test can use: `kept` has a save, names with a capital are refused, and so are a
+/// load of a slot with no save and a kind that is not `checkpoint`. The run began from a save.
 #[derive(Default)]
 struct Slots {
     calls: RefCell<Vec<SaveCall>>,
@@ -17,12 +17,21 @@ struct Slots {
 
 impl Saves for Slots {
     fn takes(&self, call: &SaveCall) -> bool {
-        let (SaveCall::Save(slot) | SaveCall::Load(slot) | SaveCall::Delete(slot)) = call;
+        let (SaveCall::Save(slot)
+        | SaveCall::SaveAs(slot, _)
+        | SaveCall::Load(slot)
+        | SaveCall::Delete(slot)) = call;
+        if matches!(call, SaveCall::SaveAs(_, kind) if kind != "checkpoint") {
+            return false;
+        }
         let named = !slot.bytes().any(|b| b.is_ascii_uppercase());
         named && (!matches!(call, SaveCall::Load(_)) || self.exists(slot))
     }
     fn exists(&self, slot: &str) -> bool {
         slot == "kept"
+    }
+    fn began_from_save(&self) -> bool {
+        true
     }
     fn send(&self, calls: Vec<SaveCall>) {
         self.calls.borrow_mut().extend(calls);
@@ -77,5 +86,43 @@ end
         ..frame
     };
     let _ = system.run(&mut world, &common::types(), &none);
+    assert_eq!(get(&world, a).count, 0);
+}
+
+/// `save_slot_as` names a slot and a save kind, and `run_from_save` asks the run (SV-5).
+#[test]
+fn a_lua_script_saves_with_a_kind_and_asks_if_the_run_began_from_a_save() {
+    let mut system = load(
+        r#"
+access = { writes = { "Mover" } }
+function tick(e)
+    local n = 0
+    if save_slot_as("one", "checkpoint") then n = n + 1 end
+    if save_slot_as("one", "other") then n = n + 10 end
+    if save_slot_as("Bad", "checkpoint") then n = n + 100 end
+    if run_from_save() then n = n + 1000 end
+    e.Mover.count = n
+end
+"#,
+    );
+    let mut world = World::new();
+    let a = world.spawn((mover(0.0, 0.0, 0),)).unwrap();
+    let slots = Slots::default();
+    let frame = Frame {
+        dt: 0.5,
+        actions: &at_rest,
+        screens: None,
+        sounds: None,
+        saves: Some(&slots),
+    };
+    assert!(system.run(&mut world, &common::types(), &frame).is_empty());
+    assert_eq!(get(&world, a).count, 1001);
+    let asked = SaveCall::SaveAs("one".to_owned(), "checkpoint".to_owned());
+    assert_eq!(slots.calls.borrow().as_slice(), [asked]);
+    let none = Frame {
+        saves: None,
+        ..frame
+    };
+    assert!(system.run(&mut world, &common::types(), &none).is_empty());
     assert_eq!(get(&world, a).count, 0);
 }

@@ -53,12 +53,11 @@ const SAMPLES: &str = "samples/"; // fixed: the samples folder of the repository
 /// The built programs of a release and the role `atlas stamp` gives each (`None`: no row in the
 /// identity table, left as built). The runner of each target an export can ship: the host's
 /// beside `atlas`, the others in `runners/<target>/` (EXP-K), where `atlas export` looks.
-pub const PROGRAMS: [(&str, Option<&str>); 6] = [
+pub const PROGRAMS: [(&str, Option<&str>); 5] = [
     ("atlas-studio.exe", Some("studio")),
     ("atlas.exe", Some("cli")),
     ("atlas-mcp.exe", None),
     ("atlas-runner.exe", None),
-    ("runners/windows-x86/atlas-runner.exe", None),
     ("runners/windows-arm64/atlas-runner.exe", None),
 ]; // fixed: design section 8 step 2, the identity table of section 2.4 and the targets of atlas_cli::shipped
 /// The program the Hub and the setup are copies of.

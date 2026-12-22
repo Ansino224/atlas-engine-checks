@@ -50,7 +50,7 @@ fn game() {
     let say = |line: &str| std::io::stderr().write_all(line.as_bytes()).unwrap();
     match part.as_str() {
         "stack" => {
-            watcher::tell("keeper", 20, Some(Path::new("run.log")));
+            watcher::tell(("keeper", "keeper-1"), 20, Some(Path::new("run.log")));
             say("about to fall\n");
             std::hint::black_box(deep(1));
         }
@@ -58,7 +58,7 @@ fn game() {
         "abort" => std::process::abort(),
         // The game said it itself, then broke again on the way out.
         "shown" => {
-            watcher::tell("keeper", 20, None);
+            watcher::tell(("keeper", "keeper"), 20, None);
             watcher::tell_shown();
             std::process::abort();
         }
@@ -95,6 +95,7 @@ fn at(folder: &Path) -> Place {
     Place {
         user_base: Ok(folder.join("datos de ñ")), // lang-ignore
         game: "keeper".to_owned(),
+        folder: "keeper".to_owned(),
         person: true,
     }
 }
@@ -161,11 +162,10 @@ impl Seen {
     /// The report folders.
     fn reports(&self) -> Vec<PathBuf> {
         let base = self.folder.path().join("datos de ñ"); // lang-ignore
-        let folder = base.join("keeper").join("reports");
-        let Ok(entries) = std::fs::read_dir(folder) else {
-            return Vec::new();
-        };
-        entries.map(|e| e.unwrap().path()).collect()
+        let of = |game: &str| std::fs::read_dir(base.join(game).join("reports"));
+        // The folder a game told (RR-26), or that of its pack.
+        let entries = ["keeper", "keeper-1"].map(of).into_iter().flatten();
+        entries.flatten().map(|e| e.unwrap().path()).collect()
     }
 
     /// The text of `file` in the one report.
@@ -182,7 +182,7 @@ impl Seen {
 #[test]
 fn a_child_that_overflows_its_stack_gets_a_report_and_a_message() {
     let seen = Seen::with("stack", |folder, _| {
-        let logs = folder.join("datos de ñ/keeper/logs"); // lang-ignore
+        let logs = folder.join("datos de ñ/keeper-1/logs"); // lang-ignore
         std::fs::create_dir_all(&logs).unwrap();
         let lines: Vec<String> = (0..400).map(|n| format!("line {n}")).collect();
         std::fs::write(logs.join("run.log"), lines.join("\n") + "\n").unwrap();
@@ -431,13 +431,18 @@ fn the_game_is_named_by_its_pack_until_it_says_its_name() {
     };
     let place = Place::of(&args, &env);
     assert_eq!((place.game.as_str(), place.person), ("b", false));
+    assert_eq!(place.folder, "b", "no pack to read an id of");
 }
 
 #[test]
 fn what_a_game_tells_its_watcher_is_taken_out_of_what_it_says() {
     let name = "Mi juego ñ"; // lang-ignore
     let mut bytes = b"one\0 ".to_vec();
-    bytes.extend(watcher::told(name, 7, Some(Path::new("x/run 1.log")))); // lang-ignore
+    bytes.extend(watcher::told(
+        (name, "mi-juego-1"),
+        7,
+        Some(Path::new("x/run 1.log")),
+    )); // lang-ignore
     bytes.extend_from_slice(b"two\n\0\0three");
     // However the pipe cuts it.
     for cut in 0..=bytes.len() {
@@ -447,6 +452,7 @@ fn what_a_game_tells_its_watcher_is_taken_out_of_what_it_says() {
         assert_eq!(own, b"one two\nthree", "cut at {cut}");
         let told = ear.game().unwrap();
         assert_eq!((told.name.as_str(), told.keep), (name, 7));
+        assert_eq!(told.folder, "mi-juego-1");
         assert_eq!(told.log.as_deref(), Some("run 1.log"));
         assert!(!ear.shown());
         assert_eq!(ear.last_words(), "one two\nthree");

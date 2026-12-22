@@ -21,6 +21,9 @@ mod log_filter;
 #[cfg(test)]
 mod log_filter_tests;
 mod module;
+pub mod process;
+#[cfg(test)]
+mod process_tests;
 mod resources;
 mod tail;
 #[cfg(test)]

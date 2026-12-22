@@ -18,7 +18,7 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use atlas_core::{err, Result};
-use atlas_project::ExportTarget;
+use atlas_project::{retired_target, ExportTarget};
 
 use crate::errors::TARGET_NOT_BUILT;
 use crate::native::CARGO_TOML;
@@ -37,8 +37,8 @@ pub struct Target {
     /// The C compiler's flags of the engine's shipped programs, as the variable the `cc` crate
     /// reads for the triple. Version 14.51 of the Microsoft compiler makes one of two codes of
     /// Lua's `lgc.c` at `-O2`, the second in 57 of 1048 runs; without this pass it made one (300
-    /// of 300), and the interpreter ran as fast (measured on x64, 2026-12-03, EXP-A; x86 takes the
-    /// same flag, L-cli-28). Only the engine's own build sets it: the compiler of a native
+    /// of 300), and the interpreter ran as fast (measured on x64, 2026-12-03, EXP-A,
+    /// L-cli-28). Only the engine's own build sets it: the compiler of a native
     /// project's developer is unknown.
     pub c_flags: (&'static str, &'static str),
     /// Whether an export of it has been run on its machine: an arm64 program does not run on the
@@ -48,19 +48,12 @@ pub struct Target {
 }
 
 /// Every target the engine builds, the host first.
-pub const TARGETS: [Target; 3] = [
+pub const TARGETS: [Target; 2] = [
     Target {
         export: ExportTarget::WindowsX64,
         triple: "x86_64-pc-windows-msvc",
         machine: 0x8664,
         c_flags: ("CFLAGS_x86_64_pc_windows_msvc", "-d2SSAOptimizer-"),
-        run_on_its_machine: true,
-    },
-    Target {
-        export: ExportTarget::WindowsX86,
-        triple: "i686-pc-windows-msvc",
-        machine: 0x14c,
-        c_flags: ("CFLAGS_i686_pc_windows_msvc", "-d2SSAOptimizer-"),
         run_on_its_machine: true,
     },
     // arm64 has a fused multiply-add: strict floating point keeps the C compiler from joining a
@@ -75,7 +68,7 @@ pub const TARGETS: [Target; 3] = [
         ),
         run_on_its_machine: false,
     },
-]; // fixed: the targets built (EXP-K, EXP-L); the C flag measured 2026-12-03 (EXP-A)
+]; // fixed: the targets built (EXP-K, EXP-L; 32-bit x86 went with ADR 0049); the C flag measured 2026-12-03 (EXP-A)
 
 /// The target the engine's own programs are built for, whose runner sits beside `atlas`.
 #[must_use]
@@ -100,11 +93,15 @@ pub fn target(export: ExportTarget) -> Result<&'static Target> {
         .ok_or_else(|| err!(TARGET_NOT_BUILT, target = export.key(), known = known()))
 }
 
-/// The row named `key` (`windows-x86`).
+/// The row named `key` (`windows-arm64`), as typed after `--target`.
 ///
 /// # Errors
-/// `ATL-EXPORT-0001` for a name of no target the engine builds, listing those it builds.
+/// `ATL-EXPORT-0001` for a name of no target the engine builds, listing those it builds;
+/// `ATL-PROJECT-0052` for one it no longer builds ([`retired_target`]).
 pub fn target_named(key: &str) -> Result<&'static Target> {
+    if let Some(error) = retired_target(key, "--target") {
+        return Err(error);
+    }
     TARGETS
         .iter()
         .find(|t| t.export.key() == key)

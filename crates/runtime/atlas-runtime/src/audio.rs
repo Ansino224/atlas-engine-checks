@@ -45,10 +45,11 @@ use atlas_audio::{
 };
 use atlas_core::{err, Diagnostics, Result};
 use atlas_ecs::{Entity, World};
-use atlas_math::{Real, Vec3};
+use atlas_math::{Mat4, Real, Vec3};
 use atlas_scene::{AudioListener, AudioSource, WorldMatrix};
 use atlas_sim::Simulation;
 
+use crate::camera_turn;
 use crate::content::ContentSource;
 use crate::project::{ProjectRun, RunValues};
 use crate::sound_files::SoundFiles;
@@ -65,6 +66,8 @@ pub(crate) struct RunAudio {
     rate_hz: u32,
     /// Every source already seen (started or not), with the last pass that found it.
     seen: BTreeMap<Entity, u64>,
+    /// The generation of the world the sources of `seen` are of.
+    generation: u64,
     /// The voices of every sound that plays or waits to.
     playing: BTreeMap<Owner, Vec<PlayingLayer>>,
     /// The number of the current tick's pass over the sources.
@@ -72,6 +75,8 @@ pub(crate) struct RunAudio {
     /// Sources prepared on their first sight, the only per-source work that allocates
     /// (tests read it).
     prepared: u64,
+    /// The loudness the person set for the whole game, its music and its effects.
+    person: [f32; 3],
     /// The heartbeat of a watched run.
     heart: Option<Arc<crate::watchdog::Heartbeat>>,
 }
@@ -169,9 +174,11 @@ impl RunAudio {
             files: SoundFiles::new(source),
             rate_hz,
             seen: BTreeMap::new(),
+            generation: 0,
             playing: BTreeMap::new(),
             pass: 0,
             prepared: 0,
+            person: [1.0; 3],
             heart: None,
         })
     }
@@ -438,9 +445,9 @@ impl RunAudio {
         Ok(())
     }
 
-    /// Starts the sources seen for the first time and stops those of despawned entities.
-    fn tick_sources(&mut self, world: &mut World, book: &mut SoundBook) -> Result<()> {
-        // Mark the sources still in the world; only one seen for the first time is listed.
+    /// Marks the sources still in the world, forgets the others and stops their sounds. Returns
+    /// those not seen before, in no order (nothing else is listed).
+    fn sweep_sources(&mut self, world: &mut World, book: &mut SoundBook) -> Result<Vec<Entity>> {
         self.pass += 1;
         let pass = self.pass;
         let (mut fresh, mut alive) = (Vec::new(), 0_usize);
@@ -465,11 +472,17 @@ impl RunAudio {
                 self.silence(owner);
             }
         }
+        Ok(fresh)
+    }
+
+    /// Starts the sources seen for the first time and stops those of despawned entities.
+    fn tick_sources(&mut self, world: &mut World, book: &mut SoundBook) -> Result<()> {
+        let mut fresh = self.sweep_sources(world, book)?;
         self.follow_sources(world, book)?;
         fresh.sort_unstable();
         for entity in fresh {
             self.prepared += 1;
-            self.seen.insert(entity, pass);
+            self.seen.insert(entity, self.pass);
             let Some(source) = world.get::<AudioSource>(entity) else {
                 continue;
             };
@@ -504,19 +517,27 @@ impl RunAudio {
         book: &mut SoundBook,
         diagnostics: &Diagnostics,
     ) -> Result<()> {
-        let mut ears: Option<(Entity, f32, Listener)> = None;
+        let mut ears: Option<(Entity, f32, Mat4)> = None;
         world.for_each::<(&AudioListener, &WorldMatrix)>(|e, (l, m)| {
             if ears.is_none_or(|(first, ..)| e < first) {
-                let (_, rotation, position) = m.0.to_scale_rotation_translation();
-                ears = Some((e, l.volume, Listener { position, rotation }));
+                ears = Some((e, l.volume, m.0));
             }
         })?;
         let (volume, listener) = match ears {
-            Some((_, volume, listener)) => (volume, listener),
+            Some((entity, volume, matrix)) => {
+                let listener = Listener {
+                    position: matrix.w_axis.truncate(),
+                    rotation: camera_turn::of(world, entity, &matrix),
+                };
+                (volume, listener)
+            }
             None => (1.0, camera.unwrap_or_default()),
         };
         self.engine.set_listener(listener);
-        self.engine.set_bus_gain(Bus::Master, volume)?;
+        let [master, music, effects] = self.person;
+        self.engine.set_bus_gain(Bus::Master, volume * master)?;
+        self.engine.set_bus_gain(Bus::Music, music)?;
+        self.engine.set_bus_gain(Bus::Effects, effects)?;
         book.begin(tick, listener.position);
         self.tick_sources(world, book)?;
         for command in commands {
@@ -557,6 +578,9 @@ pub(crate) fn after_tick(run: &mut ProjectRun, tick: u64) -> Result<()> {
         if audio.heart.is_none() {
             audio.heart.clone_from(&run.heart);
         }
+        if let Some(settings) = sim.resources.get::<crate::PlayerSettings>() {
+            audio.person = settings.volumes();
+        }
         let camera = sim
             .resources
             .get::<ActiveCamera>()
@@ -581,6 +605,24 @@ pub(crate) fn after_tick(run: &mut ProjectRun, tick: u64) -> Result<()> {
     }
     sim.resources.insert(book);
     played
+}
+
+/// After a load put another world in place, forgets the sources that world does not have: it gives
+/// the identifiers used since the save out again, so the next tick may make a new source with the
+/// identifier of one (SV-6). A source it has goes on, its sound too (L-audio-15).
+pub(crate) fn after_load(run: &mut ProjectRun) -> Result<()> {
+    let sim = run.host.sim_mut();
+    let Some(audio) = run.audio.as_mut() else {
+        return Ok(());
+    };
+    let generation = sim.world.generation();
+    if std::mem::replace(&mut audio.generation, generation) == generation {
+        return Ok(());
+    }
+    if let Some(book) = sim.resources.get_mut::<SoundBook>() {
+        audio.sweep_sources(&mut sim.world, book)?;
+    }
+    Ok(())
 }
 
 impl ProjectRun {

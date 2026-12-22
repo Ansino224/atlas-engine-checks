@@ -20,6 +20,7 @@ pub use atlas_runtime::{
 };
 
 use crate::errors::{NO_WINDOW, RUN_SCENE, USAGE, VIEW_REFUSED};
+use crate::shader_cache::shader_cache;
 use crate::sound_cache::sound_cache;
 
 /// Reads `--view <address> --view-token <hex>`.
@@ -109,7 +110,7 @@ pub fn load(dir: &Path, setup: impl FnOnce(&mut Project)) -> Result<Runner> {
     atlas_runtime::run_project(dir, setup).map_err(|e| cannot_run(dir, e))
 }
 
-/// [`load`] with the project's cooked sounds kept in the project's cache under
+/// [`load`] with the project's cooked sounds and composed shaders kept in its cache under
 /// `cache_base` (a project whose manifest does not read has none, and is refused by the load).
 ///
 /// # Errors
@@ -122,6 +123,9 @@ pub fn load_cached(
     let mut source = FolderSource::new(dir);
     if let Some(sounds) = sound_cache(dir, cache_base) {
         source = source.with_sounds(Arc::new(sounds));
+    }
+    if let Some(shaders) = shader_cache(dir, cache_base) {
+        source = source.with_shaders(Arc::new(shaders));
     }
     run_source(Arc::new(source), &Writes::Project, setup).map_err(|e| cannot_run(dir, e))
 }

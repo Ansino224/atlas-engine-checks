@@ -299,3 +299,16 @@ fn hide_in_project_is_one_undo_step() {
     );
     assert_eq!(std::fs::read(&file).ok(), before);
 }
+
+#[test]
+fn a_newer_filters_file_is_kept_aside_before_a_save() {
+    let r = rig("console-kept");
+    let folder = r.dir.path().to_path_buf();
+    let file = folder.join(FILTERS_FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "atlas-console 9\nhide code X\n").unwrap();
+    ConsoleFilters::default().save(&folder).unwrap();
+    let kept = PathBuf::from(format!("{}.bad", file.display()));
+    let kept = std::fs::read_to_string(kept).ok();
+    assert_eq!(kept.as_deref(), Some("atlas-console 9\nhide code X\n"));
+}

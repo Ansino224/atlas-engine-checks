@@ -6,7 +6,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::{LogFile, Severity};
@@ -124,8 +124,10 @@ pub fn line_code(line: &str) -> Option<String> {
 pub struct LogTail {
     capacity: usize,
     lines: Mutex<VecDeque<LogLine>>,
-    /// Where every line also goes.
-    file: Option<Mutex<LogFile>>,
+    /// Where every line also goes; `None` without a file, or when it was dropped.
+    file: Mutex<Option<LogFile>>,
+    /// Whether a line was an error.
+    failed: AtomicBool,
     pushed: AtomicU64,
 }
 
@@ -136,7 +138,8 @@ impl LogTail {
         Self {
             capacity: capacity.max(1),
             lines: Mutex::new(VecDeque::new()),
-            file: None,
+            file: Mutex::new(None),
+            failed: AtomicBool::new(false),
             pushed: AtomicU64::new(0),
         }
     }
@@ -145,7 +148,7 @@ impl LogTail {
     #[must_use]
     pub fn with_file(capacity: usize, file: LogFile) -> Self {
         Self {
-            file: Some(Mutex::new(file)),
+            file: Mutex::new(Some(file)),
             ..Self::new(capacity)
         }
     }
@@ -153,9 +156,23 @@ impl LogTail {
     /// The file the lines are written to, when there is one.
     #[must_use]
     pub fn log_path(&self) -> Option<PathBuf> {
-        let file = self.file.as_ref()?;
-        let file = file.lock().unwrap_or_else(PoisonError::into_inner);
-        Some(file.path().to_owned())
+        self.file().as_ref().map(|file| file.path().to_owned())
+    }
+
+    /// Removes the file of a run that ended well (and its folder, when it is left empty): the lines
+    /// stay in the ring. Whether there was one; a file that holds an error stays.
+    #[must_use]
+    pub fn drop_quiet_file(&self) -> bool {
+        if self.failed.load(Ordering::Relaxed) {
+            return false;
+        }
+        let file = self.file().take();
+        file.map(LogFile::remove).is_some()
+    }
+
+    fn file(&self) -> MutexGuard<'_, Option<LogFile>> {
+        // A panic elsewhere cannot leave the file worse than a line short.
+        self.file.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn lock(&self) -> MutexGuard<'_, VecDeque<LogLine>> {
@@ -171,10 +188,11 @@ impl LogTail {
 
     /// Adds a line, dropping the oldest when full.
     pub fn push(&self, line: LogLine) {
-        if let Some(file) = &self.file {
-            file.lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .line(&line.plain());
+        if line.level >= Severity::Error {
+            self.failed.store(true, Ordering::Relaxed);
+        }
+        if let Some(file) = self.file().as_mut() {
+            file.line(&line.plain());
         }
         let mut lines = self.lock();
         if lines.len() >= self.capacity {

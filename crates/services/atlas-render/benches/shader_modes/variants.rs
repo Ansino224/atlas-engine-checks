@@ -224,6 +224,7 @@ impl Variant {
             surface: Surface::compile(material_type()?, &self.modules(salt)?)?,
             params: self.params(),
             textures: textures.to_vec(),
+            options: 0,
         })
     }
 

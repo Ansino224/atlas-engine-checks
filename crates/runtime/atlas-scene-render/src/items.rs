@@ -90,7 +90,7 @@ fn number(value: &Value) -> Option<Real> {
     }
 }
 
-fn numbers<const N: usize>(value: Option<&Value>) -> Option<[Real; N]> {
+pub(crate) fn numbers<const N: usize>(value: Option<&Value>) -> Option<[Real; N]> {
     let Some(Value::List(list)) = value else {
         return None;
     };

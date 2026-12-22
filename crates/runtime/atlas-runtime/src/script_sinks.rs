@@ -2,7 +2,8 @@
 //! `lua`): the animation parameters (feature `anim`) and the body requests (feature
 //! `physics`, L-runtime-42 and PH-15) its calls set, gathered while the script runs and handed to the
 //! run's resources once it ended, the contacts its calls read (feature `physics`, GS-3b), the
-//! run's mouse pointer ([`crate::pointer`]) and its game values and pause
+//! run's mouse pointer ([`crate::pointer`]), the settings of the person who plays
+//! ([`crate::player_settings`]) and its game values and pause
 //! ([`crate::game_state`]).
 
 use atlas_core::Resources;
@@ -21,6 +22,8 @@ pub(crate) struct ScriptSinks<'a> {
     run: std::marker::PhantomData<&'a Resources>,
     /// The run's pointer; `None` in a run built without one.
     pointer: Option<std::sync::Arc<crate::pointer::PointerShare>>,
+    /// The settings of the person who plays.
+    settings: Option<&'a crate::PlayerSettings>,
     /// The run's game values, taken out of the resources for the script's run.
     values: &'a crate::game_state::ScriptValues,
     /// The run's spawns, taken out of the resources for the script's run (SPN-4).
@@ -91,6 +94,7 @@ impl<'a> ScriptSinks<'a> {
             pointer: resources
                 .get::<crate::pointer::PointerShared>()
                 .map(|p| std::sync::Arc::clone(&p.0)),
+            settings: resources.get::<crate::PlayerSettings>(),
             values,
             spawns: taken
                 .spawns
@@ -119,6 +123,9 @@ impl<'a> ScriptSinks<'a> {
                 .as_deref()
                 .map(|p| p as &dyn atlas_script_as::Pointer),
             values: Some(self.values),
+            settings: self
+                .settings
+                .map(|s| s as &dyn atlas_script_as::RunSettings),
             game: Some(self.values),
             #[cfg(feature = "physics")]
             contacts: Some(&self.contacts),

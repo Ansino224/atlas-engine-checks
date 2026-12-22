@@ -339,3 +339,38 @@ fn render_settings_read_the_layer_names() {
         refused(bad, "render.layer_names");
     }
 }
+
+#[test]
+fn render_settings_read_the_shader_rules() {
+    let shader = |body: &str| of(&format!("{{ render: {{ shader: {{ {body} }} }} }}"));
+    let d = ProjectRender::default();
+    assert_eq!((d.shader_variants, d.shader_pipelines), (64, 256));
+    assert_eq!(d.shader_features, None, "every feature");
+    assert_eq!(shader("").unwrap(), d);
+    assert_eq!(shader("features: \"all\"").unwrap(), d);
+    let r = shader("features: \"snow, rain_2\", variant_budget: 1, pipeline_budget: 6").unwrap();
+    assert_eq!((r.shader_variants, r.shader_pipelines), (1, 6));
+    let named = ["snow", "rain_2"].map(str::to_owned).to_vec();
+    assert_eq!(r.shader_features, Some(named));
+    let skip = shader("pending: \"skip\"").unwrap();
+    assert_eq!(
+        (d.shader_pending, skip.shader_pending),
+        ("ubershader", "skip")
+    );
+    let none = shader("features: \"\"").unwrap().shader_features;
+    assert_eq!(none, Some(Vec::new()), "an empty text allows none");
+    refused("{ render: { shader: true } }", "render.shader");
+    for (key, bodies) in [
+        ("features", ["true", "\"Snow\"", "\"all, snow\""]),
+        ("pending", ["true", "\"wait\"", "\"Skip\""]),
+        ("variant_budget", ["0", "2049", "1.5"]),
+        ("pipeline_budget", ["5", "16385", "\"many\""]),
+    ] {
+        for body in bodies {
+            refused(
+                &format!("{{ render: {{ shader: {{ {key}: {body} }} }} }}"),
+                &format!("render.shader.{key}"),
+            );
+        }
+    }
+}

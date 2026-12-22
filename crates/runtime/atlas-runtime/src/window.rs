@@ -20,8 +20,8 @@ use atlas_core::Result;
 use std::sync::Arc;
 
 use atlas_platform::{
-    App, Flow, FrameContext, IconPicture, InputState, NextFrame, PlatformEvent, Window, WindowApp,
-    WindowConfig, WindowIcon, HEADLESS_WINDOWS_VAR,
+    App, Flow, FrameContext, IconPicture, InputState, NextFrame, Window, WindowApp, WindowConfig,
+    WindowIcon, HEADLESS_WINDOWS_VAR,
 };
 use atlas_render::{ContactShadow, MeshData, RenderSettings, Renderer};
 use atlas_rhi::{Gpu, GpuError, GpuErrors, PresentMode, Surface, Texture};
@@ -30,8 +30,9 @@ use atlas_scene_render::{GpuObjects, MaterialUpload, Shading, TextureData};
 use crate::frames::{look, prepare};
 #[cfg(feature = "project")]
 use crate::gpu_lines::RunLog;
-use crate::pointer::{PointerGate, PointerShare};
+use crate::pointer::PointerShare;
 use crate::window_recovery::{Guard, Reload, Uploads};
+use crate::window_settings::{present_mode, Outside};
 #[cfg(feature = "project")]
 pub(crate) use crate::window_source::{desktop_source, WindowSource};
 use crate::{Controls, LoopOptions, LoopStats, Presenter, Snapshot, View, ViewSource, WindowLoop};
@@ -82,6 +83,7 @@ pub struct GpuPresenter {
     /// A project run's changes after a reload.
     #[cfg(feature = "project")]
     changes: crate::scene_draw::Changes,
+    behind: crate::pipelines::Behind,
     shading: Option<Shading>,
     /// The sun's contact shadows of the project (`render.shadow.contact.*`).
     contact: Option<ContactShadow>,
@@ -102,6 +104,8 @@ pub struct GpuPresenter {
     reveal: Reveal<Window>,
     /// Makes the graphics again after a loss.
     opener: Option<Opener>,
+    /// How every surface of the run presents (`display.vsync`).
+    present: PresentMode,
     /// What happens when the device or the surface is lost (L-rhi-08).
     guard: Guard,
     /// The presenter keeps its uploads for a device made again (a run with no source to hand
@@ -152,6 +156,7 @@ impl GpuPresenter {
             objects: GpuObjects::default(),
             #[cfg(feature = "project")]
             changes: crate::scene_draw::Changes::default(),
+            behind: crate::pipelines::Behind::default(),
             shading,
             contact: None,
             render: RenderSettings::default(),
@@ -164,6 +169,7 @@ impl GpuPresenter {
             overlay: None,
             reveal: Reveal(None),
             opener: None,
+            present: PresentMode::Vsync,
             guard: Guard::default(),
             keep: false,
         }
@@ -203,14 +209,14 @@ impl GpuPresenter {
     /// Makes the renderer for the device and the surface `opened` and uploads `uploads` (a
     /// device made again) or the presenter's own lists (the first one).
     fn open(&mut self, opened: Result<(Gpu, Surface)>, uploads: Option<&Uploads>) -> Result<()> {
-        let (gpu, surface) = opened?;
+        let (gpu, mut surface) = opened?;
+        surface.set_present_mode(self.present);
         let format = surface.format();
         self.set_up(gpu, format, Output::Window(surface), uploads)
     }
 
     /// The renderer, the uploads (`uploads` for a device made again, else the presenter's own)
-    /// and the presenters of the layers on `gpu` for frames of
-    /// `format`, drawn into `output`.
+    /// and the presenters of the layers on `gpu` for frames of `format`, drawn into `output`.
     fn set_up(
         &mut self,
         mut gpu: Gpu,
@@ -221,6 +227,7 @@ impl GpuPresenter {
         gpu.send_errors_to(&self.errors);
         let mut renderer = Renderer::with_settings(&gpu, format, &self.render)?;
         look(&mut renderer, self.shading.as_ref(), self.contact);
+        self.behind.begin(&mut renderer, &gpu, self.render.pending);
         if let Some(u) = uploads {
             self.uploads = u.clone();
         }
@@ -233,6 +240,7 @@ impl GpuPresenter {
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.init(&gpu, format)?;
         }
+        self.behind.open(&renderer, &gpu);
         self.graphics = Some(Graphics {
             gpu,
             output,
@@ -263,6 +271,18 @@ impl GpuPresenter {
                 Ok(())
             }
             Err(error) => self.guard.failed(now, &error),
+        }
+    }
+
+    /// Presents as `mode` says from the next frame on, also on a device made again.
+    pub(crate) fn set_present(&mut self, mode: PresentMode) {
+        self.present = mode;
+        if let Some(Graphics {
+            output: Output::Window(surface),
+            ..
+        }) = self.graphics.as_mut()
+        {
+            surface.set_present_mode(mode);
         }
     }
 
@@ -342,6 +362,7 @@ impl GpuPresenter {
                     return Err(error);
                 };
                 self.graphics = None;
+                self.behind.close();
                 self.guard.lost(Instant::now(), reason)?;
                 Ok(false)
             }
@@ -409,35 +430,6 @@ impl GpuPresenter {
     }
 }
 
-/// The mouse pointer of a window run: the share its scripts ask through, the gate that decides,
-/// the window once it exists, and whether the window holds it.
-struct Seat {
-    share: Arc<PointerShare>,
-    gate: PointerGate,
-    window: Option<Window>,
-    /// What the gate decided last, and whether the window holds it.
-    holding: bool,
-    caught: bool,
-}
-
-impl Seat {
-    /// Holds or lets go of the pointer as the gate decides for this frame (`end`: the run ends).
-    fn frame(&mut self, events: &[PlatformEvent], paused: bool, end: bool) {
-        let hold = if end {
-            self.gate.end(&self.share);
-            false
-        } else {
-            self.gate.frame(events, paused, &self.share)
-        };
-        if hold != self.holding {
-            self.caught = self.window.as_ref().is_some_and(|w| w.hold_pointer(hold));
-            self.holding = hold;
-        }
-        // A system that cannot hold it leaves it free: the scripts are told so.
-        self.share.give(self.share.grants(), self.caught);
-    }
-}
-
 /// What a window frame draws besides the scene, borrowed from the presenter.
 struct Layers<'a> {
     below: Below<'a>,
@@ -500,13 +492,13 @@ impl Below<'_> {
 type Feed<S> = fn(&mut S, &Reload);
 
 /// Borrows the loop so its statistics survive the run, the control lines of a run started
-/// with `--control`, the source's side of a device made again, and the pointer the scripts
-/// hold.
+/// with `--control`, the source's side of a device made again, and what a project run's window
+/// takes from outside its loop.
 struct Host<'a, 'c, S: ViewSource>(
     &'a mut WindowLoop<S, GpuPresenter>,
     Option<Controls<'c>>,
     (Feed<S>, Reload),
-    Option<Seat>,
+    Outside,
 );
 
 impl<S: ViewSource> App for Host<'_, '_, S> {
@@ -518,8 +510,10 @@ impl<S: ViewSource> App for Host<'_, '_, S> {
             Some(controls) => self.0.frame_controlled(ctx, input, controls),
             None => self.0.frame(ctx, input),
         };
-        if let Some(seat) = self.3.as_mut() {
-            seat.frame(ctx.events, paused, flow == Flow::Exit);
+        let say = &mut |line| reload.warn(line);
+        let end = flow == Flow::Exit;
+        if let Some(mode) = self.3.frame((ctx.events, paused, end), say) {
+            self.0.presenter_mut().set_present(mode);
         }
         flow
     }
@@ -527,11 +521,12 @@ impl<S: ViewSource> App for Host<'_, '_, S> {
 
 impl<S: ViewSource> WindowApp for Host<'_, '_, S> {
     fn window_ready(&mut self, window: &Window) {
+        // Before the graphics, so the surface is made for the size of the mode.
+        if let Some(line) = self.3.ready(window) {
+            self.2 .1.warn(line);
+        }
         if let Err(error) = self.0.presenter_mut().init(window) {
             self.0.fail(error);
-        }
-        if let Some(seat) = self.3.as_mut() {
-            seat.window = Some(window.clone());
         }
     }
 
@@ -567,7 +562,7 @@ fn run_shaded<S: ViewSource>(
         run.options,
         presenter,
         (source, |_, _| {}),
-        (None, None),
+        (None, None, Outside::default()),
     )?;
     errors.check()?;
     Ok(stats)
@@ -603,9 +598,9 @@ fn app_icon() -> Option<WindowIcon> {
 fn run_presented<S: ViewSource>(
     window: &WindowConfig,
     options: LoopOptions,
-    presenter: GpuPresenter,
+    mut presenter: GpuPresenter,
     (source, feed): (S, Feed<S>),
-    (controls, pointer): (Option<Controls<'_>>, Option<Arc<PointerShare>>),
+    (controls, pointer, mut outside): (Option<Controls<'_>>, Option<Arc<PointerShare>>, Outside),
 ) -> Result<LoopStats> {
     let window = game_window(window);
     // The window an automated run gets is hidden, and a hidden one never takes the pointer.
@@ -613,16 +608,11 @@ fn run_presented<S: ViewSource>(
         .clone()
         .automated(std::env::var_os(HEADLESS_WINDOWS_VAR).as_deref())
         .visible;
-    let seat = pointer.map(|share| Seat {
-        share,
-        gate: PointerGate::new(true, shown),
-        window: None,
-        holding: false,
-        caught: false,
-    });
+    outside.hold(pointer, shown);
+    presenter.set_present(present_mode(window.vsync));
     let reload = presenter.reload();
     let mut window_loop = WindowLoop::new(source, presenter, options);
-    let host = Host(&mut window_loop, controls, (feed, reload), seat);
+    let host = Host(&mut window_loop, controls, (feed, reload), outside);
     atlas_platform::run_window(&window, host)?;
     if let Some(error) = window_loop.take_failure() {
         return Err(error);
@@ -642,10 +632,6 @@ fn run_presented<S: ViewSource>(
 /// As [`run_window`]; an exported game a person plays keeps the GPU errors it survived in its
 /// log.
 #[cfg(feature = "project")]
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "the public signature takes the window config by value, as before"
-)]
 pub fn run_project_window(
     run: crate::ProjectRun,
     window: WindowConfig,
@@ -653,8 +639,10 @@ pub fn run_project_window(
     controls: Option<Controls<'_>>,
 ) -> Result<LoopStats> {
     run.begin_work("runtime.set-up");
-    let run = with_audio(run).loading_in_background();
-    let pointer = Some(run.pointer());
+    let run = run.with_sound_card().loading_in_background();
+    let run = run.making_pipelines_behind();
+    let (pointer, settings) = (Some(run.pointer()), run.player_settings());
+    let (window, outside) = Outside::of(settings, window);
     let (log, a_persons) = (RunLog::of(&run), run.a_persons);
     let (source, presenter) = project_window(run, desktop_source)?;
     let (reload, errors) = (presenter.reload(), presenter.errors.clone());
@@ -664,7 +652,7 @@ pub fn run_project_window(
         options,
         presenter,
         (source, feed),
-        (controls, pointer),
+        (controls, pointer, outside),
     );
     log.ended(ended, (&reload, &errors), a_persons)
 }
@@ -677,7 +665,7 @@ pub(crate) fn project_window(
     source_of: impl FnOnce(crate::ProjectRun) -> Result<crate::ProjectSource>,
 ) -> Result<(WindowSource, GpuPresenter)> {
     let uploads = run.meshes.all();
-    let changes = run.meshes.follow();
+    let (changes, behind) = (run.meshes.follow(), run.meshes.pipelines.presenter());
     let shading = run.shading().copied();
     let contact = run.contact_shadow();
     let render = run.render_settings();
@@ -687,6 +675,7 @@ pub(crate) fn project_window(
     let mut presenter = GpuPresenter::new(Vec::new(), (Vec::new(), Vec::new()), shading);
     (presenter.uploads, presenter.changes) = (uploads, changes);
     presenter.render = render;
+    presenter.behind = behind;
     presenter.contact = contact;
     #[cfg(feature = "debug-overlay")]
     {
@@ -701,23 +690,6 @@ pub(crate) fn project_window(
         return Ok((WindowSource::Ui(source), presenter));
     }
     Ok((WindowSource::Plain(source), presenter))
-}
-
-/// Audio (feature `audio`): the sound card instead of the null output; without one the run goes
-/// on silent with a warning line.
-#[cfg(feature = "project")]
-#[cfg_attr(
-    not(feature = "audio"),
-    expect(unused_mut, reason = "the sound card is opened on the run")
-)]
-fn with_audio(mut run: crate::ProjectRun) -> crate::ProjectRun {
-    #[cfg(feature = "audio")]
-    if let Err(error) = run.open_audio_device() {
-        run.pending.push(format!(
-            "atlas run: warning: {error}; the run plays no sound"
-        ));
-    }
-    run
 }
 
 /// Runs the loaded project `run` off screen and sends its frames through `channel` to the
@@ -739,7 +711,8 @@ pub fn run_project_view(
     controls: Option<Controls<'_>>,
 ) -> Result<crate::ViewStats> {
     run.begin_work("runtime.set-up");
-    let run = with_audio(run).loading_in_background();
+    let run = run.with_sound_card().loading_in_background();
+    let run = run.making_pipelines_behind();
     let gpu = std::sync::Arc::new(Gpu::headless()?);
     project_view(run, gpu, desktop_source, channel, (options, controls))
 }

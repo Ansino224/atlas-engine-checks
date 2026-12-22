@@ -13,10 +13,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use atlas_math::{Mat4, Vec3};
 use atlas_render::{LightKind, LocalLight};
-use atlas_scene::{LocalTransform, WorldMatrix};
+use atlas_scene::{Light, LocalTransform, Parent, WorldMatrix};
 use atlas_sim::System;
 
 use crate::project::{run_project, SceneId};
+use crate::scene_lights::SceneLights;
 
 /// A temporary project folder with `scene`, removed on drop.
 struct Folder(PathBuf);
@@ -241,4 +242,31 @@ fn studio_and_runtime_apply_the_same_lights() {
     } else {
         eprintln!("skipping the GPU half: no adapter");
     }
+}
+
+/// Before the first pass has placed anything, a light is placed by its parents, as the pass will:
+/// one that is off, or whose transform is, does not count.
+#[test]
+fn a_light_not_placed_yet_stands_apart_from_a_parent_that_is_off() {
+    let at = |x: f64| {
+        let mut place = LocalTransform::default();
+        place.0.translation.x = x;
+        place
+    };
+    let mut world = atlas_ecs::World::new();
+    let holder = world.spawn((at(10.0),)).unwrap();
+    let lamp = world
+        .spawn((at(2.0), Light::default(), Parent(holder)))
+        .unwrap();
+    let read = |world: &atlas_ecs::World| {
+        let mut lights = SceneLights::default();
+        assert_eq!(lights.refresh(world).unwrap(), Vec::<String>::new());
+        lights.lights()[0].position
+    };
+    assert_eq!(read(&world), Vec3::new(12.0, 0.0, 0.0));
+    assert!(world.set_enabled::<Parent>(lamp, false));
+    assert_eq!(read(&world), Vec3::new(2.0, 0.0, 0.0));
+    assert!(world.set_enabled::<Parent>(lamp, true));
+    assert!(world.set_enabled::<LocalTransform>(holder, false));
+    assert_eq!(read(&world), Vec3::new(2.0, 0.0, 0.0));
 }

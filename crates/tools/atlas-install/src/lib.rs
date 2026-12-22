@@ -69,6 +69,7 @@ mod download;
 #[cfg(feature = "payload")]
 mod fetch;
 mod flush;
+mod home;
 #[cfg(feature = "payload")]
 mod hub;
 #[cfg(feature = "payload")]
@@ -115,6 +116,9 @@ mod download_tests;
 #[cfg(test)]
 #[cfg(feature = "payload")]
 mod fetch_tests;
+#[cfg(test)]
+#[cfg(feature = "payload")]
+mod home_tests;
 #[cfg(test)]
 #[cfg(feature = "payload")]
 #[cfg(windows)]
@@ -187,6 +191,7 @@ pub use fetch::{
     authorization, Fetch, FetchError, FetchRequest, Fetched, FolderFetch, GhCli, SignIn, Token,
     GITHUB_API,
 };
+pub use home::{engine_home, install_root_of, person_states, CACHE_DIR, OLD_ROOT_NAME, ROOT_NAME};
 #[cfg(feature = "payload")]
 #[cfg(feature = "payload")]
 pub use hub::put_back_hub;
@@ -204,13 +209,11 @@ pub use manifest::{
 pub use overlay::{
     write_setup, SetupPayload, SetupTrailer, SETUP_MAGIC, SETUP_VERSION, TRAILER_LEN,
 };
-#[cfg(feature = "payload")]
-pub use places::ROOT_NAME;
 pub use plan::{plan, Action, Plan};
 pub use progress::Progress;
 #[cfg(feature = "payload")]
 pub use release::{extract_payload, write_payload, Release, RELEASE_FILE, RELEASE_VERSION};
-pub use running::{refuse_if_running, running, Running, RunningLock, RUNNING_DIR};
+pub use running::{refuse_if_running, refuse_running, running, Running, RunningLock, RUNNING_DIR};
 pub use scan::{scan, Finding, MemoryRegistry, RegValue, Registry, Watch};
 pub use sentinel::{
     check_root, new_install_id, write_atomic, Sentinel, PROJECT_MANIFEST, SENTINEL_FILE,
@@ -226,8 +229,8 @@ pub use source::{
 pub use system_registry::SystemRegistry;
 pub use uninstall::{
     clean_up_later, copy_to_temp, group_sizes, read_manifest, start_copy, uninstall,
-    uninstall_plan, uninstall_reporting, wait_for_exit, UninstallRequest, Uninstalled, COPY_PREFIX,
-    NAME_CACHE_KEY, STATE_DIR, TASKBAR_PINS,
+    uninstall_check, uninstall_plan, uninstall_reporting, wait_for_exit, UninstallRequest,
+    Uninstalled, COPY_PREFIX, NAME_CACHE_KEY, STATE_DIR, TASKBAR_PINS,
 };
 #[cfg(feature = "payload")]
 pub use update::{remove_old_hub, rollback, update, Update, UpdateRequest};

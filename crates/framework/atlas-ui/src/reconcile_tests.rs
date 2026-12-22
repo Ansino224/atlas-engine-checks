@@ -472,3 +472,17 @@ fn the_parts_of_a_frame_age_the_view_state_once() {
         "frames of parts age it too"
     );
 }
+
+/// A slot that held a long text once would keep its room for good, and in a tree whose nodes
+/// come and go every slot holds a long one some day.
+#[test]
+fn a_node_that_went_leaves_no_room_for_its_text() {
+    let root = || Decl::named("root", NodeKind::Panel);
+    let long = Decl::named("row", NodeKind::Label).text("long ".repeat(1000));
+    let kept = |tree: &UiTree| tree.text.iter().map(String::capacity).sum::<usize>();
+    let mut tree = UiTree::new();
+    tree.reconcile(&root().child(long)).unwrap();
+    assert!(kept(&tree) >= 5000);
+    tree.reconcile(&root()).unwrap();
+    assert_eq!(kept(&tree), 0);
+}

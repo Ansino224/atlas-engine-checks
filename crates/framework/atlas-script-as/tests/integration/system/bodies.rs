@@ -59,6 +59,7 @@ fn sinks(bodies: &Moved) -> EntitySinks<'_> {
         bodies: Some(bodies),
         pointer: None,
         values: None,
+        settings: None,
         game: None,
         contacts: None,
         spawns: None,

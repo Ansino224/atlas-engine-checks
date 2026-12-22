@@ -318,6 +318,14 @@ pub(super) fn project_0051() -> AtlasError {
         .unwrap_or_else(unexpected)
 }
 
+/// A project whose save kind does not say what a load does with the rest of the game.
+pub(super) fn project_0054() -> AtlasError {
+    let kinds = "//! atlas save_kinds 1\n{ kinds: [ { name: \"checkpoint\" } ] }\n";
+    atlas_project::save_kinds_of("saves.atl", kinds)
+        .err()
+        .unwrap_or_else(unexpected)
+}
+
 /// A project that mutes a code of an extension that is not loaded.
 pub(super) fn project_0050() -> AtlasError {
     let settings = "//! atlas settings 1\n{ log: { mute: [\"ATL-EXTRA-0001\"] } }\n";
@@ -326,5 +334,14 @@ pub(super) fn project_0050() -> AtlasError {
         .map(|log| log.unknown_mutes("settings.atl", &known))
         .ok()
         .and_then(|warnings| warnings.into_iter().next())
+        .unwrap_or_else(unexpected)
+}
+
+/// A project that lets the person playing keep the size of the 3D picture, which is not theirs.
+pub(super) fn project_0053() -> AtlasError {
+    let settings =
+        "//! atlas settings 1\n{ player_settings: { enabled: true, keep: [\"render.scale\"] } }\n";
+    atlas_project::kept_player_settings_of("settings.atl", Some(settings))
+        .err()
         .unwrap_or_else(unexpected)
 }

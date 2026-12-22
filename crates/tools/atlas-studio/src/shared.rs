@@ -13,7 +13,8 @@ use atlas_ui_host::Watched;
 use crate::errors::EDIT_DURING_RUN;
 use crate::history::versions::VersionRow;
 use crate::history::{History, Recovery};
-use crate::layouts::{person_layout, split_person, HierarchyLook};
+use crate::kept::{first_line, write_kept};
+use crate::layouts::{person_layout, reads_person, split_person, HierarchyLook};
 use crate::panels::hierarchy::view::Sort;
 use crate::play::{Play, PlayOutput};
 use crate::project::{obj, Project};
@@ -547,7 +548,7 @@ impl Shared {
         self.view.draw.set_hidden(scene, id, hidden);
         self.view.touch();
         let text = person_text(HIDDEN_HEADER, self.view.draw.hidden());
-        self.save_person(HIDDEN_FILE, &text, Some(id));
+        self.save_person(HIDDEN_FILE, &text, Some(id), first_line(HIDDEN_HEADER));
     }
 
     /// Whether the person locked the entity `id` of the open scene.
@@ -564,8 +565,9 @@ impl Shared {
         };
         let locked = !self.view.draw.is_locked(id);
         self.view.draw.set_locked(scene, id, locked);
-        let text = person_text(&locked_header(), self.view.draw.locked());
-        self.save_person(LOCKED_FILE, &text, Some(id));
+        let header = locked_header();
+        let text = person_text(&header, self.view.draw.locked());
+        self.save_person(LOCKED_FILE, &text, Some(id), first_line(&header));
     }
 
     /// The order of siblings in the hierarchy.
@@ -608,8 +610,15 @@ impl Shared {
         };
         if std::mem::replace(&mut *self.look, look) != look {
             let text = std::fs::read_to_string(file).unwrap_or_default();
+            // A dock that does not read is kept aside by the write, not carried into the new file.
             let (dock, _) = split_person(&text);
-            self.save_person(LAYOUT_FILE, &person_layout(&dock, look), None);
+            let dock = if reads_person(&text) {
+                dock
+            } else {
+                String::new()
+            };
+            let text = person_layout(&dock, look);
+            self.save_person(LAYOUT_FILE, &text, None, reads_person);
         }
     }
 
@@ -620,25 +629,21 @@ impl Shared {
         *self.opens
     }
 
-    /// Writes `text` as the person's file `file` of the project; a failed write is a diagnostic
-    /// about the entity `id`, if it is of one.
-    fn save_person(&mut self, file: &str, text: &str, id: Option<&str>) {
+    /// Writes `text` as the person's file `file` of the project, a file there that `reads`
+    /// refuses kept aside first ([`crate::kept`]); a failed write is a diagnostic about the
+    /// entity `id`, if it is of one.
+    fn save_person(
+        &mut self,
+        file: &str,
+        text: &str,
+        id: Option<&str>,
+        reads: impl Fn(&str) -> bool,
+    ) {
         let Some(root) = self.project.as_ref().and_then(|p| p.root()) else {
             return;
         };
-        let path = root.join(file);
-        let written = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, text));
-        if let Err(e) = written {
-            let error = err!(
-                atlas_project::errors::PROJECT_IO,
-                action = "write",
-                path = path.display(),
-                reason = e
-            );
-            self.report(Diagnostic::of(&error, id));
+        if let Err(e) = write_kept(&root.join(file), text, reads) {
+            self.report(Diagnostic::of(&e, id));
         }
     }
 

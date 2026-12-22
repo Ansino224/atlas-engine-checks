@@ -39,6 +39,7 @@ impl Folder {
                  [0.0, -1.0, 0.0] } } ] }\n",
             ),
             ("prefabs/lamp.atl", LAMP),
+            ("prefabs/parts.atl", PARTS),
         ];
         for (path, text) in base.iter().chain(files) {
             let full = dir.join(path);
@@ -75,6 +76,11 @@ const LAMP: &str = "//! atlas prefab 1
   ],
   relations: [ { kind: \"parent\", from: \"ent_globe\", to: \"ent_stand\" } ],
 }
+";
+
+/// Three entities with no parent; a script holds the id of the first.
+const PARTS: &str = "//! atlas prefab 1
+{ entities: [ { id: \"ent_frame\" }, { id: \"ent_wheel\" }, { id: \"ent_glass\" } ] }
 ";
 
 /// Spawns a lamp in its second tick, asks for one that does not exist, and removes the lamp in
@@ -215,6 +221,24 @@ fn a_script_spawns_and_gets_the_handle() {
             Some(GameValue::Bool(true)),
             "{file}"
         );
+    }
+}
+
+#[test]
+fn a_script_removes_every_root_of_its_spawn() {
+    for (file, text) in [
+        ("scripts/spawner.as", SPAWNER_AS),
+        ("scripts/spawner.lua", SPAWNER_LUA),
+    ] {
+        let text = text.replace("\"lamp\"", "\"parts\"");
+        let folder = Folder::new(&[(file, &text)]);
+        let mut run = run(&folder);
+        let mut sizes = Vec::new();
+        for _ in 0..4 {
+            run.step().unwrap();
+            sizes.push(run.host().sim().world.len());
+        }
+        assert_eq!(sizes, [1, 4, 4, 1], "{file}");
     }
 }
 

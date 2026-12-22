@@ -65,7 +65,8 @@ pub(super) fn build(order: Order, cancel: &Cancel) -> Vec<Built> {
         }
         let read = job.run();
         let made = read.surface().zip(order.gpu.as_ref());
-        let refused = made.and_then(|(s, gpu)| s.prepare(gpu, FORMAT, SAMPLES).err());
+        let refused =
+            made.and_then(|(s, gpu)| s.prepare(gpu, (FORMAT, SAMPLES), read.options()).err());
         out.push(Built::Material {
             read,
             file,

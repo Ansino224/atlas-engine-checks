@@ -221,6 +221,22 @@ fn redo_replays_a_whole_batch_undo_and_belongs_to_the_actor() {
 }
 
 #[test]
+fn an_actor_that_left_has_nothing_to_redo_and_the_others_keep_theirs() {
+    let mut rig = Rig::new();
+    let (ana, bob) = (rig.ana.clone(), rig.bob.clone());
+    for (actor, id) in [(&ana, "ent_aaaaa"), (&bob, "ent_bbbbb")] {
+        let new = [("name", text("A")), ("id", text(id))];
+        rig.run_as(actor, "scene.entity.create", &new).unwrap();
+    }
+    rig.undo(&bob, "u1").unwrap();
+    rig.undo(&ana, "u1").unwrap();
+    rig.host.forget_actor(&ana);
+    let none = rig.run_as(&ana, "scene.redo", &[]);
+    assert_eq!(code(&none), "ATL-PROJECT-0020");
+    rig.run_as(&bob, "scene.redo", &[]).unwrap();
+}
+
+#[test]
 fn a_failed_command_adds_no_record_and_records_are_deterministic() {
     let run = || {
         let mut rig = Rig::new();

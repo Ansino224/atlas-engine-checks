@@ -183,9 +183,13 @@ fn new_project_from_the_start_screen_matches_project_create() {
     d.set_default_grants(atlas_command::Grants::all());
     let mut host = atlas_project::ProjectHost::default();
     let ana = atlas_command::Actor::person("ana").unwrap();
+    // Each new project draws an id of its own (RR-26): this one is given the first one's.
+    let manifest = std::fs::read_to_string(by_studio.join("project.atl")).unwrap();
+    let manifest = atlas_project::Manifest::parse("project.atl", &manifest).unwrap();
     let args = crate::project::obj(&[
         ("path", crate::project::text(&text_of(&by_command))),
         ("template", crate::project::text(atlas_cli::TEMPLATES[0])),
+        ("id", crate::project::text(&manifest.id.unwrap())),
     ]);
     d.run(
         &mut host,

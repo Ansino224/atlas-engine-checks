@@ -28,6 +28,7 @@ use atlas_reflect::{Describe, FieldInfo, Reflect, TypeInfo, Value};
 use crate::errors::{FOLDER_TRANSFORM, NON_FINITE_TRANSFORM, NOT_A_GROUP, PARENT_CYCLE};
 use crate::hierarchy::{LocalTransform, Parent};
 use crate::kind::Kind;
+use crate::links::Links;
 
 /// Marks an entity as a folder: it organises the entities under it and never moves them. In a
 /// scene document it is `Folder: {}`; a root Folder with `place` is a **section**, the folder new
@@ -238,7 +239,7 @@ pub fn find_in(
 /// The world matrix of the pivot of a Group: the product of the local transforms from its root
 /// down to it, in the order the hierarchy pass multiplies them, so it is the matrix the pass
 /// writes (for finite transforms) without waiting for a pass. A parent without a local
-/// transform, or gone, ends the chain as the pass does (an orphan is placed as a root).
+/// transform, gone or turned off ends the chain as the pass does (an orphan is placed as a root).
 ///
 /// # Errors
 /// `ATL-SCENE-0020` if the entity is not a [`Group`]; `ATL-SCENE-0001` on a cycle above it.
@@ -252,11 +253,8 @@ pub fn group_pivot(world: &World, group: Entity) -> Result<Mat4> {
     }
     let mut chain = vec![group];
     let mut at = group;
-    while let Some(parent) = world
-        .get::<Parent>(at)
-        .map(|p| p.0)
-        .filter(|&p| world.get::<LocalTransform>(p).is_some())
-    {
+    let links = Links::new(world);
+    while let Some(parent) = links.parent(at).filter(|&p| links.transform(p).is_some()) {
         if chain.len() > world.len() {
             bail!(PARENT_CYCLE, entity = label(group));
         }

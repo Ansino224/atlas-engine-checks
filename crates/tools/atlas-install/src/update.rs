@@ -28,7 +28,7 @@ use crate::install_source::Opened;
 use crate::installed::version_order;
 use crate::journal::{aside_path, close, remove_file, Journal, Stage};
 use crate::manifest::{version_ok, Group, Keep, Manifest, RelPath, MANIFEST_FILE};
-use crate::running::{refuse_others, RunningLock};
+use crate::running::{refuse_running, RunningLock};
 use crate::scan::{Registry, Watch};
 use crate::sentinel::{check_root, io_error, new_install_id, path_key, write_atomic};
 use crate::source::{check_for_updates, installed, Available, UpdateCheck};
@@ -51,7 +51,7 @@ pub struct UpdateRequest {
     /// Today, `yyyy-mm-dd`.
     pub date: String,
     /// State folders besides the install's own in which a Hub or a Studio may hold its running
-    /// lock: they keep it in the person's `%LOCALAPPDATA%\Atlas\state` wherever they run from.
+    /// lock ([`crate::person_states`]).
     pub states: Vec<PathBuf>,
 }
 
@@ -118,7 +118,7 @@ impl UpdateRequest {
     fn refuse_others(&self) -> Result<()> {
         let mut states = vec![self.root().join(STATE_DIR)];
         states.extend(self.states.iter().cloned());
-        refuse_others(&states)
+        refuse_running(&states, Some(std::process::id()))
     }
 
     /// Makes the folders of work in progress, caches and settings again that an uninstall of those
@@ -296,6 +296,7 @@ fn take_back(
             keep,
             projects: Vec::new(),
             traces: Watch::default(),
+            states: Vec::new(),
         };
         remove_groups(&removal, registry, &mut |_| {})?;
     }

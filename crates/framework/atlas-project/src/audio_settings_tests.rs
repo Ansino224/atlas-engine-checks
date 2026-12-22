@@ -21,7 +21,7 @@ fn the_declared_sounds_are_read_in_their_order() {
 fn a_bad_list_names_its_key() {
     for (text, key, reason) in [
         ("audio: 3", "`audio`", "struct"),
-        ("audio: { volume: 1 }", "`audio.volume`", "unknown key"),
+        ("audio: { loudness: 1 }", "`audio.loudness`", "unknown key"),
         ("audio: { preload: \"a.wav\" }", "`audio.preload`", "a list"),
         ("audio: { preload: [1] }", "`audio.preload`", "in quotes"),
         (

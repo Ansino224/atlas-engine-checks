@@ -130,7 +130,12 @@ fn one_actor_per_connection_via_hello() {
     let mut other = another(&a, " ");
     let first_id = str_of(&run(&mut nameless, "project.state", "{}"), "actor").to_owned();
     let second_id = str_of(&run(&mut other, "project.state", "{}"), "actor").to_owned();
-    assert!(first_id.starts_with("agent:mcp-"), "{first_id}");
+    // `agent:mcp` is one of them: the first connection left it when it said its name.
+    assert!(first_id.starts_with("agent:mcp"), "{first_id}");
+    assert!(
+        first_id != id && !first_id.contains("builder"),
+        "{first_id}"
+    );
     assert_ne!(first_id, second_id);
 }
 
@@ -286,4 +291,28 @@ fn two_hosts_same_hash_after_both_save() {
     let (editor_hash, editor_text) = editor_host(editor.path());
     assert_eq!(editor_text, text, "the same bytes on disk");
     assert_eq!(editor_hash, hash, "the same project content hash");
+}
+
+#[test]
+fn a_connection_that_ends_leaves_nothing_but_the_id_it_used() {
+    let t = TempTree::new();
+    atlas_project::create_project(t.path()).unwrap();
+    let first = first(&t, "one");
+    let before = first.tools().actors();
+    for _ in 0..50 {
+        let server = another(&first, "guest");
+        assert_eq!(first.tools().actors(), before + 1, "one id each");
+        drop(server);
+    }
+    assert_eq!(first.tools().actors(), before);
+    let mut busy = another(&first, "guest");
+    run(&mut busy, "project.open", r#"{"path":"."}"#);
+    drop(busy);
+    let again = another(&first, "guest");
+    assert_eq!(
+        first.tools().actors(),
+        before + 2,
+        "a used id is not given again"
+    );
+    drop(again);
 }

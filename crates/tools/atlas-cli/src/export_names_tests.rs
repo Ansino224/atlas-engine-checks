@@ -14,7 +14,7 @@ fn rig() -> Rig {
     let rig = Rig::new();
     rig.scratch.write(
         "game/project.atl",
-        &format!("//! atlas project 1\n{{ name: \"fall\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"{SCENE}\", settings: \"{SETTINGS}\" }}\n"),
+        &format!("//! atlas project 1\n{{ name: \"fall\", id: \"fall-1\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"{SCENE}\", settings: \"{SETTINGS}\" }}\n"),
     );
     rig.scratch
         .write(&format!("game/{SETTINGS}"), "//! atlas settings 1\n{}\n");

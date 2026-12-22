@@ -7,12 +7,12 @@ The export presets in `{file}` are invalid at `{key}`: {reason}
 - Severity: error
 - Kind: problem in content
 - Defined in: `atlas-project`
-- What to do: Write export.atl as { presets: [ { name, target } ] } with each name once (1 to 64 characters), target windows-x64, windows-arm64, windows-x86 or web, and optionally profile (debug, profiling or release), out (a folder), include and exclude (lists of project path globs such as extra/**) symbols (true or false), and in version 2 package (folder or zip) and sign (true or false; the signing command is in ATLAS_SIGN_COMMAND, never in the project).
+- What to do: Write export.atl as { presets: [ { name, target } ] } with each name once (1 to 64 characters), target windows-x64, windows-arm64 or web, and optionally profile (debug, profiling or release), out (a folder), include and exclude (lists of project path globs such as extra/**) symbols (true or false), and in version 2 package (folder or zip) and sign (true or false; the signing command is in ATLAS_SIGN_COMMAND, never in the project).
 
 ## Example: An export preset whose target does not exist
 
 ```rust
-// A preset whose target is not one of the four.
+// A preset whose target is not one of the three.
 atlas_project::export_presets_of(
     "export.atl",
     "//! atlas export 1\n{ presets: [ { name: \"Phone\", target: \"android\" } ] }\n",
@@ -25,4 +25,4 @@ atlas_project::export_presets_of(
 
 The program ends with this error (the test suite runs it, so this text is what the engine really says):
 
-> The export presets in `export.atl` are invalid at `presets[0].target`: a target is windows-x64, windows-arm64, windows-x86 or web
+> The export presets in `export.atl` are invalid at `presets[0].target`: a target is windows-x64, windows-arm64 or web

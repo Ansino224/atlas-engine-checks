@@ -17,6 +17,11 @@ use proptest::prelude::*;
 
 use super::graph::{clip, float, go, state};
 
+/// A key as the engine's scalar, whichever of the two it is.
+fn real<T: From<f32>>(v: f32) -> T {
+    T::from(v)
+}
+
 fn skeleton() -> Skeleton {
     Skeleton::new(&[BoneDesc {
         name: "root".to_owned(),
@@ -78,9 +83,16 @@ fn add(place: (Vec3, Quat), motion: RootMotion) -> (Vec3, Quat) {
 
 const START: (Vec3, Quat) = (Vec3::ZERO, Quat::IDENTITY);
 
+/// The sine of half the turn between `a` and `b`. The cosine of so small a turn is one in `f32`
+/// and says nothing.
+fn apart(a: Quat, b: Quat) -> Real {
+    let q = a.conjugate() * b;
+    Vec3::new(q.x, q.y, q.z).length()
+}
+
 fn near(a: (Vec3, Quat), b: (Vec3, Quat)) {
     assert!((a.0 - b.0).length() < 1e-5, "{a:?} against {b:?}");
-    assert!(a.1.dot(b.1).abs() > 1.0 - 1e-9, "{a:?} against {b:?}");
+    assert!(apart(a.1, b.1) < 1e-5, "{a:?} against {b:?}");
 }
 
 /// The place after playing `clip` from its start in `ticks` steps of `dt`, looping.
@@ -99,8 +111,8 @@ fn played(clip: &Clip, ticks: usize, dt: f32) -> (Vec3, Quat) {
 fn root_at(clip: &Clip, time: f32) -> (Vec3, Quat) {
     let mut pose = Pose::new(1);
     sample(clip, time, &mut pose).unwrap();
-    let [x, _, z] = pose.translations()[0].map(Real::from);
-    let [qx, qy, qz, qw] = pose.rotations()[0].map(Real::from);
+    let [x, _, z] = pose.translations()[0].map(real);
+    let [qx, qy, qz, qw] = pose.rotations()[0].map(real);
     (
         Vec3::new(x, 0.0, z),
         Quat::from_xyzw(qx, qy, qz, qw).normalize(),
@@ -212,8 +224,8 @@ proptest! {
         let want = pose.bone(0).unwrap();
         root_in_place(&clip, time, &mut pose).unwrap();
         let got = pose.bone(0).unwrap();
-        let wide = |v: [f32; 3]| Vec3::from_array(v.map(Real::from));
-        let turn = |q: [f32; 4]| Quat::from_array(q.map(Real::from));
+        let wide = |v: [f32; 3]| Vec3::from_array(v.map(real));
+        let turn = |q: [f32; 4]| Quat::from_array(q.map(real));
         let shown = place.0 + place.1 * wide(got.translation);
         prop_assert!((shown - wide(want.translation)).length() < 1e-5);
         let shown = place.1 * turn(got.rotation);
@@ -417,6 +429,6 @@ fn a_blend_mixes_the_motion_of_its_clips() {
     let want = a.dt_pos * 0.75 + b.dt_pos * 0.25;
     assert!((motion.dt_pos - want).length() < 1e-9, "{motion:?}");
     let want = (a.dt_rot * 0.75 + b.dt_rot * 0.25).normalize();
-    assert!(motion.dt_rot.dot(want).abs() > 1.0 - 1e-12, "{motion:?}");
+    assert!(apart(motion.dt_rot, want) < 1e-6, "{motion:?}");
     assert_eq!(motion.weight, 1.0);
 }

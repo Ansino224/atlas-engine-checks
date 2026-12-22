@@ -8,8 +8,8 @@ use super::{at_rest, get, load, load_error, mover, types};
 use atlas_ecs::World;
 use atlas_script_as::{Frame, SaveCall, Saves};
 
-/// Slots a test can use: `kept` has a save, names with a capital are refused, and so is a
-/// load of a slot with no save.
+/// Slots a test can use: `kept` has a save, names with a capital are refused, and so are a
+/// load of a slot with no save and a kind that is not `checkpoint`. The run began from a save.
 #[derive(Default)]
 struct Slots {
     calls: RefCell<Vec<SaveCall>>,
@@ -17,12 +17,21 @@ struct Slots {
 
 impl Saves for Slots {
     fn takes(&self, call: &SaveCall) -> bool {
-        let (SaveCall::Save(slot) | SaveCall::Load(slot) | SaveCall::Delete(slot)) = call;
+        let (SaveCall::Save(slot)
+        | SaveCall::SaveAs(slot, _)
+        | SaveCall::Load(slot)
+        | SaveCall::Delete(slot)) = call;
+        if matches!(call, SaveCall::SaveAs(_, kind) if kind != "checkpoint") {
+            return false;
+        }
         let named = !slot.bytes().any(|b| b.is_ascii_uppercase());
         named && (!matches!(call, SaveCall::Load(_)) || self.exists(slot))
     }
     fn exists(&self, slot: &str) -> bool {
         slot == "kept"
+    }
+    fn began_from_save(&self) -> bool {
+        true
     }
     fn send(&self, calls: Vec<SaveCall>) {
         self.calls.borrow_mut().extend(calls);
@@ -125,4 +134,43 @@ fn a_failed_call_s_saves_do_not_reach_the_next_entity() {
         slots.calls.borrow().as_slice(),
         [SaveCall::Save("kept".to_owned())]
     );
+}
+
+/// `save_slot_as` names a slot and a save kind, and `run_from_save` asks the run (SV-5).
+#[test]
+fn a_script_saves_with_a_kind_and_asks_if_the_run_began_from_a_save() {
+    let mut world = World::new();
+    let a = world.spawn((mover(0.0, 0.0, 0),)).unwrap();
+    let mut system = load(
+        "void tick(Mover& m) {
+            int n = 0;
+            if (save_slot_as(\"one\", \"checkpoint\")) { n += 1; }
+            if (save_slot_as(\"one\", \"other\")) { n += 10; }
+            if (save_slot_as(\"Bad\", \"checkpoint\")) { n += 100; }
+            if (run_from_save()) { n += 1000; }
+            m.count = n;
+        }",
+    );
+    let slots = Slots::default();
+    let frame = Frame {
+        dt: 0.5,
+        actions: &at_rest,
+        screens: None,
+        sounds: None,
+        saves: Some(&slots),
+    };
+    assert!(system.run(&mut world, &types(), &frame).is_empty());
+    assert_eq!(get(&world, a).count, 1001);
+    let asked = SaveCall::SaveAs("one".to_owned(), "checkpoint".to_owned());
+    assert_eq!(slots.calls.borrow().as_slice(), [asked]);
+    let none = Frame {
+        saves: None,
+        ..frame
+    };
+    assert!(system.run(&mut world, &types(), &none).is_empty());
+    assert_eq!(get(&world, a).count, 0);
+    for wrong in ["save_slot_as(\"a\");", "run_from_save(1);"] {
+        let error = load_error(&format!("void tick() {{ {wrong} }}"));
+        assert!(error.code().to_string().starts_with("ATL-LANG-"), "{error}");
+    }
 }

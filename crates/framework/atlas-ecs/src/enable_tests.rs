@@ -159,3 +159,22 @@ fn marks_are_reachable_by_type_id_and_in_chunk_views() {
     assert!(w.set_enabled_id(e[2], pos, true));
     assert_eq!(w.disabled_count(), 0);
 }
+
+#[test]
+fn turning_a_component_on_or_off_marks_its_column_and_repeating_it_does_not() {
+    use std::any::TypeId;
+    let (mut w, e) = world(3);
+    let ticks = |w: &World| {
+        [TypeId::of::<Pos>(), TypeId::of::<Vel>()].map(|id| w.changed_tick_id(e[0], id).unwrap())
+    };
+    w.set_tick(5);
+    assert!(w.set_enabled::<Pos>(e[1], true));
+    assert_eq!(ticks(&w), [0, 0], "it was on");
+    assert!(w.set_enabled::<Pos>(e[1], false));
+    assert_eq!(ticks(&w), [5, 0]);
+    w.set_tick(6);
+    assert!(w.set_enabled::<Pos>(e[1], false));
+    assert_eq!(ticks(&w), [5, 0], "it was off");
+    assert!(w.set_enabled::<Pos>(e[1], true));
+    assert_eq!(ticks(&w), [6, 0]);
+}

@@ -12,7 +12,7 @@ use atlas_ui::layout::{Avail, Constraint, MeasureCall, Size};
 use atlas_ui::paint::GlyphSource;
 use atlas_ui::{Decl, NodeKind, UiNode, UiTree};
 
-use crate::{TextBridge, MEASURE_ENTRIES};
+use crate::{TextBridge, MEASURE_ENTRIES, RUN_BYTES};
 
 /// `SplitMix64`: the tests' own generator.
 struct Rng(u64);
@@ -194,6 +194,24 @@ fn the_caches_stay_within_their_bounds() {
         &style,
     );
     assert_eq!(b.take_profile().measure_hits, 1);
+}
+
+/// A text that changes in every frame (a clock, a revision) fills the pictures of runs up to
+/// their bound and no further.
+#[test]
+fn the_pictures_of_runs_stay_within_their_bytes() {
+    let mut b = bridge();
+    let style = TextStyle::new(&["Atlas Test"], 10.0);
+    let mut most = 0;
+    for i in 0..400 {
+        let text = format!("{i:0>40}");
+        assert!(bitmap(&mut b, &text, &style, 8.0).is_some());
+        let (_, (_, bytes, _)) = b.text_cache_counters();
+        most = most.max(bytes);
+    }
+    let (_, (runs, _, evictions)) = b.text_cache_counters();
+    assert!(most <= RUN_BYTES, "{most} bytes");
+    assert!(runs < 400 && evictions > 0, "{runs} runs, {evictions} gone");
 }
 
 #[test]

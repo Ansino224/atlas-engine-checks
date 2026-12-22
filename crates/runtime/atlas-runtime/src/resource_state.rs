@@ -153,7 +153,7 @@ pub(crate) fn of_the_engine(type_name: &str) -> bool {
 }
 
 #[cfg(feature = "saves")]
-pub(crate) use saved::RESOURCES;
+pub(crate) use saved::{check, RESOURCES};
 #[cfg(all(test, feature = "saves"))]
 use saved::{resource_state_of, resource_state_text};
 
@@ -182,7 +182,8 @@ mod saved {
     };
 
     /// Refuses a run that holds a resource of the project it did not declare.
-    fn check(sim: &Simulation, declared: Option<&Declared>) -> Result<()> {
+    pub(crate) fn check(sim: &Simulation) -> Result<()> {
+        let declared = sim.resources.get::<Declared>();
         let known = |name: &str| declared.is_some_and(|d| d.has(name));
         match sim
             .resources
@@ -203,8 +204,8 @@ mod saved {
     }
 
     fn capture(sim: &Simulation) -> Result<Option<Vec<u8>>> {
+        check(sim)?;
         let declared = sim.resources.get::<Declared>();
-        check(sim, declared)?;
         let Some(declared) = declared.filter(|d| !d.kept.is_empty()) else {
             return Ok(None);
         };

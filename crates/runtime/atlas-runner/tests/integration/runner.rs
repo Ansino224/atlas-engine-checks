@@ -19,6 +19,8 @@ use atlas_project::ProjectRules;
 pub(crate) const RUNNER: &str = env!("CARGO_BIN_EXE_atlas-runner");
 /// The project name of the fixture (its user data folder).
 const GAME: &str = "fallgame";
+/// Its id, the name of the folder of what it writes.
+const ID: &str = "fallgame-5d1c2e7a9b3f4860";
 
 /// A folder of its own under the system's temporary folder, removed at the end.
 pub(crate) struct Temp(PathBuf);
@@ -208,7 +210,7 @@ fn runner_reads_nothing_outside_its_pack_and_the_user_folder() {
     assert!(files_under(&elsewhere).is_empty(), "nothing in the cwd");
     assert!(files_under(&user)
         .iter()
-        .all(|f| f.starts_with(&format!("{GAME}/"))));
+        .all(|f| f.starts_with(&format!("{ID}/"))));
 }
 
 #[test]
@@ -231,8 +233,8 @@ fn runner_refuses_a_pack_that_needs_a_missing_feature() {
     let [log] = written.as_slice() else {
         panic!("one log, no save, no report: {written:?}");
     };
-    // The project is not read: the folder has the name of the pack.
-    assert!(log.starts_with("game/logs/"), "{log}");
+    // The game does not start, but its pack is whole: the log is where its others are (RR-26).
+    assert!(log.starts_with(&format!("{ID}/logs/")), "{log}");
     let log = std::fs::read_to_string(temp.0.join("user").join(log)).unwrap();
     assert!(log.contains("ATL-PACK-0005"), "{log}");
 }
@@ -305,15 +307,10 @@ fn runner_writes_saves_to_the_user_folder() {
     );
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     let saved = files_under(&user);
-    let logs: Vec<&String> = saved.iter().filter(|f| f.contains("/logs/")).collect();
+    // The saves the game asks for and nothing else: the log of a run that ended well goes.
+    assert!(!saved.is_empty());
     assert!(
-        matches!(logs.as_slice(), [log] if log.starts_with(&format!("{GAME}/logs/"))),
-        "{saved:?}"
-    );
-    assert!(
-        saved
-            .iter()
-            .any(|f| f.starts_with(&format!("{GAME}/saves/"))),
+        saved.iter().all(|f| f.starts_with(&format!("{ID}/saves/"))),
         "{saved:?}"
     );
     assert_eq!(files_under(&pack_dir), ["game.atlaspack"]);

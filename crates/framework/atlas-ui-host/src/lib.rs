@@ -41,6 +41,8 @@ mod hooks_tests;
 mod host_tests;
 #[cfg(test)]
 mod keep_tests;
+#[cfg(test)]
+mod leak_tests;
 #[cfg(all(test, feature = "present"))]
 mod present_gpu_tests;
 #[cfg(test)]
@@ -55,3 +57,8 @@ mod scroll_tests;
 mod threads_tests;
 #[cfg(test)]
 mod walk_tests;
+
+/// Counts what is alive for the leak checks.
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: atlas_memtrack_alloc::Counting = atlas_memtrack_alloc::Counting;

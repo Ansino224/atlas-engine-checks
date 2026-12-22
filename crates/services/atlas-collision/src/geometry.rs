@@ -183,7 +183,9 @@ pub(crate) fn segment_box_distance_sq<const D: usize>(
 }
 
 /// Where the line `o + t·d` is inside the ball `(center, radius)`: `(enter, exit)` with no
-/// clamping, or `None` if it misses it or `d` is zero.
+/// clamping, or `None` if it misses it or `d` is zero. It is measured from the point of the line
+/// nearest the centre: the textbook `b² − a·c` takes the radius from the square of the distance to
+/// `o`, which rounds a small ball far away to nothing or to a wrong size.
 pub(crate) fn ball_span<const D: usize>(
     center: &[Real; D],
     radius: Real,
@@ -195,14 +197,14 @@ pub(crate) fn ball_span<const D: usize>(
     if a <= Real::MIN_POSITIVE {
         return None;
     }
-    let b = dot(d, &oc);
-    let c = dot(&oc, &oc) - radius * radius;
-    let discriminant = b * b - a * c;
-    if discriminant < 0.0 {
+    let middle = -dot(d, &oc) / a;
+    let nearest = add_scaled(&oc, middle, d);
+    let inside = radius * radius - dot(&nearest, &nearest);
+    if inside < 0.0 {
         return None;
     }
-    let root = discriminant.sqrt();
-    Some(((-b - root) / a, (-b + root) / a))
+    let reach = (inside / a).sqrt();
+    Some((middle - reach, middle + reach))
 }
 
 /// Where the line `o + t·d` is inside the capsule around the segment `p0 + s·axis` (`s` in
@@ -252,23 +254,19 @@ fn cylinder_span<const D: usize>(
         let (t0, t1) = (-md / nd, (dd - md) / nd);
         (t0.min(t1), t0.max(t1))
     };
-    // Inside the infinite cylinder: |m + t·d|² − (axis·(m + t·d))²/dd <= r².
-    let a = dd * dot(d, d) - nd * nd;
-    let b = dd * dot(&m, d) - nd * md;
-    let c = dd * (dot(&m, &m) - radius * radius) - md * md;
-    let (lo, hi) = if a <= PARALLEL * dd * dot(d, d) {
+    // Inside the infinite cylinder: seen along the axis, the line is inside a ball.
+    let (m, across) = (
+        add_scaled(&m, -md / dd, axis),
+        add_scaled(d, -nd / dd, axis),
+    );
+    let (lo, hi) = if dot(&across, &across) <= PARALLEL * dot(d, d) {
         // Along the axis: inside the whole line or nowhere.
-        if c > 0.0 {
+        if dot(&m, &m) > radius * radius {
             return None;
         }
         (Real::NEG_INFINITY, Real::INFINITY)
     } else {
-        let discriminant = b * b - a * c;
-        if discriminant < 0.0 {
-            return None;
-        }
-        let root = discriminant.sqrt();
-        ((-b - root) / a, (-b + root) / a)
+        ball_span(&[0.0; D], radius, &m, &across)?
     };
     let (lo, hi) = (lo.max(slab_lo), hi.min(slab_hi));
     (lo <= hi).then_some((lo, hi))

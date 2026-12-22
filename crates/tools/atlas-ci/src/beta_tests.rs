@@ -191,7 +191,6 @@ fn payload_holds_only_the_allow_list() {
             "hub/atlas-hub.exe",
             "release.atl",
             "runners/windows-arm64/atlas-runner.exe",
-            "runners/windows-x86/atlas-runner.exe",
             "samples/demo/project.atl",
             "samples/demo/scenes/main.atl",
         ]
@@ -475,7 +474,6 @@ fn every_file_handed_out_is_checked() {
                 "atlas-studio.exe",
                 "atlas.exe",
                 "atlas-hub.exe",
-                "atlas-runner.exe",
                 "atlas-runner.exe",
                 "project.atl",
                 "main.atl",

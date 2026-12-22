@@ -322,6 +322,7 @@ version = "0.1.0"
 dependencies = [
  "atlas-core",
  "atlas-jobs",
+ "atlas-memtrack-alloc",
  "divan",
  "proptest",
 ]
@@ -509,6 +510,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-memtrack-alloc"
+version = "0.1.0"
+
+[[package]]
 name = "atlas-nav"
 version = "0.1.0"
 dependencies = [
@@ -540,6 +545,7 @@ dependencies = [
  "arboard",
  "atlas-config",
  "atlas-core",
+ "atlas-math",
  "gilrs",
  "rfd",
  "winit",
@@ -608,6 +614,7 @@ dependencies = [
  "atlas-config",
  "atlas-core",
  "atlas-image",
+ "atlas-jobs",
  "atlas-math",
  "atlas-profile",
  "atlas-rhi",
@@ -650,6 +657,7 @@ dependencies = [
  "atlas-assets",
  "atlas-audio",
  "atlas-cli",
+ "atlas-core",
  "atlas-format",
  "atlas-import",
  "atlas-project",
@@ -665,6 +673,7 @@ dependencies = [
  "atlas-assets",
  "atlas-audio",
  "atlas-camera",
+ "atlas-config",
  "atlas-core",
  "atlas-ecs",
  "atlas-format",
@@ -674,6 +683,7 @@ dependencies = [
  "atlas-input",
  "atlas-jobs",
  "atlas-math",
+ "atlas-memtrack-alloc",
  "atlas-nav",
  "atlas-physics",
  "atlas-platform",
@@ -729,6 +739,7 @@ dependencies = [
  "atlas-core",
  "atlas-ecs",
  "atlas-format",
+ "atlas-jobs",
  "atlas-math",
  "atlas-profile",
  "atlas-reflect",
@@ -846,6 +857,7 @@ dependencies = [
  "atlas-l10n",
  "atlas-math",
  "atlas-mcp",
+ "atlas-memtrack-alloc",
  "atlas-platform",
  "atlas-platform-glue",
  "atlas-profile",
@@ -918,8 +930,10 @@ version = "0.1.0"
 dependencies = [
  "atlas-core",
  "atlas-jobs",
+ "atlas-memtrack-alloc",
  "atlas-platform",
  "atlas-profile",
+ "atlas-reflect",
  "atlas-rhi",
  "atlas-shader",
  "atlas-text",

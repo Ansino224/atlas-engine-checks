@@ -61,7 +61,7 @@ impl Bench {
                 Step::Done => {
                     let _ = end.send(());
                 }
-                Step::Surface(_) => {}
+                Step::Surface(..) => {}
             }
         })));
         Self {
@@ -366,4 +366,20 @@ fn a_cleared_project_gives_none_of_its_files_to_the_next() {
     assert!(!b.request(THING, Kind::Model), "read, not known");
     b.loads.finish(&mut b.loader, &mut b.library);
     assert_ne!(b.name(THING), first);
+}
+
+#[test]
+fn the_loads_go_without_waiting_for_the_file_being_read() {
+    let mut b = Bench::new("loads-drop", true);
+    b.request(THING, Kind::Model);
+    assert_eq!(b.read().0, THING, "the worker is in the read");
+    let Bench { loads, go, .. } = b;
+    let (dropped, gone) = mpsc::channel();
+    std::thread::spawn(move || {
+        drop(loads);
+        let _ = dropped.send(());
+    });
+    gone.recv_timeout(HANG)
+        .expect("the loads went while their file was read");
+    let _ = go.send(());
 }

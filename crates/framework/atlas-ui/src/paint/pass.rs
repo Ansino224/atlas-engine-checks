@@ -146,6 +146,14 @@ pub struct PaintState {
 }
 
 impl PaintState {
+    /// The commands and points there is room for in every slot (tests watch what nodes that
+    /// went leave behind).
+    #[cfg(test)]
+    pub(crate) fn room(&self) -> usize {
+        let room = |e: &Entry| e.cmds.capacity() + e.points.capacity();
+        self.entries.iter().map(room).sum()
+    }
+
     /// An empty cache: the next pass paints everything.
     #[must_use]
     pub fn new() -> Self {
@@ -389,7 +397,7 @@ impl UiTree {
             let e = &mut walk.state.entries[i];
             if e.occupied && e.epoch != epoch {
                 e.occupied = false;
-                e.cmds.clear();
+                (e.cmds, e.points) = (Vec::new(), Vec::new());
                 let (old, scroller) = (e.sub, e.scroller);
                 walk.damage(old);
                 walk.mark_old(old, scroller);
@@ -611,6 +619,10 @@ impl UiTree {
         e.clips = clips_children;
         if same {
             return (Mode::Nothing, moved);
+        }
+        if !had {
+            // The room is the new node's, not that of the largest one the slot ever held.
+            (e.cmds, e.points) = (Vec::new(), Vec::new());
         }
         e.cmds.clear();
         e.cmds.extend_from_slice(&sc.cmds);

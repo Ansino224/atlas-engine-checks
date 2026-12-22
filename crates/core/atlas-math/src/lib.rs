@@ -30,7 +30,7 @@ pub use hash::{hash_bytes, StateHasher};
 pub use ray::Ray;
 pub use real::{Mat3, Mat4, Quat, Real, Vec2, Vec3, Vec4};
 pub use rng::{fnv1a64, Fnv1a64, Pcg32, Seed};
-pub use rotation::{Mat3Repair, QuatRepair};
+pub use rotation::{view_turn, Mat3Repair, QuatRepair};
 pub use tolerance::{approx_eq, ulps_between, Tol};
 pub use transform::Transform;
 

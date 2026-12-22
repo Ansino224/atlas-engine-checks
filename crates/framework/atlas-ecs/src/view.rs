@@ -43,10 +43,9 @@ impl<'w> ChunkView<'w> {
     }
 
     /// The change tick of each column, aligned with [`type_ids`](Self::type_ids): the tick of the
-    /// last write through `get_mut` or a mutable query, or of the last entity that entered or left
-    /// the chunk. Two changes do not move them: an enable mark
-    /// ([`disabled_rows`](Self::disabled_rows)), and anything in a chunk without components, which
-    /// has no column.
+    /// last write through `get_mut` or a mutable query, of the last component turned on or off, or
+    /// of the last entity that entered or left the chunk. Nothing marks a chunk without
+    /// components, which has no column.
     #[must_use]
     pub fn change_ticks(&self) -> &'w [u64] {
         self.changed
@@ -113,16 +112,21 @@ impl<'w> ChunkView<'w> {
 }
 
 impl World {
-    /// Calls `f` with a view of every non-empty chunk. The order depends on how the world is
-    /// stored (archetypes in creation order, chunks in fill order), so callers that need a result
-    /// independent of storage must combine rows in an order-independent way.
-    pub fn for_each_chunk_view(&self, mut f: impl FnMut(ChunkView<'_>)) {
-        for (a, archetype) in self.archetypes.iter().enumerate() {
-            for (c, chunk) in archetype.chunks.iter().enumerate() {
-                if chunk.entities.is_empty() {
-                    continue;
-                }
-                f(ChunkView {
+    /// Calls `f` with a view of every non-empty chunk ([`chunk_views`](Self::chunk_views)).
+    pub fn for_each_chunk_view(&self, f: impl FnMut(ChunkView<'_>)) {
+        self.chunk_views().for_each(f);
+    }
+
+    /// A view of every non-empty chunk. The order depends on how the world is stored (archetypes
+    /// in creation order, chunks in fill order), so callers that need a result independent of
+    /// storage must combine rows in an order-independent way.
+    pub fn chunk_views(&self) -> impl Iterator<Item = ChunkView<'_>> + '_ {
+        let archetypes = self.archetypes.iter().enumerate();
+        archetypes.flat_map(move |(a, archetype)| {
+            let chunks = archetype.chunks.iter().enumerate();
+            chunks
+                .filter(|(_, chunk)| !chunk.entities.is_empty())
+                .map(move |(c, chunk)| ChunkView {
                     key: ChunkKey {
                         archetype: a,
                         chunk: c,
@@ -132,9 +136,8 @@ impl World {
                     types: &archetype.types,
                     columns: &chunk.columns,
                     disabled: &self.disabled,
-                });
-            }
-        }
+                })
+        })
     }
 }
 

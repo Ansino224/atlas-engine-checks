@@ -11,8 +11,10 @@
 
 use atlas_core::{err, Result};
 use atlas_ecs::{Entity, Timeline, World};
+use atlas_jobs::JobSystem;
 use atlas_math::{Mat4, Transform};
 
+use crate::bulk::{self, BulkLimits, Look};
 use crate::errors::PARENT_CYCLE;
 use crate::incremental::{self, Outcome, Table};
 
@@ -169,7 +171,25 @@ pub fn propagate(world: &mut World) -> Result<HierarchyReport> {
 #[derive(Clone, Debug, Default)]
 pub struct HierarchyCache {
     last: Option<(u64, usize, Timeline)>,
-    table: Table,
+    pub(crate) table: Table,
+    limits: BulkLimits,
+}
+
+impl HierarchyCache {
+    /// An empty cache whose passes of [`propagate_if_changed_on`] go by chunks from `limits` on.
+    #[must_use]
+    pub fn with_limits(limits: BulkLimits) -> Self {
+        Self {
+            limits,
+            ..Self::default()
+        }
+    }
+
+    /// From when on its passes go by chunks.
+    #[must_use]
+    pub fn limits(&self) -> BulkLimits {
+        self.limits
+    }
 }
 
 /// Like [`propagate`], but only recomputes what changed since the last call that did a pass, and
@@ -194,6 +214,31 @@ pub fn propagate_if_changed(
     world: &mut World,
     cache: &mut HierarchyCache,
 ) -> Result<Option<HierarchyReport>> {
+    pass(world, cache, None)
+}
+
+/// [`propagate_if_changed`] with threads: when much of the scene changed ([`BulkLimits`]) the
+/// world matrices are computed chunk by chunk, and the children level by level, on the threads of
+/// `jobs`; otherwise it is the same pass. The matrices, the chunks marked as changed, `updated` and
+/// `orphans` are the same whichever way a pass goes and at any thread count. By chunks, `depth` and
+/// `non_finite` are of all it looked at, which may be more than what changed.
+///
+/// # Errors
+/// As [`propagate`].
+pub fn propagate_if_changed_on(
+    world: &mut World,
+    cache: &mut HierarchyCache,
+    jobs: &JobSystem,
+) -> Result<Option<HierarchyReport>> {
+    pass(world, cache, Some(jobs))
+}
+
+/// The pass of both: with `jobs` it may go by chunks.
+fn pass(
+    world: &mut World,
+    cache: &mut HierarchyCache,
+    jobs: Option<&JobSystem>,
+) -> Result<Option<HierarchyReport>> {
     atlas_profile::zone!("scene.propagate_if_changed");
     let tick = world.tick();
     // A chunk that lost its last entity is empty and is not visited, so a despawn leaves no
@@ -205,7 +250,7 @@ pub fn propagate_if_changed(
     // changes stamped below the tick of the last pass, where the change marks are not looked
     // at: another timeline, so a full pass.
     if let Some((since, before, _)) = cache.last.clone().filter(|last| last.2 == timeline) {
-        match incremental::update(world, &mut cache.table, since, before, count) {
+        match changed(world, cache, jobs, since, (before, count)) {
             Ok(Outcome::Skipped) => return Ok(None),
             Ok(Outcome::Done(report)) => {
                 cache.last = Some((tick, count, timeline));
@@ -213,13 +258,13 @@ pub fn propagate_if_changed(
             }
             Ok(Outcome::Rebuild) => {}
             Err(error) => {
-                *cache = HierarchyCache::default();
+                *cache = HierarchyCache::with_limits(cache.limits);
                 return Err(error);
             }
         }
     }
     // The first call, or the table cannot be trusted: nothing is kept if the pass fails.
-    *cache = HierarchyCache::default();
+    *cache = HierarchyCache::with_limits(cache.limits);
     if has_every_matrix(world, count)? {
         if let (table, Outcome::Done(report)) = incremental::check(world)? {
             cache.table = table;
@@ -231,6 +276,25 @@ pub fn propagate_if_changed(
     cache.table = incremental::rebuild(world)?;
     cache.last = Some((tick, count, timeline));
     Ok(Some(report))
+}
+
+/// The pass after the changes since tick `since`, by chunks or down the changed subtrees; `counts`
+/// is the number of placed entities at the last pass and now.
+fn changed(
+    world: &mut World,
+    cache: &mut HierarchyCache,
+    jobs: Option<&JobSystem>,
+    since: u64,
+    counts: (usize, usize),
+) -> Result<Outcome> {
+    if let Some(jobs) = jobs {
+        match bulk::look(world, cache.limits, since, counts)? {
+            Look::Still => return Ok(Outcome::Skipped),
+            Look::Many => return bulk::update(world, &mut cache.table, jobs, since, counts),
+            Look::Few => {}
+        }
+    }
+    incremental::update(world, &mut cache.table, since, counts.0, counts.1)
 }
 
 /// Whether the `count` placed entities of `world`, if any, all have a world matrix.

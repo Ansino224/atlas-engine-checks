@@ -21,9 +21,9 @@ use crate::strings::Lang;
 /// `CREATE_NO_WINDOW`: a console program gets no console window.
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000; // fixed: the Windows process creation flag
 
-/// A process to start, with no console window on Windows.
+/// A process to start by a path of any length, with no console window on Windows.
 pub fn command(program: impl AsRef<OsStr>) -> Command {
-    let mut command = Command::new(program);
+    let mut command = atlas_core::process::command(program);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

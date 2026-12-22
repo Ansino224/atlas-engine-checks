@@ -77,7 +77,9 @@ pub use lights::{apply_lights, entity_light, light, LIGHT};
 pub use loader::{is_document, FolderImport, LoadCodes, ModelLoader, ReadProduct};
 pub use material::{MaterialJob, MaterialRead};
 pub use mesh_value::Models;
-pub use meshes::{mesh_bounds, MaterialData, MeshLibrary, ModelPart, SurfaceData, TextureData};
+pub use meshes::{
+    mesh_bounds, MaterialData, MeshLibrary, ModelPart, SurfaceData, TextureData, VariantLog,
+};
 pub use staging::{stage, Budget, FrameModels, Given, FRAME_UPLOADS, UNUSED_BYTES};
 pub use table::{DrawTable, GpuObjects, Ids, MaterialUpload, Part, Uploads};
 pub use work::{Hook, Step};

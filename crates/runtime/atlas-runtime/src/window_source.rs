@@ -39,7 +39,7 @@ impl WindowSource {
 
 impl ViewSource for WindowSource {
     fn next_view(&mut self, dt: std::time::Duration, input: &InputState) -> Result<Option<View>> {
-        if let Some(view) = loading_frame(self.project(), input) {
+        if let Some(view) = loading_frame(self.project(), 0, input) {
             return view;
         }
         match self {
@@ -55,7 +55,7 @@ impl ViewSource for WindowSource {
         steps: u32,
         input: &InputState,
     ) -> Result<Option<View>> {
-        if let Some(view) = loading_frame(self.project(), input) {
+        if let Some(view) = loading_frame(self.project(), steps, input) {
             return view;
         }
         match self {

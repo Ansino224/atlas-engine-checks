@@ -40,6 +40,11 @@ pub(super) struct Settings {
     /// How the view follows the shape of the window (`camera.*`, `display.*`).
     pub(super) view: atlas_camera::ViewFit,
     pub(super) input: Input,
+    /// The project's save kinds with the name of their document, when it has one.
+    #[cfg(feature = "saves")]
+    pub(super) save_kinds: Option<(String, atlas_project::SaveKinds)>,
+    /// What the project sets of the settings a person may change (`display.*`, `audio.volume.*`).
+    pub(super) personal: crate::PlayerSettings,
     /// The sounds loaded with the scene besides those it names.
     #[cfg(feature = "audio")]
     pub(super) preload: Vec<String>,
@@ -99,8 +104,11 @@ impl Settings {
             || Ok(atlas_camera::ViewFit::default()),
             |t| atlas_project::view_settings_of(file, t).map(|view| view_fit(&view)),
         )?;
+        let personal = crate::PlayerSettings::of_project(file, text)?;
         let map = input_map(source, file, text)?;
         let input = map.build()?;
+        #[cfg(feature = "saves")]
+        let save_kinds = save_kinds(source, file, text)?;
         #[cfg(feature = "physics")]
         let physics = text.map_or_else(
             || Ok(atlas_project::ProjectPhysics::default()),
@@ -117,6 +125,9 @@ impl Settings {
             project_render,
             view,
             input,
+            #[cfg(feature = "saves")]
+            save_kinds,
+            personal,
             #[cfg(feature = "audio")]
             preload,
             #[cfg(feature = "debug-overlay")]
@@ -178,6 +189,30 @@ fn input_map(
     atlas_project::with_engine_actions(atlas_project::with_ui_actions(map)?)
 }
 
+/// The project's save kinds and the name of their document: the one the settings name
+/// (`saves.kinds`), which then must exist, else `saves.atl` when it exists.
+#[cfg(feature = "saves")]
+fn save_kinds(
+    source: &dyn ContentSource,
+    file: &str,
+    settings: Option<&str>,
+) -> Result<Option<(String, atlas_project::SaveKinds)>> {
+    let named = match settings {
+        Some(text) => atlas_project::save_kinds_file_of(file, text)?,
+        None => None,
+    };
+    let text = match &named {
+        Some(relative) => Some(read_text(source, relative)?),
+        None => read_text_or_missing(source, atlas_project::SAVE_KINDS_FILE)?,
+    };
+    let relative = named.unwrap_or_else(|| atlas_project::SAVE_KINDS_FILE.to_owned());
+    let Some(text) = text else {
+        return Ok(None);
+    };
+    let kinds = atlas_project::save_kinds_of(&relative, &text)?;
+    Ok(Some((relative, kinds)))
+}
+
 /// The scene value with what the registry spawns: per entity its `id`, `transform` and the
 /// fields named like a registered component, and the `entities`, `relations` and `instances`
 /// lists. Every other field is data the run does not interpret.
@@ -218,11 +253,12 @@ fn project_render(
         || Ok(atlas_project::ProjectRender::default()),
         |t| atlas_project::render_settings_of(file, t),
     )?;
-    let renderer = atlas_render::RenderSettings::from_names(
+    let mut renderer = atlas_render::RenderSettings::from_names(
         (r.aa_mode, r.msaa_samples),
         (r.sharpen, r.scale),
         r.shadow_filter,
     );
+    renderer.pending = atlas_render::Pending::from_name(r.shader_pending).unwrap_or_default();
     Ok((renderer, r))
 }
 
@@ -279,6 +315,17 @@ pub fn project_contact_shadow(
         steps: render.shadow_contact_steps,
         thickness: narrow(render.shadow_contact_thickness),
     })
+}
+
+/// The features and budgets of the materials' shaders in the project's `render.shader.*`
+/// settings (SH-5).
+#[must_use]
+pub fn project_shader_rules(render: &atlas_project::ProjectRender) -> atlas_render::ShaderRules {
+    atlas_render::ShaderRules::new(
+        render.shader_features.as_deref(),
+        render.shader_variants,
+        render.shader_pipelines,
+    )
 }
 
 /// `shading` with its sun's shadow (when it casts one) following the project's cascades.

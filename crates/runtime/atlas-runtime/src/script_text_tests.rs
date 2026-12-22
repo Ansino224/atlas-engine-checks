@@ -120,6 +120,7 @@ proptest! {
         prop_assert_eq!((back.sounds, back.pointer), (sounds, pointer));
     }
 
+    /// All but a NaN, which stays one: its bits are the processor's.
     #[test]
     fn a_number_keeps_its_bits(bits in any::<u64>(), narrow in any::<u32>()) {
         let variables = vec![
@@ -135,7 +136,9 @@ proptest! {
             panic!("variables");
         };
         let found: Vec<u64> = read.iter().map(|(_, v)| v.to_bits()).collect();
-        prop_assert_eq!(found, vec![bits, u64::from(narrow)]);
+        let wide = if f64::from_bits(bits).is_nan() { NAN_64 } else { bits };
+        let narrow = if f32::from_bits(narrow).is_nan() { NAN_32 } else { narrow };
+        prop_assert_eq!(found, vec![wide, u64::from(narrow)]);
     }
 }
 
@@ -312,4 +315,31 @@ fn old_script_state_fixtures_load() {
     let text = std::fs::read_to_string(folder).unwrap();
     assert!(same(&read(&text).unwrap(), &fixture()));
     assert_eq!(text, script_state_text(&fixture()).unwrap());
+}
+
+/// The bits of a number that is none are the processor's (its sign differs between x86-64 and
+/// aarch64), and no script reads them: equal states of two machines are equal bytes.
+#[test]
+fn every_nan_is_written_alike() {
+    let written = |wide: u64, narrow: u32| {
+        let variables = vec![
+            ("wide".to_owned(), ScriptValue::F64(f64::from_bits(wide))),
+            (
+                "narrow".to_owned(),
+                ScriptValue::F32(f32::from_bits(narrow)),
+            ),
+        ];
+        let mut state = one(LuaValue::Table(vec![(
+            LuaKey::Int(1),
+            LuaValue::Float(f64::from_bits(wide)),
+        )]));
+        let _ = state
+            .scripts
+            .insert("a.as".to_owned(), Known::Variables(variables));
+        script_state_text(&state).unwrap()
+    };
+    let aarch64 = written(0x7ff8_0000_0000_0000, 0x7fc0_0000);
+    assert_eq!(written(0xfff8_0000_0000_0000, 0xffc0_0000), aarch64);
+    assert_eq!(written(0x7ff0_0000_0000_0001, 0xff80_0001), aarch64);
+    assert_ne!(written(0x7ff0_0000_0000_0000, 0x7f80_0000), aarch64);
 }

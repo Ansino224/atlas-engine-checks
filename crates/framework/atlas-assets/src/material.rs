@@ -9,6 +9,8 @@
 //!   params: [ { id: "p_tint", name: "tint", kind: "color", default: [0.5, 0.5, 0.5] },
 //!             { id: "p_moss", name: "moss", kind: "f32", range: [0, 1], default: 0.3 } ],
 //!   textures: [ { id: "t_base", name: "base_map", role: "base_color" } ],
+//!   options: [ { id: "o_moss", name: "moss", kind: "bool" },       // the surface's `@if(moss)`
+//!              { id: "o_detail", name: "detail", kind: "enum", values: ["low", "high"] } ],
 //! }
 //!
 //! //! atlas material 1
@@ -16,22 +18,25 @@
 //!   type: "materials/rock.material-type.atl",             // or "standard", the engine's own
 //!   params: { p_moss: 0.6 },
 //!   textures: { t_base: "textures/rock.png" },
+//!   options: { o_moss: true, o_detail: "high" },
 //! }
 //! ```
 //!
 //! A material says its values by id, so a parameter may change its name; what it leaves out is
 //! the default of the type. Colours are written as sRGB, the way a picture editor shows them, and
-//! come out linear. Every refusal names the file and the field: `ATL-MATERIAL-0001` for a
+//! come out linear. An option (SH-5) is a feature of the surface that a material turns on; the
+//! rest of its keys are in `docs/modules/atlas-shader.md`. Every refusal names the file and the field: `ATL-MATERIAL-0001` for a
 //! document that is not valid, `0002` for a name that cannot be used, `0003` for a value that does
-//! not fit its parameter.
+//! not fit its parameter, and `ATL-SHADER-0012` for an option whose feature the project leaves
+//! out.
 
 use atlas_core::Result;
 use atlas_format::{parse, Limits};
 use atlas_math::det;
 use atlas_reflect::Value;
 use atlas_shader::{
-    bad_material_reference, bad_material_value, invalid_material, MaterialType, Param, ParamKind,
-    TextureRole, TextureSlot,
+    bad_material_reference, bad_material_value, invalid_material, stripped_option, MaterialType,
+    OptionKind, OptionMode, Param, ParamKind, ShaderOption, TextureRole, TextureSlot, DEFAULT_MODE,
 };
 
 use crate::ProjectPath;
@@ -49,10 +54,13 @@ pub const STANDARD: &str = "standard"; // fixed: the name of the engine's type
 /// The largest document read: a type with every parameter and slot takes a fifth of it.
 const MAX_BYTES: usize = 64 << 10; // fixed: refuse more before parsing
 
-const TYPE_KEYS: [&str; 5] = ["id", "kind", "template", "params", "textures"]; // fixed: the format
+const TYPE_KEYS: [&str; 6] = ["id", "kind", "template", "params", "textures", "options"]; // fixed: the format
 const PARAM_KEYS: [&str; 5] = ["id", "name", "kind", "range", "default"]; // fixed: the format
 const SLOT_KEYS: [&str; 3] = ["id", "name", "role"]; // fixed: the format
-const MATERIAL_KEYS: [&str; 4] = ["id", "type", "params", "textures"]; // fixed: the format
+const OPTION_KEYS: [&str; 11] = [
+    "id", "name", "kind", "values", "range", "default", "rank", "cost", "mode", "pinned", "feature",
+]; // fixed: the format
+const MATERIAL_KEYS: [&str; 5] = ["id", "type", "params", "textures", "options"]; // fixed: the format
 /// The kinds of a parameter by name; `color` is a `vec4` written as sRGB.
 const KINDS: [(&str, ParamKind); 8] = [
     ("f32", ParamKind::F32),
@@ -140,6 +148,25 @@ impl<'a> At<'a> {
             .filter(|text| !text.is_empty())
             .ok_or_else(|| self.refuse(key, "it must be there and not empty"))
     }
+
+    /// The whole number at `key`, 0 without it.
+    fn whole(self, key: &str) -> Result<u32> {
+        match get(self.fields, key) {
+            None => Ok(0),
+            Some(value) => {
+                whole(value).ok_or_else(|| self.refuse(key, "it must be a whole number, 0 or more"))
+            }
+        }
+    }
+
+    /// The flag at `key`, off without it.
+    fn flag(self, key: &str) -> Result<bool> {
+        match get(self.fields, key) {
+            None => Ok(false),
+            Some(Value::Bool(on)) => Ok(*on),
+            Some(_) => Err(self.refuse(key, "it must be `true` or `false`")),
+        }
+    }
 }
 
 /// The structs of the list `key`, each with its path; nothing without the key.
@@ -178,6 +205,15 @@ fn number(value: &Value) -> Option<f64> {
         Value::Float(f) => Some(*f),
         Value::Int(i) => Some(*i as f64),
         Value::UInt(u) => Some(*u as f64),
+        _ => None,
+    }
+}
+
+/// The value as a whole number, when it is one.
+fn whole(value: &Value) -> Option<u32> {
+    match value {
+        Value::Int(i) => u32::try_from(*i).ok(),
+        Value::UInt(u) => u32::try_from(*u).ok(),
         _ => None,
     }
 }
@@ -311,6 +347,92 @@ fn slot(at: At<'_>) -> Result<TextureSlot> {
     })
 }
 
+/// The choice of `kind` that `value` writes, or why it is none.
+fn choice_of(kind: &OptionKind, value: &Value) -> std::result::Result<u32, String> {
+    let said = match (kind, value) {
+        (OptionKind::Bool, Value::Bool(on)) => Some(on.to_string()),
+        (OptionKind::Enum(_), Value::Str(name)) => Some(name.clone()),
+        (OptionKind::Range { .. }, value) => whole(value).map(|n| n.to_string()),
+        _ => None,
+    };
+    said.and_then(|said| kind.choice(&said))
+        .ok_or_else(|| match kind {
+            OptionKind::Bool => "it must be `true` or `false`".to_owned(),
+            OptionKind::Enum(names) => format!("it must be one of: {}", names.join(", ")),
+            OptionKind::Range { min, max } => {
+                format!("it must be a whole number from {min} to {max}")
+            }
+        })
+}
+
+/// What an option chooses among: `values` belongs to an `enum`, `range` to a `range`.
+fn option_kind(at: At<'_>) -> Result<OptionKind> {
+    let name = at.named("kind")?;
+    let other = match name {
+        "bool" => vec!["values", "range"],
+        "enum" => vec!["range"],
+        "range" => vec!["values"],
+        _ => return Err(at.refuse("kind", "it is one of: bool, enum, range")),
+    };
+    if let Some(key) = other.into_iter().find(|key| get(at.fields, key).is_some()) {
+        return Err(at.refuse(key, &format!("an option of kind `{name}` has none")));
+    }
+    let list = |key: &str| match get(at.fields, key) {
+        Some(Value::List(items)) => items.as_slice(),
+        _ => &[],
+    };
+    match name {
+        "bool" => Ok(OptionKind::Bool),
+        "enum" => {
+            let text = |value: &Value| match value {
+                Value::Str(name) => Some(name.clone()),
+                _ => None,
+            };
+            let names: Option<Vec<_>> = list("values").iter().map(text).collect();
+            let names = names.filter(|names| !names.is_empty());
+            let missing = || at.refuse("values", "it must be a list of names");
+            Ok(OptionKind::Enum(names.ok_or_else(missing)?))
+        }
+        _ => match list("range") {
+            [min, max] => whole(min).zip(whole(max)),
+            _ => None,
+        }
+        .map(|(min, max)| OptionKind::Range { min, max })
+        .ok_or_else(|| at.refuse("range", "it must be `[least, most]`, whole numbers")),
+    }
+}
+
+fn option(at: At<'_>) -> Result<ShaderOption> {
+    at.only(&OPTION_KEYS)?;
+    let kind = option_kind(at)?;
+    let default = match get(at.fields, "default") {
+        None => 0,
+        Some(value) => choice_of(&kind, value).map_err(|reason| {
+            bad_material_value(at.file, &format!("{}default", at.path), &reason)
+        })?,
+    };
+    let mode = match at.text("mode")? {
+        None => DEFAULT_MODE,
+        Some(name) => {
+            let known = OptionMode::NAMES.iter().find(|(known, _)| *known == name);
+            let names = OptionMode::NAMES.map(|(known, _)| known).join(", ");
+            let refuse = || at.refuse("mode", &format!("it is one of: {names}"));
+            known.ok_or_else(refuse)?.1
+        }
+    };
+    Ok(ShaderOption {
+        id: at.named("id")?.to_owned(),
+        name: at.named("name")?.to_owned(),
+        kind,
+        default,
+        rank: at.whole("rank")?,
+        cost: at.whole("cost")?,
+        mode,
+        pinned: at.flag("pinned")?,
+        feature: at.text("feature")?.map(str::to_owned),
+    })
+}
+
 /// Whether `name` is a module of a project: `project::` and the path of its file under
 /// `shaders/`, with `::` for `/`.
 fn is_project_module(name: &str) -> bool {
@@ -325,10 +447,10 @@ fn is_project_module(name: &str) -> bool {
 ///
 /// # Errors
 /// `ATL-MATERIAL-0001` with `file` and the field for text that does not parse, a document of
-/// another type or version, a key that is not one (the passes, options and render state of the
-/// design are not built), and what [`MaterialType::new`] refuses; `ATL-MATERIAL-0002` for a
-/// template that is not a module of the project; `ATL-MATERIAL-0003` for a default that does not
-/// fit its kind or range.
+/// another type or version, a key that is not one (the passes and render state of the design are
+/// not built), and what [`MaterialType::new`] and [`MaterialType::with_options`] refuse;
+/// `ATL-MATERIAL-0002` for a template that is not a module of the project; `ATL-MATERIAL-0003`
+/// for a default that does not fit its kind or range.
 pub fn material_type_of(file: &str, text: &str) -> Result<MaterialType> {
     let fields = document(file, text, (MATERIAL_TYPE_TYPE, MATERIAL_TYPE_VERSION))?;
     let at = At {
@@ -350,7 +472,8 @@ pub fn material_type_of(file: &str, text: &str) -> Result<MaterialType> {
     }
     let params = each(file, &fields, "params", param)?;
     let textures = each(file, &fields, "textures", slot)?;
-    MaterialType::new(file, template, params, textures)
+    let options = each(file, &fields, "options", option)?;
+    MaterialType::new(file, template, params, textures)?.with_options(options)
 }
 
 /// A `material` document: the type it names and what it says, not yet held against the type.
@@ -360,6 +483,7 @@ pub struct MaterialDocument {
     type_name: String,
     params: Vec<(String, Value)>,
     textures: Vec<(String, Value)>,
+    options: Vec<(String, Value)>,
 }
 
 /// The values of a material, one per parameter and one per slot of its type.
@@ -369,6 +493,8 @@ pub struct MaterialValues {
     pub params: Vec<[f64; 4]>,
     /// The project path of the picture in each slot.
     pub textures: Vec<Option<String>>,
+    /// The choices of its options ([`MaterialType::option_bits`]).
+    pub options: u32,
 }
 
 /// The members of the struct at `key`; nothing without it.
@@ -399,6 +525,7 @@ pub fn material_of(file: &str, text: &str) -> Result<MaterialDocument> {
         type_name: at.named("type")?.to_owned(),
         params: members(at, "params")?,
         textures: members(at, "textures")?,
+        options: members(at, "options")?,
     })
 }
 
@@ -414,26 +541,20 @@ impl MaterialDocument {
     /// # Errors
     /// `ATL-MATERIAL-0001` for an id that `ty` does not declare; `ATL-MATERIAL-0002` for a
     /// picture whose name is not a path in the project; `ATL-MATERIAL-0003` for a value of
-    /// another kind or out of its range.
+    /// another kind or out of its range; `ATL-SHADER-0012` for an option turned on that the
+    /// project of `ty` leaves out ([`MaterialType::stripped`]).
     pub fn resolve(&self, ty: &MaterialType) -> Result<MaterialValues> {
         let mut values = MaterialValues {
             params: ty.params().iter().map(|p| p.default).collect(),
             textures: vec![None; ty.textures().len()],
-        };
-        let unknown = |field: &str, ids: Vec<&str>| {
-            let reason = format!(
-                "the type `{}` has no such id; it has: {}",
-                ty.file(),
-                ids.join(", ")
-            );
-            invalid_material(&self.file, field, &reason)
+            options: self.choices(ty)?,
         };
         for (id, value) in &self.params {
             let field = format!("params.{id}");
             let found = ty.params().iter().zip(&mut values.params);
             let Some((param, place)) = found.into_iter().find(|(p, _)| p.id == *id) else {
-                let ids = ty.params().iter().map(|p| p.id.as_str()).collect();
-                return Err(unknown(&field, ids));
+                let ids = ty.params().iter().map(|p| p.id.as_str());
+                return Err(self.unknown(ty, &field, ids));
             };
             *place = value_of(param, value)
                 .map_err(|reason| bad_material_value(&self.file, &field, &reason))?;
@@ -442,8 +563,8 @@ impl MaterialDocument {
             let field = format!("textures.{id}");
             let mut found = ty.textures().iter().zip(&mut values.textures);
             let Some((_, place)) = found.find(|(t, _)| t.id == *id) else {
-                let ids = ty.textures().iter().map(|t| t.id.as_str()).collect();
-                return Err(unknown(&field, ids));
+                let ids = ty.textures().iter().map(|t| t.id.as_str());
+                return Err(self.unknown(ty, &field, ids));
             };
             let Value::Str(path) = value else {
                 let reason = "it must be a string, the path of a picture";
@@ -456,6 +577,48 @@ impl MaterialDocument {
             }
         }
         Ok(values)
+    }
+
+    /// The word of the options it says, held against those of `ty`.
+    fn choices(&self, ty: &MaterialType) -> Result<u32> {
+        let mut choices: Vec<u32> = ty.options().iter().map(|o| o.default).collect();
+        for (id, value) in &self.options {
+            let field = format!("options.{id}");
+            let choice = |option: &ShaderOption| {
+                choice_of(&option.kind, value)
+                    .map_err(|reason| bad_material_value(&self.file, &field, &reason))
+            };
+            let mut found = ty.options().iter().zip(&mut choices);
+            if let Some((option, place)) = found.find(|(o, _)| o.id == *id) {
+                *place = choice(option)?;
+                continue;
+            }
+            let Some(option) = ty.left_out().iter().find(|o| o.id == *id) else {
+                let ids = ty.options().iter().map(|o| o.id.as_str());
+                return Err(self.unknown(ty, &field, ids));
+            };
+            if choice(option)? != option.off() {
+                let feature = option.feature.as_deref().unwrap_or_default();
+                return Err(stripped_option(&self.file, id, feature));
+            }
+        }
+        Ok(ty.option_bits(&choices))
+    }
+
+    /// The error of an id that `ty` does not declare.
+    fn unknown<'a>(
+        &self,
+        ty: &MaterialType,
+        field: &str,
+        ids: impl Iterator<Item = &'a str>,
+    ) -> atlas_core::AtlasError {
+        let ids: Vec<&str> = ids.collect();
+        let reason = format!(
+            "the type `{}` has no such id; it has: {}",
+            ty.file(),
+            ids.join(", ")
+        );
+        invalid_material(&self.file, field, &reason)
     }
 }
 

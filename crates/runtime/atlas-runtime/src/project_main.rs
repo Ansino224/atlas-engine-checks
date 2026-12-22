@@ -66,6 +66,9 @@ pub struct RunArgs {
     pub record: Option<PathBuf>,
     /// Give every tick the input of the recording in this file instead of the live input.
     pub replay: Option<PathBuf>,
+    /// `--record-pipelines`: add the shader variants the run used to the project's list
+    /// ([`atlas_render::WARM_UP_FILE`]), which later runs make ready at their start.
+    pub record_pipelines: bool,
     /// *Play from here*: the scene's first camera is placed here before the first tick
     /// (`--camera-at <eye> <target>`).
     pub camera_at: Option<CameraAt>,
@@ -79,7 +82,7 @@ pub struct RunArgs {
 }
 
 /// Reads `<folder> [--frames N] [--control] [--places] [--stats] [--window] [--record <file>]
-/// [--replay <file>] [--camera-at <eye> <target>]`.
+/// [--replay <file>] [--record-pipelines] [--camera-at <eye> <target>]`.
 ///
 /// # Errors
 /// `InvalidArgument` naming the bad argument.
@@ -97,6 +100,7 @@ pub fn parse_run_args(args: &[String]) -> Result<RunArgs> {
             "--places" => run.places = true,
             "--stats" => run.stats = true,
             "--window" => run.window = true,
+            "--record-pipelines" => run.record_pipelines = true,
             "--record" | "--replay" => {
                 let file = match args.next() {
                     Some(file) if !file.starts_with('-') => PathBuf::from(file),
@@ -571,6 +575,8 @@ fn run_loaded_inner(
     if let Some(panics) = &panics {
         panics.write_to(Arc::clone(&reports));
     }
+    let used = args.record_pipelines;
+    let used = used.then(|| run.meshes.record_variants());
     let (result, folder) = guarded(&reports, panics.as_deref(), || {
         if let Some(channel) = channel {
             return viewed(run, args, channel, poll, &mut out).map(|()| None);
@@ -607,6 +613,9 @@ fn run_loaded_inner(
     }
     if let Some(folder) = folder {
         out(format!("atlas run: report {}", folder.display()));
+    }
+    if let Some(used) = used.filter(|_| result.is_ok()) {
+        out(crate::warm_up::record(&args.folder, &used.list())?);
     }
     result
 }

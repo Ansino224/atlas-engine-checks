@@ -1,7 +1,8 @@
 //! The spawn calls of a Lua tick (SPN-4), with the semantics of the `.as` ones
 //! (`atlas_script_as::SpawnCalls`): `spawn(prefab, x, y, z)` answers the handle of the spawn at
 //! once (`-1` when it is refused) and `despawn(id)` whether the request was taken; both wait
-//! until the call ends well. A prefab that is not a string, a place that is not a number or an
+//! until the call ends well; `preload(prefab)` asks for its files at once and answers nothing.
+//! A prefab that is not a string, a place that is not a number or an
 //! id that is not an integer fails the call with `ATL-LUA-0010`.
 
 use std::cell::RefCell;
@@ -28,7 +29,7 @@ pub(super) fn spawn_calls<'scope, 'env: 'scope>(
     spawns: Option<&'env dyn Spawner>,
     calls: &'env RefCell<SpawnCalls>,
 ) -> mlua::Result<()> {
-    let [spawn, despawn] = SPAWN_CALLS;
+    let [spawn, despawn, preload] = SPAWN_CALLS;
     let ask =
         scope.create_function(move |_, (prefab, x, y, z): (Value, Value, Value, Value)| {
             let prefab = name_of(file, spawn, &prefab)?;
@@ -46,5 +47,10 @@ pub(super) fn spawn_calls<'scope, 'env: 'scope>(
         };
         Ok(calls.borrow_mut().despawn(spawns, id))
     })?;
-    host.raw_set(despawn, remove)
+    host.raw_set(despawn, remove)?;
+    let ask_files = scope.create_function(move |_, prefab: Value| {
+        SpawnCalls::preload(spawns, &name_of(file, preload, &prefab)?);
+        Ok(())
+    })?;
+    host.raw_set(preload, ask_files)
 }

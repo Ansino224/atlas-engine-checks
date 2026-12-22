@@ -8,7 +8,7 @@
 //! 12      4     header length H (u32, little endian)
 //! 16      8     FNV-1a 64 hash of the header bytes (u64, little endian)
 //! 24      H     header: a canonical `atlas-wire` value { game, slot, time, engine, tick,
-//!               sections: [{ name, length, hash }] }
+//!               sections: [{ name, length, hash }], id }; `id` only for a game that has one
 //! 24 + H  ...   the section bytes, in header order, nothing after the last
 //! ```
 //!
@@ -58,6 +58,8 @@ pub struct SaveHeader {
     pub version: u32,
     /// The game that wrote it.
     pub game: String,
+    /// The id of that game (`id` of its project); empty when it has none.
+    pub id: String,
     /// The slot it was written to.
     pub slot: String,
     /// When it was written, in seconds since 1970 (0 when the writer gave no time).
@@ -77,6 +79,8 @@ pub struct SaveFile {
     pub version: u32,
     /// The game that writes it (a slot folder refuses a save of another game).
     pub game: String,
+    /// The id of that game (`id` of its project); empty when it has none.
+    pub id: String,
     /// The slot it belongs to.
     pub slot: String,
     /// When it was written, in seconds since 1970.
@@ -160,12 +164,20 @@ impl SaveFile {
         Self {
             version: SAVE_VERSION,
             game: game.to_owned(),
+            id: String::new(),
             slot: slot.to_owned(),
             time: 0,
             engine: ENGINE_VERSION.to_owned(),
             tick: 0,
             sections: Vec::new(),
         }
+    }
+
+    /// This save, of the game with the id `id`.
+    #[must_use]
+    pub fn with_id(mut self, id: &str) -> Self {
+        id.clone_into(&mut self.id);
+        self
     }
 
     /// This save, written at `seconds` since 1970.
@@ -205,6 +217,7 @@ impl SaveFile {
         SaveHeader {
             version: self.version,
             game: self.game.clone(),
+            id: self.id.clone(),
             slot: self.slot.clone(),
             time: self.time,
             engine: self.engine.clone(),
@@ -318,6 +331,7 @@ pub fn decode_with(
     let mut save = SaveFile {
         version: header.version,
         game: header.game,
+        id: header.id,
         slot: header.slot,
         time: header.time,
         engine: header.engine,
@@ -401,14 +415,18 @@ fn header_value(header: &SaveHeader) -> Value {
             ])
         })
         .collect();
-    Value::Struct(vec![
+    let mut fields = vec![
         ("game".into(), Value::Str(header.game.clone())),
         ("slot".into(), Value::Str(header.slot.clone())),
         ("time".into(), Value::UInt(header.time)),
         ("engine".into(), Value::Str(header.engine.clone())),
         ("tick".into(), Value::UInt(header.tick)),
         ("sections".into(), Value::List(sections)),
-    ])
+    ];
+    if !header.id.is_empty() {
+        fields.push(("id".into(), Value::Str(header.id.clone())));
+    }
+    Value::Struct(fields)
 }
 
 fn text(value: &Value, name: &str) -> Option<String> {
@@ -446,6 +464,10 @@ fn header_from(value: &Value, version: u32) -> Option<SaveHeader> {
     Some(SaveHeader {
         version,
         game: text(value, "game")?,
+        id: match value.field("id") {
+            None => String::new(),
+            Some(_) => text(value, "id")?,
+        },
         slot: text(value, "slot")?,
         time: number(value, "time")?,
         engine: text(value, "engine")?,

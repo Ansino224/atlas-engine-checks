@@ -9,12 +9,11 @@ use atlas_core::{err, Result};
 
 use crate::association::{class_key, CLASSES_KEY};
 use crate::errors::BAD_ROOT;
+use crate::home::ROOT_NAME;
 use crate::install::{Places, SHORTCUT_FILE, UNINSTALL_KEY};
 use crate::scan::Watch;
 use crate::uninstall::{NAME_CACHE_KEY, TASKBAR_PINS};
 
-/// The install folder under `%LOCALAPPDATA%`.
-pub const ROOT_NAME: &str = "Atlas"; // fixed: the layout of the beta installer, section 3
 /// The Start menu's programs folder under `%APPDATA%`.
 const START_MENU: [&str; 4] = ["Microsoft", "Windows", "Start Menu", "Programs"]; // fixed: section 5
 /// The variables that name the system's folders.
@@ -33,7 +32,7 @@ fn under(base: &Path, parts: &[&str]) -> PathBuf {
 
 impl Places {
     /// The places of a machine from its variables `var`: the folder `root` (without one,
-    /// `%LOCALAPPDATA%\Atlas`), the Start menu under `%APPDATA%`, the uninstall key, the
+    /// `%LOCALAPPDATA%\Atlas Engine`), the Start menu under `%APPDATA%`, the uninstall key, the
     /// person's classes, the system's folders and the person's own. An empty variable counts as not set.
     ///
     /// # Errors

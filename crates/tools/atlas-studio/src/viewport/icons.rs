@@ -4,7 +4,7 @@
 //! marks of the view's layer, under every popup and menu, and are away while a run is live. A
 //! selected light also shows its reach and a selected camera its view, as lines.
 
-use atlas_math::{Mat4, Vec3};
+use atlas_math::{view_turn, Mat4, Quat, Vec3};
 use atlas_project::EntityRow;
 use atlas_reflect::Reflect;
 use atlas_render::LightKind;
@@ -273,7 +273,7 @@ pub fn shape_lines(row: &EntityRow, world: &Mat4) -> Vec<OverlayLine> {
 }
 
 /// The outline of a camera's view: a pyramid (a box when its lens is orthographic) of 16:9.
-fn camera_lines(camera: &atlas_scene::Camera, world: &Mat4) -> Vec<OverlayLine> {
+pub(super) fn camera_lines(camera: &atlas_scene::Camera, world: &Mat4) -> Vec<OverlayLine> {
     const ASPECT: f64 = 16.0 / 9.0; // fixed: the shape of a common screen
     let parallel = camera.ortho_height > 0.0;
     let y = if parallel {
@@ -281,11 +281,9 @@ fn camera_lines(camera: &atlas_scene::Camera, world: &Mat4) -> Vec<OverlayLine> 
     } else {
         CAMERA_REACH * (camera.fov_y.to_radians() / 2.0).tan()
     };
-    // The frame without the entity's scale, as a camera has none.
-    let place = |p: Vec3| {
-        let (_, turn, at) = world.to_scale_rotation_translation();
-        at + turn * p
-    };
+    // The frame without the entity's scale, as a camera has none and as a run sees it.
+    let turn = view_turn(world).unwrap_or(Quat::IDENTITY);
+    let place = |p: Vec3| world.w_axis.truncate() + turn * p;
     let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
         .map(|(sx, sy)| Vec3::new(sx * y * ASPECT, sy * y, -CAMERA_REACH));
     let mut out = Vec::new();

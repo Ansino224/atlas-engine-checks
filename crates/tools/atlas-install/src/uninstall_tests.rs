@@ -12,10 +12,10 @@ use crate::install_tests::CLASSES;
 use crate::running::RunningLock;
 use crate::test_support::{put, TempDir, INSTALL_ID};
 use crate::{
-    clean_up_later, copy_to_temp, install, read_manifest, scan, uninstall, uninstall_plan,
-    wait_for_exit, Finding, InstallRequest, InstalledState, Keep, MemoryRegistry, Places, Registry,
-    Release, UninstallRequest, Uninstalled, Watch, COPY_PREFIX, INSTALLED_FILE, RELEASE_FILE,
-    STATE_DIR,
+    clean_up_later, copy_to_temp, install, person_states, read_manifest, scan, uninstall,
+    uninstall_check, uninstall_plan, wait_for_exit, Finding, InstallRequest, InstalledState, Keep,
+    MemoryRegistry, Places, Registry, Release, UninstallRequest, Uninstalled, Watch, COPY_PREFIX,
+    INSTALLED_FILE, RELEASE_FILE, STATE_DIR,
 };
 
 const V1: &str = "0.1.0-beta.1";
@@ -130,6 +130,7 @@ impl Machine {
             keep,
             projects: vec![self.project.clone()],
             traces: self.watch(),
+            states: Vec::new(),
         }
     }
 
@@ -259,6 +260,41 @@ fn uninstall_refuses_while_a_studio_runs() {
     assert!(done.finished(), "{:?}", done.locked);
     assert!(!machine.root.exists());
     assert_eq!(machine.scan_after(), []);
+}
+
+/// L-install-18: a Hub started from an install in a folder of the person's choosing keeps its
+/// lock in the person's own state folder, not under the install.
+#[test]
+fn uninstall_elsewhere_refuses_while_a_hub_holds_the_persons_state() {
+    let mut machine =
+        Machine::new("uninstall_elsewhere_refuses_while_a_hub_holds_the_persons_state");
+    let local = machine.dir.path().join("Local");
+    machine.root = local.join("Programs").join("Atlas Engine");
+    fs::create_dir_all(machine.root.parent().unwrap()).unwrap();
+    machine.install(V1);
+    let states = person_states(Some(&local));
+    // A Hub of an old beta, and held by this very process: the uninstall leaves no lock out.
+    let hub = RunningLock::hold(&states[1], "Atlas Hub").unwrap();
+    let before = files(machine.dir.path());
+    let registry = machine.registry.clone();
+    let request = UninstallRequest {
+        states: states.clone(),
+        ..machine.request(Keep::nothing())
+    };
+
+    let checked = uninstall_check(&request).unwrap_err();
+    assert_eq!(checked.code().to_string(), "ATL-INSTALL-0016");
+    let error = uninstall(&request, &mut machine.registry).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-INSTALL-0016");
+    assert!(error.to_string().contains("Atlas Hub"), "{error}");
+    assert_eq!(files(machine.dir.path()), before, "nothing was removed");
+    assert_eq!(machine.registry, registry);
+
+    drop(hub);
+    uninstall_check(&request).unwrap();
+    let done = uninstall(&request, &mut machine.registry).unwrap();
+    assert!(done.finished(), "{:?}", done.locked);
+    assert!(!machine.root.exists());
 }
 
 #[test]

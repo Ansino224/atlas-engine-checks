@@ -9,8 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use atlas_core::{err, Result, Severity};
-use atlas_project::errors::PROJECT_IO;
+use atlas_core::{Result, Severity};
 use atlas_reflect::Value;
 use atlas_ui::input::HitMode;
 use atlas_ui::layout::{Align, Container, Edges, LayoutStyle, Len};
@@ -246,17 +245,7 @@ impl ConsoleFilters {
     /// `ATL-PROJECT-0005` naming the file when it cannot be written.
     pub fn save(&self, root: &Path) -> Result<()> {
         let path = root.join(FILTERS_FILE);
-        path.parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, self.text()))
-            .map_err(|e| {
-                err!(
-                    PROJECT_IO,
-                    action = "write",
-                    path = path.display(),
-                    reason = e
-                )
-            })
+        crate::kept::write_kept(&path, &self.text(), crate::kept::first_line(HEADER))
     }
 
     /// Carries out a filter command of a row's menu or of an applied chip; whether `id` is one.

@@ -28,7 +28,7 @@ use crate::installed::{InstalledState, INSTALLED_FILE};
 use crate::manifest::{Group, Keep, Manifest, RegKind, Registration, MANIFEST_FILE};
 use crate::plan::{plan, tree_size, within, Action, Plan};
 use crate::progress::{Meter, Progress};
-use crate::running::refuse_if_running;
+use crate::running::refuse_running;
 use crate::scan::{pins_into, RegValue, Registry, Watch};
 use crate::sentinel::{check_root, io_error, new_install_id, path_key, write_atomic};
 
@@ -60,6 +60,9 @@ pub struct UninstallRequest {
     /// The traces of section 2.5: the shared keys (the shell's name cache) and the taskbar pin
     /// folders; the rest of the watch is the scan's.
     pub traces: Watch,
+    /// State folders besides the install's own in which a Hub or a Studio may hold its running
+    /// lock ([`crate::person_states`]), as [`crate::UpdateRequest::states`].
+    pub states: Vec<PathBuf>,
 }
 
 /// What an uninstall did.
@@ -115,6 +118,20 @@ pub fn group_sizes(root: &Path, manifest: &Manifest) -> Vec<(Group, Option<u64>)
     sizes.collect()
 }
 
+/// The check of section 6 step 1, made before anything is removed and before an uninstaller's
+/// temporary copy starts: the install folder is one, and no Hub or Studio holds a running lock in
+/// its state folder or in `request.states`.
+///
+/// # Errors
+/// What [`check_root`] refuses; `ATL-INSTALL-0016` while a Hub or a Studio runs, `0007` when a
+/// state folder cannot be read.
+pub fn uninstall_check(request: &UninstallRequest) -> Result<()> {
+    check_root(&request.root)?;
+    let mut states = vec![request.root.join(STATE_DIR)];
+    states.extend(request.states.iter().cloned());
+    refuse_running(&states, None)
+}
+
 /// Uninstalls the groups `request.keep` does not keep (section 6 steps 1, 4, 5 and 6).
 ///
 /// # Errors
@@ -135,8 +152,7 @@ pub fn uninstall_reporting(
     registry: &mut dyn Registry,
     report: &mut dyn FnMut(Progress),
 ) -> Result<Uninstalled> {
-    check_root(&request.root)?;
-    refuse_if_running(&request.root.join(STATE_DIR))?;
+    uninstall_check(request)?;
     remove_groups(request, registry, report)
 }
 
@@ -354,7 +370,7 @@ pub fn copy_to_temp(exe: &Path, temp: &Path) -> Result<PathBuf> {
 /// # Errors
 /// `ATL-INSTALL-0007` when the copy cannot start.
 pub fn start_copy(copy: &Path, args: &[String], cwd: &Path) -> Result<()> {
-    Command::new(copy)
+    atlas_core::process::command(copy)
         .args(args)
         .current_dir(cwd)
         .spawn()

@@ -7,7 +7,7 @@ The folder cannot be an install folder: {reason}
 - Severity: error
 - Kind: incorrect use
 - Defined in: `atlas-install`
-- What to do: Pick a folder of its own for Atlas, such as the default %LOCALAPPDATA%\Atlas.
+- What to do: Pick a folder of its own for Atlas, such as the default %LOCALAPPDATA%\Atlas Engine.
 
 ## Example: A drive root as the install folder
 

@@ -13,7 +13,7 @@ use atlas_ui_text::TextBridge;
 
 use crate::{HostConfig, Ui, UiApp, UiHost, View};
 
-fn bridge() -> TextBridge {
+pub(crate) fn bridge() -> TextBridge {
     let mut fonts = FontSystem::new();
     fonts
         .add_font_bytes(TestFontSpec::default().build(), "CC0-1.0")
@@ -21,7 +21,7 @@ fn bridge() -> TextBridge {
     TextBridge::new(fonts, TextStyle::new(&["Atlas Test"], 10.0))
 }
 
-fn config(w: u32, h: u32, scale: f64) -> HostConfig {
+pub(crate) fn config(w: u32, h: u32, scale: f64) -> HostConfig {
     HostConfig {
         size: (w, h),
         scale,

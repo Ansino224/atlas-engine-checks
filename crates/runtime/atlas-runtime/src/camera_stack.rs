@@ -158,11 +158,13 @@ pub(crate) fn stack(
     let (into_views, window): (Vec<_>, Vec<_>) =
         cameras.into_iter().partition(|c| c.view.is_some());
     let mut base = main;
+    let mut base_key = None;
     let mut stack = SnapshotStack::default();
     if main.is_some() {
         put_over(&mut stack, &window);
     } else if let Some((lowest, over)) = over_lowest(&window) {
         base = Some(lowest);
+        base_key = window.first().map(|camera| camera.key);
         stack = over;
     }
     let layers = layer_masks(world, names)?;
@@ -173,7 +175,14 @@ pub(crate) fn stack(
         };
         stack.views = views(into_views, &readers, &layers, ids)?;
     }
-    Ok((base, Some(ActiveStack { stack, layers })))
+    Ok((
+        base,
+        Some(ActiveStack {
+            stack,
+            layers,
+            base: base_key,
+        }),
+    ))
 }
 
 /// The pictures of `cameras`, each with a view texture, in the order they are drawn.

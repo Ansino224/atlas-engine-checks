@@ -133,6 +133,9 @@ pub struct GlyphBitmap<'a> {
 pub trait GlyphSource {
     /// The bitmap of `run` at `scale` physical pixels per logical pixel, `None` when unknown.
     fn bitmap(&mut self, run: GlyphRunId, scale: f32) -> Option<GlyphBitmap<'_>>;
+
+    /// Drops the pictures kept only to be fast.
+    fn trim(&mut self) {}
 }
 
 /// An image the painter can sample: RGBA8 premultiplied.

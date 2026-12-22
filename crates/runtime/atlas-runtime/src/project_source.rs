@@ -46,6 +46,9 @@ pub struct ProjectSource {
     later: Snapshot,
     /// Whether a frame was asked for.
     started: bool,
+    /// Steps asked while the entry scene loaded (L-runtime-72): they run with the first frame
+    /// after it, in place of its time.
+    held: u32,
     #[cfg(feature = "debug-overlay")]
     overlay: Attached,
     /// The time the frames gave so far: the clock the live-reload watcher polls with.
@@ -101,11 +104,17 @@ impl ProjectSource {
             earlier: snapshot.clone(),
             later: snapshot,
             started: false,
+            held: 0,
             #[cfg(feature = "debug-overlay")]
             overlay,
             #[cfg(feature = "live-reload")]
             clock: Duration::ZERO,
         })
+    }
+
+    /// Keeps `steps` asked while the entry scene loads for the first frame after it.
+    pub(crate) fn hold(&mut self, steps: u32) {
+        self.held = self.held.saturating_add(steps);
     }
 
     /// The run.
@@ -277,6 +286,17 @@ impl ProjectSource {
                     .push(format!("atlas run: warning: {error}"));
             }
         }
+        self.run.begin_frame();
+        // While the entry scene loads (a loading frame) the steps stay held.
+        let held = if self.run.scene_loading() {
+            0
+        } else {
+            std::mem::take(&mut self.held)
+        };
+        let steps = match steps {
+            Some(steps) => Some(steps.saturating_add(held)),
+            None => (held > 0).then_some(held),
+        };
         let due = match steps {
             Some(steps) => steps,
             None => self

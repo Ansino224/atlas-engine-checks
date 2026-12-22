@@ -1,2 +1,2 @@
 //! atlas project 1
-{ name: "feature-lab-root-motion", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/main.atl", settings: "settings.atl" }
+{ name: "feature-lab-root-motion", id: "feature-lab-root-motion-4ca2fe6fcbb0269a", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/main.atl", settings: "settings.atl" }

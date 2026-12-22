@@ -50,7 +50,8 @@ impl StudioWindow {
             };
             let view = &self.session.app().shared().view;
             let size = crate::start::thumbnail::PICTURE_SIZE;
-            match gfx.viewport.draw_picture(&gfx.gpu, view, size) {
+            let viewport = gfx.viewport.get(&gfx.gpu);
+            match viewport.and_then(|v| v.draw_picture(&gfx.gpu, view, size)) {
                 Ok(texture) => {
                     let frame = self.frame;
                     self.shot = Some(Shot {

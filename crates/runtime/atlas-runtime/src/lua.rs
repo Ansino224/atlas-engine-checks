@@ -33,6 +33,20 @@ use crate::project::SceneId;
 /// scripts': a system is named by its file, whatever its language).
 const SYSTEM_PREFIX: &str = "script:"; // fixed: the name other systems order against
 
+/// Whether the scripts collect their garbage after each call (the leak checks read the memory
+/// then).
+#[cfg(test)]
+pub(crate) static COLLECT: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(test)]
+fn collect(script: &LuaSystem) -> Result<()> {
+    if COLLECT.load(std::sync::atomic::Ordering::Relaxed) {
+        script.collect_garbage()?;
+    }
+    Ok(())
+}
+
 /// The state of the action `name` in the tick's input (at rest without one).
 fn action(input: Option<&TickInput>, name: &str) -> ActionState {
     let sample = input.map(|i| i.action(name)).unwrap_or_default();
@@ -151,6 +165,8 @@ pub(crate) fn add_lua_scripts(
             let mut script = crate::script_state::lock(&script);
             let sinks = crate::script_sinks::ScriptSinks::new(ctx.resources, &values, &taken);
             let failures = script.run_with_sinks(ctx.world, &types, &frame, sinks.entity());
+            #[cfg(test)]
+            collect(&script)?;
             let calls = sinks.into_calls();
             taken.put(ctx.resources);
             for failure in failures {

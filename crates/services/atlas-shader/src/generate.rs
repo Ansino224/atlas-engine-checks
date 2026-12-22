@@ -9,7 +9,8 @@ use std::fmt::Write as _;
 use atlas_core::{AtlasError, Result};
 
 use crate::compose::{compose_error, skip_comment, Composed, Library, Options};
-use crate::material::{MaterialType, TextureRole, BOUND, MATERIAL_BLOCK};
+use crate::material::{MaterialType, TextureRole, BOUND, MATERIAL_BLOCK, OPTION_BITS};
+use crate::options::{OptionKind, OptionMode, ShaderOption};
 use crate::reflect::{contract_error, reflect, PassContract};
 use crate::source_map::Origin;
 
@@ -20,8 +21,8 @@ const HOOK: &str = "surface"; // fixed: the hook of the surface kind
 
 impl MaterialType {
     /// The generated module: the imports of `engine` and the type's template, the block and the
-    /// accessors.
-    fn module(&self, engine: &str) -> String {
+    /// accessors, each option as `modes` says, the ones that are text with their choice in `bits`.
+    pub(crate) fn module(&self, engine: &str, modes: &[OptionMode], bits: u32) -> String {
         let mut out = format!("import {engine};\nimport {};\n", self.template());
         let layout = self.layout();
         if self.has_block() {
@@ -81,7 +82,94 @@ impl MaterialType {
                 1_u32 << index
             );
         }
+        self.write_options(&mut out, modes, bits);
         out
+    }
+
+    /// Writes what the surface reads of each option.
+    fn write_options(&self, out: &mut String, modes: &[OptionMode], bits: u32) {
+        for (index, (option, mode)) in self.options().iter().zip(modes).enumerate() {
+            let choice = self.choice(index, bits);
+            let read = match mode {
+                OptionMode::Static => option.literal(choice),
+                OptionMode::Specialize => {
+                    let (name, first) = (option.constant(), option.literal(option.default));
+                    let _ = writeln!(out, "override {name}: {} = {first};", option.wgsl());
+                    name
+                }
+                OptionMode::Dynamic => {
+                    let (shift, mask) = (self.option_shift(index), self.option_low_mask(index));
+                    let word = format!("((material_block.{OPTION_BITS} >> {shift}u) & {mask}u)");
+                    match option.kind {
+                        OptionKind::Bool => format!("{word} != 0u"),
+                        OptionKind::Enum(_) => word,
+                        OptionKind::Range { min, .. } => format!("{min}u + {word}"),
+                    }
+                }
+            };
+            option.accessor(out, &read);
+        }
+        for option in self.left_out() {
+            option.accessor(out, &option.literal(option.off()));
+        }
+    }
+
+    /// What an `@if` of a module may name: the flags of each option, known for the options that
+    /// are text and read when the shader runs for the others. Those of an option the project left
+    /// out are the ones of its choice there.
+    fn flags(&self, modes: &[OptionMode], bits: u32) -> Options {
+        let mut flags = Options::new();
+        for (index, (option, mode)) in self.options().iter().zip(modes).enumerate() {
+            let choice = self.choice(index, bits);
+            for (flag, stands_for) in option.flags() {
+                if *mode == OptionMode::Static {
+                    flags = flags.with_if(&flag, choice == stands_for);
+                } else {
+                    let read = format!("option_{}()", option.name);
+                    let holds = match option.kind {
+                        OptionKind::Bool => read,
+                        _ => format!("{read} == {stands_for}u"),
+                    };
+                    flags = flags.later(&flag, &holds);
+                }
+            }
+        }
+        for option in self.left_out() {
+            for (flag, stands_for) in option.flags() {
+                flags = flags.with_if(&flag, option.off() == stands_for);
+            }
+        }
+        flags
+    }
+}
+
+impl ShaderOption {
+    /// The type the surface reads.
+    fn wgsl(&self) -> &'static str {
+        match self.kind {
+            OptionKind::Bool => "bool",
+            _ => "u32",
+        }
+    }
+
+    /// `choice` in the shader.
+    fn literal(&self, choice: u32) -> String {
+        match self.kind {
+            OptionKind::Bool => (choice != 0).to_string(),
+            _ => format!("{}u", self.value(choice)),
+        }
+    }
+
+    /// Writes `option_<name>()`, which gives `read`, and the names of the choices of a list.
+    fn accessor(&self, out: &mut String, read: &str) {
+        let (name, kind) = (&self.name, self.wgsl());
+        let _ = writeln!(out, "fn option_{name}() -> {kind} {{ return {read}; }}");
+        if let OptionKind::Enum(names) = &self.kind {
+            for (choice, value) in names.iter().enumerate() {
+                let constant = format!("OPTION_{name}_{value}").to_uppercase();
+                let _ = writeln!(out, "const {constant}: u32 = {choice}u;");
+            }
+        }
     }
 }
 
@@ -123,16 +211,30 @@ pub fn has_surface(text: &str) -> bool {
 }
 
 /// Joins the engine's template `engine`, the type's own module and the declarations generated
-/// for it.
+/// for it: the root variant, which draws every material of the type.
 ///
 /// # Errors
 /// `ATL-SHADER-0001` at the type's document when the library has no such template, and what the
 /// composer refuses; `ATL-SHADER-0003` at the template when it has no `surface` function.
 pub fn compose_material(library: &Library, engine: &str, ty: &MaterialType) -> Result<Composed> {
+    compose_variant(library, engine, ty, (&ty.root_modes(), 0))
+}
+
+/// The variant of [`compose_material`] with each option in its mode and the choices of the
+/// `static` ones, which are the only bits it depends on.
+///
+/// # Errors
+/// As [`compose_material`], and `ATL-SHADER-0001` for an `@if` that needs a `static` option.
+pub fn compose_variant(
+    library: &Library,
+    engine: &str,
+    ty: &MaterialType,
+    (modes, bits): (&[OptionMode], u32),
+) -> Result<Composed> {
     hook(library, ty)?;
     let mut library = library.clone();
-    library.add(GENERATED, ty.file(), &ty.module(engine));
-    library.compose(GENERATED, &Options::new())
+    library.add(GENERATED, ty.file(), &ty.module(engine, modes, bits));
+    library.compose(GENERATED, &ty.flags(modes, bits))
 }
 
 /// Where the type's `surface` function is.
@@ -167,8 +269,22 @@ pub fn compile_material(
     ty: &MaterialType,
     contract: &PassContract,
 ) -> Result<Composed> {
+    compile_variant(library, engine, ty, contract, (&ty.root_modes(), 0))
+}
+
+/// [`compile_material`] for the variant of [`compose_variant`].
+///
+/// # Errors
+/// As [`compile_material`] and [`compose_variant`].
+pub fn compile_variant(
+    library: &Library,
+    engine: &str,
+    ty: &MaterialType,
+    contract: &PassContract,
+    variant: (&[OptionMode], u32),
+) -> Result<Composed> {
     let hook = hook(library, ty)?;
-    let composed = compose_material(library, engine, ty)?;
+    let composed = compose_variant(library, engine, ty, variant)?;
     let package = ty.template().split("::").next().unwrap_or_default();
     let own = |error: AtlasError| {
         let diagnostic = error.to_diagnostic();

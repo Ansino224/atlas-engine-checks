@@ -6,7 +6,7 @@
 use atlas_ecs::World;
 use atlas_math::{Mat4, Quat, Seed, Transform, Vec3};
 use atlas_render::{Camera, Light};
-use atlas_scene::WorldMatrix;
+use atlas_scene::{Parent, WorldMatrix};
 use atlas_sim::{SimConfig, Simulation, System};
 
 use atlas_scene_render::Part;
@@ -229,4 +229,24 @@ fn a_cut_mark_reaches_the_picture_of_its_tick_only() {
         let picture = extractor().extract(tick, &world);
         assert!(!picture.is_cut(entity_key(cut)), "tick {tick}");
     }
+}
+
+#[test]
+fn a_cut_reaches_what_an_entity_carries_and_not_a_child_whose_parent_is_off() {
+    let mut world = World::new();
+    let carrier = world
+        .spawn((at(1.0, 0.0, 0.0), red(1), InterpolationCut(5)))
+        .unwrap();
+    let mut child = || {
+        let row = (at(2.0, 0.0, 0.0), red(1), Parent(carrier));
+        world.spawn(row).unwrap()
+    };
+    let (below, apart) = (child(), child());
+    let cuts = |world: &World| {
+        let picture = extractor().extract(5, world);
+        [carrier, below, apart].map(|entity| picture.is_cut(entity_key(entity)))
+    };
+    assert_eq!(cuts(&world), [true, true, true]);
+    assert!(world.set_enabled::<Parent>(apart, false));
+    assert_eq!(cuts(&world), [true, true, false]);
 }

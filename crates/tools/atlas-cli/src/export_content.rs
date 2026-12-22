@@ -33,8 +33,9 @@ use atlas_import::{
     compiled_graph, cooked_sound, import_file, is_sound, model_animation, model_bones,
     model_tracks, Imported, ImporterSet, ModelAsset, SoundCache,
 };
-use atlas_project::ProjectRules;
+use atlas_project::{included, Preset, ProjectRules};
 use atlas_reflect::Value;
+use atlas_render::WARM_UP_FILE;
 use atlas_runtime::project::cook_entry_scene;
 use atlas_runtime::PackSource;
 use atlas_scene_render::animation::{decode_clip, decode_skeleton, encode_clip, encode_skeleton};
@@ -75,6 +76,18 @@ const CLIP_LABEL: &str = "clip/"; // fixed: the clip label of atlas-import's glT
 fn is_model(path: &str) -> bool {
     path.rsplit_once('.')
         .is_some_and(|(_, extension)| MODELS.iter().any(|m| m.eq_ignore_ascii_case(extension)))
+}
+
+/// Whether the preset packs the file at `path` though nothing names it: what it includes, and the
+/// list of the shader variants a run makes ready at its start, unless it excludes it.
+pub(crate) fn asked_for(preset: &Preset, path: &str) -> bool {
+    let everything = ["**".to_owned()];
+    let include = if path == WARM_UP_FILE {
+        &everything[..]
+    } else {
+        &preset.include[..]
+    };
+    included(path, include, &preset.exclude)
 }
 
 /// How an export packs the file a document names: a model anywhere but as an animator's skeleton

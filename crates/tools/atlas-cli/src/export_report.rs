@@ -125,8 +125,8 @@ impl ExportReport {
     }
 
     /// What the person must know about this export, one line each: an executable whose profile is
-    /// not the preset's, one that is not fit to ship, a
-    /// target not run on its machine, each file the runner does not show, a verified run, and notices left out.
+    /// not the preset's, one that is not fit to ship, a target not run on its machine, each
+    /// file the runner does not show, a verified run, and notices left out.
     #[must_use]
     pub fn notes(&self) -> Vec<String> {
         let mut notes = Vec::new();

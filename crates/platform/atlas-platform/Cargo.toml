@@ -33,6 +33,7 @@ dialogs = ["window", "message"]
 [dependencies]
 atlas-config.workspace = true
 atlas-core.workspace = true
+atlas-math.workspace = true
 winit = { workspace = true, optional = true }
 gilrs = { workspace = true, optional = true }
 arboard = { workspace = true, optional = true }

@@ -7,7 +7,6 @@ use std::collections::BTreeSet;
 
 use atlas_core::AtlasError;
 use atlas_project::SceneDoc;
-use atlas_render::Surface;
 use atlas_rhi::Gpu;
 use atlas_scene_render::{
     Budget, FrameModels, Given, Hook, Loads, MaterialRead, Step, FRAME_UPLOADS,
@@ -109,8 +108,8 @@ impl ViewState {
             }
             match (step, &gpu, &wake) {
                 // The renderer makes one that is refused again, and reports it.
-                (Step::Surface(surface), Some(gpu), _) => {
-                    let _ = Surface::prepare(surface, gpu, FORMAT, SAMPLES);
+                (Step::Surface(surface, options), Some(gpu), _) => {
+                    let _ = surface.prepare(gpu, (FORMAT, SAMPLES), options);
                 }
                 (Step::Done, _, Some(wake)) => wake.wake(),
                 _ => {}

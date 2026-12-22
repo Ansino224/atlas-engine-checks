@@ -2,8 +2,8 @@
 
 use proptest::prelude::*;
 
-use super::{Mat3Repair, QuatRepair};
-use crate::{Mat3, Quat, Real, Tol, Vec3};
+use super::{view_turn, Mat3Repair, QuatRepair};
+use crate::{Mat3, Mat4, Quat, Real, Tol, Vec3};
 
 /// A test tolerance for a repaired value against the exact rotation.
 const CLOSE: Real = 1e3 * Real::EPSILON;
@@ -200,4 +200,53 @@ proptest! {
             prop_assert_eq!(mat_bits(fixed.orthonormalize_polar().unwrap()), mat_bits(fixed));
         }
     }
+}
+
+/// The turn a frame looks along: unit, its back the back of the frame, its up on the side and in
+/// the plane of the frame's, whatever the scales over it; the rotation itself without them.
+#[test]
+fn view_turn_of_a_scaled_mirrored_or_sheared_frame_is_a_turn() {
+    let own = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.4);
+    for scale in [
+        Vec3::ONE,
+        Vec3::splat(3.0),
+        Vec3::new(4.0, 1.0, 1.0),
+        Vec3::new(1.0, 0.2, 3.0),
+        Vec3::new(-2.0, 1.0, 1.0),
+        Vec3::new(1.0, -1.0, 1.0),
+    ] {
+        let m = Mat4::from_scale(scale) * Mat4::from_quat(own);
+        let turn = view_turn(&m).unwrap();
+        assert!(turn.drift() <= CLOSE, "{scale:?}");
+        let (back, up) = (m.z_axis.truncate().normalize(), m.y_axis.truncate());
+        assert!((turn * Vec3::Z - back).length() <= CLOSE, "{scale:?}");
+        assert!((turn * Vec3::X).dot(up).abs() <= CLOSE, "{scale:?}");
+        assert!((turn * Vec3::Y).dot(up) > 0.0, "{scale:?}");
+        if scale.x == scale.y && scale.y == scale.z {
+            assert!(turn.dot(own).abs() >= 1.0 - CLOSE, "{scale:?}");
+        }
+    }
+    assert_eq!(view_turn(&Mat4::IDENTITY), Some(Quat::IDENTITY));
+}
+
+#[test]
+fn view_turn_is_none_without_a_back_or_an_up() {
+    for scale in [
+        Vec3::ZERO,
+        Vec3::new(1.0, 1.0, 0.0),
+        Vec3::new(1.0, 0.0, 1.0),
+        Vec3::splat(Real::NAN),
+        Vec3::splat(Real::INFINITY),
+    ] {
+        let m = Mat4::from_cols(
+            Vec3::X.extend(0.0) * scale.x,
+            Vec3::Y.extend(0.0) * scale.y,
+            Vec3::Z.extend(0.0) * scale.z,
+            Vec3::ZERO.extend(1.0),
+        );
+        assert_eq!(view_turn(&m), None, "{scale:?}");
+    }
+    // The side is made from the other two.
+    let flat = Mat4::from_scale(Vec3::new(0.0, 1.0, 1.0));
+    assert_eq!(view_turn(&flat), Some(Quat::IDENTITY));
 }

@@ -16,6 +16,7 @@ atlas-anim = { workspace = true, optional = true }
 atlas-assets = { workspace = true, optional = true }
 atlas-audio = { workspace = true, optional = true }
 atlas-camera.workspace = true
+atlas-config = { workspace = true, optional = true }
 atlas-core.workspace = true
 atlas-profile.workspace = true
 atlas-ecs = { workspace = true, optional = true }
@@ -61,6 +62,7 @@ sim-host = ["ecs-extract", "dep:atlas-sim", "atlas-scene/sim"]
 project = [
     "sim-host",
     "dep:atlas-assets",
+    "dep:atlas-config",
     "dep:atlas-format",
     "dep:atlas-history",
     "dep:atlas-input",
@@ -151,6 +153,8 @@ debug-overlay = ["project", "dep:atlas-ui", "dep:atlas-ui-host", "atlas-platform
 live-reload = ["project", "dep:atlas-assets", "dep:atlas-script-as"]
 
 [dev-dependencies]
+# The leak checks count what the test program holds.
+atlas-memtrack-alloc.workspace = true
 atlas-image.workspace = true
 atlas-jobs.workspace = true
 # One shared GPU device per test binary (L-rhi-07).
@@ -175,7 +179,7 @@ required-features = ["window", "project"]
 [[bench]]
 name = "tick"
 harness = false
-required-features = ["physics"]
+required-features = ["physics", "scripts"]
 
 [[bench]]
 name = "script_state"

@@ -17,7 +17,7 @@ use crate::{
 const SIZE: u32 = 128;
 const FILE: &str = "shaders/paint.wgsl";
 
-fn gpu() -> Option<Gpu> {
+pub(crate) fn gpu() -> Option<Gpu> {
     let software = std::env::var("ATLAS_TEST_GPU").is_ok_and(|v| v == "software");
     let device = if software {
         Gpu::shared_headless_software()
@@ -63,9 +63,28 @@ fn picture(gpu: &Gpu, r: &mut Renderer, items: &[DrawItem]) -> Vec<u8> {
     gpu.read_texture(&target).unwrap()
 }
 
-/// The V1-7 shader of the standard material, reading the block of the type `standard`.
+/// The V1-7 shader of the standard material, reading the block of the type `standard`, with the
+/// lighting formulas of today in the place of its own (`furnace_tests.rs` holds those).
 fn v1_7_source() -> String {
-    let text = include_str!("../tests/fixtures/pbr_v1_7.wgsl")
+    let formulas = |text: &str| {
+        let (_, after) = text.split_once("fn pbr_light(").unwrap();
+        after.split_once("@fragment\n").unwrap().0.to_owned()
+    };
+    let old = include_str!("../tests/fixtures/pbr_v1_7.wgsl");
+    let text = old
+        .replace(&formulas(old), &formulas(include_str!("pbr.wgsl")))
+        .replace(
+            "    let diffuse = base.rgb * (1.0 - metallic);\n",
+            "",
+        )
+        .replace(
+            "    let n_dot_v = max(dot(n, v), 1.0e-4);\n    let ao",
+            "    let share = lobe_share(max(dot(n, v), 1.0e-4), sqrt(sqrt(a2)));\n    let diffuse = diffuse_color(base.rgb, metallic, share);\n    let ao",
+        )
+        .replace(
+            "env_brdf(f0, n_dot_v, perceptual)",
+            "(f0 * (share.x - share.y) + vec3<f32>(share.y))",
+        )
         .replace("import atlas::lit_common;\n", "")
         .replace(
             "@group(0) @binding(5) var<uniform> material: MaterialParams;",
@@ -249,6 +268,7 @@ fn painted(surface: &Arc<Surface>, tint: [f64; 4], glow: f64) -> SurfaceMaterial
         surface: Arc::clone(surface),
         params: vec![tint, [glow, 0.0, 0.0, 0.0]],
         textures: vec![None],
+        options: 0,
     }
 }
 
@@ -406,6 +426,7 @@ fn a_surface_may_have_no_parameter_and_every_role() {
             surface,
             params: Vec::new(),
             textures: vec![None; textures],
+            options: 0,
         };
         let id = r.add_surface_material(&gpu, &material).unwrap();
         let seen = centre(&picture(&gpu, &mut r, &[item(mesh, Vec3::ZERO, id)]));
@@ -431,6 +452,7 @@ fn a_normal_slot_without_a_picture_reads_the_flat_normal() {
             surface: Surface::compile(ty, &modules).unwrap(),
             params: Vec::new(),
             textures: vec![None],
+            options: 0,
         };
         let id = r.add_surface_material(&gpu, &material).unwrap();
         picture(&gpu, &mut r, &[item(mesh, Vec3::ZERO, id)])
@@ -478,7 +500,7 @@ fn pipelines_made_ahead_on_another_thread_are_the_ones_drawn_with() {
     };
     let ahead = |surface: &Arc<Surface>, samples: u32| {
         let (worker, surface) = (gpu.for_worker(), Arc::clone(surface));
-        let work = move || surface.prepare(&worker, format, samples).unwrap();
+        let work = move || surface.prepare(&worker, (format, samples), 0).unwrap();
         std::thread::spawn(work).join().unwrap();
     };
     let shown = |r: &mut Renderer, surface: &Arc<Surface>| {

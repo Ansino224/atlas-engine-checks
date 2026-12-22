@@ -118,10 +118,14 @@ impl SnapshotStack {
         }
     }
 
-    /// `later` with each camera `earlier` has too placed a fraction `t` of the way between them.
-    fn blend(earlier: &Self, later: &Self, t: Real) -> Self {
+    /// `later` with each camera `earlier` has too, and that is not in `cuts`, placed a fraction `t`
+    /// of the way between them.
+    fn blend(earlier: &Self, later: &Self, t: Real, cuts: &BTreeSet<u64>) -> Self {
         let mut out = later.clone();
         for (camera, key) in out.cameras.iter_mut().zip(&later.keys) {
+            if cuts.contains(key) {
+                continue;
+            }
             let old = earlier.keys.iter().position(|k| k == key);
             if let Some(old) = old.and_then(|k| earlier.cameras.get(k)) {
                 camera.camera = blend_camera(&old.camera, &camera.camera, t);
@@ -129,8 +133,10 @@ impl SnapshotStack {
         }
         for view in &mut out.views {
             if let Some(old) = earlier.views.iter().find(|v| v.key == view.key) {
-                view.camera = blend_camera(&old.camera, &view.camera, t);
-                view.stack = Self::blend(&old.stack, &view.stack, t);
+                if !cuts.contains(&view.key) {
+                    view.camera = blend_camera(&old.camera, &view.camera, t);
+                }
+                view.stack = Self::blend(&old.stack, &view.stack, t, cuts);
             }
         }
         out
@@ -176,6 +182,11 @@ pub struct Snapshot {
     /// The keys moved by a cut at this tick (a teleport, a respawn): never blended with the
     /// earlier picture ([`Snapshot::cut`]).
     cuts: BTreeSet<u64>,
+    /// [`Snapshot::camera`] was moved by a cut at this tick: it is never blended with the camera
+    /// of the earlier picture.
+    pub camera_cut: bool,
+    /// The keys of the cameras of the stack and of the view textures moved by a cut.
+    pub(crate) stack_cuts: BTreeSet<u64>,
 }
 
 /// Two snapshots are equal when what they draw is equal (the poses are derived from it).
@@ -191,6 +202,7 @@ impl PartialEq for Snapshot {
             (&self.stack, self.fit),
             &self.items,
             &self.cuts,
+            (self.camera_cut, &self.stack_cuts),
         ) == (
             other.tick,
             &other.camera,
@@ -201,6 +213,7 @@ impl PartialEq for Snapshot {
             (&other.stack, other.fit),
             &other.items,
             &other.cuts,
+            (other.camera_cut, &other.stack_cuts),
         )
     }
 }
@@ -222,6 +235,8 @@ impl Snapshot {
             poses: Vec::new(),
             sorted: true,
             cuts: BTreeSet::new(),
+            camera_cut: false,
+            stack_cuts: BTreeSet::new(),
         }
     }
 
@@ -299,7 +314,7 @@ impl Snapshot {
     /// item only in `later` is drawn where it is, one only in `earlier` is dropped. The result
     /// keeps the order of `later` and is a picture of its tick; the light, the point and spot
     /// lights, the clear colour and the camera's lens come from `later`, the position
-    /// and orientation of the cameras are blended. An item `later` marks as cut ([`Snapshot::cut`]) is drawn
+    /// and orientation of the cameras are blended. An item or a camera `later` marks as cut ([`Snapshot::cut`], [`Snapshot::camera_cut`]) is drawn
     /// as `later` has it, and the result keeps the marks of `later`. When both are in key order the items are matched in one
     /// walk over the two; otherwise through a map of the earlier items.
     #[must_use]
@@ -309,13 +324,19 @@ impl Snapshot {
         } else {
             alpha.clamp(0.0, 1.0) as Real
         };
-        let camera = blend_camera(&earlier.camera, &later.camera, t);
+        let camera = if later.camera_cut {
+            later.camera
+        } else {
+            blend_camera(&earlier.camera, &later.camera, t)
+        };
         let mut out = Self::new(later.tick, camera, later.light, later.clear);
         out.lights.clone_from(&later.lights);
         out.skins.clone_from(&later.skins);
-        out.stack = SnapshotStack::blend(&earlier.stack, &later.stack, t);
+        out.stack = SnapshotStack::blend(&earlier.stack, &later.stack, t, &later.stack_cuts);
         out.fit = later.fit;
         out.cuts.clone_from(&later.cuts);
+        out.camera_cut = later.camera_cut;
+        out.stack_cuts.clone_from(&later.stack_cuts);
         out.items.reserve(later.items.len());
         out.poses.reserve(later.items.len());
         let pairs = later.items.iter().zip(&later.poses);

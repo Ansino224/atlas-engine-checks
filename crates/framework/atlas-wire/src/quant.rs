@@ -6,7 +6,8 @@ use crate::errors::BAD_QUANTIZATION;
 
 /// Returns the maximum levels (`2^bits - 1`) or `None` if the arguments are invalid.
 fn levels(min: f64, max: f64, bits: u32) -> Option<f64> {
-    let valid = (1..=32).contains(&bits) && min.is_finite() && max.is_finite() && min < max;
+    // The distance is not finite when an end is not, or when it is past the largest number.
+    let valid = (1..=32).contains(&bits) && min < max && (max - min).is_finite();
     valid.then(|| f64::from(u32::MAX >> (32 - bits)))
 }
 
@@ -14,7 +15,7 @@ fn levels(min: f64, max: f64, bits: u32) -> Option<f64> {
 /// end. The error when undoing is at most half a step: `(max - min) / (2^bits - 1) / 2`.
 ///
 /// # Errors
-/// `ATL-WIRE-0007` if the value is not finite, the range is empty or `bits` is not in `1..=32`.
+/// `ATL-WIRE-0007` if the value or the length of the range is not finite, the range is empty or `bits` is not in `1..=32`.
 #[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,

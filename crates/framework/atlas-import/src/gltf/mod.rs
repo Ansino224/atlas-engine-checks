@@ -63,7 +63,7 @@ pub use materials::{
 };
 pub use meshes::MeshProduct;
 pub use report::{Cause, ElementKind, ImportReport, Outcome, ReportEntry};
-pub use skins::{Joint, SkeletonProduct};
+pub use skins::{Joint, JointFrame, SkeletonProduct};
 pub use tangents::generate_tangents;
 
 /// What an import refuses to grow past. Every number of a model file is untrusted: a limit is

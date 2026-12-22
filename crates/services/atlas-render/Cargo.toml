@@ -21,6 +21,7 @@ atlas-config.workspace = true
 atlas-core.workspace = true
 atlas-profile.workspace = true
 atlas-image.workspace = true
+atlas-jobs.workspace = true
 atlas-math.workspace = true
 atlas-rhi.workspace = true
 atlas-shader.workspace = true

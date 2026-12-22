@@ -42,6 +42,9 @@ pub struct Project {
     pub(crate) saves_folder: Option<std::path::PathBuf>,
     /// The models and pictures of the run load on a worker ([`Project::load_in_background`]).
     pub(crate) background: bool,
+    /// What a test does at each step of a load on the worker (it can hold a read).
+    #[cfg(test)]
+    pub(crate) load_hook: Option<atlas_scene_render::Hook>,
 }
 
 impl std::fmt::Debug for Project {
@@ -129,6 +132,13 @@ impl Project {
     /// [`ProjectRun::loading_in_background`](super::ProjectRun::loading_in_background).
     pub fn load_in_background(&mut self) -> &mut Self {
         self.background = true;
+        self
+    }
+
+    /// Calls `hook` at each step of a load of the run (a test holds a read with it).
+    #[cfg(test)]
+    pub(crate) fn set_load_hook(&mut self, hook: atlas_scene_render::Hook) -> &mut Self {
+        self.load_hook = Some(hook);
         self
     }
 

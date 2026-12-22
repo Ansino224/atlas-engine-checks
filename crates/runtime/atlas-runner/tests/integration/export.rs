@@ -21,6 +21,8 @@ use atlas_project::{BuildProfile, Preset};
 const RUNNER: &str = env!("CARGO_BIN_EXE_atlas-runner");
 /// The project name of the fixture.
 pub(crate) const GAME: &str = "fallgame";
+/// Its id, the name of the folder of its saves.
+pub(crate) const ID: &str = "fallgame-5d1c2e7a9b3f4860";
 
 /// The size budget of an export of the fixture project, in bytes. Set from the first measurement
 /// (2026-12-01, this runner built by `cargo test` in the dev profile of the workspace: opt-level

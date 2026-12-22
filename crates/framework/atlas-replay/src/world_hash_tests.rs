@@ -674,6 +674,10 @@ fn an_enable_mark_rehashes_its_chunk_and_an_unchanged_mark_does_not() {
     assert!(w.set_enabled::<Hp>(ids[0], false));
     let one = check(&mut cache, &w, &r, "one mark");
     assert_eq!(cache.stats(), stats(1, 2));
+    // The mark is a write of this tick, so its chunk is known again once the tick has passed.
+    w.advance_tick();
+    assert_eq!(check(&mut cache, &w, &r, "the next tick"), one);
+    assert_eq!(cache.stats(), stats(1, 2));
     check(&mut cache, &w, &r, "the same mark");
     assert_eq!(cache.stats(), stats(0, 3));
     // As many marks as before, on another row and then on another component.

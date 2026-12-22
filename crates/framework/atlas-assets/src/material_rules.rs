@@ -10,7 +10,7 @@
 use atlas_core::Result;
 use atlas_format::Document;
 use atlas_reflect::Value;
-use atlas_shader::{imports_of, project_module_file};
+use atlas_shader::{imports_of, project_module_file, VARIANTS_FILE};
 
 use crate::cook::{CookRules, Named};
 use crate::{Project, ProjectPath, MATERIAL_TYPE, MATERIAL_TYPE_TYPE, STANDARD};
@@ -78,7 +78,8 @@ impl CookRules for MaterialRules {
         Ok(imports.iter().filter_map(of).collect())
     }
 
-    fn is_content(&self, _path: &ProjectPath) -> bool {
-        true
+    fn is_content(&self, path: &ProjectPath) -> bool {
+        // The accepted shaders are for the check, not for a game.
+        path.as_str() != VARIANTS_FILE
     }
 }

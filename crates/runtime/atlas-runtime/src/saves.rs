@@ -9,27 +9,32 @@
 //! and the project's, every reflected type not marked `Derived`, the scene ids, the transforms
 //! and the parent links), what the sound assets remember (with the feature `audio`), and the
 //! two sections named below. A load rebuilds what is derived from the world
-//! at once: the world matrices (propagation), the parts each entity draws (by scene id) and the
+//! at once: the world matrices (propagation), the parts each entity draws
+//! (by its look or its scene id, `ProjectRun::resolve_looks`) and the
 //! physics bodies (at their saved places, with the velocities, sleep and character states of the
 //! section `physics`, `physics_state`), and the world generation rises so every
 //! system that keeps state about the world reads it again. The game values of the scripts
 //! ([`GameState`](crate::GameState)) are the section `game` (`game_state`), written only when the
 //! run holds some; a save without it loads with none.
 //!
+//! A save of a save kind (`saves.atl`, `chosen_state`) holds only what the kind lists.
+//!
 //! Four ways in: [`ProjectRun::save_slot`] and the other calls between ticks; the
-//! [`SaveRequests`] resource from a system; `save_slot`, `load_slot`, `delete_slot` and
-//! `slot_exists` from `.as` and Lua scripts. A request made inside a tick is carried out right
-//! after it, before the run's sound and interface steps, so a save captures the world on the
-//! tick boundary; a request that fails is a diagnostic of the run. No system is added: a run
-//! that never saves pays nothing per tick.
+//! [`SaveRequests`] resource from a system; `save_slot`, `save_slot_as`, `load_slot`,
+//! `delete_slot`, `slot_exists` and `run_from_save` from `.as` and Lua scripts. A request made
+//! inside a tick is carried out right after it, before the run's sound and interface steps, so a
+//! save captures the world on the tick boundary; a request that fails is a diagnostic of the run.
+//! No system is added: a run that never saves pays nothing per tick.
 
 use std::any::Any;
+use std::sync::Arc;
 
 use atlas_core::{AtlasError, Result};
 use atlas_reflect::{Describe, Persistence, Reflect, TypeInfo, TypeRegistry, Value};
-use atlas_save::{EntityRef, SaveFile, SaveSlots, SlotInfo};
+use atlas_save::{EntityRef, SaveFile, SaveSlots, SlotInfo, CHOSEN_SECTION};
 use atlas_scene::{LocalTransform, Parent};
 
+use crate::chosen_state::{self, Kinds};
 use crate::project::{ProjectRun, SceneId};
 use crate::replay_slots::{self, SlotCopies, SlotReplay, SlotWatch};
 use crate::run_state::{self, RunState};
@@ -40,8 +45,11 @@ pub const SAVES_FOLDER: &str = crate::content::PROJECT_SAVES; // fixed: next to 
 /// A save request, carried out at the end of the tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveRequest {
-    /// Save the world to the slot.
+    /// Save the whole run to the slot.
     Save(String),
+    /// Save to the slot (the first) what a save kind of the project's `saves.atl` (the second)
+    /// keeps.
+    SaveAs(String, String),
     /// Load the world of the slot.
     Load(String),
     /// Delete every file of the slot.
@@ -54,9 +62,15 @@ pub enum SaveRequest {
 pub struct SaveRequests(pub Vec<SaveRequest>);
 
 impl SaveRequests {
-    /// Asks to save the world to `slot`.
+    /// Asks to save the whole run to `slot`.
     pub fn save(&mut self, slot: &str) {
         self.0.push(SaveRequest::Save(slot.to_owned()));
+    }
+
+    /// Asks to save to `slot` what the save kind `kind` of the project keeps.
+    pub fn save_as(&mut self, slot: &str, kind: &str) {
+        self.0
+            .push(SaveRequest::SaveAs(slot.to_owned(), kind.to_owned()));
     }
 
     /// Asks to load the world of `slot`.
@@ -69,6 +83,10 @@ impl SaveRequests {
         self.0.push(SaveRequest::Delete(slot.to_owned()));
     }
 }
+
+/// In the resources of a run that, as it stands, began from the load of a save.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RunFromSave;
 
 /// Registers one component type of the project in the registry of the run's saves.
 pub(crate) type Registrar = fn(&mut TypeRegistry) -> Result<()>;
@@ -84,12 +102,17 @@ pub(crate) struct SaveService {
     pub(crate) slots: SaveSlots,
     pub(crate) types: TypeRegistry,
     pub(crate) refs: Vec<EntityRef>,
+    /// The save kinds of the project; `None` for a run without them, which pays nothing.
+    pub(crate) kinds: Option<Arc<Kinds>>,
     /// What a recording and a replay follow of the slots.
     pub(crate) watch: SlotWatch,
     /// The copies of the last recording, until they are taken.
     pub(crate) copies: SlotCopies,
     /// The slots of the replay in progress.
     pub(crate) replay: Option<SlotReplay>,
+    /// What a run of a project folder without an id says at its first save: an export of the
+    /// project is refused until it has one.
+    no_id: Option<atlas_core::Diagnostic>,
 }
 
 /// The scene id is the identity of an entity in the run: saved as its text.
@@ -127,17 +150,17 @@ impl Describe for SceneId {
     }
 }
 
-/// Adds the saves of a run to `sim`: the slots of `game` in the folder `saves`, the project's components
-/// (`registrars`) with the scene id and the transform, the parent links and the
-/// [`SaveRequests`] resource.
+/// Adds the saves of a run to `sim`: its `slots`, the project's components (`registrars`) with the
+/// scene id and the transform, the parent links and the [`SaveRequests`] resource. `no_id` is a
+/// warning of the first save.
 ///
 /// # Errors
 /// A component name taken by two types.
 pub(crate) fn add_saves(
     sim: &mut atlas_sim::Simulation,
     registrars: &[Registrar],
-    saves: &std::path::Path,
-    game: &str,
+    slots: SaveSlots,
+    no_id: Option<&AtlasError>,
 ) -> Result<()> {
     let mut types = TypeRegistry::new();
     for register in registrars {
@@ -150,13 +173,21 @@ pub(crate) fn add_saves(
     types.register_component::<atlas_scene::Look>()?;
     types.register_component::<atlas_scene::Mesh>()?;
     types.register_component::<atlas_scene::Light>()?;
+    // Which spawn the other roots of a prefab came with (L-runtime-80); a world without one keeps its hash too.
+    types.register_component::<crate::spawns::SpawnedWith>()?;
     sim.resources.insert(SaveService {
-        slots: SaveSlots::new(saves.to_path_buf(), game),
+        slots,
         types,
         refs: vec![EntityRef::new::<Parent>("Parent", |p| p.0, Parent)],
+        kinds: None,
         watch: SlotWatch::default(),
         copies: SlotCopies::default(),
         replay: None,
+        no_id: no_id.map(|error| {
+            let mut warning = error.to_diagnostic();
+            warning.severity = atlas_core::Severity::Warning;
+            warning
+        }),
     });
     sim.resources.insert(SaveRequests::default());
     Ok(())
@@ -206,22 +237,34 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn save(sim: &atlas_sim::Simulation, slot: &str) -> Result<()> {
+/// Writes the whole run to `slot`, or what the save kind `kind` keeps.
+fn save(sim: &atlas_sim::Simulation, slot: &str, kind: Option<&str>) -> Result<()> {
     let service = sim.resources.get::<SaveService>().ok_or_else(no_saves)?;
     let mut file = SaveFile::new(service.slots.game(), slot)
+        .with_id(service.slots.id())
         .with_time(now())
         .with_tick(sim.world.tick());
-    for (name, bytes) in RunState::capture(sim)?.into_sections() {
-        file.add_section(name, bytes);
+    if let Some(kind) = kind {
+        file.add_section(CHOSEN_SECTION, chosen_state::capture(sim, slot, kind)?);
+    } else {
+        for (name, bytes) in RunState::capture(sim)?.into_sections() {
+            file.add_section(name, bytes);
+        }
     }
     service.slots.write(&file)
 }
 
-/// Loads `slot` into the run; the warning names the parts of the run the save does not hold.
+/// Loads `slot` into the run, a save of the whole run or one of a save kind; the warnings name what
+/// the save and the run do not share.
 fn load(sim: &mut atlas_sim::Simulation, slot: &str) -> Result<Vec<atlas_core::Diagnostic>> {
     let service = sim.resources.get::<SaveService>().ok_or_else(no_saves)?;
     let loaded = service.slots.read(slot)?;
-    run_state::restore(sim, slot, |name| loaded.file.section(name))
+    let warnings = match loaded.file.section(CHOSEN_SECTION) {
+        Some(chosen) => chosen_state::restart(sim, slot, chosen)?,
+        None => run_state::restore(sim, slot, |name| loaded.file.section(name), None)?,
+    };
+    sim.resources.insert(RunFromSave);
+    Ok(warnings)
 }
 
 /// Carries out `request` now; whether a delete found a file (`true` for the others).
@@ -230,8 +273,19 @@ fn carry_out(sim: &mut atlas_sim::Simulation, request: &SaveRequest) -> Result<b
     let watch = service.watch.clone();
     match request {
         SaveRequest::Save(slot) => {
-            save(sim, slot)?;
+            save(sim, slot, None)?;
             watch.wrote(slot);
+            Ok(true)
+        }
+        SaveRequest::SaveAs(slot, kind) => {
+            save(sim, slot, Some(kind))?;
+            watch.wrote(slot);
+            let service = sim.resources.get_mut::<SaveService>();
+            // A replay repeats what the recorded run said.
+            let first = service.filter(|s| s.replay.is_none());
+            if let Some(warning) = first.and_then(|s| s.no_id.take()) {
+                sim.diagnostics.report(warning);
+            }
             Ok(true)
         }
         SaveRequest::Load(slot) => {
@@ -251,12 +305,15 @@ fn carry_out(sim: &mut atlas_sim::Simulation, request: &SaveRequest) -> Result<b
 
 /// The saves of `.as` and Lua scripts in one tick: a request with a good slot name is taken and
 /// waits until the script call ends well, then joins the tick's [`SaveRequests`]. A load of a
-/// slot with no save is not taken: the call says `false` (the script can test it) and the run
-/// logs `ATL-SAVE-0007` as a warning of the script's system (repeats merge into its count), so
-/// it never pauses or ends the run.
+/// slot with no save and a save with a kind the project does not have are not taken: the call says
+/// `false` (the script can test it) and the run logs `ATL-SAVE-0007` or `ATL-SAVE-0015` as a
+/// warning of the script's system (repeats merge into its count), so it never pauses or ends the
+/// run.
 #[cfg(any(feature = "scripts", feature = "lua"))]
 pub(crate) struct ScriptSaves<'a> {
     slots: SaveSlots,
+    kinds: Option<Arc<Kinds>>,
+    from_save: bool,
     watch: SlotWatch,
     asked: std::cell::RefCell<Vec<SaveRequest>>,
     diagnostics: &'a atlas_core::Diagnostics,
@@ -273,6 +330,8 @@ impl<'a> ScriptSaves<'a> {
     ) -> Option<Self> {
         resources.get::<SaveService>().map(|service| Self {
             slots: service.slots.clone(),
+            kinds: service.kinds.clone(),
+            from_save: resources.get::<RunFromSave>().is_some(),
             watch: service.watch.clone(),
             asked: std::cell::RefCell::default(),
             diagnostics,
@@ -292,13 +351,22 @@ impl<'a> ScriptSaves<'a> {
 impl atlas_script_as::Saves for ScriptSaves<'_> {
     fn takes(&self, call: &atlas_script_as::SaveCall) -> bool {
         use atlas_script_as::SaveCall;
-        let (SaveCall::Save(slot) | SaveCall::Load(slot) | SaveCall::Delete(slot)) = call;
+        let (SaveCall::Save(slot)
+        | SaveCall::SaveAs(slot, _)
+        | SaveCall::Load(slot)
+        | SaveCall::Delete(slot)) = call;
         if atlas_save::check_slot_name(slot).is_err() {
             return false;
         }
-        if matches!(call, SaveCall::Load(_)) && !self.exists(slot) {
-            let mut diagnostic =
-                atlas_core::err!(atlas_save::errors::NO_SAVE, slot = slot).to_diagnostic();
+        let refused = match call {
+            SaveCall::SaveAs(_, kind) => chosen_state::find(self.kinds.as_ref(), kind, slot).err(),
+            SaveCall::Load(_) if !self.exists(slot) => {
+                Some(atlas_core::err!(atlas_save::errors::NO_SAVE, slot = slot))
+            }
+            _ => None,
+        };
+        if let Some(error) = refused {
+            let mut diagnostic = error.to_diagnostic();
             diagnostic.severity = atlas_core::Severity::Warning;
             self.diagnostics.report(
                 diagnostic
@@ -315,12 +383,17 @@ impl atlas_script_as::Saves for ScriptSaves<'_> {
         self.slots.exists(slot)
     }
 
+    fn began_from_save(&self) -> bool {
+        self.from_save
+    }
+
     fn send(&self, calls: Vec<atlas_script_as::SaveCall>) {
         use atlas_script_as::SaveCall;
         self.asked
             .borrow_mut()
             .extend(calls.into_iter().map(|call| match call {
                 SaveCall::Save(slot) => SaveRequest::Save(slot),
+                SaveCall::SaveAs(slot, kind) => SaveRequest::SaveAs(slot, kind),
                 SaveCall::Load(slot) => SaveRequest::Load(slot),
                 SaveCall::Delete(slot) => SaveRequest::Delete(slot),
             }));
@@ -328,13 +401,32 @@ impl atlas_script_as::Saves for ScriptSaves<'_> {
 }
 
 impl ProjectRun {
-    /// Saves the world to `slot` now (between ticks).
+    /// Saves the whole run to `slot` now (between ticks).
     ///
     /// # Errors
-    /// The errors of `atlas_save::SaveSlots::write` (`ATL-SAVE-0005`, `0006`, `0008`).
+    /// The errors of `atlas_save::SaveSlots::write` (`ATL-SAVE-0005`, `0006`, `0008`, `0009`).
     pub fn save_slot(&mut self, slot: &str) -> Result<()> {
         self.slot_call(&SaveRequest::Save(slot.to_owned()))
             .map(|_| ())
+    }
+
+    /// Saves to `slot` now (between ticks) what the save kind `kind` of the project's `saves.atl`
+    /// keeps, and nothing else. [`ProjectRun::load_slot`] loads it: the run starts again with those
+    /// things as they are now.
+    ///
+    /// # Errors
+    /// `ATL-SAVE-0015` for a kind the project does not have; `ATL-SAVE-0011` for a native resource
+    /// it does not declare; those of [`ProjectRun::save_slot`].
+    pub fn save_slot_as(&mut self, slot: &str, kind: &str) -> Result<()> {
+        self.slot_call(&SaveRequest::SaveAs(slot.to_owned(), kind.to_owned()))
+            .map(|_| ())
+    }
+
+    /// Whether the run, as it stands, began from the load of a save, of the whole run or of a save
+    /// kind (the `run_from_save` of the scripts).
+    #[must_use]
+    pub fn run_from_save(&self) -> bool {
+        self.host.sim().resources.get::<RunFromSave>().is_some()
     }
 
     /// Carries out `request` between ticks; a recording in progress keeps one that did its work
@@ -352,11 +444,13 @@ impl ProjectRun {
         Ok(done)
     }
 
-    /// Loads the world of `slot` now (between ticks), with its derived data rebuilt.
+    /// Loads `slot` now (between ticks), with the derived data rebuilt: the whole run, or with a
+    /// save of a save kind the start of the run with what it kept.
     ///
     /// # Errors
     /// `ATL-SAVE-0007` for an empty slot; the errors of reading the newest readable file
-    /// (`ATL-SAVE-0001` to `0005`, `0009`) and of restoring its world (`ATL-SAVE-0010`).
+    /// (`ATL-SAVE-0001` to `0005`, `0009`) and of restoring its world (`ATL-SAVE-0010`);
+    /// `ATL-SAVE-0015` for a save kind the project no longer has or another entry scene.
     pub fn load_slot(&mut self, slot: &str) -> Result<()> {
         self.slot_call(&SaveRequest::Load(slot.to_owned()))
             .map(|_| ())

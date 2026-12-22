@@ -117,6 +117,8 @@ fn catalogue_holds_every_shipped_system() {
         "render.shadow.directional.cascades",
         "render.shadow.filter",
         "reports.keep",
+        "reports.log_every_run",
+        "saves.kinds",
         "scripts.files",
         "watchdog.seconds",
     ] {
@@ -334,6 +336,7 @@ fn read_only_and_out_of_range_are_refused() {
         ("physics.kill_height", text("low"), "ATL-PROJECT-0025"),
         ("feedback.repository", text("nobody"), "ATL-PROJECT-0030"),
         ("input.map", text(""), "ATL-PROJECT-0024"),
+        ("saves.kinds", text(""), "ATL-PROJECT-0054"),
         ("audio.preload", text("hit.wav"), "ATL-PROJECT-0034"),
         ("pack.include", text("*"), "ATL-PROJECT-0037"),
         ("scripts.files", text("a.as"), "ATL-PROJECT-0026"),
@@ -583,12 +586,14 @@ fn list_gives_every_key_or_those_under_a_prefix() {
     let all = rows(&rig.run("settings.list", &[]));
     assert_eq!(all.len(), settings_catalogue().unwrap().specs().count());
     let some = rows(&rig.run("settings.list", &[("prefix", text("reports."))]));
-    let row = obj(&[
-        ("key", text("reports.keep")),
-        ("value", Value::Int(5)),
-        ("layer", text("project")),
-    ]);
-    assert_eq!(some, vec![row]);
+    let row = |key: &str, value: Value, layer: &str| {
+        obj(&[("key", text(key)), ("value", value), ("layer", text(layer))])
+    };
+    let expected = vec![
+        row("reports.keep", Value::Int(5), "project"),
+        row("reports.log_every_run", Value::Bool(false), "default"),
+    ];
+    assert_eq!(some, expected);
     let project = all
         .iter()
         .filter(|r| r.field("layer") == Some(&text("project")));

@@ -442,3 +442,16 @@ fn sort_strings_exist_in_en_and_es() {
         }
     }
 }
+
+#[test]
+fn a_newer_folds_file_is_kept_aside_before_a_fold_writes_over_it() {
+    let mut r = rig("ho6-kept", VIEWS);
+    let file = r.dir.path().join(FOLDS_FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "atlas-folds 9\nent_world scenes/main.atl open\n").unwrap();
+    fold(&mut r, "ent_world");
+    let kept = std::fs::read_to_string(format!("{}.bad", file.display())).ok();
+    let want = "atlas-folds 9\nent_world scenes/main.atl open\n";
+    assert_eq!(kept.as_deref(), Some(want));
+    assert!(folds(&r).is_some_and(|t| t.starts_with("atlas-folds 1\n")));
+}

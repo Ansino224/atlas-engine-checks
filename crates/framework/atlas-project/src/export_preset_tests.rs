@@ -73,13 +73,13 @@ fn every_target_and_profile_has_its_key() {
     for (key, target) in [
         ("windows-x64", ExportTarget::WindowsX64),
         ("windows-arm64", ExportTarget::WindowsArm64),
-        ("windows-x86", ExportTarget::WindowsX86),
         ("web", ExportTarget::Web),
     ] {
         assert_eq!(target.key(), key);
         assert_eq!(ExportTarget::from_key(key), Some(target));
     }
     assert_eq!(ExportTarget::from_key("linux-x64"), None);
+    assert_eq!(ExportTarget::from_key("windows-x86"), None);
     for (key, profile) in [
         ("debug", BuildProfile::Debug),
         ("profiling", BuildProfile::Profiling),
@@ -275,6 +275,69 @@ fn a_preset_is_found_by_name_and_the_first_is_the_default() {
     )
     .unwrap();
     assert_eq!(code(export_preset(dir.path(), None)), "ATL-PROJECT-0031");
+}
+
+/// A file from before 32-bit Windows was dropped (ADR 0049), one preset of each kind.
+const WITH_X86: &str = "//! atlas export 2\n{ presets: [ { name: \"Old PCs\", target: \"windows-x86\", out: \"old\" }, { name: \"Ship\", target: \"windows-x64\", out: \"new\" }, { name: \"Arm\", target: \"windows-arm64\" } ] }\n";
+
+#[test]
+fn a_preset_for_32_bit_windows_is_refused_and_the_others_still_work() {
+    let dir = Scratch::new();
+    std::fs::write(dir.path().join(EXPORT_FILE), WITH_X86).unwrap();
+    // The first preset is the default one, so it is refused with and without its name.
+    for name in [None, Some("Old PCs")] {
+        let error = export_preset(dir.path(), name).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-PROJECT-0052", "{error}");
+        let text = error.to_string();
+        for part in ["windows-x86", "presets[0].target", "export.atl"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        assert!(error.to_string().contains("use windows-x64"), "{error}");
+    }
+    let ship = export_preset(dir.path(), Some("Ship")).unwrap();
+    assert_eq!(ship.target, ExportTarget::WindowsX64);
+    assert_eq!(ship.out.as_deref(), Some("new"));
+    let arm = export_preset(dir.path(), Some("Arm")).unwrap();
+    assert_eq!(arm.target, ExportTarget::WindowsArm64);
+    // A name of none lists every preset of the file, the refused one too.
+    let error = export_preset(dir.path(), Some("Web")).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-PROJECT-0032");
+    assert!(error.to_string().contains("Old PCs, Ship, Arm"), "{error}");
+}
+
+/// The whole list is refused, never given without the preset: a program that writes the list back
+/// cannot drop one.
+#[test]
+fn the_list_with_a_32_bit_preset_is_refused_not_shortened() {
+    assert_eq!(
+        code(export_presets_of(EXPORT_FILE, WITH_X86)),
+        "ATL-PROJECT-0052"
+    );
+    // The file is still read whole: another fault or a name used twice is told as before.
+    for (from, to, key) in [
+        ("\"windows-arm64\"", "\"mars\"", "presets[2].target"),
+        ("\"Arm\"", "\"Old PCs\"", "presets[2].name"),
+    ] {
+        let dir = Scratch::new();
+        let text = WITH_X86.replace(from, to);
+        std::fs::write(dir.path().join(EXPORT_FILE), text).unwrap();
+        let error = export_preset(dir.path(), Some("Ship")).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-PROJECT-0031", "{error}");
+        assert!(error.to_string().contains(key), "{error}");
+    }
+}
+
+/// What the Studio does with a project: open it, change it, save it.
+#[test]
+fn opening_and_saving_a_project_keeps_its_32_bit_preset() {
+    let dir = Scratch::project("old");
+    let file = dir.path().join(EXPORT_FILE);
+    std::fs::write(&file, WITH_X86).unwrap();
+    let mut session = crate::Session::open(dir.path()).unwrap();
+    session.update(|m| m.name = "renamed".into()).unwrap();
+    assert!(session.save().unwrap());
+    drop(session);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), WITH_X86);
 }
 
 #[test]

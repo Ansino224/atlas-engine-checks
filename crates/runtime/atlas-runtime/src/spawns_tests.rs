@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use atlas_ecs::Entity;
+use atlas_ecs::{Entity, World};
 use atlas_format::StableId;
 use atlas_math::Vec3;
 use atlas_reflect::reflect;
@@ -83,6 +83,27 @@ const LAMP: &str = "//! atlas prefab 1
 /// A crate of one entity.
 const CRATE: &str = "//! atlas prefab 1
 { entities: [ { id: \"ent_crate\", Made: { tick: 0 } } ] }
+";
+
+/// Three entities with no parent, one of them with a child.
+const PARTS: &str = "//! atlas prefab 1
+{
+  entities: [
+    { id: \"ent_frame\", Made: { tick: 0 } },
+    { id: \"ent_wheel\", transform: { position: [1.0, 0.0, 0.0] } },
+    { id: \"ent_tyres\" },
+    { id: \"ent_glass\" },
+  ],
+  relations: [ { kind: \"parent\", from: \"ent_tyres\", to: \"ent_wheel\" } ],
+}
+";
+
+/// The child is written before its parent, so the first entity is not a root.
+const UPSIDE: &str = "//! atlas prefab 1
+{
+  entities: [ { id: \"ent_globe\" }, { id: \"ent_stand\" } ],
+  relations: [ { kind: \"parent\", from: \"ent_globe\", to: \"ent_stand\" } ],
+}
 ";
 
 /// A scene of one entity.
@@ -240,6 +261,150 @@ fn despawn_removes_the_children() {
     run.step().unwrap();
     assert!(run.extract().draw_items().is_empty());
     assert!(run.lights().is_empty());
+}
+
+fn parts() -> Folder {
+    let prefabs = [("prefabs/parts.atl", PARTS), ("prefabs/upside.atl", UPSIDE)];
+    Folder::new(SCENE, &prefabs)
+}
+
+/// A run after the tick that spawned `prefab`, and the entity that answers for the spawn.
+fn with_one(folder: &Folder, prefab: &'static str) -> (ProjectRun, Entity) {
+    let mut run = run(folder, |p| {
+        #[cfg(feature = "saves")]
+        p.saves_folder(folder.path().join("my-saves"));
+        p.add(System::new("asker", move |ctx| {
+            if ctx.tick == 0 {
+                spawns(ctx).spawn(prefab, Place::at(Vec3::ZERO))?;
+            }
+            Ok(())
+        }));
+    });
+    run.step().unwrap();
+    let first = run.host().sim().resources.get::<Spawns>().unwrap().made()[0];
+    (run, first)
+}
+
+fn world(run: &mut ProjectRun) -> &mut World {
+    &mut run.host.sim_mut().world
+}
+
+/// Asks for `entity` to go and runs the tick that carries it out.
+fn remove(run: &mut ProjectRun, entity: Entity) {
+    let spawns = run.host.sim_mut().resources.get_mut::<Spawns>();
+    spawns.unwrap().despawn(entity);
+    run.step().unwrap();
+}
+
+/// What is left when only the scene is.
+const FLOOR: usize = 1;
+
+#[test]
+fn despawn_removes_every_root_of_the_spawn() {
+    for (prefab, size) in [("parts", 4), ("upside", 2)] {
+        let folder = parts();
+        let (mut run, first) = with_one(&folder, prefab);
+        assert_eq!(world(&mut run).len(), FLOOR + size, "{prefab}");
+        let link = world(&mut run).get::<super::SpawnedWith>(first);
+        assert!(link.is_none(), "the first names no other");
+        remove(&mut run, first);
+        assert_eq!(world(&mut run).len(), FLOOR, "{prefab}");
+        assert!(find(&run, "ent_floor").is_some());
+    }
+}
+
+#[test]
+fn despawn_of_a_first_entity_already_gone_removes_the_rest() {
+    let folder = parts();
+    let (mut run, first) = with_one(&folder, "parts");
+    assert!(world(&mut run).despawn(first));
+    run.step().unwrap();
+    assert_eq!(world(&mut run).len(), FLOOR + 3, "the rest lives on");
+    remove(&mut run, first);
+    assert_eq!(world(&mut run).len(), FLOOR);
+}
+
+#[test]
+fn despawn_finds_a_root_with_a_new_parent_and_skips_one_already_gone() {
+    let folder = parts();
+    let (mut run, first) = with_one(&folder, "parts");
+    let floor = find(&run, "ent_floor").unwrap();
+    let wheel = find(&run, &spawned("parts", 0, "ent_wheel")).unwrap();
+    let glass = find(&run, &spawned("parts", 0, "ent_glass")).unwrap();
+    assert!(world(&mut run).insert(wheel, Parent(floor)));
+    assert!(world(&mut run).despawn(glass));
+    remove(&mut run, first);
+    assert_eq!(world(&mut run).len(), FLOOR, "the new parent stays");
+    assert!(world(&mut run).is_alive(floor));
+}
+
+/// Nothing stops a system from making a loop of parents.
+#[test]
+fn despawn_ends_when_the_first_entity_hangs_under_another_root() {
+    let folder = parts();
+    let (mut run, first) = with_one(&folder, "parts");
+    let wheel = find(&run, &spawned("parts", 0, "ent_wheel")).unwrap();
+    let floor = find(&run, "ent_floor").unwrap();
+    assert!(world(&mut run).insert(first, Parent(wheel)));
+    super::despawn_tree(world(&mut run), first.index(), first.generation()).unwrap();
+    assert_eq!(world(&mut run).len(), FLOOR);
+
+    let mut one = || world(&mut run).spawn((Made::default(),)).unwrap();
+    let pair = [one(), one()];
+    assert!(world(&mut run).insert(pair[0], Parent(pair[1])));
+    assert!(world(&mut run).insert(pair[1], Parent(pair[0])));
+    super::despawn_tree(world(&mut run), pair[0].index(), pair[0].generation()).unwrap();
+    assert_eq!(world(&mut run).len(), FLOOR);
+    assert!(world(&mut run).is_alive(floor));
+}
+
+/// In a new process too, also when the first entity was gone before the save.
+#[cfg(feature = "saves")]
+#[test]
+fn a_loaded_spawn_goes_whole() {
+    for first_is_gone in [false, true] {
+        let folder = parts();
+        let (mut run, first) = with_one(&folder, "parts");
+        if first_is_gone {
+            assert!(world(&mut run).despawn(first));
+        }
+        run.save_slot("parts").unwrap();
+        let (mut new, _) = with_one(&folder, "parts");
+        new.load_slot("parts").unwrap();
+        assert_eq!(new.state_hash().unwrap(), run.state_hash().unwrap());
+        for run in [&mut run, &mut new] {
+            remove(run, first);
+            assert_eq!(world(run).len(), FLOOR, "first gone: {first_is_gone}");
+        }
+        assert_eq!(new.state_hash().unwrap(), run.state_hash().unwrap());
+    }
+}
+
+#[cfg(feature = "saves")]
+#[test]
+fn spawns_with_several_roots_are_the_same_at_1_and_4_threads_and_in_a_replay() {
+    let folder = parts();
+    let turning = |threads: usize| {
+        run(&folder, |p| {
+            p.threads(threads);
+            p.add(System::new("turner", |ctx| {
+                let spawns = spawns(ctx);
+                for entity in spawns.made().to_vec() {
+                    spawns.despawn(entity);
+                }
+                spawns.spawn("parts", Place::at(Vec3::ZERO))
+            }));
+        })
+    };
+    let mut one = turning(1);
+    one.record();
+    let at_one = hashes(&mut one, 60);
+    assert_eq!(world(&mut one).len(), FLOOR + 4, "one spawn at a time");
+    let recording = one.take_recording().unwrap();
+    assert_eq!(hashes(&mut turning(4), 60), at_one, "at 4 threads");
+    let mut replayed = turning(1);
+    replayed.replay(&recording).unwrap();
+    assert_eq!(hashes(&mut replayed, 60), at_one, "in a replay");
 }
 
 #[test]

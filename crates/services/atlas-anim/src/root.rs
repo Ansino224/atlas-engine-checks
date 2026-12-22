@@ -19,6 +19,17 @@ use crate::errors::{BAD_TIME, POSE_SIZE};
 use crate::pose::Pose;
 use crate::sample::root_of;
 
+/// A key as the engine's scalar. Generic, because where `Real` is `f32` a plain conversion says
+/// nothing and is refused by the lints.
+fn wide<T: From<f32>>(v: f32) -> T {
+    T::from(v)
+}
+
+/// The key nearest to a scalar of either precision.
+fn single(v: impl Into<f64>) -> f32 {
+    v.into() as f32
+}
+
 /// The change of place a tick of animation asks of the entity, in the entity's own frame at the
 /// start of the tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -36,7 +47,7 @@ impl RootMotion {
     /// This motion mixed with `other`, which takes part by `w` (0 to 1): the places linearly,
     /// the turns by a normalised lerp.
     pub(crate) fn mix(self, other: Self, w: f32) -> Self {
-        let w = Real::from(w);
+        let w: Real = wide(w);
         let turn = self.dt_rot * (1.0 - w) + other.dt_rot * w;
         Self {
             dt_pos: self.dt_pos * (1.0 - w) + other.dt_pos * w,
@@ -108,8 +119,8 @@ fn frame(clip: &Clip, time: f32) -> Planar {
     let [x, _, z] = root.translation;
     let [_, y, _, w] = root.rotation;
     Planar {
-        position: Vec3::new(Real::from(x), 0.0, Real::from(z)),
-        rotation: unit(Quat::from_xyzw(0.0, Real::from(y), 0.0, Real::from(w))),
+        position: Vec3::new(wide(x), 0.0, wide(z)),
+        rotation: unit(Quat::from_xyzw(0.0, wide(y), 0.0, wide(w))),
     }
 }
 
@@ -179,11 +190,11 @@ pub fn root_in_place(clip: &Clip, time: f32, pose: &mut Pose) -> Result<()> {
     }
     let back = moved.inverse();
     let [x, _, z] = root.translation;
-    let place = back.position + back.rotation * Vec3::new(Real::from(x), 0.0, Real::from(z));
-    root.translation[0] = place.x as f32;
-    root.translation[2] = place.z as f32;
-    let turned = back.rotation * Quat::from_array(root.rotation.map(Real::from));
-    root.rotation = turned.to_array().map(|v| v as f32);
+    let place = back.position + back.rotation * Vec3::new(wide(x), 0.0, wide(z));
+    root.translation[0] = single(place.x);
+    root.translation[2] = single(place.z);
+    let turned = back.rotation * Quat::from_array(root.rotation.map(wide));
+    root.rotation = turned.to_array().map(single);
     pose.set_bone(0, root);
     Ok(())
 }

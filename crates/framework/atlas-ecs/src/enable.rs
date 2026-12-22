@@ -9,7 +9,8 @@
 //! The marks live in one ordered set per component type, keyed by entity, so they follow the
 //! entity through archetype and chunk moves without any bookkeeping in the storage. A query
 //! only looks at them for the queried types that have a disabled entity; when none has, the
-//! query is unchanged.
+//! query is unchanged. Turning a component on or off marks its column in the chunk as modified,
+//! like a write, so what follows the change marks sees it.
 
 use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,7 +60,8 @@ pub(crate) fn for_each_run<'w, Q: Query>(
 
 impl World {
     /// Enables or disables component `T` on the entity, keeping its value. Returns `false` if
-    /// the entity does not exist or has no `T`.
+    /// the entity does not exist or has no `T`. The column is marked as modified, unless the
+    /// component already was so.
     pub fn set_enabled<T: Component>(&mut self, entity: Entity, enabled: bool) -> bool {
         self.set_enabled_id(entity, TypeId::of::<T>(), enabled)
     }
@@ -73,13 +75,17 @@ impl World {
     /// [`set_enabled`](Self::set_enabled) for a component known by its type identifier (tools
     /// that restore a snapshot or a save).
     pub fn set_enabled_id(&mut self, entity: Entity, id: TypeId, enabled: bool) -> bool {
-        if !self.contains_id(entity, id) {
-            return false;
-        }
-        if enabled {
-            self.clear_disabled(id, entity);
-        } else {
-            self.disabled.entry(id).or_default().insert(entity);
+        let flipped = match self.is_enabled_id(entity, id) {
+            None => return false,
+            Some(now) => now != enabled,
+        };
+        if flipped {
+            if enabled {
+                self.clear_disabled(id, entity);
+            } else {
+                self.disabled.entry(id).or_default().insert(entity);
+            }
+            self.mark_changed(entity, id);
         }
         true
     }
@@ -93,6 +99,12 @@ impl World {
                 .get(&id)
                 .is_some_and(|set| set.contains(&entity))
         })
+    }
+
+    /// Whether component `T` is disabled on any entity of the world.
+    #[must_use]
+    pub fn has_disabled<T: Component>(&self) -> bool {
+        self.disabled.contains_key(&TypeId::of::<T>())
     }
 
     /// Number of disabled components across all entities.

@@ -460,3 +460,31 @@ fn panel_picture_is_cover_fitted() {
         assert_eq!(at(x, y)[..3], [230, 120, 20], "covered at {x} {y}");
     }
 }
+
+/// The two workers, started and stopped as a Studio opens and closes projects: no thread, no
+/// picture and no answer stays.
+#[test]
+fn workers_that_start_and_stop_leave_nothing() {
+    let probe: super::Probe = |_, _| Some(Picture::solid(16, 9, [1, 2, 3, 255]));
+    let measured = atlas_memtrack_alloc::flat(
+        40,
+        || (),
+        |()| {
+            let mut writer = Writer::start(|_, _| Ok(()), crate::wake::Wake::default());
+            let mut loader = Loader::threaded(probe, None);
+            for n in 0..4 {
+                writer.request(PathBuf::from("a"), Picture::solid(16, 9, [n, 0, 0, 255]));
+                loader.request("a", Size::Row);
+            }
+            let from = Instant::now();
+            let mut read = 0;
+            while read < 4 {
+                read += loader.take().len();
+                assert!(from.elapsed() < DEADLINE, "{read} of 4 read");
+                std::thread::yield_now();
+            }
+        },
+    )
+    .unwrap();
+    println!("picture workers: {measured}");
+}

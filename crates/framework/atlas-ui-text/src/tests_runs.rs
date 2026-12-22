@@ -169,3 +169,25 @@ fn a_run_id_names_its_text_and_style() {
     assert_ne!(b.run_node("a", mono), before);
     assert_eq!(b.run_node("a", PLAIN), seen[0]);
 }
+
+/// A trim keeps the texts on the screen and nothing else, and what comes after looks the same.
+#[test]
+fn a_trim_keeps_what_is_drawn_and_changes_no_picture() {
+    let b = bridge();
+    let screen = b.surface_runs();
+    let title = b.run_node("title", PLAIN);
+    let gone = b.run_node("gone", PLAIN);
+    b.keep_runs(&screen, [title]);
+    let mut painter = b.clone();
+    let picture = |b: &mut TextBridge, run| {
+        b.bitmap(run, 1.0)
+            .map(|p| (p.width, p.height, p.alpha.to_vec()))
+    };
+    let before = picture(&mut painter, title);
+    assert!(before.is_some() && picture(&mut painter, gone).is_some());
+    painter.trim();
+    let ((measures, _), (runs, bytes, _)) = painter.text_cache_counters();
+    assert_eq!((measures, runs, bytes, painter.run_count()), (0, 0, 0, 1));
+    assert_eq!(picture(&mut painter, title), before);
+    assert_eq!(picture(&mut painter, gone), None, "nobody draws it");
+}

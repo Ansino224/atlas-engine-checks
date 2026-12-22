@@ -68,6 +68,9 @@ mod pack_settings_tests;
 mod physics_settings;
 #[cfg(test)]
 mod physics_settings_tests;
+mod player_settings;
+#[cfg(test)]
+mod player_settings_tests;
 mod render_settings;
 #[cfg(test)]
 mod render_settings_tests;
@@ -77,6 +80,9 @@ mod report_settings_tests;
 mod run_settings;
 #[cfg(test)]
 mod run_settings_tests;
+mod save_kinds;
+#[cfg(test)]
+mod save_kinds_tests;
 mod scene;
 #[cfg(test)]
 mod scene_bench_tests;
@@ -144,12 +150,15 @@ pub use claims::ClaimInfo;
 pub use commands::{register, ProjectHost};
 pub use components::ComponentTypes;
 pub use cook_rules::{ProjectRules, SCENE_FILE_FIELDS, SCENE_LIST_FILE_FIELDS};
-pub use create::{create_project, EXAMPLE_SCENARIO, EXAMPLE_SCENARIO_FILE, STUDIO_CONFIG_FILE};
+pub use create::{
+    create_project, create_project_with_id, EXAMPLE_SCENARIO, EXAMPLE_SCENARIO_FILE,
+    STUDIO_CONFIG_FILE,
+};
 pub use export_identity::{GameIdentity, GameVersion};
 pub use export_preset::{
     cache_folder, export_preset, export_presets_of, export_presets_text, glob_matches, included,
-    project_cache, BuildProfile, ExportTarget, Package, Preset, DEFAULT_PRESET, EXPORT_FILE,
-    EXPORT_VERSION,
+    project_cache, retired_target, BuildProfile, ExportTarget, Package, Preset, DEFAULT_PRESET,
+    EXPORT_FILE, EXPORT_VERSION,
 };
 pub use feedback_settings::{
     feedback_settings, feedback_settings_of, is_repository, ProjectFeedback, DEFAULT_REPOSITORY,
@@ -161,20 +170,27 @@ pub use input_map::{
     UI_ACTIONS, UI_CONTEXT,
 };
 pub use log_settings::{log_settings, log_settings_of, LogSettings};
-pub use manifest::{ApiVersion, EngineApi, Manifest, Trust, MANIFEST_FILE};
+pub use manifest::{no_game_id, ApiVersion, EngineApi, Manifest, Trust, MANIFEST_FILE};
 pub use mcp_grants::{
     mcp_grants, mcp_grants_of, mcp_grants_text, McpGrants, MCP_GRANTS_FILE, MCP_GRANTS_VERSION,
 };
-pub use native::{create_native_project, NATIVE_EXAMPLE_SCENARIO, NATIVE_MAIN_RS};
+pub use native::{
+    create_native_project, create_native_project_with_id, NATIVE_EXAMPLE_SCENARIO, NATIVE_MAIN_RS,
+};
 pub use pack_settings::pack_include_of;
 pub use physics_settings::{
     physics_settings, physics_settings_of, PhysicsEngine, ProjectPhysics, ProjectSolver,
     WorldBounds, WorldExit,
 };
+pub use player_settings::{kept_player_settings_of, player_settings_of};
 pub use render_settings::{render_settings, render_settings_of, ProjectRender};
 pub use report_settings::{report_settings, report_settings_of, ProjectReports};
 pub use run_settings::{
     run_values, run_values_of, RunValues, DEFAULT_RATE_HZ, DEFAULT_SEED, MAX_RATE_HZ, MAX_THREADS,
+};
+pub use save_kinds::{
+    bad_save_kinds, save_kinds_file_of, save_kinds_of, KeepRule, SaveKind, SaveKinds, Start,
+    StartValue, SAVE_KINDS_FILE, SAVE_KINDS_VERSION,
 };
 pub use scene::{EntityRow, SceneDoc, SCENE_VERSION};
 pub use scene_organise::section_problems;

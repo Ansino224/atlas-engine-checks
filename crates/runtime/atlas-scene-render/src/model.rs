@@ -27,7 +27,7 @@ use atlas_render::{
     AddressMode, AlphaMode, FilterMode, Material, MeshData, SamplerDesc, VertexSkin,
 };
 
-use crate::items::{local_transform, Shape, ViewItem};
+use crate::items::{local_transform, numbers, Shape, ViewItem};
 use crate::meshes::{MaterialData, MeshLibrary, ModelPart, TextureData};
 
 /// A converted model: its parts and the textures they name.
@@ -127,7 +127,11 @@ fn mesh(product: &MeshProduct, matrix: &Mat4, material: Option<&MaterialProduct>
         }
     }
     let normals = if product.normals.len() == product.positions.len() {
-        let to_world = linear.inverse().transpose();
+        // The cofactors: the inverse transpose without its division, so a mesh squashed flat
+        // along an axis has the normals of the sheet it becomes.
+        let (x, y, z) = (linear.x_axis, linear.y_axis, linear.z_axis);
+        let side = if mirrored { -1.0 } else { 1.0 };
+        let to_world = Mat3::from_cols(y.cross(z), z.cross(x), x.cross(y)) * side;
         product
             .normals
             .iter()
@@ -277,6 +281,16 @@ fn list(value: Option<&Value>) -> &[Value] {
     }
 }
 
+/// The local transform of a model's node. Unlike an entity's, its scale may be zero (glTF allows
+/// it: a thing squashed flat, or hidden).
+fn node_transform(value: Option<&Value>) -> Transform {
+    let mut local = local_transform(value);
+    if let Some(scale) = value.and_then(|v| numbers::<3>(v.field("scale"))) {
+        local.scale = scale.into();
+    }
+    local
+}
+
 /// The (matrix, mesh label, material label) of every mesh use in the scene document, parents
 /// first: entities are listed parents before children and `parent` relations name the parent.
 fn placements(scene: &Value) -> Vec<(Mat4, &str, Option<&str>)> {
@@ -291,7 +305,7 @@ fn placements(scene: &Value) -> Vec<(Mat4, &str, Option<&str>)> {
         let Some(id) = text(entity.field("id")) else {
             continue;
         };
-        let local: Transform = local_transform(entity.field("transform"));
+        let local = node_transform(entity.field("transform"));
         let parent = parents
             .get(id)
             .and_then(|p| worlds.get(p))

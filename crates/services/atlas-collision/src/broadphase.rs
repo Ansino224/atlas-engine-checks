@@ -328,7 +328,9 @@ fn split_pairs<const D: usize>(
                 let mut hits = Vec::new();
                 for k in range {
                     hits.clear();
-                    tree.query_box(&boxes[k], &mut hits);
+                    // The tree holds the boxes as they are, and a fixed collider may be moved up
+                    // to the margin too before the list is made again: two margins apart.
+                    tree.query_box(&boxes[k].expanded(margin), &mut hits);
                     let i = moving_at[k] as usize;
                     for &j in &hits {
                         // `push_pair` keeps the lower id first; one of the two orders passes.

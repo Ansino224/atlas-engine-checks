@@ -20,7 +20,7 @@ pub fn display_specs() -> Vec<Spec> {
                 .doc("How the window occupies the screen"),
         ),
         presentation(Spec::new("display.monitor", "current").doc(
-            "Monitor for fullscreen: current, primary or a monitor id; primary when the id is gone",
+            "Monitor for fullscreen: current, primary or the name of a monitor (DISPLAY2); primary while that monitor is gone",
         )),
         presentation(
             Spec::new("display.width", 1280_i64)

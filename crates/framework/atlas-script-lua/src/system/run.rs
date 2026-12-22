@@ -9,8 +9,9 @@ use atlas_lang::Type;
 use atlas_reflect::{Reflect, TypeRegistry, Value as Data};
 use atlas_script_as::{
     AnimCall, AnimParams, BodyIs, EntitySinks, Frame, PhysicsCalls, Pointer, SaveCall,
-    ScriptFailure, SoundCall, ValueWrites, BODY_CALLS, CONTACT_CALLS, GAME_CALLS, LOG_CALLS,
-    PHYSICS_CALLS, POINTER_CALLS, SPAWN_CALLS, UI_EVENT_PREFIX, VALUE_CALLS,
+    ScriptFailure, SettingWrites, SoundCall, ValueWrites, BODY_CALLS, CONTACT_CALLS, GAME_CALLS,
+    LOG_CALLS, PHYSICS_CALLS, POINTER_CALLS, SETTING_CALLS, SPAWN_CALLS, UI_EVENT_PREFIX,
+    VALUE_CALLS,
 };
 use mlua::{Function, Lua, Table, Value};
 
@@ -21,6 +22,7 @@ use crate::sandbox::{call_refusal, raise};
 mod bodies;
 mod contacts;
 mod log;
+mod settings;
 mod spawn;
 mod values;
 
@@ -47,8 +49,16 @@ const SOUND_CALLS: [&str; 9] = [
     "sound_playing",
     "sound_clip",
 ]; // fixed: the sound calls of the `.as` scripts, with the same semantics
-/// The save calls: save, load and delete a slot, and whether a slot has a save.
-const SAVE_CALLS: [&str; 4] = ["save_slot", "load_slot", "delete_slot", "slot_exists"]; // fixed: the save calls of the `.as` scripts, with the same semantics
+/// The save calls: save (the whole run, or what a save kind keeps), load and delete a slot,
+/// whether a slot has a save, and whether the run began from one.
+const SAVE_CALLS: [&str; 6] = [
+    "save_slot",
+    "save_slot_as",
+    "load_slot",
+    "delete_slot",
+    "slot_exists",
+    "run_from_save",
+]; // fixed: the save calls of the `.as` scripts, with the same semantics
 /// The animation calls: set a float or bool parameter of the entity's graph, pull a trigger.
 const ANIM_CALLS: [&str; 3] = ["anim_set_float", "anim_set_bool", "anim_trigger"]; // fixed: the animation calls of the `.as` scripts, with the same semantics
 
@@ -270,10 +280,17 @@ fn save_calls<'scope, 'env: 'scope>(
     };
     let calls = [
         scope.create_function(move |_, slot: String| Ok(ask(SaveCall::Save(slot))))?,
+        scope.create_function(move |_, (slot, kind): (String, String)| {
+            Ok(ask(SaveCall::SaveAs(slot, kind)))
+        })?,
         scope.create_function(move |_, slot: String| Ok(ask(SaveCall::Load(slot))))?,
         scope.create_function(move |_, slot: String| Ok(ask(SaveCall::Delete(slot))))?,
         scope.create_function(move |_, slot: String| {
             Ok(frame.saves.is_some_and(|s| s.exists(&slot)))
+        })?,
+        scope.create_function(move |_, ()| {
+            let began = atlas_script_as::Saves::began_from_save;
+            Ok(frame.saves.is_some_and(began))
         })?,
     ];
     for (name, call) in SAVE_CALLS.iter().zip(calls) {
@@ -385,6 +402,7 @@ struct Pending {
     bodies: RefCell<PhysicsCalls>,
     wish: Cell<Option<bool>>,
     values: RefCell<ValueWrites>,
+    settings: RefCell<SettingWrites>,
     game: Cell<atlas_script_as::GameWishes>,
     spawns: RefCell<atlas_script_as::SpawnCalls>,
 }
@@ -399,6 +417,7 @@ impl Pending {
         self.bodies.borrow_mut().clear();
         self.wish.set(None);
         self.values.borrow_mut().clear();
+        self.settings.borrow_mut().clear();
         self.game.take();
         self.spawns.borrow_mut().clear();
     }
@@ -427,11 +446,21 @@ impl Pending {
             pointer.send(hold);
         }
         self.values.borrow_mut().send(sinks.values);
+        self.settings.borrow_mut().send(sinks.settings);
         self.game.take().send(sinks.game);
     }
 }
 
 impl LuaSystem {
+    /// Collects the garbage of the script now. Lua does it by itself a little per allocation;
+    /// this is for a moment when nobody waits, and for a check of what a script really keeps.
+    ///
+    /// # Errors
+    /// The refusal of a finaliser that failed.
+    pub fn collect_garbage(&self) -> Result<()> {
+        self.lua.gc_collect().map_err(|e| self.refusal(&e))
+    }
+
     /// The file the script was loaded from.
     #[must_use]
     pub fn file(&self) -> &str {
@@ -551,6 +580,7 @@ impl LuaSystem {
             bodies::body_calls(scope, &this.host, file, of, &pending.bodies)?;
             pointer_calls(scope, &this.host, file, sinks.pointer, &pending.wish)?;
             values::value_calls(scope, &this.host, file, sinks.values, &pending.values)?;
+            settings::setting_calls(scope, &this.host, file, sinks.settings, &pending.settings)?;
             values::game_calls(scope, &this.host, file, sinks.game, &pending.game)?;
             contacts::contact_calls(scope, &this.host, file, sinks.contacts, &current)?;
             spawn::spawn_calls(scope, &this.host, file, sinks.spawns, &pending.spawns)?;
@@ -631,6 +661,7 @@ impl LuaSystem {
             .chain(PHYSICS_CALLS.map(|(name, _)| name))
             .chain(POINTER_CALLS)
             .chain(VALUE_CALLS)
+            .chain(SETTING_CALLS)
             .chain(GAME_CALLS)
             .chain(CONTACT_CALLS)
             .chain(SPAWN_CALLS)

@@ -41,6 +41,8 @@ pub(crate) const SAMPLES: u32 = 4; // fixed: smooth edges at editor sizes
 pub(crate) const CLEAR: [f64; 4] = [0.014, 0.015, 0.018, 1.0]; // fixed: a dark neutral behind the scene
 /// The length of the origin axes, metres.
 const AXES: f64 = 1.0; // fixed: one metre
+/// The side of the target of the warm pass ([`ViewportRenderer::warm`]).
+pub(crate) const WARM_SIDE: u32 = 64; // fixed: small; the view's own pass makes a target of its size
 
 /// The items a pass could not upload: the entity and the coded error of each.
 pub type Problems = Vec<(String, AtlasError)>;
@@ -75,6 +77,8 @@ pub struct ViewportRenderer {
     removals: u64,
     /// The textures uploaded for what is not drawn yet ([`ViewState::ahead`]).
     ahead: BTreeSet<String>,
+    /// The thread that drew the warm pass, once one was drawn.
+    warmed: Option<std::thread::ThreadId>,
 }
 
 impl std::fmt::Debug for ViewportRenderer {
@@ -106,7 +110,32 @@ impl ViewportRenderer {
             uploaded: Vec::new(),
             removals: 0,
             ahead: BTreeSet::new(),
+            warmed: None,
         })
+    }
+
+    /// Draws `view` (an empty one) once into a small target and forgets the pass: what the device
+    /// does the first time it draws (its shaders, the targets of the scene) is done here, on the
+    /// thread that calls, so the first pass of the viewport no longer pays it (L-studio-123). It
+    /// counts as no pass, leaves no picture and reports nothing.
+    ///
+    /// # Errors
+    /// The graphics layer refuses the target or the pass.
+    pub fn warm(&mut self, gpu: &Gpu, view: &ViewState) -> Result<()> {
+        let passes = self.passes;
+        let drawn = self.draw(gpu, view, (WARM_SIDE, WARM_SIDE));
+        (self.target, self.drawn, self.passes) = (None, None, passes);
+        self.problems.clear();
+        self.uploaded.clear();
+        drawn?;
+        self.warmed = Some(std::thread::current().id());
+        Ok(())
+    }
+
+    /// The thread that drew the warm pass ([`ViewportRenderer::warm`]), once one was drawn.
+    #[must_use]
+    pub fn warmed_on(&self) -> Option<std::thread::ThreadId> {
+        self.warmed
     }
 
     /// Draws only the solid pass (the models), with no grid, outline, axes or gizmo: the

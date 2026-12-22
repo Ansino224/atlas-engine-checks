@@ -39,17 +39,56 @@ pub(super) const STEPS: &[Step] = &[
     audio,
     #[cfg(feature = "game-ui")]
     game_ui_warnings,
+    #[cfg(feature = "saves")]
+    save_kinds,
 ];
 
 /// Saves (see [`saves`](crate::saves)): the save and load system of the run.
 #[cfg(feature = "saves")]
 fn saves(b: &mut RunBuild) -> Result<()> {
-    let game = &b.settings.manifest.name;
+    let manifest = &b.settings.manifest;
     let folder = b.project.saves_folder.as_ref().unwrap_or(&b.data.saves);
-    crate::saves::add_saves(&mut b.sim, &b.project.save_types, folder, game)?;
+    let mut slots = atlas_save::SaveSlots::new(folder, &manifest.name);
+    if let Some(id) = &manifest.id {
+        slots = slots.with_id(id);
+    }
+    if let Some(old) = &manifest.old_name {
+        slots = slots.with_old_name(old);
+    }
+    if let (None, Some(old)) = (&b.project.saves_folder, &b.data.old) {
+        // The game starts without them; they are still in the old folder for the next start.
+        match slots.adopt(&old.join(crate::content::USER_SAVES)) {
+            Ok(0) => {}
+            // Nothing in them says which game of that name wrote them (L-runner-11).
+            Ok(count) => b.pending.push(format!(
+                "atlas run: copied {count} saved game{} of the folder `{}`, from before this game had an id; other games called so may have written some of them",
+                if count == 1 { "" } else { "s" },
+                manifest.old_name.as_deref().unwrap_or_default()
+            )),
+            Err(error) => b.pending.push(format!(
+                "atlas run: warning: the saves of before are not all here yet: {error}"
+            )),
+        }
+    }
+    // The person who plays an export can do nothing about its id, and a test keeps no save.
+    let development = b.data.settings.is_none() && b.project.saves_folder.is_none();
+    let no_id = manifest.require_id().err().filter(|_| development);
+    crate::saves::add_saves(&mut b.sim, &b.project.save_types, slots, no_id.as_ref())?;
     let declared = std::mem::take(&mut b.project.resources);
     b.sim.resources.insert(declared);
     Ok(())
+}
+
+/// The project's save kinds, after every part of the run is there: a load of one starts from the
+/// state of the run at this point. A project without `saves.atl` has nothing to do.
+#[cfg(feature = "saves")]
+fn save_kinds(b: &mut RunBuild) -> Result<()> {
+    match b.settings.save_kinds.take() {
+        Some((file, kinds)) => {
+            crate::chosen_state::add_kinds(&mut b.sim, &file, kinds, &b.scene.path)
+        }
+        None => Ok(()),
+    }
 }
 
 /// The mouse pointer the scripts hold, shared with the window or view ([`crate::pointer`]).
@@ -197,7 +236,13 @@ fn scene_parts(b: &mut RunBuild) -> Result<()> {
     b.pending.extend(orphan_lines(&mut b.sim.world)?);
     let background = b.project.background;
     let world = &mut b.sim.world;
-    let (mut meshes, warnings) = scene_draw::load(&b.source, &b.scene.document, world, background)?;
+    #[cfg(test)]
+    let hook = b.project.load_hook.clone();
+    #[cfg(not(test))]
+    let hook = None;
+    let rules = super::load::project_shader_rules(&b.settings.project_render);
+    let how = (background, hook);
+    let (mut meshes, warnings) = scene_draw::load(&b.source, &b.scene.document, world, how, rules)?;
     meshes.set_prefabs(std::mem::take(&mut b.scene.prefabs));
     b.sim.resources.insert(scene_draw::Preloads::default());
     let views = meshes.view_ids();

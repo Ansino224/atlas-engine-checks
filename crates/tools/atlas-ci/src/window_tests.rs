@@ -585,23 +585,17 @@ fn the_workspace_run_enables_the_window_and_overlay_features() {
     assert_eq!(on["c"], BTreeSet::from(["z".to_string()]));
 }
 
-const CROSS_STEPS: [&str; 2] = [
-    "cross-compilation i686-pc-windows-msvc",
-    "cross-compilation aarch64-pc-windows-msvc",
-];
+const CROSS_STEP: &str = "cross-compilation aarch64-pc-windows-msvc";
 
-fn cross_decision(selection: &Selection) -> Vec<Decision> {
-    CROSS_STEPS
-        .iter()
-        .map(|s| decide(named(s), Tier::T2, selection, Mode::Normal))
-        .collect()
+fn cross_decision(selection: &Selection) -> Decision {
+    decide(named(CROSS_STEP), Tier::T2, selection, Mode::Normal)
 }
 
 #[test]
 fn cross_checks_run_on_manifest_and_toolchain_changes() {
     let ws = workspace();
-    let full_run = vec![Decision::Run(Scope::Full); 2];
-    // a change that can alter every build checks the whole workspace for both targets
+    let full_run = Decision::Run(Scope::Full);
+    // a change that can alter every build checks the whole workspace
     for path in [
         "Cargo.toml",
         "Cargo.lock",
@@ -633,45 +627,36 @@ fn cross_checks_run_on_manifest_and_toolchain_changes() {
     }
     // one area changed: only its packages and their dependents, with the same flags
     let text = selection_of(&["atlas-text"]);
-    for decision in cross_decision(&text) {
-        assert_eq!(
-            decision,
-            Decision::Run(Scope::Packages(vec!["atlas-text".to_string()]))
-        );
-    }
-    for (step, target) in CROSS_STEPS
-        .iter()
-        .zip(["i686-pc-windows-msvc", "aarch64-pc-windows-msvc"])
-    {
-        let plan = Plan {
-            tier: Tier::T2,
-            scope: Scope::Packages(vec!["atlas-text".to_string()]),
-            target_dir: PathBuf::from("/t"),
-            base: None,
-            windows: false,
-            hosted_ci: false,
-            features: Vec::new(),
-            first: Vec::new(),
-        };
-        let Action::Build(f) = named(step).action else {
-            panic!("{step} builds commands");
-        };
-        assert_eq!(
-            f(&plan)[0].args,
-            ["check", "--locked", "-p", "atlas-text", "--target", target]
-        );
-    }
+    assert_eq!(
+        cross_decision(&text),
+        Decision::Run(Scope::Packages(vec!["atlas-text".to_string()]))
+    );
+    let plan = Plan {
+        tier: Tier::T2,
+        scope: Scope::Packages(vec!["atlas-text".to_string()]),
+        target_dir: PathBuf::from("/t"),
+        base: None,
+        windows: false,
+        hosted_ci: false,
+        features: Vec::new(),
+        first: Vec::new(),
+    };
+    let Action::Build(f) = named(CROSS_STEP).action else {
+        panic!("{CROSS_STEP} builds commands");
+    };
+    let target = "aarch64-pc-windows-msvc";
+    assert_eq!(
+        f(&plan)[0].args,
+        ["check", "--locked", "-p", "atlas-text", "--target", target]
+    );
     // nothing built changed (a document): nothing to cross-compile
     let docs = select(&["docs/modules/atlas-ci.md".to_string()], &ws, &[], &[]);
-    for decision in cross_decision(&docs) {
-        assert!(matches!(decision, Decision::Skip(_)), "{decision:?}");
-    }
-    // T1 never runs them
-    for step in CROSS_STEPS {
-        assert!(!window_run(
-            step,
-            Tier::T1,
-            &Selection::Full(vec!["x".into()])
-        ));
-    }
+    let decision = cross_decision(&docs);
+    assert!(matches!(decision, Decision::Skip(_)), "{decision:?}");
+    // T1 never runs it
+    assert!(!window_run(
+        CROSS_STEP,
+        Tier::T1,
+        &Selection::Full(vec!["x".into()])
+    ));
 }

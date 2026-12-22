@@ -173,6 +173,14 @@ pub fn split_person(text: &str) -> (String, HierarchyLook) {
     (dock, look)
 }
 
+/// Whether the person's layout file `text` reads in this version: its dock text is empty or one
+/// the dock reads ([`crate::kept`] keeps one that does not aside before it is written over).
+#[must_use]
+pub fn reads_person(text: &str) -> bool {
+    let (dock, _) = split_person(text);
+    dock.trim().is_empty() || DockTree::from_text(&dock).is_ok()
+}
+
 /// A layout the person saved under a name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Named {

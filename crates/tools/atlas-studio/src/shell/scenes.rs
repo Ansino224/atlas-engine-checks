@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use atlas_core::{err, Result};
-use atlas_project::errors::{BAD_SCENE, PROJECT_IO};
+use atlas_project::errors::BAD_SCENE;
 use atlas_reflect::Value;
 use atlas_ui_host::Ui;
 
@@ -150,18 +150,9 @@ impl Studio {
     /// Keeps `path` as the scene the project at `root` opens with; a failed write is a console
     /// line.
     fn write_scene(&mut self, root: &Path, path: &str) {
-        let file = root.join(SCENE_FILE);
-        let written = file
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&file, format!("{HEADER}\n{path}\n")));
-        if let Err(e) = written {
-            let e = err!(
-                PROJECT_IO,
-                action = "write",
-                path = file.display(),
-                reason = e
-            );
+        let text = format!("{HEADER}\n{path}\n");
+        let reads = crate::kept::first_line(HEADER);
+        if let Err(e) = crate::kept::write_kept(&root.join(SCENE_FILE), &text, reads) {
             self.shared.report(Diagnostic::of(&e, None));
         }
     }

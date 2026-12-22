@@ -326,23 +326,23 @@ fn the_report_names_the_runners_real_profile() {
 fn a_runner_of_another_target_is_found_in_its_folder() {
     assert_eq!(
         profile_of(Path::new(
-            "target/release/runners/windows-x86/atlas-runner.exe"
+            "target/release/runners/windows-arm64/atlas-runner.exe"
         )),
         Some(BuildProfile::Release)
     );
     assert_eq!(
-        profile_of(Path::new("engine/runners/windows-x86/atlas-runner.exe")),
+        profile_of(Path::new("engine/runners/windows-arm64/atlas-runner.exe")),
         None
     );
     let rig = Rig::new();
     let engine = rig.engine();
-    let x86 = target(ExportTarget::WindowsX86).unwrap();
+    let arm64 = target(ExportTarget::WindowsArm64).unwrap();
     assert_eq!(engine.runner_of(host()), engine.runner);
     assert_eq!(
-        engine.runner_of(x86),
+        engine.runner_of(arm64),
         rig.scratch
             .path()
-            .join("engine/runners/windows-x86/atlas-runner.exe")
+            .join("engine/runners/windows-arm64/atlas-runner.exe")
     );
 }
 
@@ -350,45 +350,45 @@ fn a_runner_of_another_target_is_found_in_its_folder() {
 fn a_missing_runner_names_its_target() {
     let rig = Rig::new();
     let preset = Preset {
-        target: ExportTarget::WindowsX86,
+        target: ExportTarget::WindowsArm64,
         ..rig.preset("dist")
     };
     let error = export_project_with(&rig.project(), &preset, &rig.engine()).unwrap_err();
     assert_eq!(error.code().to_string(), "ATL-EXPORT-0002", "{error}");
     let text = error.to_string();
-    assert!(text.contains("windows-x86"), "{text}");
+    assert!(text.contains("windows-arm64"), "{text}");
     assert!(!rig.out("dist").exists(), "nothing is written");
-    // A runner of another machine in its place is refused, before anything is written.
-    let place = rig.scratch.path().join("engine/runners/windows-x86");
+    // A runner of another machine (32-bit x86) in its place is refused, before anything is written.
+    let place = rig.scratch.path().join("engine/runners/windows-arm64");
     std::fs::create_dir_all(&place).unwrap();
-    std::fs::write(
-        place.join("atlas-runner.exe"),
-        crate::pe::tests::image("KERNEL32.dll"),
-    )
-    .unwrap();
-    let error = export_project_with(&rig.project(), &preset, &rig.engine()).unwrap_err();
-    assert_eq!(error.code().to_string(), "ATL-EXPORT-0002", "{error}");
-    let text = error.to_string();
-    assert!(text.contains("0x8664") && text.contains("0x14c"), "{text}");
-    assert!(!rig.out("dist").exists(), "nothing is written");
-    // The x86 runner in its place gives an x86 game with the identity of the game.
     std::fs::write(
         place.join("atlas-runner.exe"),
         crate::pe::tests::image32("KERNEL32.dll"),
     )
     .unwrap();
+    let error = export_project_with(&rig.project(), &preset, &rig.engine()).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-EXPORT-0002", "{error}");
+    let text = error.to_string();
+    assert!(text.contains("0x14c") && text.contains("0xaa64"), "{text}");
+    assert!(!rig.out("dist").exists(), "nothing is written");
+    // The arm64 runner in its place gives an arm64 game with the identity of the game.
+    std::fs::write(
+        place.join("atlas-runner.exe"),
+        crate::export_target_tests::arm64_image(),
+    )
+    .unwrap();
     let report = export_project_with(&rig.project(), &preset, &rig.engine()).unwrap();
-    assert_eq!(report.target, ExportTarget::WindowsX86);
+    assert_eq!(report.target, ExportTarget::WindowsArm64);
     let game = std::fs::read(rig.out("dist/fall.exe")).unwrap();
     let read = crate::pe::read(&game).unwrap();
-    assert_eq!(read.machine, 0x14c);
+    assert_eq!(read.machine, 0xaa64);
     assert_eq!(read.subsystem, 2, "a program with windows");
     assert!(
         !crate::pe_resources::read(&game).unwrap().is_empty(),
         "icon, version and manifest"
     );
     assert!(
-        report.lines()[0].contains("windows-x86"),
+        report.lines()[0].contains("windows-arm64"),
         "{:?}",
         report.lines()
     );
@@ -396,8 +396,8 @@ fn a_missing_runner_names_its_target() {
 
 #[test]
 fn export_target_option_overrides_the_preset() {
-    match parse_args(&args(&["export", "game", "--target", "windows-x86"])).unwrap() {
-        Command::Export { target, .. } => assert_eq!(target.as_deref(), Some("windows-x86")),
+    match parse_args(&args(&["export", "game", "--target", "windows-arm64"])).unwrap() {
+        Command::Export { target, .. } => assert_eq!(target.as_deref(), Some("windows-arm64")),
         other => panic!("{other:?}"),
     }
     assert!(matches!(
@@ -411,8 +411,8 @@ fn export_target_option_overrides_the_preset() {
         "game/export.atl",
         "//! atlas export 1\n{ presets: [ { name: \"Ship\", target: \"windows-x64\", out: \"a\" } ] }\n",
     );
-    let preset = command_preset(&rig.project(), None, None, false, Some("windows-x86")).unwrap();
-    assert_eq!(preset.target, ExportTarget::WindowsX86);
+    let preset = command_preset(&rig.project(), None, None, false, Some("windows-arm64")).unwrap();
+    assert_eq!(preset.target, ExportTarget::WindowsArm64);
     assert_eq!(preset.name, "Ship", "the rest of the preset stays");
     let preset = command_preset(&rig.project(), None, None, false, None).unwrap();
     assert_eq!(preset.target, ExportTarget::WindowsX64);
@@ -432,6 +432,27 @@ fn export_target_option_overrides_the_preset() {
     );
 }
 
+/// 32-bit Windows is told apart from a name nobody knows: the error says what to use instead.
+#[test]
+fn the_32_bit_target_is_refused_with_what_to_use_instead() {
+    let rig = Rig::new();
+    let error = command_preset(&rig.project(), None, None, false, Some("windows-x86")).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-PROJECT-0052", "{error}");
+    assert!(error.to_string().contains("--target"), "{error}");
+    assert!(error.to_string().contains("use windows-x64"), "{error}");
+    // `--target` does not replace the target of a preset that names it either.
+    rig.scratch.write(
+        "game/export.atl",
+        "//! atlas export 2\n{ presets: [ { name: \"Old\", target: \"windows-x86\" }, { name: \"Ship\", target: \"windows-x64\" } ] }\n",
+    );
+    for target in [None, Some("windows-x64")] {
+        let error = command_preset(&rig.project(), None, None, false, target).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-PROJECT-0052", "{error}");
+    }
+    let ship = command_preset(&rig.project(), Some("Ship"), None, false, None).unwrap();
+    assert_eq!(ship.name, "Ship");
+}
+
 #[test]
 fn an_unknown_export_target_is_a_coded_error() {
     let rig = Rig::new();
@@ -439,7 +460,7 @@ fn an_unknown_export_target_is_a_coded_error() {
         let error = command_preset(&rig.project(), None, None, false, Some(name)).unwrap_err();
         assert_eq!(error.code().to_string(), "ATL-EXPORT-0001", "{error}");
         let text = error.to_string();
-        assert!(text.contains("windows-x64, windows-x86"), "{text}");
+        assert!(text.contains("windows-x64, windows-arm64"), "{text}");
     }
 }
 
@@ -456,7 +477,7 @@ fn a_native_project_is_built_for_the_target() {
     engine.cargo = "atlas-test-no-such-cargo".into();
     for (export, triple) in [
         (ExportTarget::WindowsX64, "x86_64-pc-windows-msvc"),
-        (ExportTarget::WindowsX86, "i686-pc-windows-msvc"),
+        (ExportTarget::WindowsArm64, "aarch64-pc-windows-msvc"),
     ] {
         let preset = Preset {
             target: export,
@@ -467,5 +488,69 @@ fn a_native_project_is_built_for_the_target() {
         let text = error.to_string();
         assert!(text.contains(&format!("--target {triple}")), "{text}");
         assert!(!rig.out("dist").exists(), "nothing is written");
+    }
+}
+
+/// L-runner-11: a game without an id could lose a person's saves to another of its name, so it is
+/// not exported, and the refusal has the lines to write.
+#[test]
+fn a_project_without_an_id_is_not_exported() {
+    let rig = Rig::new();
+    let path = rig.project().join("project.atl");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("id: \"fall-1\", ", "")).unwrap();
+    let export = || export_project_with(&rig.project(), &rig.preset("dist"), &rig.engine());
+    let error = export().unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-PROJECT-0055", "{error}");
+    assert_eq!(
+        crate::export::exit_code(&error),
+        1,
+        "the project is at fault"
+    );
+    assert!(!rig.out("dist").exists(), "nothing is written");
+    assert!(!rig.out("cache").exists(), "nothing is built");
+    let told = error.to_string();
+    assert!(told.contains("`project.atl`"), "{told}");
+    // What it says to write is taken as it is, with the line of the old saves and without it.
+    let lines: Vec<&str> = told.split('`').filter(|part| part.ends_with(',')).collect();
+    let [id, old] = lines.as_slice() else {
+        panic!("two lines: {told}");
+    };
+    assert!(id.starts_with("id: \"fall-"), "{id}");
+    assert_eq!(*old, "old_name: \"fall\",");
+    for fields in [(*id).to_owned(), format!("{id} {old}")] {
+        let fixed = text.replace("id: \"fall-1\",", &fields);
+        std::fs::write(&path, fixed).unwrap();
+        export().unwrap();
+    }
+}
+
+/// The samples a person may export: each has an id, and no two the same.
+#[test]
+fn every_sample_has_an_id_of_its_own() {
+    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.ends_with("target") || path.ends_with(".atlas") {
+                continue;
+            }
+            if path.is_dir() {
+                walk(&path, found);
+            } else if path.file_name().is_some_and(|name| name == "project.atl") {
+                found.push(path);
+            }
+        }
+    }
+    let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../samples");
+    let mut found = Vec::new();
+    walk(&samples, &mut found);
+    assert!(found.len() >= 8, "{found:?}");
+    let mut ids = std::collections::BTreeSet::new();
+    for path in found {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let manifest = atlas_project::Manifest::parse("project.atl", &text).unwrap();
+        let id = manifest.id.unwrap_or_default();
+        assert!(!id.is_empty(), "no id: {}", path.display());
+        assert!(ids.insert(id), "an id twice: {}", path.display());
     }
 }

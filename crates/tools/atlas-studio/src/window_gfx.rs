@@ -1,18 +1,20 @@
 //! What the Studio's window draws with: the device, the surface, the presenter of the interface
-//! and the viewport's renderer. They are made together, at the start and after a loss.
+//! and the viewport's renderer. They are made together, at the start and after a loss; the
+//! viewport's first pass is drawn on a thread of its own meanwhile (L-studio-123).
 
 use atlas_core::Result;
 use atlas_rhi::{Gpu, GpuErrors, PresentMode, Surface as WindowSurface};
 use atlas_ui_host::Presenter;
 
 use crate::viewport::render::ViewportRenderer;
+use crate::viewport::warm::Warming;
 
 /// What the window draws with; all of it goes when its device or surface is lost.
 pub(super) struct Gfx {
     pub(super) gpu: Gpu,
     pub(super) surface: WindowSurface,
     pub(super) presenter: Presenter,
-    pub(super) viewport: ViewportRenderer,
+    pub(super) viewport: Warming,
     /// The Game panel's last frame on the GPU, and its generation.
     pub(super) game: Option<(atlas_rhi::Texture, u64)>,
 }
@@ -66,6 +68,7 @@ pub(super) fn open(
         // An adapter without timestamp queries measures nothing; the view still draws.
         let _ = viewport.renderer_mut().set_gpu_timing(&gpu, true);
     }
+    let viewport = Warming::start(&gpu, viewport)?;
     Ok(Gfx {
         gpu,
         surface,

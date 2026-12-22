@@ -269,3 +269,76 @@ fn teleport_of_an_entity_without_a_body_is_an_error() {
         .unwrap_err();
     assert!(error.to_string().contains("body"), "{error}");
 }
+
+/// The level with what a character carries: a part of its body and three cameras, one on it, one
+/// that follows it rigidly and one of a layer.
+fn carried(cameras: &str) -> String {
+    let children = "    { id: \"ent_part1\", transform: { position: [0.0, 1.0, 0.0] } },\n";
+    let scene = level().replace("  ],\n}\n", "");
+    let relations: Vec<String> = ["ent_part1", "ent_eyes1", "ent_over1"]
+        .iter()
+        .filter(|id| **id == "ent_part1" || cameras.contains(**id))
+        .map(|id| format!("    {{ kind: \"parent\", from: \"{id}\", to: \"ent_crate\" }},\n"))
+        .collect();
+    let relations = relations.concat();
+    format!("{scene}{children}{cameras}  ],\n  relations: [\n{relations}  ],\n}}\n")
+}
+
+/// The pictures before and at the tick of the teleport, half way between the two.
+fn half_way(cameras: &str) -> (Snapshot, u64) {
+    let folder = Folder::new(&carried(cameras));
+    let mut run = run_level(&folder, 1, true);
+    let world = &mut run.host.sim_mut().world;
+    let part = find(world, "ent_part1").unwrap();
+    let drawn = Renderable {
+        mesh: 0,
+        color: [1.0; 4],
+    };
+    world.insert(part, drawn);
+    let part = entity_key(part);
+    play(&mut run, AT);
+    let before = run.extract();
+    play(&mut run, 1);
+    let after = run.extract();
+    // One tick only: the next picture is blended again.
+    play(&mut run, 1);
+    let next = run.extract();
+    let (a, b) = (after.camera.position, next.camera.position);
+    let between = Snapshot::interpolate(&after, &next, 0.5).camera.position;
+    assert!((between - (a + b) / 2.0).length() < 1e-9, "{between:?}");
+    (Snapshot::interpolate(&before, &after, 0.5), part)
+}
+
+fn near_the_new_place(at: Vec3, what: &str) {
+    assert!((at.x - BOX_TO.x).abs() < 1e-6, "{what} is at {at:?}");
+}
+
+const EYE: &str = "    { id: \"ent_eyes1\", transform: { position: [0.0, 1.0, 4.0] }, \
+                   Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 1000.0, \
+                   ortho_height: 0.0 } },\n";
+
+#[test]
+fn what_a_teleported_body_carries_goes_with_it_and_is_not_blended() {
+    let (shown, part) = half_way(EYE);
+    near_the_new_place(x_of(&shown, part), "the part");
+    near_the_new_place(shown.camera.position, "the camera");
+}
+
+#[test]
+fn a_camera_that_follows_a_teleported_body_rigidly_is_not_blended() {
+    let (shown, _) = half_way(
+        "    { id: \"ent_after1\", transform: { }, Camera: { priority: 1, fov_y: 60.0, \
+         near: 0.1, far: 1000.0, ortho_height: 0.0 }, CameraFollow: { target: \"ent_crate\", \
+         offset: { x: 0.0, y: 3.0, z: 6.0 }, half_life: 0.0 } },\n",
+    );
+    near_the_new_place(shown.camera.position, "the camera");
+}
+
+#[test]
+fn a_layered_camera_on_a_teleported_body_is_not_blended() {
+    let over = "    { id: \"ent_over1\", transform: { position: [0.0, 1.0, 4.0] }, \
+                Camera: { priority: 0, fov_y: 60.0, near: 0.1, far: 1000.0, ortho_height: 0.0 }, \
+                CameraLayer: { order: 1 } },\n";
+    let (shown, _) = half_way(&format!("{EYE}{over}"));
+    near_the_new_place(shown.stack.cameras[0].camera.position, "the layered camera");
+}

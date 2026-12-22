@@ -186,7 +186,10 @@ fn workspace(options: &GateOptions) -> Result<(PathBuf, bool)> {
                 ),
             ));
         }
-        return Ok((dir.clone(), false));
+        // The stages run `atlas` from the project's folder, where a relative path is another place.
+        let dir = std::path::absolute(dir)
+            .map_err(|e| stage_error("new", format!("{}: {}", dir.display(), e.kind())))?;
+        return Ok((dir, false));
     }
     let dir = std::env::temp_dir().join(format!("atlas-gate-a-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

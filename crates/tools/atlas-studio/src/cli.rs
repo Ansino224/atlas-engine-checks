@@ -51,9 +51,9 @@ options:
                     check, build, run headless, save, reopen, screenshot; one line per stage
   --keep DIR        --gate-a: build the project in DIR (new) and keep it
   --update          --gate-a: rewrite the expected hashes and the golden picture
-  --root DIR        --setup and --uninstall: the install folder (default %LOCALAPPDATA%\\Atlas, or
-                    the install this program belongs to); --lang, --theme, --scale, --hidden,
-                    --frames and --screenshot work with both
+  --root DIR        --setup and --uninstall: the install folder (default
+                    %LOCALAPPDATA%\\Atlas Engine, or the install this program belongs to);
+                    --lang, --theme, --scale, --hidden, --frames and --screenshot work with both
   --yes             --setup and --uninstall: no window
   --help            this text
 

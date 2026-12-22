@@ -5,6 +5,10 @@
 //! statement keeps it when the condition holds and removes it when it does not. A condition is
 //! option names, `true`, `false`, `!`, `&&`, `||` and parentheses. Everything else is plain WGSL
 //! and passes through unchanged, so a module without imports or `@if` composes to itself.
+//!
+//! An option may also be chosen later, by a constant of the pipeline or a value of the material
+//! ([`Options::later`]): then `@if(<condition>) { .. }` inside a function becomes
+//! `if (<condition>) { .. }`, and a declaration under such a condition stays.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -28,10 +32,11 @@ struct Module {
     text: String,
 }
 
-/// The options that are on; every other option name is off.
+/// The options that are on and the ones chosen later; every other option name is off.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
     on: BTreeSet<String>,
+    later: BTreeMap<String, String>,
 }
 
 impl Options {
@@ -48,10 +53,65 @@ impl Options {
         self
     }
 
+    /// The same options with `name` on or off.
+    pub(crate) fn with_if(self, name: &str, on: bool) -> Self {
+        if on {
+            self.with(name)
+        } else {
+            self
+        }
+    }
+
+    /// The same options with `name` chosen when the shader runs, by the WGSL `expression`.
+    #[must_use]
+    pub fn later(mut self, name: &str, expression: &str) -> Self {
+        self.later.insert(name.to_owned(), expression.to_owned());
+        self
+    }
+
     /// Whether `name` is on.
     #[must_use]
     pub fn is_on(&self, name: &str) -> bool {
         self.on.contains(name)
+    }
+
+    fn of(&self, name: &str) -> Truth {
+        match self.later.get(name) {
+            Some(expression) => Truth::Later(expression.clone()),
+            None => Truth::Known(self.is_on(name)),
+        }
+    }
+}
+
+/// What a condition comes to: known now, or an expression of the shader.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Truth {
+    Known(bool),
+    Later(String),
+}
+
+impl Truth {
+    /// `self || other` when `stops` is true, `self && other` when it is false: the value that
+    /// decides alone.
+    fn join(self, other: Self, stops: bool) -> Self {
+        let sign = if stops { "||" } else { "&&" };
+        match (self, other) {
+            (Self::Known(known), rest) | (rest, Self::Known(known)) => {
+                if known == stops {
+                    Self::Known(stops)
+                } else {
+                    rest
+                }
+            }
+            (Self::Later(a), Self::Later(b)) => Self::Later(format!("({a} {sign} {b})")),
+        }
+    }
+
+    fn negated(self) -> Self {
+        match self {
+            Self::Known(known) => Self::Known(!known),
+            Self::Later(expression) => Self::Later(format!("!({expression})")),
+        }
     }
 }
 
@@ -60,6 +120,7 @@ impl Options {
 pub struct Composed {
     text: String,
     map: SourceMap,
+    named: BTreeSet<String>,
 }
 
 impl Composed {
@@ -74,6 +135,12 @@ impl Composed {
     pub fn source_map(&self) -> &SourceMap {
         &self.map
     }
+
+    /// Every option name an `@if` of its modules has.
+    #[must_use]
+    pub fn named_options(&self) -> &BTreeSet<String> {
+        &self.named
+    }
 }
 
 /// A module after its scan: what it imports and the lines it keeps.
@@ -81,6 +148,7 @@ struct Prepared<'a> {
     file: &'a str,
     imports: Vec<(String, u32)>,
     lines: Vec<(String, u32)>,
+    named: BTreeSet<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -112,6 +180,12 @@ impl Library {
         self.modules.get(name).map(|m| (&*m.file, &*m.text))
     }
 
+    /// Every module, by name: its name, its file and its text.
+    pub(crate) fn modules(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        let all = self.modules.iter();
+        all.map(|(name, m)| (&**name, &*m.file, &*m.text))
+    }
+
     /// Whether `file` is the file of a module of `package` (`project`, `atlas`).
     pub(crate) fn has_file(&self, package: &str, file: &str) -> bool {
         self.modules
@@ -130,7 +204,9 @@ impl Library {
         self.visit(root, None, options, &mut seen, &mut order)?;
         let mut text = String::new();
         let mut map = SourceMap::default();
+        let mut named = BTreeSet::new();
         for module in order {
+            named.extend(module.named);
             for (line, at) in module.lines {
                 if !text.is_empty() && !text.ends_with('\n') {
                     text.push('\n');
@@ -139,7 +215,7 @@ impl Library {
                 map.push(module.file, at);
             }
         }
-        Ok(Composed { text, map })
+        Ok(Composed { text, map, named })
     }
 
     fn visit<'a>(
@@ -258,6 +334,10 @@ fn prepare<'a>(file: &'a str, text: &str, options: &Options) -> Result<Prepared<
     let mut keep = vec![true; b.len()];
     let mut imports = Vec::new();
     let mut import_lines = BTreeSet::new();
+    // What takes the place of an `@if` whose option is chosen later, by its offset.
+    let mut written: BTreeMap<usize, String> = BTreeMap::new();
+    let mut named = BTreeSet::new();
+    let mut braces = 0_usize;
     let fail = |at: usize, reason: String| compose_error(file, lines.at(at), reason);
     let (mut i, mut line_start) = (0, true);
     while i < b.len() {
@@ -275,11 +355,24 @@ fn prepare<'a>(file: &'a str, text: &str, options: &Options) -> Result<Prepared<
             && b[i + 1..].starts_with(b"if")
             && !b.get(i + 3).is_some_and(|&n| is_ident(n))
         {
-            let (close, on) = condition(b, i, options).map_err(|reason| fail(i, reason))?;
-            let end = if on {
-                close
-            } else {
-                item_end(b, close).ok_or_else(|| fail(i, "the `@if` item has no end".into()))?
+            let (close, truth) =
+                condition(b, i, options, &mut named).map_err(|reason| fail(i, reason))?;
+            let whole =
+                || item_end(b, close).ok_or_else(|| fail(i, "the `@if` item has no end".into()));
+            let end = match truth {
+                Truth::Known(true) => close,
+                Truth::Known(false) => whole()?,
+                // A declaration may be needed, so it stays.
+                Truth::Later(_) if braces == 0 => close,
+                Truth::Later(expression) => {
+                    let start = next_token(b, close);
+                    let block = b.get(start) == Some(&b'{') && whole()? == block_end(b, start);
+                    if !block {
+                        return Err(fail(i, LATER_NEEDS_BLOCK.to_owned()));
+                    }
+                    written.insert(i, format!("if ({expression})"));
+                    close
+                }
             };
             for (kept, &byte) in keep[i..end].iter_mut().zip(&b[i..end]) {
                 *kept = byte == b'\n';
@@ -306,9 +399,31 @@ fn prepare<'a>(file: &'a str, text: &str, options: &Options) -> Result<Prepared<
             import_lines.insert(lines.at(i));
             (i, line_start) = (end, false);
         } else {
+            match c {
+                b'{' => braces += 1,
+                b'}' => braces = braces.saturating_sub(1),
+                _ => {}
+            }
             (i, line_start) = (i + 1, false);
         }
     }
+    Ok(Prepared {
+        file,
+        imports,
+        lines: kept_lines(text, &keep, &import_lines, &written),
+        named,
+    })
+}
+
+/// The lines of `text` that are left, with their numbers: without the bytes `keep` says no to,
+/// the lines of the imports, and with what is `written` in the place of an `@if`.
+fn kept_lines(
+    text: &str,
+    keep: &[bool],
+    import_lines: &BTreeSet<u32>,
+    written: &BTreeMap<usize, String>,
+) -> Vec<(String, u32)> {
+    let b = text.as_bytes();
     let mut kept_lines = Vec::new();
     let mut offset = 0;
     for (index, original) in text.split_inclusive('\n').enumerate() {
@@ -323,8 +438,22 @@ fn prepare<'a>(file: &'a str, text: &str, options: &Options) -> Result<Prepared<
             continue;
         }
         // What an `@if` removed before the rest of its line leaves its width, so a column of the
-        // composed line is the one of the file.
-        let kept: Vec<u8> = range.map(|k| if keep[k] { b[k] } else { b' ' }).collect();
+        // composed line is the one of the file; after an `if` written in its place it is not.
+        let mut kept = Vec::with_capacity(range.len());
+        let mut over = 0_usize;
+        for k in range {
+            if let Some(text) = written.get(&k) {
+                kept.extend_from_slice(text.as_bytes());
+                over = text.len();
+            }
+            if keep[k] {
+                kept.push(b[k]);
+            } else if over > 0 {
+                over -= 1;
+            } else {
+                kept.push(b' ');
+            }
+        }
         let kept = String::from_utf8_lossy(&kept);
         let kept = kept.trim_end();
         if !kept.is_empty() {
@@ -332,11 +461,7 @@ fn prepare<'a>(file: &'a str, text: &str, options: &Options) -> Result<Prepared<
             kept_lines.push((format!("{kept}{end}"), number));
         }
     }
-    Ok(Prepared {
-        file,
-        imports,
-        lines: kept_lines,
-    })
+    kept_lines
 }
 
 /// The module name of an import line after `import`: `a::b;` with only space after the `;`.
@@ -350,8 +475,17 @@ fn import_name(rest: &str) -> Option<&str> {
     (valid && tail.trim().is_empty()).then_some(name)
 }
 
-/// Reads the `@if(...)` at `at`: the offset after its `)` and whether the condition holds.
-fn condition(b: &[u8], at: usize, options: &Options) -> std::result::Result<(usize, bool), String> {
+/// Why an `@if` whose option is chosen later is refused.
+const LATER_NEEDS_BLOCK: &str = "this option is not `static`, so it is chosen when the shader runs: inside a function write `@if(..) { .. }`, with no `else` after it, or give the option `mode: \"static\", pinned: true`"; // fixed: the words of a message
+
+/// Reads the `@if(...)` at `at`: the offset after its `)` and what the condition comes to. The
+/// option names it has go into `named`.
+fn condition(
+    b: &[u8],
+    at: usize,
+    options: &Options,
+    named: &mut BTreeSet<String>,
+) -> std::result::Result<(usize, Truth), String> {
     let mut k = at + 3;
     while b.get(k).is_some_and(u8::is_ascii_whitespace) {
         k += 1;
@@ -380,6 +514,7 @@ fn condition(b: &[u8], at: usize, options: &Options) -> std::result::Result<(usi
         tokens: tokens(&text).ok_or_else(|| format!("`{text}` is not a condition"))?,
         at: 0,
         options,
+        named,
     };
     let value = parser.or(0);
     match value {
@@ -419,6 +554,7 @@ struct Condition<'a> {
     tokens: Vec<String>,
     at: usize,
     options: &'a Options,
+    named: &'a mut BTreeSet<String>,
 }
 
 impl Condition<'_> {
@@ -430,28 +566,28 @@ impl Condition<'_> {
         found
     }
 
-    fn or(&mut self, depth: usize) -> Option<bool> {
+    fn or(&mut self, depth: usize) -> Option<Truth> {
         let mut value = self.and(depth)?;
         while self.eat("||") {
-            value |= self.and(depth)?;
+            value = value.join(self.and(depth)?, true);
         }
         Some(value)
     }
 
-    fn and(&mut self, depth: usize) -> Option<bool> {
+    fn and(&mut self, depth: usize) -> Option<Truth> {
         let mut value = self.not(depth)?;
         while self.eat("&&") {
-            value &= self.not(depth)?;
+            value = value.join(self.not(depth)?, false);
         }
         Some(value)
     }
 
-    fn not(&mut self, depth: usize) -> Option<bool> {
+    fn not(&mut self, depth: usize) -> Option<Truth> {
         if depth > MAX_DEPTH {
             return None;
         }
         if self.eat("!") {
-            return self.not(depth + 1).map(|v| !v);
+            return self.not(depth + 1).map(Truth::negated);
         }
         if self.eat("(") {
             let value = self.or(depth + 1)?;
@@ -463,9 +599,12 @@ impl Condition<'_> {
         }
         self.at += 1;
         Some(match token.as_str() {
-            "true" => true,
-            "false" => false,
-            name => self.options.is_on(name),
+            "true" => Truth::Known(true),
+            "false" => Truth::Known(false),
+            name => {
+                self.named.insert(name.to_owned());
+                self.options.of(name)
+            }
         })
     }
 }
@@ -503,6 +642,26 @@ fn item_end(b: &[u8], from: usize) -> Option<usize> {
         k += 1;
     }
     None
+}
+
+/// The end of the block that starts at `from`, without an `else` after it.
+fn block_end(b: &[u8], from: usize) -> usize {
+    let (mut k, mut braces) = (from, 0_usize);
+    while k < b.len() {
+        let after_comment = skip_comment(b, k);
+        if after_comment > k {
+            k = after_comment;
+            continue;
+        }
+        match b[k] {
+            b'{' => braces += 1,
+            b'}' if braces <= 1 => return k + 1,
+            b'}' => braces -= 1,
+            _ => {}
+        }
+        k += 1;
+    }
+    k
 }
 
 /// Whether `text` ends where a declaration does.

@@ -16,6 +16,8 @@ atlas-core.workspace = true
 atlas-jobs.workspace = true
 
 [dev-dependencies]
+# The leak checks count what the test program holds.
+atlas-memtrack-alloc.workspace = true
 divan.workspace = true
 proptest.workspace = true
 

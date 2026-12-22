@@ -4,9 +4,10 @@
 //! something gets a [`Drawable`] with its parts. An entity made in a run says what it looks like
 //! with the `Look` and `Mesh` components and gets its parts after the tick that made it
 //! ([`SceneMeshes::resolve_made`], SPN-2); the scene's own entities do not carry them, so the
-//! hash of a scene stays. With live reload, the versions a reload
-//! replaced leave the run when nothing draws them, and each presenter that follows the run
-//! ([`SceneMeshes::follow`]) gets what to upload and free (RO-1, L-scene-render-09). A model that cannot be shown is a grey marker and one warning
+//! hash of a scene stays, and a load takes their parts from what the run keeps (`scene_kept`).
+//! With live reload, the versions a reload replaced leave the run when nothing draws them, and
+//! each presenter that follows the run ([`SceneMeshes::follow`]) gets what to upload and free
+//! (RO-1, L-scene-render-09). A model that cannot be shown is a grey marker and one warning
 //! line with its code; the load does not fail. A skinned mesh is one copy per entity, and with
 //! the feature `anim` each picture carries the palette of every copy an animator poses
 //! ([`skin_palettes`], AN-5).
@@ -25,11 +26,15 @@ use atlas_render::MeshData;
 pub use atlas_scene::{Light, Look, Mesh};
 use atlas_scene_render::{
     entity_items, marker, mesh_files, stage, Budget, DrawTable, Kind, Loads, MaterialUpload,
-    MeshLibrary, ModelLoader, Models, Part, ReadyModels, TextureData, Uploads, LOOK, MESH,
+    MeshLibrary, ModelLoader, Models, Part, ReadyModels, TextureData, Uploads, VariantLog, LOOK,
+    MESH,
 };
 
 use crate::content::ContentSource;
+use crate::pipelines::ScenePipelines;
 use crate::project::SceneId;
+use crate::scene_kept::SceneParts;
+use crate::scene_waiting::{find_again, Waiting};
 use crate::view_textures::ViewIds;
 use crate::Drawable;
 
@@ -41,9 +46,11 @@ pub struct SceneMeshes {
     /// The loader, kept for the entities made in a run and for live reload (it knows which
     /// models read which pictures).
     loader: ModelLoader,
-    /// The entities with a `Mesh`, by scene id: the entity and its scene fields.
+    /// The scene fields of the entities with a `Mesh`, by scene id.
     #[cfg(feature = "live-reload")]
-    meshed: BTreeMap<String, (Entity, Vec<(String, Value)>)>,
+    meshed: BTreeMap<String, Vec<(String, Value)>>,
+    /// What the entities of the entry scene draw, for the world a load puts in place.
+    scene: SceneParts,
     /// The presenters that follow the changes.
     followers: Followers,
     /// How many entities made in the run had their parts resolved at the last pass.
@@ -55,22 +62,19 @@ pub struct SceneMeshes {
     waiting: Vec<Waiting>,
     /// The files each prefab of the library draws, by name: what [`SceneMeshes::preload`] loads.
     prefabs: PrefabFiles,
+    /// The files preloaded that have not settled: one that fails is told then (L-runtime-72).
+    preloaded: BTreeSet<String>,
+    /// What is left of the upload budget of the frame the passes run in, once a presenter said
+    /// a frame began ([`SceneMeshes::begin_frame`]); without one each pass has its own.
+    frame: Option<Budget>,
+    /// A reload on the worker replaced versions some entity may still draw (L-studio-123).
+    replacing: bool,
+    /// The pipelines of the materials (SH-6).
+    pub(crate) pipelines: ScenePipelines,
 }
 
 /// The files the `Mesh` fields of each prefab name, by prefab name (BL-2).
 pub(crate) type PrefabFiles = BTreeMap<String, Vec<(String, Kind)>>;
-
-/// An entity whose model is loading, or whose uploads are being staged.
-#[derive(Clone, Debug)]
-struct Waiting {
-    entity: Entity,
-    /// The `Look` and `Mesh` fields it is drawn from.
-    fields: Vec<(String, Value)>,
-    /// An entity of the entry scene: tick 0 waits for it (BL-2).
-    entry: bool,
-    /// The pictures staged for it so far (held by the table until its parts come).
-    staged: Vec<String>,
-}
 
 /// The prefabs the systems of a tick ask to preload (BL-2): the pass after the tick starts
 /// loading their models and pictures, as [`ProjectRun::preload`](crate::ProjectRun::preload)
@@ -173,6 +177,8 @@ impl SceneMeshes {
     /// Everything the parts use, by their ids: what a renderer that has nothing uploads.
     #[must_use]
     pub fn all(&self) -> Uploads {
+        // What was made ahead was for the renderer before, whose device may be lost.
+        self.library.forget_pipelines();
         self.table.uploads(&self.library)
     }
 
@@ -276,7 +282,7 @@ pub(crate) fn made_name(world: &World, entity: Entity) -> String {
 }
 
 /// The column of `T` in `chunk`, if it has one.
-fn column<'w, T: 'static>(chunk: &atlas_ecs::ChunkView<'w>) -> Option<&'w [T]> {
+pub(crate) fn column<'w, T: 'static>(chunk: &atlas_ecs::ChunkView<'w>) -> Option<&'w [T]> {
     let column = chunk.column(TypeId::of::<T>())?;
     column.downcast_ref::<Vec<T>>().map(Vec::as_slice)
 }
@@ -332,6 +338,12 @@ impl SceneMeshes {
     /// The models and pictures of the entities made from now on load on a worker (BL-1).
     pub(crate) fn load_in_background(&mut self) {
         self.loads.set_background(true);
+        self.pipelines.follow(&mut self.loads);
+    }
+
+    /// Writes down the variants of the materials the run has and loads from now on.
+    pub(crate) fn record_variants(&mut self) -> VariantLog {
+        self.library.record_variants()
     }
 
     /// The files on the worker and the entities whose parts have not come.
@@ -339,32 +351,15 @@ impl SceneMeshes {
         (self.loads.waiting(), self.waiting.len())
     }
 
-    /// Whether an entity of the entry scene still waits for its parts: tick 0 waits (BL-2).
-    pub(crate) fn scene_loading(&self) -> bool {
-        self.waiting.iter().any(|w| w.entry)
+    /// A frame begins: the passes until the next one share one upload budget, however many
+    /// ticks it runs (L-runtime-71).
+    pub(crate) fn begin_frame(&mut self) {
+        self.frame = Some(Budget::new(UPLOAD_BYTES));
     }
 
-    /// Starts loading the files of the prefab `prefab` (on the worker when the run loads in the
-    /// background, else in place). Answers nothing; `Err` with the line of a prefab the library
-    /// does not have.
-    pub(crate) fn preload(&mut self, prefab: &str) -> std::result::Result<(), String> {
-        let Some(files) = self.prefabs.get(prefab) else {
-            let error = atlas_core::AtlasError::coded(atlas_core::Diagnostic::new(
-                &atlas_scene::errors::UNKNOWN_PREFAB,
-                &[
-                    ("instance", "preload".to_owned()),
-                    ("host", "the run".to_owned()),
-                    ("prefab", prefab.to_owned()),
-                ],
-            ));
-            return Err(format!("atlas run: warning: {error}"));
-        };
-        for (path, kind) in files {
-            let (loader, library) = (&mut self.loader, &mut self.library);
-            self.loads.request(loader, library, path, *kind);
-            self.loads.keep(path);
-        }
-        Ok(())
+    /// Whether an entity of the entry scene still waits for its parts: tick 0 waits (BL-2).
+    pub(crate) fn scene_loading(&self) -> bool {
+        self.waiting.iter().any(|w| w.entry.is_some() && !w.again)
     }
 
     /// How many bytes of models and pictures nothing draws stay.
@@ -388,9 +383,13 @@ impl SceneMeshes {
     /// The pass after each tick (and after a load) that gives the entities made in the run their
     /// parts (design 11.3): every entity with a `Look` or a `Mesh` component and no
     /// [`Drawable`], or whose component changed, is resolved by the function that resolves a
-    /// scene entity; one that lost both stops being drawn. When something was changed or
-    /// removed, what no part uses any more leaves the table, and the presenters get what was
-    /// added and freed. With no such entity the pass reads the chunk list and does nothing else.
+    /// scene entity; one that lost both stops being drawn, or draws what the entry scene says it
+    /// does. When something was changed or removed, what no part uses any more leaves the table,
+    /// and the presenters get what was added and freed. With no such entity the pass reads the
+    /// chunk list and does nothing else.
+    ///
+    /// The first pass over a world a load put in place gives the entities of the entry scene
+    /// their parts again (SV-6).
     ///
     /// With [`SceneMeshes::load_in_background`] (BL-1) a model or picture not loaded yet goes to
     /// the worker, and the entity gets the marker (nothing, over a pack) until the pass that
@@ -399,46 +398,66 @@ impl SceneMeshes {
     /// it, so when a file ends loading changes nothing a tick reads.
     /// Returns one warning line per model that cannot be shown (once per file).
     pub(crate) fn resolve_made(&mut self, world: &mut World) -> Vec<String> {
+        let loaded = self.scene.world_changed(world);
+        if loaded {
+            self.scene.give(world, |_| true);
+            find_again(&mut self.waiting, world);
+        }
+        if !self.scene_loading() {
+            self.pipelines.warm_up(&mut self.loads, &self.loader);
+        }
         let found = Found::of(world);
         // A despawned entity takes its `Made` with it: fewer are kept than were resolved.
         let gone = found.kept + found.lost.len() < self.made;
-        let mut changed = !found.lost.is_empty() || found.new.iter().any(|(_, _, known)| *known);
-        let idle = self.waiting.is_empty() && self.loads.waiting() == 0;
+        let known = |(_, _, known): &(Entity, Made, bool)| *known;
+        let mut changed = loaded || !found.lost.is_empty() || found.new.iter().any(known);
+        let idle = self.waiting.is_empty() && self.loads.waiting() == 0 && !self.replacing;
         if found.new.is_empty() && !gone && !changed && idle {
             return Vec::new();
         }
         let before = self.table.ids();
         for entity in &found.lost {
-            world.remove::<Drawable>(*entity);
+            match self.scene.drawn_by(world, *entity).map(<[Part]>::to_vec) {
+                Some(parts) => world.insert(*entity, Drawable(parts)),
+                None => world.remove::<Drawable>(*entity),
+            };
             world.remove::<Made>(*entity);
         }
         self.made = found.kept;
-        // A waiting entity removed, or made again with another look, lets go of its pictures.
+        // A waiting entity removed, or made again with another look, lets go of its pictures; so
+        // does one of the world before a load. One of the entry scene gets its parts all the
+        // same: a load may bring it back.
         let table = &mut self.table;
         self.waiting.retain(|w| {
-            let again = found.new.iter().any(|(e, _, _)| *e == w.entity);
-            let keep = world.is_alive(w.entity) && !again && !found.lost.contains(&w.entity);
+            if w.entry.is_some() {
+                return true;
+            }
+            let again = found.new.iter().any(|(e, _, _)| Some(*e) == w.entity);
+            let here = |e: Entity| world.is_alive(e) && !found.lost.contains(&e);
+            let keep = !loaded && !again && w.entity.is_some_and(here);
             if !keep {
                 changed |= !w.staged.is_empty();
                 table.unhold(w.staged.iter().map(String::as_str));
             }
             keep
         });
-        let first_new = self.waiting.len();
+        // A loaded world has the marker of no waiting entity yet.
+        let first_new = if loaded { 0 } else { self.waiting.len() };
         for (entity, now, known) in found.new {
             let fields = now.fields();
             world.insert(entity, now);
             self.made += usize::from(!known);
             self.waiting.push(Waiting {
-                entity,
+                entity: Some(entity),
                 fields,
-                entry: false,
+                entry: None,
+                again: false,
                 staged: Vec::new(),
             });
         }
         let problems = self.give_parts(world, first_new);
         if changed || gone {
-            let mut parts = Vec::new();
+            let mut parts: Vec<Part> = self.scene.all().copied().collect();
             world.for_each_chunk_view(|chunk| {
                 let drawables = column::<Drawable>(&chunk).unwrap_or_default();
                 parts.extend(drawables.iter().flat_map(|d| d.0.iter().copied()));
@@ -446,6 +465,8 @@ impl SceneMeshes {
             self.table.keep_used(&self.library, &parts);
             self.forget_unused();
         }
+        #[cfg(feature = "live-reload")]
+        self.forget_reloaded(world);
         if self.followers.any() && self.table.ids() != before {
             self.followers
                 .send(&self.table.changes(&before, &self.library));
@@ -479,13 +500,19 @@ impl SceneMeshes {
         first_new: usize,
     ) -> Vec<(String, atlas_core::AtlasError)> {
         let mut budget = Budget::unlimited();
+        let mut problems = Vec::new();
         if self.loads.background() {
-            budget = Budget::new(UPLOAD_BYTES);
+            budget = self.frame.unwrap_or(Budget::new(UPLOAD_BYTES));
             let start = std::time::Instant::now();
             let more = &mut || start.elapsed() < JOIN_TIME;
-            self.loads.join(&mut self.loader, &mut self.library, more);
+            let arrived = self.loads.join(&mut self.loader, &mut self.library, more);
+            // A version read again replaced one an entity may draw: forgotten when none does.
+            self.replacing |= arrived.iter().any(|a| a.cause.is_some());
+            // A file read again that failed keeps its last version: told once, as a warning.
+            for again in arrived.into_iter().filter(|a| a.cause.is_some()) {
+                problems.extend(again.error.map(|error| (again.path, error)));
+            }
         }
-        let mut problems = Vec::new();
         for (index, mut waiting) in std::mem::take(&mut self.waiting).into_iter().enumerate() {
             let parts = if budget.is_full() {
                 None
@@ -493,14 +520,20 @@ impl SceneMeshes {
                 self.parts_of(world, &mut waiting, &mut budget, &mut problems)
             };
             if let Some(parts) = parts {
-                world.insert(waiting.entity, Drawable(parts));
+                if let Some(id) = &waiting.entry {
+                    self.scene.keep(id, &parts);
+                }
+                waiting.show(world, parts);
                 continue;
             }
             if index >= first_new {
-                let held = self.placeholder(world, waiting.entity);
-                world.insert(waiting.entity, Drawable(held));
+                let held = self.placeholder(&waiting.name(world));
+                waiting.show(world, held);
             }
             self.waiting.push(waiting);
+        }
+        if self.loads.background() && self.frame.is_some() {
+            self.frame = Some(budget);
         }
         problems
     }
@@ -517,13 +550,15 @@ impl SceneMeshes {
             let mut settled = true;
             for (path, kind) in mesh_files(mesh) {
                 let (loader, library) = (&mut self.loader, &mut self.library);
-                settled &= self.loads.request(loader, library, path, kind);
+                let ready = self.loads.request(loader, library, path, kind);
+                // A version read again on the worker is waited for: the entity keeps its parts.
+                settled &= ready && !self.loads.reloading(path);
             }
             if !settled {
                 return None;
             }
         }
-        let name = made_name(world, waiting.entity);
+        let name = waiting.name(world);
         let codes = *self.loader.codes();
         let items = entity_items(
             &name,
@@ -536,12 +571,12 @@ impl SceneMeshes {
         stage(&mut self.table, &self.library, &items, budget, staged)
     }
 
-    /// The entity `entity` of the entry scene, drawn from `fields`, waits for the files of its
-    /// `mesh` (asked for on the worker now) with its placeholder (BL-2).
+    /// The entity `entity` of the entry scene (its scene id `id`), drawn from `fields`, waits for
+    /// the files of its `mesh` (asked for on the worker now) with its placeholder (BL-2).
     fn wait_for(
         &mut self,
         world: &mut World,
-        entity: Entity,
+        (entity, id): (Entity, &str),
         fields: &[(String, Value)],
         mesh: &Value,
     ) {
@@ -549,7 +584,7 @@ impl SceneMeshes {
             self.loads
                 .request(&mut self.loader, &mut self.library, path, kind);
         }
-        let held = self.placeholder(world, entity);
+        let held = self.placeholder(id);
         world.insert(entity, Drawable(held));
         let fields = fields
             .iter()
@@ -557,9 +592,10 @@ impl SceneMeshes {
             .cloned()
             .collect();
         self.waiting.push(Waiting {
-            entity,
+            entity: Some(entity),
             fields,
-            entry: true,
+            entry: Some(id.to_owned()),
+            again: false,
             staged: Vec::new(),
         });
     }
@@ -569,13 +605,13 @@ impl SceneMeshes {
         self.prefabs = prefabs;
     }
 
-    /// What an entity shows until its parts come: the marker of a missing model, or nothing in
-    /// a run of a pack (an exported game).
-    fn placeholder(&mut self, world: &World, entity: Entity) -> Vec<Part> {
+    /// What the entity called `name` shows until its parts come: the marker of a missing model,
+    /// or nothing in a run of a pack (an exported game).
+    fn placeholder(&mut self, name: &str) -> Vec<Part> {
         if self.loader.reads_products() {
             return Vec::new();
         }
-        let items = marker(&made_name(world, entity), Mat4::IDENTITY);
+        let items = marker(name, Mat4::IDENTITY);
         self.table.resolve(&self.library, &items)
     }
 }
@@ -599,9 +635,11 @@ pub(crate) fn fields_by_id(scene: &Value) -> BTreeMap<&str, &[(String, Value)]> 
 /// its project folder, or the imported products of a pack, which has none.
 /// Returns the meshes and one warning line per entity whose model cannot be shown, in id order.
 ///
-/// With `background` (BL-2) the files of the entities with a `Mesh` go to the worker instead: each
+/// With `background.0` (BL-2) the files of the entities with a `Mesh` go to the worker instead: each
 /// gets the marker (nothing, over a pack) and waits ([`SceneMeshes::scene_loading`]) for the pass
-/// that gives it its parts, and its warning comes with that pass.
+/// that gives it its parts, and its warning comes with that pass. `background.1` is called at
+/// each step of a load (a test holds a read with it). `rules` are the features and
+/// budgets of the materials' shaders.
 ///
 /// # Errors
 /// A failed query of the scene ids.
@@ -609,13 +647,18 @@ pub fn load(
     source: &Arc<dyn ContentSource>,
     scene: &Value,
     world: &mut World,
-    background: bool,
+    background: (bool, Option<atlas_scene_render::Hook>),
+    rules: atlas_render::ShaderRules,
 ) -> Result<(SceneMeshes, Vec<String>)> {
     let mut entities: BTreeMap<String, Entity> = BTreeMap::new();
     world.for_each::<(&SceneId,)>(|entity, (id,)| {
         entities.insert(id.0.clone(), entity);
     })?;
     let mut loader = ModelLoader::default();
+    loader.set_shader_rules(rules);
+    if let Some(cache) = source.shaders() {
+        loader.set_shader_cache(cache);
+    }
     if let Some(imports) = source.imports() {
         loader.set_folder(imports.files);
     } else {
@@ -624,10 +667,19 @@ pub fn load(
     }
     let mut meshes = SceneMeshes {
         loader,
+        scene: SceneParts::of(world),
         ..SceneMeshes::default()
     };
+    let (background, hook) = background;
+    let mut lines = Vec::new();
     if background {
         meshes.load_in_background();
+        if let Err(error) = meshes.pipelines.read_list(source.as_ref()) {
+            lines.push(format!("atlas run: warning: {error}"));
+        }
+    }
+    if let Some(hook) = hook {
+        meshes.loads.set_hook(Some(hook));
     }
     let mut problems = Vec::new();
     for (id, fields) in fields_by_id(scene) {
@@ -636,13 +688,11 @@ pub fn load(
         };
         #[cfg(feature = "live-reload")]
         if atlas_scene_render::field(fields, atlas_scene_render::MESH).is_some() {
-            meshes
-                .meshed
-                .insert(id.to_owned(), (*entity, fields.to_vec()));
+            meshes.meshed.insert(id.to_owned(), fields.to_vec());
         }
         let mesh = atlas_scene_render::field(fields, MESH);
         if let Some(mesh) = mesh.filter(|_| background) {
-            meshes.wait_for(world, *entity, fields, mesh);
+            meshes.wait_for(world, (*entity, id), fields, mesh);
             continue;
         }
         let items = entity_items(
@@ -654,15 +704,21 @@ pub fn load(
         );
         if !items.is_empty() {
             let parts = meshes.table.resolve(&meshes.library, &items);
+            meshes.scene.keep(id, &parts);
             world.insert(*entity, Drawable(parts));
         }
     }
-    let lines = problems
-        .into_iter()
-        .map(|(_, error)| format!("atlas run: warning: {error}"))
-        .collect();
+    let problems = problems.into_iter();
+    lines.extend(problems.map(|(_, error)| format!("atlas run: warning: {error}")));
     Ok((meshes, lines))
 }
+
+#[path = "scene_preload.rs"]
+mod preload;
+
+#[cfg(feature = "live-reload")]
+#[path = "scene_retry.rs"]
+mod retry;
 
 #[cfg(feature = "live-reload")]
 impl SceneMeshes {
@@ -672,11 +728,12 @@ impl SceneMeshes {
         mesh.map(mesh_files).unwrap_or_default()
     }
 
-    /// The library names of the models, textures and materials the entities of `world` draw.
-    fn drawn_names(&self, world: &mut World) -> Result<std::collections::BTreeSet<String>> {
-        let mut names = std::collections::BTreeSet::new();
-        world.for_each::<(&Drawable,)>(|_, (drawable,)| {
-            for part in &drawable.0 {
+    /// The library names of the models, textures and materials the entities of `world` draw, and
+    /// those of the entry scene that are gone would after a load.
+    fn drawn_names(&self, world: &mut World) -> Result<BTreeSet<String>> {
+        let mut names = BTreeSet::new();
+        let mut add = |parts: &mut dyn Iterator<Item = &Part>| {
+            for part in parts {
                 if let Some(atlas_scene_render::Shape::Model { model, .. }) =
                     self.table.shape(part.mesh)
                 {
@@ -686,7 +743,9 @@ impl SceneMeshes {
                 let material = part.material.and_then(|m| self.table.material(m));
                 names.extend(texture.into_iter().chain(material).map(str::to_owned));
             }
-        })?;
+        };
+        add(&mut self.scene.all());
+        world.for_each::<(&Drawable,)>(|_, (drawable,)| add(&mut drawable.0.iter()))?;
         Ok(names)
     }
 
@@ -694,25 +753,32 @@ impl SceneMeshes {
     /// texture, or a file one of them names).
     pub(crate) fn uses(&self, path: &str) -> bool {
         !self.loader.dependents(path).is_empty()
+            || !self.loads.failed_by(path).is_empty()
             || self
                 .meshed
                 .values()
-                .any(|(_, fields)| Self::files(fields).iter().any(|(p, _)| *p == path))
+                .any(|fields| Self::files(fields).iter().any(|(p, _)| *p == path))
     }
 
     /// Live reload of the file at `path`: the models and materials that read it are read again and the
     /// picture is read again, then every entity whose `Mesh` uses one of them gets its new
     /// [`Drawable`], the versions nothing draws any more leave the run, and the presenters get
-    /// the changes. On an error nothing changes (the old version stays drawn).
+    /// the changes. On an error nothing changes (the old version stays drawn). A run that loads
+    /// in the background reads the models and pictures again on its worker
+    /// ([`SceneMeshes::reload_on_worker`]).
     ///
     /// # Errors
     /// The loader's error for the file (it does not read, import or decode).
     pub(crate) fn reload(&mut self, path: &str, world: &mut World) -> Result<()> {
+        if self.loads.background() {
+            return self.reload_on_worker(path, world);
+        }
+        self.retry_failed(path, world)?;
         let mut changed = self.loader.dependents(path);
         let textured = self
             .meshed
             .values()
-            .any(|(_, fields)| Self::files(fields).contains(&(path, Kind::Picture)));
+            .any(|fields| Self::files(fields).contains(&(path, Kind::Picture)));
         if textured {
             changed.push(path.to_owned());
         }
@@ -722,7 +788,8 @@ impl SceneMeshes {
         }
         let before = self.table.ids();
         let mut problems = Vec::new();
-        for (id, (entity, fields)) in &self.meshed {
+        let mut again = BTreeSet::new();
+        for (id, fields) in &self.meshed {
             if !Self::files(fields)
                 .iter()
                 .any(|(p, _)| changed.iter().any(|c| c == p))
@@ -737,8 +804,10 @@ impl SceneMeshes {
                 &mut problems,
             );
             let parts = self.table.resolve(&self.library, &items);
-            world.insert(*entity, Drawable(parts));
+            self.scene.keep(id, &parts);
+            again.insert(id.as_str());
         }
+        self.scene.give(world, |id| again.contains(id));
         let drawn = self.drawn_names(world)?;
         self.loader
             .forget_replaced(&mut self.library, &|name| drawn.contains(name));

@@ -12,15 +12,15 @@
 //!   symbol file with `symbols`, the licence notices with `notices`). A folder holding anything else is
 //!   refused before anything is written (`ATL-EXPORT-0004`); an export never deletes a file.
 //! - The build goes to the cache folder of the project and profile outside the project
-//!   (`%LOCALAPPDATA%\Atlas\cache\<name>-<id>\<profile>\`, [`atlas_project::cache_folder`]);
+//!   (`<home>\cache\<name>-<id>\<profile>\`, [`crate::cache_place`], [`atlas_project::cache_folder`]);
 //!   [`clean_project`] empties it with the project's own `.atlas/cache` and `.atlas/build`.
 //! - A data project ships the prebuilt runner ([`Method::Prebuilt`], no compiler); a project with
 //!   a `Cargo.toml` builds its own binary in release with the developer's cargo
 //!   ([`Method::Native`], `ATL-EXPORT-0005` without one). Both play the same pack.
 //! - Both take the build settings of [`crate::shipped`]: no VC++ runtime needed, no folder of the
 //!   builder's machine, no build time; the report warns about an executable built without them.
-//! - The executable gets the game's identity ([`crate::identity`]): icon, version information,
-//!   manifest, and no console window but in a debug export.
+//! - The executable gets the game's identity ([`crate::identity`]): icon, version, manifest, and
+//!   no console window but in a debug export.
 //! - The report names the profile the executable was really built with ([`profile_of`]), not the
 //!   preset's, and warns when they differ.
 //! - A file the runner does not show is a coded warning, and a refusal with `strict`
@@ -28,8 +28,7 @@
 //!   project ([`crate::export_verify`]).
 //! - After the last edit the executable is signed with `sign`, and the files are zipped with
 //!   `package: "zip"` ([`crate::sign`]).
-//! - Every other refusal (a missing reference, a document with problems, a target the engine does not
-//!   build) comes before the first write.
+//! - Every other refusal (no id, a document with problems) comes before the first write.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -43,16 +42,16 @@ use atlas_core::{err, Result};
 use atlas_import::{ImportRules, ImporterSet};
 use atlas_jobs::JobSystem;
 use atlas_project::{
-    cache_folder, included, project_cache, run_values, BuildProfile, Manifest, Preset,
-    MANIFEST_FILE,
+    cache_folder, project_cache, run_values, BuildProfile, Manifest, Preset, MANIFEST_FILE,
 };
 
+pub use crate::cache_place::{cache_base_from, process_cache_base};
 use crate::cli::{refused, Outcome};
 use crate::errors::{
-    BAD_ICON, BUILD_FAILED, NATIVE_BUILD_FAILED, NEEDS_COMPILER, NO_CACHE_FOLDER, NO_OUT,
-    NO_RUNNER, OUT_NOT_EMPTY, STRICT_NOT_SHOWN, VERIFY_FAILED, WRITE_FAILED,
+    BAD_ICON, BUILD_FAILED, NATIVE_BUILD_FAILED, NEEDS_COMPILER, NO_OUT, NO_RUNNER, OUT_NOT_EMPTY,
+    STRICT_NOT_SHOWN, VERIFY_FAILED, WRITE_FAILED,
 };
-use crate::export_content::{check_strict, packed, Animators, ExportProducts, NotShown};
+use crate::export_content::{asked_for, check_strict, packed, Animators, ExportProducts, NotShown};
 use crate::export_verify::verify_export;
 use crate::identity::identify;
 use crate::native::is_native;
@@ -79,17 +78,13 @@ const RUNNER_SYMBOLS: &str = "atlas_runner.pdb"; // fixed: the name the linker g
 const EXE_EXTENSION: &str = "exe"; // fixed: Windows executables
 /// The extension of the pack beside it.
 const PACK_EXTENSION: &str = atlas_runtime::PACK_EXTENSION; // fixed: the runner contract, item 1
-/// The folder of the build cache under the user's local data folder.
-const CACHE_UNDER_LOCAL: &str = "Atlas/cache"; // fixed: build-system design section 6.1 item 2
-/// The folder of the build cache under a Unix cache folder.
-const CACHE_UNDER_XDG: &str = "atlas/cache"; // fixed: the XDG naming of the same folder
 
 /// What an export needs of the installed engine.
 #[derive(Clone, Debug)]
 pub struct Engine {
     /// The prebuilt runner of the target and profile.
     pub runner: PathBuf,
-    /// The folder of every project's build cache (`%LOCALAPPDATA%\Atlas\cache`).
+    /// The folder of every project's build cache ([`crate::cache_place`]).
     pub cache_base: PathBuf,
     /// The cargo program of a native build (`cargo`, found on the `PATH`).
     pub cargo: OsString,
@@ -122,7 +117,7 @@ impl Engine {
     }
 
     /// The engine this `atlas` belongs to: the runner beside the executable and the cache under
-    /// the user's local data folder ([`cache_base_from`] with the process environment).
+    /// the engine's home ([`process_cache_base`]).
     ///
     /// # Errors
     /// `ATL-EXPORT-0002` when the executable's folder is unknown; `ATL-EXPORT-0009` when no
@@ -139,7 +134,7 @@ impl Engine {
     }
 
     /// The prebuilt runner of `target`: [`Engine::runner`] for the host, and for another target
-    /// its [`runner_place`] in the folder of that runner (`runners/windows-x86/atlas-runner.exe`).
+    /// its [`runner_place`] in the folder of that runner (`runners/windows-arm64/atlas-runner.exe`).
     #[must_use]
     pub fn runner_of(&self, target: &Target) -> PathBuf {
         if target == host() {
@@ -150,42 +145,10 @@ impl Engine {
     }
 }
 
-/// The folder of every project's build cache, from the environment `var`: `LOCALAPPDATA`
-/// `\Atlas\cache` on Windows, else `$XDG_CACHE_HOME/atlas/cache`, else
-/// `$HOME/.cache/atlas/cache`.
-///
-/// # Errors
-/// `ATL-EXPORT-0009` when none of the three is set.
-pub fn cache_base_from(var: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf> {
-    let set = |k: &str| var(k).filter(|v| !v.is_empty()).map(PathBuf::from);
-    if let Some(local) = set("LOCALAPPDATA") {
-        return Ok(local.join(CACHE_UNDER_LOCAL));
-    }
-    if let Some(xdg) = set("XDG_CACHE_HOME") {
-        return Ok(xdg.join(CACHE_UNDER_XDG));
-    }
-    match set("HOME") {
-        Some(home) => Ok(home.join(".cache").join(CACHE_UNDER_XDG)),
-        None => Err(err!(
-            NO_CACHE_FOLDER,
-            reason = "none of LOCALAPPDATA, XDG_CACHE_HOME and HOME is set"
-        )),
-    }
-}
-
-/// The only place that reads the build cache's variables of the process environment
-/// ([`cache_base_from`] over it); the library entries take the folder as a value.
-///
-/// # Errors
-/// The errors of [`cache_base_from`].
-pub fn process_cache_base() -> Result<PathBuf> {
-    cache_base_from(|k| std::env::var_os(k))
-}
-
 /// The build profile of the prebuilt runner `runner`: cargo and the release store name its folder
 /// after the profile (`target/release/`, `runners/<target>/<profile>/`); the runner of another
 /// target in `runners/<target>/` beside the host's has the profile of the host's folder
-/// (`target/release/runners/windows-x86/`). `None` for a folder that names none of the three
+/// (`target/release/runners/windows-arm64/`). `None` for a folder that names none of the three
 /// (`ci-release`, `bin`).
 #[must_use]
 pub fn profile_of(runner: &Path) -> Option<BuildProfile> {
@@ -418,11 +381,9 @@ fn build_and_cook(
         ));
     }
     let mut roots = vec![MANIFEST_FILE.to_owned()];
-    for (path, _) in project.stamps()? {
-        if included(path.as_str(), &preset.include, &preset.exclude) {
-            roots.push(path.as_str().to_owned());
-        }
-    }
+    let paths = project.stamps()?.into_iter();
+    let paths = paths.map(|(path, _)| path.as_str().to_owned());
+    roots.extend(paths.filter(|path| asked_for(preset, path)));
     let root_refs: Vec<&str> = roots.iter().map(String::as_str).collect();
     let animators = Animators::default();
     let set = ImporterSet::standard();
@@ -539,12 +500,12 @@ fn read_executable(executable: &Path, machine: &Target) -> Result<Vec<u8>> {
 ///
 /// # Errors
 /// `ATL-EXPORT-0001` for a target the engine does not build; `ATL-EXPORT-0003` without an output
-/// folder; the errors of opening the project and its manifest; `ATL-EXPORT-0007` when a document
-/// has problems; the errors of the cook step (`ATL-PACK-0007` for a missing reference);
-/// `ATL-EXPORT-0002` for a missing runner or symbol file; `ATL-EXPORT-0005` and `0006` for a
-/// native build; `ATL-EXPORT-0004` when the output folder holds other files; `ATL-EXPORT-0008`
-/// when a file cannot be written; `ATL-EXPORT-0013` for an executable and `ATL-EXPORT-0014` for
-/// an icon the game's identity cannot be made of. Nothing is written before the last two checks pass.
+/// folder; the errors of opening the project and its manifest, `ATL-PROJECT-0055` when it has no
+/// id; `ATL-EXPORT-0007` when a document has problems; the errors of the cook step (`ATL-PACK-0007`
+/// for a missing reference); `ATL-EXPORT-0002` for a missing runner or symbol file;
+/// `ATL-EXPORT-0005` and `0006` for a native build; `ATL-EXPORT-0004` when the output folder holds
+/// other files; `ATL-EXPORT-0008` when a file cannot be written; `ATL-EXPORT-0013` for an
+/// executable and `0014` for an icon that cannot be used. Nothing is written before those two pass.
 pub fn export_project_with(dir: &Path, preset: &Preset, engine: &Engine) -> Result<ExportReport> {
     export_project_checked(dir, preset, engine, &ExportOptions::default())
 }
@@ -565,6 +526,7 @@ pub fn export_project_checked(
     let out = out_folder(dir, preset)?;
     let sign_command = sign_command(preset, engine.sign_command.as_deref())?;
     let manifest = read_manifest(dir)?;
+    manifest.require_id()?;
     let root = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
     let cache = cache_folder(&engine.cache_base, &manifest.name, &root, preset.profile);
     let Content {
@@ -687,9 +649,8 @@ fn measure(path: &Path, into: &mut Cleaned) {
     }
 }
 
-/// Empties the build cache of the project in `dir`: its folder of every profile under
-/// `cache_base` and the project's own `.atlas/cache` and `.atlas/build` (`atlas check` and
-/// `atlas build` keep theirs there). Nothing else of `.atlas` (notes, history, saves) is touched.
+/// Empties the build cache of the project in `dir`: its folders under `cache_base` and its own
+/// `.atlas/cache` and `.atlas/build`. Nothing else of `.atlas` (notes, history, saves) is touched.
 ///
 /// # Errors
 /// The errors of reading the manifest; `ATL-EXPORT-0008` when a folder cannot be removed.
@@ -716,6 +677,7 @@ pub(crate) fn exit_code(error: &atlas_core::AtlasError) -> u8 {
         STRICT_NOT_SHOWN.code,
         VERIFY_FAILED.code,
         atlas_assets::errors::COOK_UNRESOLVED.code,
+        atlas_project::errors::NO_GAME_ID.code,
     ];
     if project.contains(&error.code()) {
         1
@@ -726,11 +688,10 @@ pub(crate) fn exit_code(error: &atlas_core::AtlasError) -> u8 {
 
 /// The preset `atlas export` uses: the project's (the first, or the default), its folder replaced by
 /// `out` when given, its notices turned on by `notices` and its target replaced by the one named
-/// `target` (`--target windows-x86`).
+/// `target` (`--target windows-arm64`).
 ///
 /// # Errors
-/// `ATL-EXPORT-0001` for a target name the engine does not build, listing those it builds; the
-/// errors of reading the project's presets.
+/// The errors of [`target_named`] and of reading the project's presets.
 pub(crate) fn command_preset(
     dir: &Path,
     name: Option<&str>,

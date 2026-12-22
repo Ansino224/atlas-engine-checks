@@ -164,3 +164,34 @@ fn a_log_that_can_no_longer_be_written_drops_its_lines() {
     }
     assert!(read(&temp.0, "run.log").len() <= 100);
 }
+
+/// RR-26: the file of a run that had nothing to tell goes, with its older half and the folder it
+/// left empty; one with an error stays.
+#[test]
+fn the_file_of_a_quiet_run_can_be_dropped() {
+    let temp = Temp::new();
+    let folder = temp.0.join("logs");
+    let tail = |stem: &str, limit| {
+        LogTail::with_file(4, LogFile::create(&folder, stem, "game", limit).unwrap())
+    };
+    let quiet = tail("quiet", 200);
+    for n in 0..20 {
+        quiet.push(LogLine::run_line(n, "atlas run: warning: slow"));
+    }
+    assert_eq!(names(&folder), ["quiet.1.log", "quiet.log"]);
+    let failed = tail("failed", 10_000);
+    failed.push(LogLine::run_line(1, "error: ATL-RUN-0004 it broke"));
+    failed.push(LogLine::run_line(2, "atlas run: over"));
+    assert!(!failed.drop_quiet_file());
+    assert!(quiet.drop_quiet_file());
+    assert_eq!(names(&folder), ["failed.log"]);
+    assert_eq!((quiet.log_path(), quiet.len()), (None, 4));
+    // A line after it writes no file.
+    quiet.push(LogLine::run_line(3, "late"));
+    assert!(!quiet.drop_quiet_file());
+    assert_eq!(names(&folder), ["failed.log"]);
+    std::fs::remove_file(folder.join("failed.log")).unwrap();
+    assert!(tail("last", 200).drop_quiet_file());
+    assert!(!folder.exists(), "no empty folder is left");
+    assert!(!LogTail::new(1).drop_quiet_file());
+}

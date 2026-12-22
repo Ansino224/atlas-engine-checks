@@ -155,7 +155,7 @@ fn the_process_environment_is_read_in_one_place_only() {
     // and the folders of `atlas install`. Commands take the values, never the process.
     const READERS: [(&str, &str); 5] = [
         ("colour.rs", "pub fn process_environment"),
-        ("export.rs", "pub fn process_cache_base"),
+        ("cache_place.rs", "pub fn process_cache_base"),
         ("export.rs", "pub fn process_sign_command"),
         ("shipped.rs", "pub fn process_places"),
         ("install_commands.rs", "pub fn process_install_variables"),

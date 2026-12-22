@@ -56,10 +56,10 @@ const INDEX: Param = Param::Value(Type::I32); // fixed: a contact's index or an 
 /// `sound_play_at` give a handle, 0 when the run has no sound; the others change the sound with
 /// that handle; `sound_playing` says whether it has not ended, by the simulated rule of the run,
 /// and `sound_clip` which clip of its sound asset it chose, -1 when none is known), and the save
-/// slots (`save_slot`, `load_slot` and `delete_slot` ask for the
+/// slots (`save_slot`, `save_slot_as("slot", "kind")`, `load_slot` and `delete_slot` ask for the
 /// request at the end of the tick and say whether the run took it, `false` for a load of a slot
-/// with no save; `slot_exists` says whether the
-/// slot has a save), the parameters of the entity's animation graph (`anim_set_float`,
+/// with no save and for a kind the project does not have; `slot_exists` says whether the
+/// slot has a save, and `run_from_save` whether the run, as it stands, began from a load), the parameters of the entity's animation graph (`anim_set_float`,
 /// `anim_set_bool`, `anim_trigger`, by the name the graph document gives them; sent to the run
 /// when the call ends well), and the sine and cosine of an angle in radians (the deterministic
 /// functions of `atlas_math::det`, the same bits on every machine), and the teleport of the
@@ -68,7 +68,9 @@ const INDEX: Param = Param::Value(Type::I32); // fixed: a contact's index or an 
 /// (`pointer_hold(hold)`, `pointer_held()`, see [`crate::Pointer`]), whether a screen is shown
 /// (`ui_shown("screen")`) and the game values of the run (`value_set_number("name", n)`,
 /// `value_set_bool("name", b)`, `value_number("name")`, `value_bool("name")`, see
-/// [`crate::GameValues`]), and the game pause (`pause_game(pause)`, `game_paused()`, see
+/// [`crate::GameValues`]) and the settings of the person who plays
+/// (`setting_set_number("name", n)`, `setting_set_text("name", "text")`, `setting_number("name")`,
+/// `setting_is("name", "text")`, see [`crate::RunSettings`]), and the game pause (`pause_game(pause)`, `game_paused()`, see
 /// [`crate::GamePause`]) and the quit (`quit_game()`), the spawn and despawn of prefabs
 /// (`spawn("prefab", x, y, z)`, `despawn(id)`, see [`crate::Spawner`]), and the contacts of the entity's body
 /// (`contact_count()`, `contact_began(i)`, ..., `contact_point(i, axis)`, see
@@ -76,7 +78,7 @@ const INDEX: Param = Param::Value(Type::I32); // fixed: a contact's index or an 
 /// ([`crate::PHYSICS_CALLS`]), and the log lines (`log_info("text")`,
 /// `log_info("category", "text")`, the other levels alike, and `log_enabled("level")`, see
 /// [`crate::ScriptLog`]).
-pub const HOST_FUNCTIONS: [HostFn; 75] = [
+pub const HOST_FUNCTIONS: [HostFn; 82] = [
     HostFn {
         name: "dt",
         params: &[],
@@ -168,6 +170,16 @@ pub const HOST_FUNCTIONS: [HostFn; 75] = [
         ret: Some(Type::Bool),
     },
     HostFn {
+        name: "save_slot_as",
+        params: &[Param::Name, Param::Name],
+        ret: Some(Type::Bool),
+    },
+    HostFn {
+        name: "run_from_save",
+        params: &[],
+        ret: Some(Type::Bool),
+    },
+    HostFn {
         name: "load_slot",
         params: NAME,
         ret: Some(Type::Bool),
@@ -253,6 +265,26 @@ pub const HOST_FUNCTIONS: [HostFn; 75] = [
         ret: Some(Type::Bool),
     },
     HostFn {
+        name: "setting_set_number",
+        params: &[Param::Name, NUMBER],
+        ret: Some(Type::Bool),
+    },
+    HostFn {
+        name: "setting_set_text",
+        params: &[Param::Name, Param::Name],
+        ret: Some(Type::Bool),
+    },
+    HostFn {
+        name: "setting_number",
+        params: NAME,
+        ret: Some(Type::F64),
+    },
+    HostFn {
+        name: "setting_is",
+        params: &[Param::Name, Param::Name],
+        ret: Some(Type::Bool),
+    },
+    HostFn {
         name: "pause_game",
         params: &[Param::Value(Type::Bool)],
         ret: Some(Type::Bool),
@@ -276,6 +308,11 @@ pub const HOST_FUNCTIONS: [HostFn; 75] = [
         name: "despawn",
         params: &[Param::Value(Type::I64)],
         ret: Some(Type::Bool),
+    },
+    HostFn {
+        name: "preload",
+        params: NAME,
+        ret: None,
     },
     HostFn {
         name: "contact_count",
@@ -494,7 +531,7 @@ pub const HOST_FUNCTIONS: [HostFn; 75] = [
         params: &[Param::Name, Param::Name],
         ret: Some(Type::Bool),
     },
-]; // fixed: the host calls of slice S4 (the tick input and the tick length), of the game interface v0, of sound from code, of the save slots, of the animation parameters (AN-6), the deterministic sine and cosine, the body teleport (L-runtime-42), the mouse pointer, the screen and value calls of GS-1a, the pause calls of GS-2a, the quit call of GS-2b, the contact calls of GS-3b, the physics calls of PH-15, and the log calls of LOG-6
+]; // fixed: the host calls of slice S4 (the tick input and the tick length), of the game interface v0, of sound from code, of the save slots and the save kinds (SV-5), of the animation parameters (AN-6), the deterministic sine and cosine, the body teleport (L-runtime-42), the mouse pointer, the screen and value calls of GS-1a, the pause calls of GS-2a, the quit call of GS-2b, the contact calls of GS-3b, the physics calls of PH-15, the log calls of LOG-6, and the preload call of L-runtime-72
 
 /// The host function called `name` (the first, when it has several forms).
 #[must_use]

@@ -15,15 +15,15 @@
 
 use atlas_core::{err, Diagnostic, Result};
 use atlas_ecs::World;
+use atlas_reflect::TypeRegistry;
 use atlas_replay::StateHasher;
 use atlas_save::errors::{BAD_WORLD, PARTS_AFRESH, UNSAVED};
 use atlas_save::{capture_world, restore_world};
 use atlas_scene::propagate;
 use atlas_sim::Simulation;
 
-use crate::project::{ProjectRun, SceneId};
+use crate::project::ProjectRun;
 use crate::saves::{no_saves, SaveService};
-use crate::Drawable;
 
 /// The section that holds the world, which every save has.
 const WORLD_SECTION: &str = "world"; // fixed: the section name of the world
@@ -33,12 +33,18 @@ const IN_MEMORY: &str = "(in memory)"; // fixed: no slot has this name
 /// The step of a load that puts one part of the state in place.
 pub(crate) type Apply = Box<dyn FnOnce(&mut Simulation) -> Result<()>>;
 
+/// What a load writes over the new world before it takes the place of the old one: a chosen save
+/// over the start of the run (`chosen_state`).
+pub(crate) type Over<'a> = dyn Fn(&mut World, &TypeRegistry) -> Result<()> + 'a;
+
 /// The bytes of one section as a load finds them.
 pub(crate) struct Saved<'a> {
     /// The slot, for errors.
     pub(crate) file: &'a str,
     /// The bytes; `None` when the save has no such section.
     pub(crate) bytes: Option<&'a [u8]>,
+    /// What goes over the world, which only its section reads.
+    pub(crate) over: Option<&'a Over<'a>>,
 }
 
 /// A section read and checked, and not yet applied.
@@ -82,7 +88,9 @@ pub(crate) const STATE_SECTIONS: &[StateSection] = &[ // fixed: one line per par
 ];
 
 /// The world: every entity with its exact identifier and the components a save keeps
-/// (`atlas_save::capture_world`).
+/// (`atlas_save::capture_world`). What an entity draws is not in it: the run gives it to the new
+/// world, from the look the entity carries or from the entry scene ([`ProjectRun`]'s
+/// `resolve_looks`, which every way into a load ends with).
 #[rustfmt::skip]
 const WORLD: StateSection = StateSection { // fixed: the section of the world
     name: WORLD_SECTION,
@@ -97,7 +105,9 @@ const WORLD: StateSection = StateSection { // fixed: the section of the world
             err!(BAD_WORLD, file = saved.file, reason = reason)
         })?;
         let mut restored = restore_world(saved.file, bytes, &service.types, &service.refs)?.world;
-        carry_drawables(&sim.world, &mut restored)?;
+        if let Some(over) = saved.over {
+            over(&mut restored, &service.types)?;
+        }
         // Before the swap: parent links that go round refuse the load.
         propagate(&mut restored)?;
         Ok(Read {
@@ -242,29 +252,6 @@ const GAME: StateSection = StateSection { // fixed: the section of the game valu
     },
 };
 
-/// Gives each entity of `to` the parts its scene id draws in `from` (they were resolved from the
-/// scene document at load and are not saved).
-fn carry_drawables(from: &World, to: &mut World) -> Result<()> {
-    let mut parts = std::collections::BTreeMap::new();
-    for entity in from.iter_entities() {
-        if let (Some(id), Some(drawable)) =
-            (from.get::<SceneId>(entity), from.get::<Drawable>(entity))
-        {
-            parts.insert(id.0.clone(), drawable.clone());
-        }
-    }
-    let mut targets = Vec::new();
-    to.for_each::<(&SceneId,)>(|entity, (id,)| {
-        if let Some(drawable) = parts.remove(&id.0) {
-            targets.push((entity, drawable));
-        }
-    })?;
-    for (entity, drawable) in targets {
-        to.insert(entity, drawable);
-    }
-    Ok(())
-}
-
 /// The state of a run in memory, without a file: what a save of the same tick holds
 /// ([`ProjectRun::capture_state`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -275,13 +262,24 @@ pub struct RunState {
 impl RunState {
     /// The state of the run of `sim`.
     pub(crate) fn capture(sim: &Simulation) -> Result<Self> {
+        Self::capture_without(sim, None)
+    }
+
+    /// The state of the run of `sim` without the section `left_out`, which then starts anew.
+    pub(crate) fn capture_without(sim: &Simulation, left_out: Option<&str>) -> Result<Self> {
         let mut sections = Vec::with_capacity(STATE_SECTIONS.len());
-        for section in STATE_SECTIONS {
+        for section in STATE_SECTIONS.iter().filter(|s| Some(s.name) != left_out) {
             if let Some(bytes) = (section.capture)(sim)? {
                 sections.push((section.name, bytes));
             }
         }
         Ok(Self { sections })
+    }
+
+    /// The bytes of the section `name`.
+    pub(crate) fn section(&self, name: &str) -> Option<&[u8]> {
+        let found = self.sections.iter().find(|(n, _)| *n == name);
+        found.map(|(_, bytes)| bytes.as_slice())
     }
 
     /// The sections, in order.
@@ -292,21 +290,23 @@ impl RunState {
 
 /// Puts the state whose sections `saved` gives by name in place of the run's: every section is
 /// read and checked, then applied in order. Gives the warnings of the load: an `ATL-SAVE-0012`
-/// when parts of the run start afresh, and what the sections say.
+/// when parts of the run start afresh, and what the sections say. With `over` the state is the
+/// start of the run and a chosen save goes over it, so every part starts afresh and none is named.
 ///
 /// # Errors
-/// The first section that does not read; the run is as it was.
+/// The first section that does not read, or that of `over`; the run is as it was.
 pub(crate) fn restore<'a>(
     sim: &mut Simulation,
     file: &str,
     saved: impl Fn(&str) -> Option<&'a [u8]>,
+    over: Option<&Over<'_>>,
 ) -> Result<Vec<Diagnostic>> {
     let mut steps = Vec::with_capacity(STATE_SECTIONS.len());
     let mut afresh = Vec::new();
     let mut warnings = Vec::new();
     for section in STATE_SECTIONS {
         let bytes = saved(section.name);
-        let read = (section.read)(&Saved { file, bytes }, sim)?;
+        let read = (section.read)(&Saved { file, bytes, over }, sim)?;
         if read.afresh {
             afresh.push(format!("`{}`", section.name));
         }
@@ -317,7 +317,7 @@ pub(crate) fn restore<'a>(
         apply(sim)?;
     }
     sim.resources.insert(crate::camera::CameraCut);
-    if !afresh.is_empty() {
+    if !afresh.is_empty() && over.is_none() {
         let warning = err!(PARTS_AFRESH, file = file, parts = afresh.join(", "));
         warnings.insert(0, warning.to_diagnostic());
     }
@@ -335,20 +335,18 @@ impl ProjectRun {
     }
 
     /// Puts `state` in place of the run's, between ticks, as the load of a slot with the same
-    /// state does. A recording in progress does not keep it: a rollback is the caller's.
+    /// state does. A recording in progress does not keep it: a rollback is the caller's, and
+    /// [`ProjectRun::run_from_save`] stays as it is.
     ///
     /// # Errors
     /// A part that does not read in this run (another project); the run is as it was.
     pub fn restore_state(&mut self, state: &RunState) -> Result<()> {
         let sim = self.host.sim_mut();
-        let section = |name: &str| {
-            let found = state.sections.iter().find(|(n, _)| *n == name);
-            found.map(|(_, bytes)| bytes.as_slice())
-        };
-        for warning in restore(sim, IN_MEMORY, section)? {
+        for warning in restore(sim, IN_MEMORY, |name| state.section(name), None)? {
             sim.diagnostics.report(warning);
         }
-        Ok(())
+        // Drawn and lit at once, as after the load of a slot.
+        self.resolve_looks()
     }
 
     /// The hash of the whole state a save keeps: [`ProjectRun::world_hash`] with the bytes of
@@ -450,6 +448,10 @@ mod classes {
                 Derived("the slots and the types of the run, made at its start"),
             ),
             (
+                type_name::<crate::saves::RunFromSave>,
+                Derived("a load of a save sets it"),
+            ),
+            (
                 type_name::<crate::Preloads>,
                 Derived("the prefabs a tick asked to preload, taken after it"),
             ),
@@ -462,8 +464,16 @@ mod classes {
                 Derived("the settings of the project"),
             ),
             (
+                type_name::<crate::PlayerSettings>,
+                Derived("the settings of the person, kept in a file of their own"),
+            ),
+            (
                 type_name::<crate::camera::CameraCut>,
                 Derived("a load sets it and the next tick takes it"),
+            ),
+            (
+                type_name::<crate::host::CutCameras>,
+                Derived("read from the world each tick"),
             ),
             (
                 type_name::<Option<crate::host::ActiveStack>>,

@@ -1,6 +1,7 @@
 //! atlas project 1
 {
   name: "rp1-0",
+  id: "rp1-0-00cbade06891cf1e",
   engine_api: "0.1..0.2",
   trust: "full",
   entry_scene: "scenes/main.atl",

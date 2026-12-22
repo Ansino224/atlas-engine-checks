@@ -54,6 +54,7 @@ mod specs;
 pub mod state;
 mod strip;
 pub mod surface;
+pub mod warm;
 
 pub use atlas_scene_render::{meshes, model};
 pub use environment::ENVIRONMENT_ADD;
@@ -112,3 +113,5 @@ mod snap_tests;
 mod surface_tests;
 #[cfg(test)]
 mod upload_tests;
+#[cfg(test)]
+mod warm_tests;

@@ -121,7 +121,7 @@ impl Guard {
     }
 
     /// How many times the device was made again.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the recovery tests"))]
+    #[cfg(all(test, feature = "project"))]
     pub(crate) fn recoveries(&self) -> u64 {
         self.recoveries
     }

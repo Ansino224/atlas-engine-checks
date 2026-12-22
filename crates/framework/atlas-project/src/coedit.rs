@@ -196,6 +196,12 @@ impl ProjectHost {
         self.co.listeners.len() != before
     }
 
+    /// Forgets what `actor`, who will not call again, undid and read; its claims end in time.
+    pub fn forget_actor(&mut self, actor: &Actor) {
+        self.co.redo.remove(actor);
+        self.co.seen.retain(|(who, _), _| who != actor);
+    }
+
     /// The latest change of any scene and a counter that grows with every change.
     #[must_use]
     pub fn last_change(&self) -> (u64, Option<&Change>) {

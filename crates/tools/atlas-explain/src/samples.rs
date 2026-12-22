@@ -677,6 +677,8 @@ pub const NO_SAMPLE: &[(&str, &str)] = &[
     ("ATL-SAVE-0011", "the state of the scripts is put in a save by atlas-runtime, the runner above this crate; the example is the runtime test a_lua_function_in_a_table_refuses_the_save_and_keeps_the_slot"),
     ("ATL-SAVE-0012", "it is a warning of the load of a save in atlas-runtime, the runner above this crate; the example is the runtime test a_save_without_a_section_of_the_run_says_what_starts_afresh"),
     ("ATL-SAVE-0013", "it is a warning of a replay in atlas-runtime, the runner above this crate; the example is the runtime test an_old_recording_starts_with_empty_slots_and_a_warning"),
+    ("ATL-SAVE-0015", "the save kinds of a project are used by atlas-runtime, the runner above this crate; the example is the runtime test an_unknown_kind_answers_false_and_warns_once"),
+    ("ATL-SAVE-0016", "it is a warning of the load of a chosen save in atlas-runtime, the runner above this crate; the example is the runtime test a_save_that_differs_from_the_list_loads_the_rest_with_one_warning"),
     ("ATL-SIM-0001", DIAG),
     ("ATL-SIM-0003", DIAG),
     ("ATL-SIM-0004", DIAG),

@@ -2,7 +2,10 @@
 //! the presenter keeps no CPU copy once the GPU has it. GPU tests skip with a message when there
 //! is no adapter.
 
-#![expect(clippy::unwrap_used, reason = "a test may unwrap")]
+#![cfg_attr(
+    feature = "project",
+    expect(clippy::unwrap_used, reason = "a test may unwrap")
+)]
 
 use atlas_render::{MeshData, Renderer};
 use atlas_rhi::{AddressMode, FilterMode, Gpu, SamplerDesc, TextureFormat};

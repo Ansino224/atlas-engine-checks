@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, Mutex};
 
 use atlas_assets::{EntryKind, Project, ProjectPath};
 use atlas_import::ImporterSet;
@@ -19,6 +19,7 @@ use crate::mesh_value::Models;
 use crate::meshes::MeshLibrary;
 use crate::product::cook_product;
 use crate::table::{DrawTable, MaterialUpload};
+use crate::work::Step;
 
 const TYPE: &str = "//! atlas material_type 1\n{ id: \"mt_stone0001\", template: \"project::stone::face\",\n  params: [ { id: \"p_tint\", name: \"tint\", kind: \"vec3\", default: [1, 1, 1] } ],\n  textures: [ { id: \"t_base\", name: \"face\", role: \"base_color\" },\n    { id: \"t_mask\", name: \"mask\", role: \"mask\" } ] }\n";
 const MATERIAL: &str = "//! atlas material 1\n{ id: \"mat_stone0001\", type: \"stone.material-type.atl\",\n  params: { p_tint: [0.5, 0.25, 1] },\n  textures: { t_base: \"face.png\", t_mask: \"face.png\" } }\n";
@@ -345,4 +346,109 @@ fn a_type_is_read_as_a_material_that_says_nothing() {
     let read = loader.type_job(FILE).unwrap().run();
     let error = read.error().unwrap().to_string();
     assert!(error.contains("shaders/noise.wgsl:1"), "{error}");
+}
+
+/// The type with a flag of the feature `moss`, which its surface reads by both ways.
+fn with_moss(dir: &Dir) {
+    let option =
+        "options: [ { id: \"o_moss\", name: \"moss\", kind: \"bool\", feature: \"moss\" } ] }";
+    let ty = TYPE.trim_end().strip_suffix('}').unwrap();
+    dir.write(
+        "stone.material-type.atl",
+        format!("{ty}, {option}\n").as_bytes(),
+    );
+    let surface = SURFACE.replace(
+        "    return out;",
+        "    @if(moss) {\n        out.base_color.g = 1.0;\n    }\n    return out;",
+    );
+    dir.write("shaders/stone/face.wgsl", surface.as_bytes());
+    let material = MATERIAL.trim_end().strip_suffix('}').unwrap();
+    let material = format!("{material}, options: {{ o_moss: true }} }}\n");
+    dir.write("mossy.atl", material.as_bytes());
+}
+
+#[test]
+fn a_material_chooses_the_options_of_its_type() {
+    let dir = project("options");
+    with_moss(&dir);
+    let (mut loader, mut library) = loader(dir.path());
+    let [bare, mossy] = [PATH, "mossy.atl"].map(|path| {
+        let name = loader.material(&mut library, path).unwrap();
+        library.surface(&name).unwrap().clone()
+    });
+    assert_eq!((bare.options, mossy.options), (0, 1));
+    assert!(Arc::ptr_eq(&bare.surface, &mossy.surface), "one type");
+    // Both were composed here: nothing is left for the frame that draws them.
+    assert_eq!(mossy.surface.variant_count(), 2);
+    assert_eq!(mossy.resolve(&mut |_| None).options, 1);
+    let read = loader.material_job("mossy.atl").unwrap().run();
+    assert_eq!(read.options(), 1);
+}
+
+#[test]
+fn a_feature_the_project_leaves_out_refuses_the_material_that_needs_it() {
+    let dir = project("features");
+    with_moss(&dir);
+    let (mut loader, mut library) = loader(dir.path());
+    let every = loader.material(&mut library, PATH).unwrap();
+    // The same loader, once the project says no feature: another surface, without the option.
+    let mut stripped = ModelLoader::default();
+    stripped.set_shader_rules(atlas_shader::ShaderRules::new(Some(&[]), 64, 256));
+    stripped.set_root(dir.path());
+    let name = stripped.material(&mut library, PATH).unwrap();
+    assert_ne!(name, every, "made from other rules");
+    let ty = library.surface(&name).unwrap().surface.material_type();
+    assert!(ty.options().is_empty());
+    let read = stripped.material_job("mossy.atl").unwrap().run();
+    let error = read.into_error().unwrap();
+    assert_eq!(error.code().to_string(), "ATL-SHADER-0012");
+    assert!(error.to_string().contains("mossy.atl"), "{error}");
+}
+
+#[test]
+fn a_listed_variant_is_ready_before_a_material_asks_for_it() {
+    const TYPE_FILE: &str = "stone.material-type.atl";
+    let dir = project("warm");
+    with_moss(&dir);
+    let (mut loader, mut library) = loader(dir.path());
+    let (told, surfaces) = mpsc::channel();
+    let told = Mutex::new(told);
+    let mut loads = Loads::default();
+    loads.set_background(true);
+    loads.set_hook(Some(Arc::new(move |step: Step<'_>| {
+        if let Step::Surface(surface, options) = step {
+            let _ = told.lock().unwrap().send((Arc::clone(surface), options));
+        }
+    })));
+    // What names nothing of the project is passed over: a type that is gone, an old option.
+    for (path, options) in [
+        ("gone.material-type.atl", "-"),
+        (TYPE_FILE, "o_snow=true"),
+        (TYPE_FILE, "o_moss=true"),
+    ] {
+        loads.warm(&loader, path, options).unwrap();
+    }
+    let (surface, options) = surfaces.recv().unwrap();
+    assert_eq!(options, 1);
+    assert_eq!(surface.variant_count(), 1, "its shader is composed");
+    drop(surface);
+    // The material that comes later is of that surface, and composes nothing.
+    let name = loader.material(&mut library, "mossy.atl").unwrap();
+    let data = library.surface(&name).unwrap();
+    assert_eq!((data.options, data.surface.variant_count()), (1, 1));
+    assert!(loads.warm(&loader, "../out.atl", "-").is_err());
+}
+
+#[test]
+fn a_library_lists_the_variants_it_is_given() {
+    let dir = project("listed");
+    with_moss(&dir);
+    let (mut loader, mut library) = loader(dir.path());
+    loader.material(&mut library, PATH).unwrap();
+    let log = library.record_variants();
+    loader.material(&mut library, "mossy.atl").unwrap();
+    let list = log.list();
+    let all: Vec<_> = list.iter().collect();
+    let ty = "stone.material-type.atl";
+    assert_eq!(all, [(ty, "o_moss=false"), (ty, "o_moss=true")]);
 }

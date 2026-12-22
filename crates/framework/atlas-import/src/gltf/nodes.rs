@@ -44,6 +44,42 @@ impl Node {
     }
 }
 
+/// `local` as seen from outside a frame with the transform `above`. Exact when `above` scales every
+/// axis alike; else the shear of a turned `local` is lost (three parts cannot hold it).
+pub(super) fn under(above: &Local, local: &Local) -> Local {
+    let ((at, turn, size), (position, rotation, scale)) = (above, local);
+    let moved = rotated(turn, scaled_by(size, position));
+    (
+        [0, 1, 2].map(|i| at[i] + moved[i]),
+        turned(turn, rotation),
+        scaled_by(size, scale),
+    )
+}
+
+/// `v` times `size`, part by part.
+pub(super) fn scaled_by(size: &[f64; 3], v: &[f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| size[i] * v[i])
+}
+
+/// `v` turned by the unit quaternion `q` (x, y, z, w).
+pub(super) fn rotated(q: &[f64; 4], v: [f64; 3]) -> [f64; 3] {
+    let axis = [q[0], q[1], q[2]];
+    let t = cross(axis, v).map(|x| 2.0 * x);
+    let u = cross(axis, t);
+    [0, 1, 2].map(|i| v[i] + q[3] * t[i] + u[i])
+}
+
+/// The product `a b` of two quaternions (x, y, z, w): `b`, then `a`.
+pub(super) fn turned(a: &[f64; 4], b: &[f64; 4]) -> [f64; 4] {
+    let ([ax, ay, az, aw], [bx, by, bz, bw]) = (*a, *b);
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
 fn doubles<const N: usize>(node: &Json, key: &str, at: usize) -> Result<Option<[f64; N]>> {
     let Some(value) = node.get(key) else {
         return Ok(None);

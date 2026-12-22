@@ -81,6 +81,7 @@ fn remove(machine: &mut Machine, keep: Keep) {
         keep,
         projects: Vec::new(),
         traces: Watch::default(),
+        states: Vec::new(),
     };
     let done = uninstall(&request, &mut machine.registry).unwrap();
     assert!(done.finished(), "{:?}", done.locked);
@@ -303,6 +304,7 @@ fn the_association_round_trips_in_the_system_registry() {
         keep: Keep::nothing(),
         projects: Vec::new(),
         traces: Watch::default(),
+        states: Vec::new(),
     };
     assert!(uninstall(&request, &mut registry).unwrap().finished());
     for key in [".atl", "AtlasEngine.Document"] {

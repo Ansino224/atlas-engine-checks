@@ -342,7 +342,7 @@ impl Physics {
     /// The tick from which the chunks of `world` may hold an entity new to the sync, or `None`
     /// when every chunk must be read: before the first sync, after a restore, when the world
     /// was swapped or its tick went back (another timeline), or when a component is (or
-    /// was at the last sync) disabled, since enabling one touches no chunk.
+    /// was at the last sync) disabled.
     pub(crate) fn scan_since(&self, world: &World) -> Option<u64> {
         let (timeline, since) = self.synced.as_ref()?;
         let steady =
@@ -352,8 +352,7 @@ impl Physics {
 
     /// The tick from which the chunks of `world` may hold a component changed since the last
     /// sync, or `None` when every chunk must be read (no sync yet, a restore, a swapped world or
-    /// a tick gone back (another timeline), or a different number of disabled components, since enabling or
-    /// disabling one touches no chunk).
+    /// a tick gone back (another timeline), or a different number of disabled components).
     pub(crate) fn changed_since(&self, world: &World) -> Option<u64> {
         let (timeline, since) = self.synced.as_ref()?;
         let steady = world.timeline() == *timeline && world.disabled_count() == self.disabled;

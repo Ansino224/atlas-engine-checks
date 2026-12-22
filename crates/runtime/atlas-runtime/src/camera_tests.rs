@@ -5,8 +5,8 @@
 #![expect(clippy::unwrap_used, reason = "a test may unwrap")]
 
 use atlas_ecs::World;
-use atlas_math::{Mat4, Vec3};
-use atlas_scene::WorldMatrix;
+use atlas_math::{Mat4, Quat, Transform, Vec3};
+use atlas_scene::{LocalTransform, Parent, WorldMatrix};
 
 use crate::camera::{Camera, CameraFollow, Cameras};
 use crate::project::SceneId;
@@ -101,4 +101,123 @@ fn a_follow_camera_looks_at_its_look_offset() {
     );
     let ahead = state.rotation * Vec3::NEG_Z;
     assert!(ahead.dot(Vec3::NEG_Z) > 1.0 - 1e-12, "{ahead:?}");
+}
+
+/// What a camera on an entity under `parent` sees: its place, its turn and where it looks.
+fn under(parent: Transform, own: Transform) -> (atlas_camera::CameraState, Mat4) {
+    let mut world = World::new();
+    let holder = world.spawn((LocalTransform(parent),)).unwrap();
+    let camera = world
+        .spawn((
+            SceneId("ent_camera1".to_owned()),
+            Camera::default(),
+            LocalTransform(own),
+            Parent(holder),
+        ))
+        .unwrap();
+    atlas_scene::propagate(&mut world).unwrap();
+    let mut cameras = Cameras::new(&mut world).unwrap();
+    let state = cameras.update(&mut world, 0, DT).unwrap().unwrap();
+    (state, world.get::<WorldMatrix>(camera).unwrap().0)
+}
+
+/// Under a parent stretched on one axis a turned camera still sees a world with right angles:
+/// its turn is a turn, along the way its entity points.
+#[test]
+fn a_camera_under_a_stretched_parent_does_not_bend_the_picture() {
+    let own = Transform {
+        translation: Vec3::new(0.0, 1.0, 0.0),
+        rotation: Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.4),
+        scale: Vec3::ONE,
+    };
+    for scale in [
+        Vec3::new(4.0, 1.0, 1.0),
+        Vec3::new(1.0, 0.2, 3.0),
+        Vec3::new(-2.0, 1.0, 1.0),
+    ] {
+        let parent = Transform {
+            scale,
+            ..Transform::default()
+        };
+        let (state, matrix) = under(parent, own);
+        let length = state.rotation.length();
+        assert!((length - 1.0).abs() < 1e-6, "{scale:?}: length {length}");
+        let ahead = matrix.transform_vector3(Vec3::NEG_Z).normalize();
+        let sees = state.rotation * Vec3::NEG_Z;
+        assert!((sees - ahead).length() < 1e-6, "{scale:?}: {sees:?}");
+        // Upright as far as a right angle to the way it looks allows.
+        let up = matrix.transform_vector3(Vec3::Y);
+        assert!((state.rotation * Vec3::X).dot(up).abs() < 1e-6 * up.length());
+        assert!((state.rotation * Vec3::Y).dot(up) > 0.0, "{scale:?}");
+    }
+}
+
+/// An entity shrunk to nothing, or to a plane, takes the camera it carries with it: the camera
+/// keeps its place and its turn, never a picture of nothing.
+#[test]
+fn a_camera_of_an_entity_with_no_size_keeps_its_turn() {
+    let turn = Quat::from_rotation_y(0.7);
+    let own = Transform {
+        translation: Vec3::new(0.0, 0.0, 2.0),
+        rotation: turn,
+        scale: Vec3::ONE,
+    };
+    let nothing = Transform {
+        translation: Vec3::new(3.0, 1.0, 0.0),
+        rotation: Quat::from_rotation_y(0.3),
+        scale: Vec3::ZERO,
+    };
+    let (state, _) = under(nothing, own);
+    assert_eq!(state.position, nothing.translation);
+    let expected = nothing.rotation * turn;
+    assert!(
+        state.rotation.dot(expected).abs() > 1.0 - 1e-6,
+        "{:?} against {expected:?}",
+        state.rotation
+    );
+    for scale in [
+        Vec3::ZERO,
+        Vec3::new(1.0, 1.0, 0.0),
+        Vec3::new(1.0, 0.0, 0.0),
+    ] {
+        let (state, _) = under(Transform::default(), Transform { scale, ..own });
+        assert!(
+            state.rotation.dot(turn).abs() > 1.0 - 1e-6,
+            "{scale:?}: {:?}",
+            state.rotation
+        );
+    }
+}
+
+/// A camera with no size takes its turn from its parents; one that is turned off, or whose
+/// transform is, gives none, as it gives no place.
+#[test]
+fn a_parent_turned_off_turns_no_camera() {
+    let turned = |angle: f64, scale: Vec3| {
+        LocalTransform(Transform {
+            rotation: Quat::from_rotation_y(angle),
+            scale,
+            ..Transform::default()
+        })
+    };
+    let changes: [fn(&mut World, atlas_ecs::Entity, atlas_ecs::Entity); 2] = [
+        |world, _, camera| assert!(world.set_enabled::<Parent>(camera, false)),
+        |world, holder, _| assert!(world.set_enabled::<LocalTransform>(holder, false)),
+    ];
+    for change in changes {
+        let mut world = World::new();
+        let holder = world.spawn((turned(1.0, Vec3::ONE),)).unwrap();
+        let id = SceneId("ent_camera1".to_owned());
+        let own = turned(0.5, Vec3::ZERO);
+        let camera = world
+            .spawn((id, Camera::default(), own, Parent(holder)))
+            .unwrap();
+        change(&mut world, holder, camera);
+        atlas_scene::propagate(&mut world).unwrap();
+        let mut cameras = Cameras::new(&mut world).unwrap();
+        let state = cameras.update(&mut world, 0, DT).unwrap().unwrap();
+        let expected = Quat::from_rotation_y(0.5);
+        let same = state.rotation.dot(expected).abs();
+        assert!(same > 1.0 - 1e-6, "{:?}", state.rotation);
+    }
 }

@@ -693,3 +693,33 @@ fn undo_needs_the_edit_grant() {
     );
     assert_eq!(doc.items, ["x"], "nothing was undone");
 }
+
+#[test]
+fn a_shorter_past_keeps_the_newest_lines_and_steps() {
+    let mut d = dispatcher(edit());
+    let mut doc = Doc::default();
+    for name in ["a", "b", "c"] {
+        d.run(&mut doc, &ana(), &add(name)).unwrap();
+    }
+    d.set_kept(2, 1);
+    assert_eq!(d.audit().front().unwrap().seq, 2);
+    d.run(&mut doc, &ana(), &add("d")).unwrap();
+    assert_eq!(d.audit().len(), 2);
+    d.undo(&mut doc, &ana(), "u4").unwrap();
+    assert_eq!(code(d.undo(&mut doc, &ana(), "u3")), "ATL-CMD-0011");
+}
+
+#[test]
+fn an_actor_that_left_has_no_grant_and_no_step() {
+    let mut d = dispatcher(Grants::read_only());
+    let mut doc = Doc::default();
+    for actor in [ana(), bot()] {
+        d.set_grants(&actor, edit());
+        d.run(&mut doc, &actor, &add("a")).unwrap();
+    }
+    d.forget(&bot());
+    assert!(!d.grants_of(&bot()).allows(Tier::Edit));
+    assert_eq!(d.latest_undo(&bot()), None);
+    assert_eq!(d.latest_undo(&ana()).as_deref(), Some("u1"));
+    assert_eq!(d.audit().len(), 2, "what it did stays in the log");
+}

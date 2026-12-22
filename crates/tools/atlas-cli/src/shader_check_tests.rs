@@ -207,13 +207,13 @@ fn the_command_takes_check_and_one_folder() {
     ] {
         let outcome = run(&dir, bad);
         assert_eq!(outcome.code, 2, "{bad:?}");
-        assert!(outcome.stderr[0].contains("atlas shader check [project]"));
+        assert!(outcome.stderr[0].contains("atlas shader check [project] [--accept]"));
     }
     let help = run(&dir, &["help"]);
     assert!(help
         .stdout
         .iter()
-        .any(|l| l.starts_with("  shader check [project]")));
+        .any(|l| l.starts_with("  shader check [project] [--accept]")));
     let caps = run(&dir, &["capabilities"]);
     assert!(caps.stdout.iter().any(|l| l == "shader check"));
 }

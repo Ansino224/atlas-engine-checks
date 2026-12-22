@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::{run, stage_error, test_text, Ctx, GateReport, NATIVE_FRAMES, STAGES};
+use super::{run, stage_error, test_text, workspace, Ctx, GateReport, NATIVE_FRAMES, STAGES};
 use crate::cli::GateOptions;
 
 fn clock() -> impl FnMut() -> Duration {
@@ -159,6 +159,21 @@ fn keep_refuses_a_folder_that_exists() {
         report.lines
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The stages run from the project's folder, where a relative path names another place: a folder
+/// given relative is the one below the folder the person is in.
+#[test]
+fn keep_takes_a_relative_folder() {
+    let relative = std::path::Path::new("atlas-gate-never-made").join("kept");
+    let options = GateOptions {
+        keep: Some(relative.clone()),
+        ..GateOptions::default()
+    };
+    let (dir, temporary) = workspace(&options).unwrap();
+    assert!(dir.is_absolute(), "{}", dir.display());
+    assert_eq!(dir, std::env::current_dir().unwrap().join(relative));
+    assert!(!temporary && !dir.exists());
 }
 
 fn gate_a_native_stage_moves_entity(report: &GateReport, made: bool) {

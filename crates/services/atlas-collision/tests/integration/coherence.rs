@@ -279,6 +279,45 @@ fn a_pair_that_closes_in_while_the_cached_pairs_are_reused_is_still_found() {
     }
 }
 
+/// A fixed collider moved towards a moving one while the pairs are reused: both may come up to
+/// the margin closer, so the candidates have to hold pairs two margins apart.
+#[test]
+fn a_fixed_collider_that_meets_a_moving_one_is_seen_while_pairs_are_reused() {
+    let jobs = JobSystem::new(1).unwrap();
+    for kind in [Broadphase::Grid { cell_size: None }, Broadphase::Bvh] {
+        for start in 0..40_i32 {
+            let mut reusing = CollisionWorld::new(kind);
+            let mut exact = CollisionWorld::new(kind);
+            exact.set_pair_reuse(false);
+            // Closing by 0.02 a step, 0.01 each, from another distance in every round.
+            let mut gap = 0.05 + real(start) * 0.004;
+            let shape = Shape::cuboid([0.5; 3]);
+            for world in [&mut reusing, &mut exact] {
+                world.add(Collider::new(1, shape, [0.0; 3])).unwrap();
+                let wall = Collider::new(2, shape, [1.0 + gap, 0.0, 0.0]).fixed();
+                world.add(wall).unwrap();
+            }
+            let (mut near, mut far) = (0.0, 1.0 + gap);
+            for step in 0..30 {
+                for world in [&mut reusing, &mut exact] {
+                    assert!(world.set_position(1, [near, 0.0, 0.0]));
+                    assert!(world.set_position(2, [far, 0.0, 0.0]));
+                    world.step(&jobs).unwrap();
+                }
+                same_results(
+                    &mut reusing,
+                    &mut exact,
+                    &format!("{kind:?} start {start} step {step} gap {gap}"),
+                );
+                near += 0.01;
+                far -= 0.01;
+                gap -= 0.02;
+            }
+            assert!(!exact.contacts().is_empty(), "they met");
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(24))]
 

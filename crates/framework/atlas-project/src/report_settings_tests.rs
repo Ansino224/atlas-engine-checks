@@ -130,3 +130,14 @@ fn report_settings_of_a_project_folder() {
     let error = report_settings(scratch.path(), &manifest).unwrap_err();
     assert_eq!(error.code().to_string(), "ATL-PROJECT-0027");
 }
+
+/// RR-26: a game leaves no log of a run that ended well, unless its project asks.
+#[test]
+fn the_log_of_a_clean_run_is_kept_only_when_the_project_asks() {
+    assert!(!ProjectReports::default().log_every_run);
+    assert!(!of("{ reports: { keep: 3 } }").unwrap().log_every_run);
+    let on = of("{ reports: { log_every_run: true } }").unwrap();
+    assert!(on.log_every_run);
+    assert_eq!(on.keep, 20);
+    refused("{ reports: { log_every_run: 1 } }", "reports.log_every_run");
+}

@@ -70,6 +70,8 @@ pub struct ProjectRun {
     pub(crate) folder: Option<std::path::PathBuf>,
     /// Where the run writes its saves and its crash and hang reports.
     pub(crate) data: crate::content::DataFolders,
+    /// The settings of the person who plays.
+    pub(super) settings: crate::PlayerSettings,
     /// The project's report settings (`reports.keep`, `watchdog.seconds`).
     pub(crate) report_settings: atlas_project::ProjectReports,
     /// The project's log settings (`log.level`, `log.categories`, `log.mute`).
@@ -175,17 +177,21 @@ impl ProjectRun {
 
     /// The looks and lights of what the world holds now: the prefabs the tick asked to preload
     /// (BL-2), the scene's lights that moved, and the parts and lights of the entities made in
-    /// the run (SPN-2) or still waiting for their files; their warnings are pending lines.
+    /// the run (SPN-2) or still waiting for their files; their warnings are pending lines. After
+    /// a load, the sounds of the sources that are gone stop too (SV-6).
     ///
     /// # Errors
     /// None in practice (see `SceneLights::refresh`).
     pub(crate) fn resolve_looks(&mut self) -> Result<()> {
+        #[cfg(feature = "audio")]
+        crate::audio::after_load(self)?;
         let asked = self.host.sim_mut().resources.get_mut::<crate::Preloads>();
         for prefab in asked.map(crate::Preloads::take).unwrap_or_default() {
             self.preload(&prefab);
         }
         let world = &mut self.host.sim_mut().world;
         let mut lines = self.meshes.resolve_made(world);
+        lines.extend(self.meshes.preload_warnings());
         lines.extend(self.lights.refresh(world)?);
         self.pending.extend(lines);
         Ok(())
@@ -199,6 +205,35 @@ impl ProjectRun {
     #[must_use]
     pub fn loading_in_background(mut self) -> Self {
         self.meshes.load_in_background();
+        self
+    }
+
+    /// This run on the sound card instead of the null output (feature `audio`); without one it
+    /// goes on silent with a warning line.
+    #[cfg(feature = "window")]
+    #[must_use]
+    #[cfg_attr(
+        not(feature = "audio"),
+        expect(unused_mut, reason = "the sound card is opened on the run")
+    )]
+    pub(crate) fn with_sound_card(mut self) -> Self {
+        #[cfg(feature = "audio")]
+        if let Err(error) = self.open_audio_device() {
+            self.pending.push(format!(
+                "atlas run: warning: {error}; the run plays no sound"
+            ));
+        }
+        self
+    }
+
+    /// This run with the pipelines of its materials made away from the thread that draws (SH-6):
+    /// as a material loads, or by a worker of the renderer, and until then a material shows what
+    /// `render.shader.pending` says. A window and the Studio's view run so; a run left as it is
+    /// makes them with the first material, so its pictures never depend on timing.
+    #[cfg(any(feature = "window", feature = "capture"))]
+    #[must_use]
+    pub fn making_pipelines_behind(mut self) -> Self {
+        self.meshes.pipelines.make_behind();
         self
     }
 
@@ -218,6 +253,12 @@ impl ProjectRun {
         if let Err(line) = self.meshes.preload(prefab) {
             self.pending.push(line);
         }
+    }
+
+    /// A frame of a presenter begins: the ticks it runs stage the uploads of one frame
+    /// (L-runtime-71).
+    pub(crate) fn begin_frame(&mut self) {
+        self.meshes.begin_frame();
     }
 
     /// Whether an entity of the entry scene still waits for its models and pictures (a run that
@@ -280,6 +321,26 @@ impl ProjectRun {
             .get::<crate::pointer::PointerShared>()
             .map(|p| std::sync::Arc::clone(&p.0))
             .unwrap_or_default()
+    }
+
+    /// The settings of the person who plays, over the project's: also the resource
+    /// [`PlayerSettings`](crate::PlayerSettings) of the run, for its systems.
+    #[must_use]
+    pub fn player_settings(&self) -> crate::PlayerSettings {
+        self.settings.clone()
+    }
+
+    /// Keeps the settings of the person in the file of the game, reading it now, when the project
+    /// asks for it (`player_settings.enabled`); a run that writes into a project has none.
+    pub(crate) fn keep_player_settings(&mut self) {
+        if let Some(file) = &self.data.settings {
+            if let Some(old) = &self.data.old {
+                let old = old.join(crate::player_settings::SETTINGS_FILE);
+                self.settings.take_old(file, &old);
+            }
+            let lines = self.settings.keep_in(file);
+            self.pending.extend(lines);
+        }
     }
 
     /// The project's own systems (propagation, an engine system, is not counted).

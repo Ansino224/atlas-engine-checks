@@ -19,7 +19,7 @@ use crate::errors::{MODEL_IGNORED, UNKNOWN_ELEMENT};
 
 /// The limitation of what the importer does not read yet.
 pub(super) const GAP: &str = "L-import-02"; // fixed: the limitation id of the glTF importer's second half
-const SHEAR_GAP: &str = "L-import-17"; // fixed: the limitation id of the shear of a node matrix
+pub(super) const SHEAR_GAP: &str = "L-import-17"; // fixed: the limitation id of the shear of a node matrix
 const TRACK_GAP: &str = "L-import-18"; // fixed: the limitation id of tracks on nodes that are not joints
 const SCENE_DECISION: &str = "model-content 4.4"; // fixed: the design row of several scenes in one file
 const UNUSED_DECISION: &str = "model-content 1"; // fixed: the design goal "pay for what is used"

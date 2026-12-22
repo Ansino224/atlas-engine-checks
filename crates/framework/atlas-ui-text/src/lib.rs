@@ -448,6 +448,10 @@ impl Measure for TextBridge {
 }
 
 impl GlyphSource for TextBridge {
+    fn trim(&mut self) {
+        TextBridge::trim(self);
+    }
+
     fn bitmap(&mut self, run: GlyphRunId, scale: f32) -> Option<GlyphBitmap<'_>> {
         let profiling = {
             let mut g = self.lock();

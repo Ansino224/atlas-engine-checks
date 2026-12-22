@@ -140,6 +140,7 @@ fn an_uninstall_reports_each_step() {
         keep: Keep::nothing().with(Group::Settings),
         projects: Vec::new(),
         traces: f.watch.clone(),
+        states: Vec::new(),
     };
     let mut reports = Vec::new();
     let done = uninstall_reporting(&request, &mut f.registry, &mut |p| reports.push(p)).unwrap();
@@ -162,7 +163,7 @@ fn places_come_from_the_variables() {
         Some(value.to_owned())
     };
     let places = Places::from_variables(None, &var).unwrap();
-    assert_eq!(places.root, Path::new("local").join("Atlas"));
+    assert_eq!(places.root, Path::new("local").join("Atlas Engine"));
     let menu: PathBuf = ["roaming", "Microsoft", "Windows", "Start Menu", "Programs"]
         .iter()
         .collect();

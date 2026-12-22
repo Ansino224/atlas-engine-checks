@@ -306,13 +306,19 @@ fn section_for_finds_the_first_root_folder_with_the_kind() {
     let plain = folder(&mut world, &[], None);
     let first = folder(&mut world, &[Kind::Light], None);
     let second = folder(&mut world, &[Kind::Camera, Kind::Light], None);
-    let _nested = folder(&mut world, &[Kind::Audio], Some(first));
+    let nested = folder(&mut world, &[Kind::Audio], Some(first));
     assert_eq!(section_for(&mut world, Kind::Light).unwrap(), Some(first));
     assert_eq!(section_for(&mut world, Kind::Camera).unwrap(), Some(second));
     assert_eq!(
         section_for(&mut world, Kind::Audio).unwrap(),
         None,
         "a folder under another is not a section"
+    );
+    assert!(world.set_enabled::<Parent>(nested, false));
+    assert_eq!(
+        section_for(&mut world, Kind::Audio).unwrap(),
+        Some(nested),
+        "its parent is off: a root"
     );
     assert_eq!(section_for(&mut world, Kind::Drawn).unwrap(), None);
     // A Folder whose parent is gone is a root, as the hierarchy places it.

@@ -1,2 +1,2 @@
 //! atlas project 1
-{ name: "feature-lab", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/lab.atl", settings: "settings.atl" }
+{ name: "feature-lab", id: "feature-lab-20d616b2396d0d76", old_name: "feature-lab", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/lab.atl", settings: "settings.atl" }

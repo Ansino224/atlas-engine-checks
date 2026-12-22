@@ -231,7 +231,8 @@ impl Core {
     /// of the next command, whichever comes first.
     pub(crate) fn next_len(&mut self) -> usize {
         self.pull();
-        let mut len = BLOCK_FRAMES.min(self.tick_len() - self.in_tick);
+        // A new lower rate may leave a tick shorter than what is rendered of it.
+        let mut len = BLOCK_FRAMES.min(self.tick_len().saturating_sub(self.in_tick));
         if let Some(next) = &self.next {
             let offset = next.offset as usize;
             if next.tick == self.tick && offset > self.in_tick {

@@ -12,10 +12,10 @@ use atlas_command::{Grants, Tier};
 use atlas_core::AtlasError;
 use atlas_project::{
     export_presets_of, export_presets_text, format_limits_of, input_map, input_map_of, mcp_grants,
-    mcp_grants_of, mcp_grants_text, physics_settings_of, profile_budgets_of, script_files_of,
-    BuildProfile, ExportTarget, GameIdentity, GameVersion, Manifest, McpGrants, PhysicsEngine,
-    ProjectPhysics, Session, EXPORT_FILE, EXPORT_VERSION, INPUT_VERSION, MCP_GRANTS_FILE,
-    MCP_GRANTS_VERSION, SCENE_VERSION, SETTINGS_VERSION,
+    mcp_grants_of, mcp_grants_text, physics_settings_of, profile_budgets_of, save_kinds_of,
+    script_files_of, BuildProfile, ExportTarget, GameIdentity, GameVersion, Manifest, McpGrants,
+    PhysicsEngine, ProjectPhysics, Session, Start, EXPORT_FILE, EXPORT_VERSION, INPUT_VERSION,
+    MCP_GRANTS_FILE, MCP_GRANTS_VERSION, SAVE_KINDS_VERSION, SCENE_VERSION, SETTINGS_VERSION,
 };
 
 /// The refusal of a document newer than this build reads.
@@ -138,6 +138,19 @@ fn project_settings_newer_version_is_refused() {
     let settings = newer("//! atlas settings 1\n{}\n", SETTINGS_VERSION);
     std::fs::write(root.join("settings.atl"), settings).unwrap();
     assert_eq!(code(input_map(root, &manifest)), NEWER);
+}
+
+#[test]
+fn old_save_kinds_fixtures_load() {
+    let text = fixture("save_kinds", 1, "saves.atl");
+    let read = save_kinds_of("saves.atl", &text).unwrap();
+    assert_eq!(read.values.len(), 2);
+    assert_eq!(read.values[1].start, Start::Flag(false));
+    assert_eq!(read.kinds[0].name, "checkpoint");
+    assert_eq!(read.kinds[0].entities[0].keep[1], "Health.now");
+    assert!(read.kinds[0].keeps_value("bag.red_key"));
+    let newer = newer(&text, SAVE_KINDS_VERSION);
+    assert_eq!(code(save_kinds_of("saves.atl", &newer)), NEWER);
 }
 
 #[test]

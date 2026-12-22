@@ -2,7 +2,7 @@
 //! (`surface.rs`), one uniform block per material, the bind groups of each (material, base
 //! texture) pair a frame uses, and the shadow map with its depth-only pass.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::sync::{Arc, Weak};
 
@@ -12,9 +12,10 @@ use atlas_rhi::{
     BindGroup, BindLayout, Binding, BlendMode, Buffer, BufferUsage, Compare, CullMode,
     DepthAttachment, DepthBias, DepthLoad, DepthMode, DeviceId, Frame, Gpu, PassTiming,
     PipelineDesc, PipelineState, PrimitiveTopology, RenderPassDesc, RenderPipeline, Resource,
-    Sampler, Texture, TextureFormat, TextureUsage,
+    Sampler, Shader, Texture, TextureFormat, TextureUsage,
 };
 
+use crate::behind::{Behind, Pending};
 use crate::contact::UNIFORM_FLOATS;
 use crate::errors::UNKNOWN_MATERIAL;
 use crate::instances::{Facing, Instances, Run, INSTANCE_BYTES};
@@ -25,7 +26,7 @@ use crate::plan::DEPTH_FORMAT;
 use crate::renderer::bytes;
 use crate::shaders::{self, Program};
 use crate::shadow::{cascade_matrix, touches, Cascades, MAX_CASCADES, SHADOW_FLOATS};
-use crate::surface::{Surface, SurfaceMaterial};
+use crate::surface::{Surface, SurfaceMaterial, Variant, VariantKey};
 use crate::textures::SamplerCache;
 use crate::Slots;
 
@@ -50,18 +51,20 @@ pub(crate) fn lit_bindings() -> Vec<Binding> {
     ]
 }
 
-/// What every material of one shader draws with: the bindings and the pipelines.
+/// What every material of one variant draws with: the bindings and the pipelines.
 pub(crate) struct Kind {
-    key: u64,
+    pub(crate) key: VariantKey,
     layout: BindLayout,
     pipelines: LitPipelines,
+    /// Kept for the next variant of the type with the same text.
+    _shader: Option<Arc<Shader>>,
 }
 
 impl Kind {
     pub(crate) fn new(
         gpu: &Gpu,
         surface: &Surface,
-        source: &str,
+        variant: &Variant,
         target: (TextureFormat, u32),
     ) -> Result<Arc<Self>> {
         let mut bindings = lit_bindings();
@@ -73,11 +76,16 @@ impl Kind {
             });
         }
         let layout = gpu.create_bind_layout(PBR.label, &bindings)?;
-        let pipelines = LitPipelines::with_entries(gpu, source, PBR, target, &layout)?;
+        let shader = surface.shader(gpu, variant)?;
+        let constants = variant.constants.iter();
+        let constants: Vec<(&str, f64)> = constants.map(|(name, v)| (&**name, *v)).collect();
+        let program = (&*shader, &*constants);
+        let pipelines = LitPipelines::with_entries(gpu, program, PBR, target, &layout)?;
         Ok(Arc::new(Self {
-            key: surface.key(),
+            key: variant.key,
             layout,
             pipelines,
+            _shader: surface.has_variants().then_some(shader),
         }))
     }
 }
@@ -136,7 +144,12 @@ impl std::fmt::Debug for Made {
 /// A material: its uniform block (`None` for a type that declares nothing), the textures it
 /// samples and the slot a draw's texture replaces.
 pub(crate) struct Entry {
-    kind: Arc<Kind>,
+    /// The variant it is drawn with.
+    key: VariantKey,
+    /// The root variant, which may draw it until its own is there.
+    root: Option<VariantKey>,
+    /// What draws it now: its own, the root, or nothing yet.
+    kind: Option<Arc<Kind>>,
     block: Option<Buffer>,
     textures: Vec<Option<usize>>,
     base: Option<usize>,
@@ -147,22 +160,24 @@ pub(crate) struct Materials {
     /// The colour format and the samples of the scene.
     target: (TextureFormat, u32),
     standard: Arc<Surface>,
-    /// The pipelines by the key of their shader: the standard type's always, another's while a
+    /// The pipelines by the key of their variant: the standard type's always, another's while a
     /// material uses it.
-    kinds: BTreeMap<u64, Arc<Kind>>,
+    kinds: BTreeMap<VariantKey, Arc<Kind>>,
     /// How many materials use the pipelines of each key.
-    users: BTreeMap<u64, usize>,
+    users: BTreeMap<VariantKey, usize>,
     all: Slots<Entry>,
     groups: BTreeMap<(usize, Option<usize>), BindGroup>,
     /// Sets of pipelines made here, on the frame.
     made: usize,
+    /// Makes the pipelines away from the frame; `None` makes them with the first material.
+    pub(crate) behind: Option<Behind>,
 }
 
 impl Materials {
     pub(crate) fn new(gpu: &Gpu, color_format: TextureFormat, samples: u32) -> Result<Self> {
         let target = (color_format, samples);
         let standard = Surface::standard()?;
-        let kind = Kind::new(gpu, &standard, standard.source(), target)?;
+        let kind = Kind::new(gpu, &standard, standard.root(), target)?;
         Ok(Self {
             target,
             kinds: BTreeMap::from([(kind.key, kind)]),
@@ -171,15 +186,97 @@ impl Materials {
             all: Slots::default(),
             groups: BTreeMap::new(),
             made: 1,
+            behind: None,
         })
     }
 
-    /// Makes the pipelines of `surface` now.
-    fn make(&mut self, gpu: &Gpu, surface: &Surface) -> Result<Arc<Kind>> {
+    /// Makes the pipelines of a variant of `surface` now.
+    fn make(&mut self, gpu: &Gpu, surface: &Surface, variant: &Variant) -> Result<Arc<Kind>> {
         self.made += 1;
-        let kind = Kind::new(gpu, surface, surface.source(), self.target)?;
+        let kind = Kind::new(gpu, surface, variant, self.target)?;
         surface.share(gpu, self.target, &kind);
+        self.kinds.insert(kind.key, Arc::clone(&kind));
         Ok(kind)
+    }
+
+    /// The pipelines of the variant `key` of `surface`, when there are some.
+    fn find(&mut self, gpu: &Gpu, surface: &Surface, key: VariantKey) -> Option<Arc<Kind>> {
+        if let Some(kind) = self.kinds.get(&key) {
+            return Some(Arc::clone(kind));
+        }
+        let kind = surface.take_made(gpu, self.target, key)?;
+        self.kinds.insert(key, Arc::clone(&kind));
+        Some(kind)
+    }
+
+    /// Asks for the pipelines of `variant` away from the frame, and before them for those of the
+    /// root when there are none and it is of use: the type has another variant, or the device
+    /// refused this one. The root, when it may draw the material until then.
+    fn ask(
+        &mut self,
+        gpu: &Gpu,
+        surface: &Arc<Surface>,
+        variant: &Arc<Variant>,
+    ) -> Option<VariantKey> {
+        let pending = self.behind.as_ref()?.pending;
+        let root = surface.root();
+        let stands_in = pending == Pending::Ubershader && root.key != variant.key;
+        let there = stands_in && self.find(gpu, surface, root.key).is_some();
+        let behind = self.behind.as_mut()?;
+        if !behind.waits(variant.key) {
+            let of_use = self.users.contains_key(&root.key) || behind.refused(variant.key);
+            if stands_in && of_use && !there {
+                behind.ask(surface, root);
+            }
+            behind.ask(surface, variant);
+        }
+        stands_in.then_some(root.key)
+    }
+
+    /// Takes the pipelines that are ready and starts those asked for since the last frame. The
+    /// materials they draw get them, whole, with the next bind groups.
+    ///
+    /// # Errors
+    /// `Internal` when the worker cannot be started.
+    fn settle(&mut self, gpu: &Gpu) -> Result<()> {
+        let Some(behind) = self.behind.as_mut() else {
+            return Ok(());
+        };
+        let kinds = &self.kinds;
+        for (surface, variant) in behind.frame(|key| kinds.contains_key(&key))? {
+            let key = variant.key;
+            if !self.users.contains_key(&key) {
+                continue;
+            }
+            let Some(kind) = self.find(gpu, &surface, key) else {
+                // Let go of in between ([`Surface::forget_made`]).
+                self.ask(gpu, &surface, &variant);
+                continue;
+            };
+            let stands_in = |e: &Entry| e.root == Some(key) && e.kind.is_none();
+            let waiting = self.all.iter();
+            let waiting = waiting.filter(|(_, e)| e.key == key || stands_in(e));
+            let ids: BTreeSet<usize> = waiting.map(|(id, _)| id).collect();
+            for id in &ids {
+                if let Some(entry) = self.all.get_mut(*id) {
+                    entry.kind = Some(Arc::clone(&kind));
+                }
+            }
+            self.groups.retain(|(m, _), _| !ids.contains(m));
+        }
+        Ok(())
+    }
+
+    /// Whether `material` is drawn as an item without one until its pipelines are there.
+    pub(crate) fn placeholder(&self, material: usize) -> bool {
+        let shows = |b: &Behind| b.pending == Pending::Placeholder;
+        self.behind.as_ref().is_some_and(shows)
+            && (self.all.get(material)).is_some_and(|entry| entry.kind.is_none())
+    }
+
+    /// The colour format and the samples its pipelines are made for.
+    pub(crate) fn target(&self) -> (TextureFormat, u32) {
+        self.target
     }
 
     /// How many sets of pipelines this renderer made itself, the standard type's with them.
@@ -192,7 +289,7 @@ impl Materials {
         &self.standard
     }
 
-    /// How many shaders there are pipelines of.
+    /// How many variants there are pipelines of.
     pub(crate) fn kind_count(&self) -> usize {
         self.kinds.len()
     }
@@ -200,30 +297,35 @@ impl Materials {
     /// Draws the standard type with `source` from now on, a shader with the same bindings.
     #[cfg(test)]
     pub(crate) fn draw_standard_with(&mut self, gpu: &Gpu, source: &str) -> Result<()> {
-        let kind = Kind::new(gpu, &self.standard, source, self.target)?;
+        let other = self.standard.root().with_source(source);
+        let kind = Kind::new(gpu, &self.standard, &other, self.target)?;
         self.kinds.insert(kind.key, kind);
         Ok(())
     }
 
-    /// Adds a material already validated and returns its id. The pipelines of a type are made
-    /// with its first material, unless they were made ahead ([`Surface::prepare`]).
+    /// Adds a material already validated and returns its id. The pipelines of a variant are made
+    /// with its first material, unless they were made ahead ([`Surface::prepare`]) or are made
+    /// away from the frame ([`crate::behind`]).
     pub(crate) fn add(&mut self, gpu: &Gpu, material: &SurfaceMaterial) -> Result<usize> {
         let surface = &material.surface;
-        let kind = if let Some(kind) = self.kinds.get(&surface.key()) {
-            Arc::clone(kind)
-        } else {
-            let kind = match surface.take_made(gpu, self.target) {
-                Some(kind) => kind,
-                None => self.make(gpu, surface)?,
-            };
-            self.kinds.insert(kind.key, Arc::clone(&kind));
-            kind
-        };
+        let variant = surface.variant(material.options)?;
+        let (key, mut root) = (variant.key, None);
+        let mut kind = self.find(gpu, surface, key);
+        if kind.is_none() && self.behind.is_some() {
+            root = self.ask(gpu, surface, &variant);
+            kind = root.and_then(|root| self.find(gpu, surface, root));
+        } else if kind.is_none() {
+            kind = Some(self.make(gpu, surface, &variant)?);
+        }
         let block = Some(material.block())
             .filter(|bytes| !bytes.is_empty())
             .map(|bytes| gpu.create_buffer_with("material", BufferUsage::UNIFORM, &bytes));
-        *self.users.entry(kind.key).or_default() += 1;
+        for key in [Some(key), root].into_iter().flatten() {
+            *self.users.entry(key).or_default() += 1;
+        }
         Ok(self.all.insert(Entry {
+            key,
+            root,
             kind,
             block,
             textures: material.textures.clone(),
@@ -231,21 +333,22 @@ impl Materials {
         }))
     }
 
-    /// Frees `material` with its bind groups, and the pipelines of its type when it was the last
-    /// of it; whether it was there.
+    /// Frees `material` with its bind groups, and the pipelines of its variant when it was the
+    /// last of it; whether it was there.
     pub(crate) fn remove(&mut self, material: usize) -> bool {
         self.groups.retain(|(m, _), _| *m != material);
         let Some(entry) = self.all.remove(material) else {
             return false;
         };
-        let key = entry.kind.key;
-        let left = self.users.get(&key).map_or(0, |n| n.saturating_sub(1));
-        if left > 0 {
-            self.users.insert(key, left);
-        } else {
-            self.users.remove(&key);
-            if key != self.standard.key() {
-                self.kinds.remove(&key);
+        for key in [Some(entry.key), entry.root].into_iter().flatten() {
+            let left = self.users.get(&key).map_or(0, |n| n.saturating_sub(1));
+            if left > 0 {
+                self.users.insert(key, left);
+            } else {
+                self.users.remove(&key);
+                if key != self.standard.root().key {
+                    self.kinds.remove(&key);
+                }
             }
         }
         true
@@ -289,7 +392,8 @@ impl Materials {
         material.is_some_and(|entry| entry.textures.contains(&Some(texture)))
     }
 
-    /// Makes the bind group of every (material, base texture) pair of `runs` that has none.
+    /// Takes the pipelines that are ready, then makes the bind group of every (material, base
+    /// texture) pair of `runs` that has none.
     ///
     /// # Errors
     /// `ATL-RENDER-0015` for an unknown material; the errors of the bind group.
@@ -300,14 +404,12 @@ impl Materials {
         shared: Shared<'_>,
         (textures, white, samplers): (&Slots<GpuTexture>, &GpuTexture, &SamplerCache),
     ) -> Result<()> {
+        self.settle(gpu)?;
         for run in runs {
             let Some(material) = run.material else {
                 continue;
             };
             let key = (material, run.texture);
-            if self.groups.contains_key(&key) {
-                continue;
-            }
             let Some(entry) = self.all.get(material) else {
                 return Err(err!(
                     UNKNOWN_MATERIAL,
@@ -315,6 +417,18 @@ impl Materials {
                     count = self.all.len()
                 ));
             };
+            if let Some(behind) = self.behind.as_mut() {
+                let own = entry.kind.as_ref().is_some_and(|k| k.key == entry.key);
+                if !own && !run.shadow_only && behind.waits(entry.key) {
+                    behind.miss_draws += u64::from(run.count);
+                }
+            }
+            let Some(kind) = entry.kind.as_ref() else {
+                continue;
+            };
+            if self.groups.contains_key(&key) {
+                continue;
+            }
             let pick = |id: Option<usize>| -> Result<(&Texture, &Sampler)> {
                 let t = id.and_then(|i| textures.get(i)).unwrap_or(white);
                 let sampler = samplers.existing(t.sampler).ok_or_else(|| {
@@ -343,7 +457,7 @@ impl Materials {
                 resources.push(Resource::Texture(texture));
                 resources.push(Resource::Sampler(sampler));
             }
-            let group = gpu.create_bind_group_for(&entry.kind.layout, &resources)?;
+            let group = gpu.create_bind_group_for(&kind.layout, &resources)?;
             self.groups.insert(key, group);
         }
         Ok(())
@@ -359,8 +473,8 @@ impl Materials {
         material: usize,
         facing: Facing,
         blend: bool,
-    ) -> Option<(&RenderPipeline, u64)> {
-        let kind = &self.all.get(material)?.kind;
+    ) -> Option<(&RenderPipeline, VariantKey)> {
+        let kind = self.all.get(material)?.kind.as_ref()?;
         Some((kind.pipelines.get(facing, blend), kind.key))
     }
 }

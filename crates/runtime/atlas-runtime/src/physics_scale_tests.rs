@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use atlas_ecs::{Entity, World};
 use atlas_math::{Quat, Real, Vec3};
 use atlas_physics::{BodyState, QueryFilter};
-use atlas_scene::{LocalTransform, Parent};
+use atlas_scene::{LocalTransform, Parent, WorldMatrix};
 
 use crate::project::{run_project, ProjectRun, SceneId};
 
@@ -563,6 +563,76 @@ fn a_static_body_given_another_parent_goes_to_its_place() {
     assert!(near(at, Vec3::new(0.0, -0.5, 0.0)), "{at:?}");
 }
 
+/// A change to the world and four of its entities.
+type Change = fn(&mut World, [Entity; 4]);
+
+/// Turning a parent, or the transform of one, off and on moves the body with its picture, also
+/// when as many components are off as before.
+#[test]
+fn a_static_body_stands_where_it_is_drawn_when_a_parent_is_turned_off() {
+    let entities = holder("ent_tower", "position: [0.0, 0.0, 5.0]")
+        + &holder("ent_holder", "position: [10.0, 0.0, 0.0]")
+        + &holder("ent_spare", "position: [0.0, 0.0, 0.0]")
+        + &body("ent_crate", "static", "position: [2.0, 0.0, 0.0]", BOX);
+    let under = [
+        ("ent_crate", "ent_holder"),
+        ("ent_holder", "ent_tower"),
+        ("ent_spare", "ent_tower"),
+    ];
+    let mut run = run(&entities, &under);
+    let world = &mut run.host.sim_mut().world;
+    let ids = ["ent_tower", "ent_holder", "ent_crate", "ent_spare"].map(|id| find(world, id));
+    let changes: [(Change, Vec3); 7] = [
+        (|_, _| {}, Vec3::new(12.0, 0.0, 5.0)),
+        (
+            |w, [_, _, child, _]| assert!(w.set_enabled::<Parent>(child, false)),
+            Vec3::new(2.0, 0.0, 0.0),
+        ),
+        (
+            |w, [_, _, child, spare]| {
+                assert!(w.set_enabled::<Parent>(child, true));
+                assert!(w.set_enabled::<Parent>(spare, false));
+            },
+            Vec3::new(12.0, 0.0, 5.0),
+        ),
+        (
+            |w, [_, holder, _, spare]| {
+                assert!(w.set_enabled::<Parent>(spare, true));
+                assert!(w.set_enabled::<Parent>(holder, false));
+            },
+            Vec3::new(12.0, 0.0, 0.0),
+        ),
+        (
+            |w, [_, holder, _, _]| {
+                assert!(w.set_enabled::<Parent>(holder, true));
+                assert!(w.set_enabled::<LocalTransform>(holder, false));
+            },
+            Vec3::new(2.0, 0.0, 0.0),
+        ),
+        (
+            |w, [top, holder, _, _]| {
+                assert!(w.set_enabled::<LocalTransform>(holder, true));
+                assert!(w.set_enabled::<LocalTransform>(top, false));
+            },
+            Vec3::new(12.0, 0.0, 0.0),
+        ),
+        (
+            |w, [top, _, _, _]| assert!(w.set_enabled::<LocalTransform>(top, true)),
+            Vec3::new(12.0, 0.0, 5.0),
+        ),
+    ];
+    for (n, (change, expected)) in changes.into_iter().enumerate() {
+        change(&mut run.host.sim_mut().world, ids);
+        // The second tick leaves the marks of this change behind.
+        steps(&mut run, 2);
+        let drawn = run.host.sim().world.get::<WorldMatrix>(ids[2]).unwrap().0;
+        let drawn = drawn.w_axis.truncate();
+        assert!(near(drawn, expected), "change {n}: drawn at {drawn:?}");
+        let at = state(&mut run, "ent_crate").position;
+        assert!(near(at, expected), "change {n}: the body is at {at:?}");
+    }
+}
+
 /// A run in which nothing is moved or scaled reads no body again: the sleeping crate sleeps on.
 #[test]
 fn a_tick_that_moves_nothing_wakes_nothing_and_keeps_the_hash() {
@@ -620,4 +690,69 @@ fn scaled_and_moved_bodies_are_the_same_on_every_thread_count() {
         hashes
     };
     assert_eq!(play(1), play(4));
+}
+
+/// How the longest edge of `id` points: as it is drawn, and turned back by the turn of its body.
+fn long_edge(run: &mut ProjectRun, id: &str) -> (Vec3, Quat) {
+    let world = &mut run.host.sim_mut().world;
+    let entity = find(world, id);
+    let drawn = world.get::<WorldMatrix>(entity).unwrap().0;
+    let turn = state(run, id).rotation;
+    (drawn.transform_vector3(Vec3::X).normalize(), turn)
+}
+
+/// A body that tips over under a mirror is drawn tipping the way it tips: what is drawn stays
+/// where it was on the body, whatever axes the parents mirror and however they are turned.
+#[test]
+fn a_body_that_tips_over_under_a_mirror_is_drawn_as_it_lies() {
+    let floor = body(
+        "ent_floor",
+        "static",
+        "position: [0.0, -5.5, 0.0], scale: [40.0, 1.0, 40.0]",
+        BOX,
+    );
+    let (sin, cos) = (0.35_f64 * 0.5).sin_cos();
+    let turned = format!("rotation: [0.0, {sin}, 0.0, {cos}], scale: [2.0, 2.0, -2.0]");
+    for parents in [
+        &["scale: [-1.0, 1.0, 1.0]"][..],
+        &["scale: [1.0, -1.0, 1.0]"],
+        &["scale: [-1.0, -1.0, 1.0]"],
+        &["scale: [-1.0, -1.0, -1.0]"],
+        &[turned.as_str()],
+        &["scale: [-1.0, 1.0, 1.0]", turned.as_str()],
+    ] {
+        let plank = body(
+            "ent_plank",
+            "dynamic",
+            &format!("rotation: [0.0, 0.0, {sin}, {cos}], scale: [4.0, 0.4, 1.0]"),
+            BOX,
+        );
+        let names = ["ent_first", "ent_second"];
+        let mut entities = format!("{floor}{plank}");
+        let mut under = Vec::new();
+        let mut child = "ent_plank";
+        for (name, transform) in names.iter().zip(parents) {
+            entities += &holder(name, transform);
+            under.push((child, *name));
+            child = name;
+        }
+        let mut run = run(&entities, &under);
+        steps(&mut run, 1);
+        let (edge, turn) = long_edge(&mut run, "ent_plank");
+        let on_body = turn.inverse() * edge;
+        let mut most: Real = 0.0;
+        for _ in 0..90 {
+            steps(&mut run, 1);
+            let (edge, now) = long_edge(&mut run, "ent_plank");
+            most = most.max((now * on_body - turn * on_body).length());
+            assert!(
+                (now * on_body - edge).length() < 1.0e-6,
+                "{parents:?}: drawn along {edge:?}, lies along {:?}",
+                now * on_body
+            );
+        }
+        assert!(most > 0.1, "{parents:?}: it tipped over ({most})");
+        // A mirror takes nothing from the body as it turns, so there is nothing to say.
+        assert_eq!(lines_of(&mut run, "ATL-PHYS-0018"), Vec::<String>::new());
+    }
 }

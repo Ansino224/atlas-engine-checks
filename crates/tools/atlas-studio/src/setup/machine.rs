@@ -8,8 +8,8 @@ use atlas_cli::install_commands::process_install_variables;
 use atlas_cli::Outcome;
 use atlas_core::Result;
 use atlas_install::{
-    clean_up_later, copy_to_temp, date_of, start_copy, Places, SetupPayload, SystemRegistry, Watch,
-    SENTINEL_FILE,
+    clean_up_later, copy_to_temp, date_of, person_states, start_copy, uninstall_check, Places,
+    SetupPayload, SystemRegistry, Watch, SENTINEL_FILE,
 };
 use atlas_ui_text::TextBridge;
 
@@ -67,7 +67,11 @@ fn task(options: &SetupOptions, exe: &Path) -> Result<Task> {
         let places = Places::from_variables(root.or_else(|| root_of(exe)), &var)?;
         let app_data = PathBuf::from(var("APPDATA").unwrap_or_default());
         let traces = Watch::of(&places, &app_data);
-        return Task::uninstall(&places.root, traces, options.from_copy.clone());
+        let local = var("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        let states = person_states(local.as_deref());
+        return Task::uninstall(&places.root, states, traces, options.from_copy.clone());
     }
     let places = Places::from_variables(root, &var)?;
     let seconds = std::time::SystemTime::now()
@@ -77,18 +81,23 @@ fn task(options: &SetupOptions, exe: &Path) -> Result<Task> {
     Task::install(&full_path(source), places, date_of(seconds))
 }
 
-/// Starts the copy of an uninstaller that runs from inside the install folder (section 6 step
-/// 3); this program then ends. `None` when this program can do the work itself.
-fn handed_over(options: &SetupOptions, exe: &Path, task: &Task) -> Option<Result<()>> {
+/// Starts, with `start`, the copy of an uninstaller that runs from inside the install folder
+/// (section 6 step 3), after the check of step 1 so that this program refuses itself while a Hub
+/// or a Studio runs; this program then ends. `None` when this program can do the work itself.
+pub(crate) fn handed_over(
+    options: &SetupOptions,
+    exe: &Path,
+    task: &Task,
+    start: &mut dyn FnMut(&[String]) -> Result<()>,
+) -> Option<Result<()>> {
     let Task::Uninstall { request, .. } = task else {
         return None;
     };
     if options.from_copy.is_some() || options.screenshot.is_some() || !inside(exe, &request.root) {
         return None;
     }
-    let temp = std::env::temp_dir();
     let args = options.for_copy(&request.root, exe);
-    Some(copy_to_temp(exe, &temp).and_then(|copy| start_copy(&copy, &args, &temp)))
+    Some(uninstall_check(request).and_then(|()| start(&args)))
 }
 
 fn ended(code: u8) -> Outcome {
@@ -115,7 +124,15 @@ pub fn run(options: &SetupOptions, text: impl FnOnce() -> TextBridge) -> Outcome
         Err(error) => return failed(&error.to_string()),
     };
     let task = task(options, &exe);
-    match task.as_ref().map(|task| handed_over(options, &exe, task)) {
+    let temp = std::env::temp_dir();
+    let mut start = |args: &[String]| -> Result<()> {
+        let copy = copy_to_temp(&exe, &temp)?;
+        start_copy(&copy, args, &temp)
+    };
+    match task
+        .as_ref()
+        .map(|task| handed_over(options, &exe, task, &mut start))
+    {
         Ok(Some(Ok(()))) => return ended(0),
         Ok(Some(Err(error))) => return refused(&error),
         Ok(None) | Err(_) => {}

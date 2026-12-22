@@ -213,16 +213,21 @@ pub(crate) fn visit<Q: Query, C: Component>(
 }
 
 /// The entities with a body or refused one in the chunks whose `C` column changed since
-/// `since` (all of them with `None`); a refused one tries again only when its ask changed.
+/// `since`, those with their `C` turned off too (with `None`, every one with a `C`); a refused
+/// one tries again only when its ask changed.
 fn touched<C: Component>(
     world: &mut World,
     physics: &Physics,
     since: Option<u64>,
     out: &mut BTreeSet<Entity>,
 ) -> Result<()> {
-    visit::<(&C,), C>(world, since, |entities, _| {
-        out.extend(entities.iter().filter(|e| physics.knows(**e)));
-    })
+    let mut take = |entities: &[Entity]| out.extend(entities.iter().filter(|e| physics.knows(**e)));
+    match since {
+        // Every body has a transform; asking for `C` would leave out those with it turned off.
+        Some(since) => world
+            .for_each_chunk_changed::<(&LocalTransform,), C>(since, |entities, _| take(entities)),
+        None => world.for_each_chunk::<(&C,)>(|entities, _| take(entities)),
+    }
 }
 
 /// What `entity` asks for now: the capsule of its character (a character wins over a body) or
@@ -247,9 +252,9 @@ fn asked_now(world: &World, entity: Entity, physics: &Physics) -> Result<Option<
 /// scale of it or of a parent changed ([`Physics::follow_entities`](crate::physics::Physics)) and
 /// the body it describes is not the one it has, so the sync rebuilds it where it is. Only the
 /// chunks changed since the last sync are read (every chunk on the first sync, after a restore,
-/// a rewound tick, or while a component is disabled somewhere, since enabling one touches no
-/// chunk), and a description is built only for an entity that is new or was changed: the work
-/// grows with the new and changed entities, not with all of them.
+/// a rewound tick, or while a component is disabled somewhere), and a description is built only
+/// for an entity that is new or was changed: the work grows with the new and changed entities,
+/// not with all of them.
 pub(crate) fn wanted(
     world: &mut World,
     physics: &Physics,

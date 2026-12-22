@@ -2,16 +2,18 @@
 //! `LocalTransform` is relative to its parent, as for every entity, so the physics world gets
 //! the local transform composed with the parents' ([`world_pose`]) and a dynamic body's pose is
 //! written back through the inverse ([`local_pose`]). A root (no `Parent`, or a parent that is
-//! gone or has no `LocalTransform`, which propagation also treats as a root) keeps its local
-//! transform as its world pose, bit for bit.
+//! gone or has no `LocalTransform`, or one of the two turned off, which propagation also treats
+//! as a root) keeps its local transform as its world pose, bit for bit.
 //!
 //! The chain is composed as propagation composes world matrices (`parent_world * local`, the
-//! root first) for the position; the rotation is the product of the rotations. What the scales
+//! root first) for the position; the rotation is the product of the rotations, and of a half turn
+//! for a parent that mirrors: a body cannot be mirrored, and what is left of a mirror after that
+//! half turn is every axis turned around, which does not change as the body turns. What the scales
 //! do to the colliders is in [`physics_scale`](crate::physics_scale).
 
 use atlas_ecs::{Entity, World};
 use atlas_math::{Mat4, Quat, Transform, Vec3};
-use atlas_scene::{LocalTransform, Parent};
+use atlas_scene::Links;
 
 /// The longest parent chain followed; a longer one (a cycle, which propagation refuses) counts
 /// as a root.
@@ -21,18 +23,33 @@ const MAX_DEPTH: usize = 1024; // fixed: far deeper than any scene; a guard agai
 /// `None` for a chain that is too long.
 fn chain(world: &World, entity: Entity) -> Option<Vec<Transform>> {
     let mut chain: Vec<Transform> = Vec::new();
-    let mut next = world.get::<Parent>(entity).map(|p| p.0);
+    let links = Links::new(world);
+    let mut next = links.parent(entity);
     while let Some(parent) = next {
-        let Some(local) = world.get::<LocalTransform>(parent) else {
+        let Some(local) = links.transform(parent) else {
             break;
         };
         if chain.len() == MAX_DEPTH {
             return None;
         }
         chain.push(local.0);
-        next = world.get::<Parent>(parent).map(|p| p.0);
+        next = links.parent(parent);
     }
     Some(chain)
+}
+
+/// The turn a parent gives the bodies under it: its rotation, and for a scale with negative parts
+/// the half turn that has the same signs, or the opposite ones when it mirrors.
+fn turn(parent: &Transform) -> Quat {
+    let negative = parent.scale.to_array().map(|s| s < 0.0);
+    let mirrors = negative.iter().filter(|n| **n).count() % 2 == 1;
+    let half = match negative.map(|n| n != mirrors) {
+        [false, true, true] => Quat::from_xyzw(1.0, 0.0, 0.0, 0.0),
+        [true, false, true] => Quat::from_xyzw(0.0, 1.0, 0.0, 0.0),
+        [true, true, false] => Quat::from_xyzw(0.0, 0.0, 1.0, 0.0),
+        _ => return parent.rotation,
+    };
+    parent.rotation * half
 }
 
 /// The scales of the parents of `entity`, the nearest first (none for a root).
@@ -42,16 +59,14 @@ pub(crate) fn parent_scales(world: &World, entity: Entity) -> impl Iterator<Item
 }
 
 /// The parents the world place of `entity` depends on, the nearest first: up to the first one
-/// without a `LocalTransform`, which ends the chain until it gets one.
+/// without a `LocalTransform`, or with it turned off, which ends the chain until it gets one.
 pub(crate) fn parents(world: &World, entity: Entity) -> Vec<Entity> {
     let mut out = Vec::new();
-    let mut next = world.get::<Parent>(entity).map(|p| p.0);
+    let links = Links::new(world);
+    let mut next = links.parent(entity);
     while let Some(parent) = next.filter(|_| out.len() < MAX_DEPTH) {
         out.push(parent);
-        next = world
-            .get::<LocalTransform>(parent)
-            .and_then(|_| world.get::<Parent>(parent))
-            .map(|p| p.0);
+        next = links.transform(parent).and_then(|_| links.parent(parent));
     }
     out
 }
@@ -69,11 +84,11 @@ impl Frame {
         let chain = chain(world, entity)?;
         let mut frame = Self {
             matrix: chain.last()?.matrix(),
-            rotation: chain.last()?.rotation,
+            rotation: turn(chain.last()?),
         };
         for local in chain.iter().rev().skip(1) {
             frame.matrix *= local.matrix();
-            frame.rotation *= local.rotation;
+            frame.rotation *= turn(local);
         }
         Some(frame)
     }
@@ -134,13 +149,14 @@ pub(crate) fn local_pose(
 /// How many parents `entity` has (0 for a root), so poses are written back parents first.
 pub(crate) fn depth(world: &World, entity: Entity) -> usize {
     let mut depth = 0;
-    let mut next = world.get::<Parent>(entity).map(|p| p.0);
+    let links = Links::new(world);
+    let mut next = links.parent(entity);
     while let Some(parent) = next {
-        if depth == MAX_DEPTH || world.get::<LocalTransform>(parent).is_none() {
+        if depth == MAX_DEPTH || links.transform(parent).is_none() {
             break;
         }
         depth += 1;
-        next = world.get::<Parent>(parent).map(|p| p.0);
+        next = links.parent(parent);
     }
     depth
 }

@@ -3,7 +3,7 @@
 //! simulation thread [`SimThread`](crate::SimThread), the runner, the Studio later) drives it the
 //! same way: one fixed step per call, then the extract step.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_camera::{CameraState, Lens, ViewFit};
 use atlas_core::{AtlasError, Result};
@@ -31,6 +31,18 @@ pub(crate) struct ActiveStack {
     pub(crate) stack: SnapshotStack,
     /// The layers of the entities that name theirs, by [`entity_key`](crate::entity_key).
     pub(crate) layers: BTreeMap<u64, u32>,
+    /// The key of the layered camera that took the place of the main one (`None`: there is one).
+    pub(crate) base: Option<u64>,
+}
+
+/// The cameras a cut moved this tick (a teleport of what carries them), a resource of the
+/// simulation beside [`ActiveCamera`]: the camera system sets it every tick.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct CutCameras {
+    /// The key of the main camera.
+    pub(crate) live: Option<u64>,
+    /// The keys of the cameras that were moved.
+    pub(crate) keys: BTreeSet<u64>,
 }
 
 /// The renderer's camera for a camera state: position, rotation and the lens, perspective or
@@ -120,6 +132,12 @@ impl<E: Extract> Simulation for SimHost<E> {
             let layers_of = |i: &SnapshotItem| active.layers.get(&i.key).copied().unwrap_or(1);
             stack.item_layers = snapshot.items().iter().map(layers_of).collect();
             snapshot.stack = stack;
+        }
+        if let Some(cut) = self.sim.resources.get::<CutCameras>() {
+            let stack = self.sim.resources.get::<Option<ActiveStack>>();
+            let base = stack.and_then(|s| s.as_ref()?.base).or(cut.live);
+            snapshot.camera_cut = base.is_some_and(|key| cut.keys.contains(&key));
+            snapshot.stack_cuts.clone_from(&cut.keys);
         }
         snapshot
     }

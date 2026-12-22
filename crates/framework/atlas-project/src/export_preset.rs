@@ -37,7 +37,7 @@ use atlas_format::{parse, to_text, Document, Limits};
 use atlas_history::Hash;
 use atlas_reflect::Value;
 
-use crate::errors::{BAD_EXPORT_PRESET, PROJECT_IO, UNKNOWN_PRESET};
+use crate::errors::{BAD_EXPORT_PRESET, PROJECT_IO, RETIRED_TARGET, UNKNOWN_PRESET};
 use crate::export_identity::{self, GameIdentity};
 use crate::log_settings::{read_log, LogSettings};
 
@@ -60,6 +60,8 @@ const FIELDS: [&str; 12] = [
 ]; // fixed: the v1 fields of the design (EX-4), the identity of v2 (EXP-D), its optional log (LOG-2), package and sign (EXP-H)
 /// The fields of version 1: without the identity and the fields after it.
 const FIELDS_V1: usize = 8; // fixed: what version 1 reads
+/// The target of 32-bit Windows, which files from before ADR 0049 may name.
+const RETIRED_TARGET_KEY: &str = "windows-x86"; // fixed: ADR 0049, no 32-bit x86
 /// The number of hexadecimal digits of the folder hash in a cache folder name.
 const ID_DIGITS: usize = 16; // fixed: 64 bits, no collision between one person's projects
 
@@ -70,20 +72,13 @@ pub enum ExportTarget {
     WindowsX64,
     /// Windows on ARM64.
     WindowsArm64,
-    /// 32-bit Windows on x86.
-    WindowsX86,
     /// The web.
     Web,
 }
 
 impl ExportTarget {
     /// Every target, in the order of the design.
-    pub const ALL: [Self; 4] = [
-        Self::WindowsX64,
-        Self::WindowsArm64,
-        Self::WindowsX86,
-        Self::Web,
-    ]; // fixed: the targets of the design (section 6)
+    pub const ALL: [Self; 3] = [Self::WindowsX64, Self::WindowsArm64, Self::Web]; // fixed: the targets of the design (section 6)
 
     /// The name in `export.atl` (`windows-x64`).
     #[must_use]
@@ -91,7 +86,6 @@ impl ExportTarget {
         match self {
             Self::WindowsX64 => "windows-x64",
             Self::WindowsArm64 => "windows-arm64",
-            Self::WindowsX86 => "windows-x86",
             Self::Web => "web",
         }
     }
@@ -101,6 +95,14 @@ impl ExportTarget {
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.key() == key)
     }
+}
+
+/// The error for the target `key` written at `place` when the engine no longer builds it (32-bit
+/// Windows, ADR 0049): `ATL-PROJECT-0052`, which says what to use instead. `None` for any other
+/// name.
+#[must_use]
+pub fn retired_target(key: &str, place: &str) -> Option<AtlasError> {
+    (key == RETIRED_TARGET_KEY).then(|| err!(RETIRED_TARGET, target = key, place = place))
 }
 
 /// What an export writes besides its folder of files.
@@ -268,7 +270,7 @@ pub fn included(path: &str, include: &[String], exclude: &[String]) -> bool {
 }
 
 /// The cache folder of every profile of the project named `name` in the folder `root`, under
-/// `base` (`%LOCALAPPDATA%\Atlas\cache` for the command line): `<name>-<id>`, where the id is the
+/// `base` (the engine's `cache` folder for the command line): `<name>-<id>`, where the id is the
 /// first 16 hexadecimal digits of the SHA-256 of the folder path, so two projects of one name
 /// never share a cache and the same folder always finds its own.
 #[must_use]
@@ -322,13 +324,15 @@ fn globs(value: &Value, at: &str, bad: &dyn Fn(&str, &str) -> AtlasError) -> Res
         .collect()
 }
 
-/// One preset of the list, at `at`.
+/// The name and the preset of an entry of the list, at `at`. The preset is an error of its own when
+/// its target is a retired one ([`retired_target`]), so the others of the file still work.
 fn preset(
+    file: &str,
     value: &Value,
     allowed: &[&str],
     at: &str,
     bad: &dyn Fn(&str, &str) -> AtlasError,
-) -> Result<Preset> {
+) -> Result<(String, Result<Preset>)> {
     let fields = fields(value, allowed, at, bad)?;
     let get = |n: &str| fields.iter().find(|(k, _)| k == n).map(|(_, v)| v);
     let key = |n: &str| format!("{at}.{n}");
@@ -348,13 +352,18 @@ fn preset(
         }
     };
     let target = match get("target") {
-        Some(Value::Str(target)) => ExportTarget::from_key(target),
+        Some(Value::Str(target)) => {
+            if let Some(error) = retired_target(target, &format!("{file}: {}", key("target"))) {
+                return Ok((name, Err(error)));
+            }
+            ExportTarget::from_key(target)
+        }
         _ => None,
     }
     .ok_or_else(|| {
         bad(
             &key("target"),
-            "a target is windows-x64, windows-arm64, windows-x86 or web",
+            "a target is windows-x64, windows-arm64 or web",
         )
     })?;
     let profile = match get("profile") {
@@ -385,8 +394,8 @@ fn preset(
         Some(Value::Bool(on)) => Ok(*on),
         Some(_) => Err(bad(&key(n), "it must be true or false")),
     };
-    Ok(Preset {
-        name,
+    let preset = Preset {
+        name: name.clone(),
         target,
         profile,
         out,
@@ -404,7 +413,8 @@ fn preset(
         },
         package,
         sign: switch("sign")?,
-    })
+    };
+    Ok((name, Ok(preset)))
 }
 
 /// The presets of the text `text` (read from `file`), in their order.
@@ -413,8 +423,17 @@ fn preset(
 /// The parse error of the document (`ATL-FORMAT-0007` when it is newer than this build);
 /// `ATL-PROJECT-0031` naming the key for another document type, an unknown field, an empty list,
 /// a missing or bad name, target or profile, a bad folder, glob or switch, or a name used
-/// twice.
+/// twice; `ATL-PROJECT-0052` when one preset has a retired target ([`retired_target`]): the list
+/// is never given without it, so a program that writes the list back cannot drop a preset.
 pub fn export_presets_of(file: &str, text: &str) -> Result<Vec<Preset>> {
+    named_presets(file, text)?
+        .into_iter()
+        .map(|(_, preset)| preset)
+        .collect()
+}
+
+/// Every entry of the text `text` in its order ([`preset`]).
+fn named_presets(file: &str, text: &str) -> Result<Vec<(String, Result<Preset>)>> {
     let bad = |key: &str, reason: &str| -> AtlasError {
         err!(BAD_EXPORT_PRESET, file = file, key = key, reason = reason)
     };
@@ -434,11 +453,11 @@ pub fn export_presets_of(file: &str, text: &str) -> Result<Vec<Preset>> {
         1 => &FIELDS[..FIELDS_V1],
         _ => &FIELDS[..],
     };
-    let mut out: Vec<Preset> = Vec::with_capacity(items.len());
+    let mut out: Vec<(String, Result<Preset>)> = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let at = format!("presets[{i}]");
-        let read = preset(item, allowed, &at, &bad)?;
-        if out.iter().any(|p| p.name == read.name) {
+        let read = preset(file, item, allowed, &at, &bad)?;
+        if out.iter().any(|(name, _)| *name == read.0) {
             return Err(bad(
                 &format!("{at}.name"),
                 "the name is used by an earlier preset",
@@ -497,12 +516,15 @@ pub fn export_presets_text(presets: &[Preset]) -> Result<String> {
 ///
 /// # Errors
 /// `ATL-PROJECT-0005` when the file exists but cannot be read; the errors of
-/// [`export_presets_of`]; `ATL-PROJECT-0032` listing the presets when none has the name.
+/// [`export_presets_of`], where a retired target refuses only the preset that has it;
+/// `ATL-PROJECT-0032` listing the presets when none has the name.
 pub fn export_preset(dir: &Path, name: Option<&str>) -> Result<Preset> {
     let path = dir.join(EXPORT_FILE);
     let presets = match std::fs::read_to_string(&path) {
-        Ok(text) => export_presets_of(EXPORT_FILE, &text)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![Preset::default()],
+        Ok(text) => named_presets(EXPORT_FILE, &text)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            vec![(DEFAULT_PRESET.to_owned(), Ok(Preset::default()))]
+        }
         Err(e) => {
             return Err(err!(
                 PROJECT_IO,
@@ -512,16 +534,14 @@ pub fn export_preset(dir: &Path, name: Option<&str>) -> Result<Preset> {
             ))
         }
     };
-    let found = match name {
-        None => presets.first(),
-        Some(name) => presets.iter().find(|p| p.name == name),
-    };
-    found.cloned().ok_or_else(|| {
-        let known: Vec<&str> = presets.iter().map(|p| p.name.as_str()).collect();
-        err!(
-            UNKNOWN_PRESET,
-            name = name.unwrap_or_default(),
-            known = known.join(", ")
-        )
-    })
+    let known: Vec<&str> = presets.iter().map(|(name, _)| name.as_str()).collect();
+    let unknown = err!(
+        UNKNOWN_PRESET,
+        name = name.unwrap_or_default(),
+        known = known.join(", ")
+    );
+    presets
+        .into_iter()
+        .find(|(known, _)| name.is_none_or(|name| known == name))
+        .map_or(Err(unknown), |(_, preset)| preset)
 }

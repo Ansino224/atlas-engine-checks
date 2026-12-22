@@ -3,12 +3,12 @@
 
 use std::path::{Path, PathBuf};
 
-use atlas_install::{Fetch, Places, Registry, SignIn, UpdateRequest, STATE_DIR};
+use atlas_install::{Fetch, Places, Registry, SignIn, UpdateRequest};
 
 use crate::cli::{refused, Outcome};
 use crate::engine_identity::COMPANY;
 use crate::install_commands::{
-    failures, hub_app_id, machine_places, process_install_variables, shown, today, ROOT_NAME,
+    failures, hub_app_id, machine_places, process_install_variables, shown, today,
 };
 
 /// `atlas update` on the install of `request`, with the web, the sign-in and the registry given:
@@ -70,13 +70,12 @@ pub(crate) fn rollback_with(request: &UpdateRequest, registry: &mut dyn Registry
 /// the person's own state folder, wherever the install is.
 pub(crate) fn update_request(places: Places, local: Option<String>, date: String) -> UpdateRequest {
     let person = local.filter(|folder| !folder.is_empty()).map(PathBuf::from);
-    let state = person.map(|folder| folder.join(ROOT_NAME).join(STATE_DIR));
     UpdateRequest {
         places,
         app_id: hub_app_id(),
         publisher: COMPANY.to_owned(),
         date,
-        states: state.into_iter().collect(),
+        states: atlas_install::person_states(person.as_deref()),
     }
 }
 

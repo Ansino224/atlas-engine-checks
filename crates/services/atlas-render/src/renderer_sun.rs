@@ -7,6 +7,7 @@ use atlas_math::Real;
 use atlas_rhi::{Frame, Gpu, PassTiming, Texture};
 
 use super::Renderer;
+use crate::behind::{Behind, Pending, PipelineMaker, PipelineStats};
 use crate::lit::{texture_group, Shared};
 use crate::shadow::{fit_cascades_with, Cascades, ShadowView, SunShadow, MAX_CASCADES};
 use crate::{Camera, Light, Material, SurfaceMaterial};
@@ -51,6 +52,38 @@ impl Renderer {
     #[must_use]
     pub fn surfaces_made(&self) -> usize {
         self.materials.made()
+    }
+
+    /// Makes the pipelines of the materials added from now on away from the thread that draws: a
+    /// worker builds them and `pending` says what is drawn until then, so no frame waits for one.
+    /// Without this call (a capture, a test) the first material of a variant makes them, and
+    /// every picture is whole.
+    pub fn make_pipelines_behind(&mut self, gpu: &Gpu, pending: Pending) {
+        let behind = Behind::new(gpu, self.materials.target(), pending);
+        self.materials.behind = Some(behind);
+    }
+
+    /// How the pipelines made away from the frame are doing; all 0 without
+    /// [`Renderer::make_pipelines_behind`].
+    #[must_use]
+    pub fn pipeline_stats(&self) -> PipelineStats {
+        let behind = self.materials.behind.as_ref();
+        behind.map(Behind::stats).unwrap_or_default()
+    }
+
+    /// Makes pipelines this renderer takes, on whatever thread it is given to.
+    #[must_use]
+    pub fn pipeline_maker(&self, gpu: &Gpu) -> PipelineMaker {
+        PipelineMaker {
+            gpu: gpu.for_worker(),
+            target: self.materials.target(),
+        }
+    }
+
+    /// What builds the pipelines away from the frame.
+    #[cfg(test)]
+    pub(crate) fn behind(&mut self) -> Option<&mut Behind> {
+        self.materials.behind.as_mut()
     }
 
     /// Draws the standard materials added from now on with `source`.

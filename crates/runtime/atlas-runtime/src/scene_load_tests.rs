@@ -187,13 +187,13 @@ fn mesh(path: &str) -> Mesh {
     }
 }
 
-fn make(run: &mut ProjectRun, path: &str) -> Entity {
+pub(crate) fn make(run: &mut ProjectRun, path: &str) -> Entity {
     let place = LocalTransform::default();
     run.host.sim_mut().world.spawn((place, mesh(path))).unwrap()
 }
 
 /// The shapes of `entity`'s parts.
-fn shapes(run: &ProjectRun, entity: Entity) -> Vec<Shape> {
+pub(crate) fn shapes(run: &ProjectRun, entity: Entity) -> Vec<Shape> {
     let world = &run.host().sim().world;
     let parts = world.get::<Drawable>(entity).map(|d| d.0.clone());
     let table = run.draw_table();
@@ -204,7 +204,7 @@ fn shapes(run: &ProjectRun, entity: Entity) -> Vec<Shape> {
         .collect()
 }
 
-fn models(shapes: &[Shape]) -> usize {
+pub(crate) fn models(shapes: &[Shape]) -> usize {
     shapes
         .iter()
         .filter(|s| matches!(s, Shape::Model { .. }))
@@ -212,7 +212,7 @@ fn models(shapes: &[Shape]) -> usize {
 }
 
 /// Steps `run` until nothing loads (with a guard against a hang); returns the ticks it took.
-fn settle(run: &mut ProjectRun) -> usize {
+pub(crate) fn settle(run: &mut ProjectRun) -> usize {
     let start = Instant::now();
     let mut ticks = 0;
     while run.loading() != (0, 0) {
@@ -631,4 +631,65 @@ fn the_fixture_reads_back() {
     let entity = make(&mut run, "assets/body.gltf");
     run.step().unwrap();
     assert_eq!(models(&shapes(&run, entity)), 2, "in place: at once");
+}
+
+/// L-runtime-71: a model that failed is tried again when its file changes (live reload), and the
+/// entity made with it is drawn, in a run that loads in place and in one that loads on a worker.
+#[cfg(feature = "live-reload")]
+#[test]
+fn a_failed_model_is_tried_again_when_its_file_changes() {
+    for on_worker in [false, true] {
+        let folder = Folder::new();
+        let mut run = run_project(folder.path(), |_| {}).unwrap();
+        if on_worker {
+            run = run.loading_in_background();
+        }
+        let entity = make(&mut run, "assets/body.gltf");
+        run.step().unwrap();
+        settle(&mut run);
+        assert_eq!(shapes(&run, entity), [Shape::Cuboid], "the marker");
+        write_model(folder.path(), "body", 16, 8, false);
+        assert!(
+            run.meshes.uses("assets/body.gltf"),
+            "a failed file is watched"
+        );
+        let world = &mut run.host.sim_mut().world;
+        run.meshes.reload("assets/body.gltf", world).unwrap();
+        run.step().unwrap();
+        settle(&mut run);
+        assert_eq!(models(&shapes(&run, entity)), 2, "worker {on_worker}");
+    }
+}
+
+/// L-runtime-71: a frame that runs several ticks stages the uploads of one frame, not of each
+/// tick.
+#[test]
+fn the_uploads_of_a_frame_of_several_ticks_stay_in_one_budget() {
+    let folder = Folder::new();
+    // Four pictures of 1024 by 1024 (5.3 MiB each with mips): one a frame within 8 MiB.
+    write_model(folder.path(), "body", 1024, 64, false);
+    let mut run = background(&folder);
+    let changes = run.meshes.follow();
+    let entity = make(&mut run, "assets/body.gltf");
+    let start = Instant::now();
+    loop {
+        assert!(start.elapsed() < HANG, "nothing was staged");
+        run.step().unwrap();
+        if !changes.take().textures.is_empty() {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    run.begin_frame();
+    for _ in 0..3 {
+        run.step().unwrap();
+    }
+    let uploads = changes.take();
+    let one = uploads.textures.len() + uploads.meshes.len() <= 1;
+    assert!(
+        uploads.bytes() <= 8 << 20 || one,
+        "one frame's budget: {} bytes",
+        uploads.bytes()
+    );
+    assert_eq!(models(&shapes(&run, entity)), 0, "not yet whole");
 }

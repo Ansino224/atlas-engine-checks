@@ -13,18 +13,20 @@
 //!   CameraFollow: { target: "ent_player1", offset: { x: 0.0, y: 3.0, z: 6.0 }, half_life: 0.15 } }
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_camera::{CameraDirector, CameraState, Candidate, Follow, FollowRig, Lens, Shake};
 use atlas_core::{AtlasError, Result};
 use atlas_ecs::{Entity, World};
 use atlas_math::{fnv1a64, Mat3, Mat4, Quat, Real, Transform, Vec3};
 use atlas_reflect::Value;
-use atlas_scene::{LocalTransform, Parent, WorldMatrix, PROPAGATE_SYSTEM};
+use atlas_scene::{Links, LocalTransform, WorldMatrix, PROPAGATE_SYSTEM};
 use atlas_sim::{SimContext, System};
 
 use crate::camera_stack::{self, Layered};
-use crate::host::ActiveStack;
+use crate::camera_turn;
+use crate::extract::{is_cut, InterpolationCut};
+use crate::host::{ActiveStack, CutCameras};
 use crate::project::{ProjectRun, SceneId};
 use crate::view_textures::ViewIds;
 use crate::ActiveCamera;
@@ -84,6 +86,8 @@ pub(crate) struct Cameras {
     pub(crate) names: Vec<String>,
     /// The layered cameras of the last tick, in scene id order.
     layered: Vec<Layered>,
+    /// The keys of the cameras a cut moved in the last tick.
+    cuts: BTreeSet<u64>,
 }
 
 /// The entity of every scene id (the last one seen wins for an id given twice).
@@ -108,6 +112,7 @@ impl Cameras {
             scans: 0,
             names: Vec::new(),
             layered: Vec::new(),
+            cuts: BTreeSet::new(),
         })
     }
 
@@ -126,6 +131,10 @@ impl Cameras {
             &self.names,
             ctx.resources.get::<ViewIds>(),
         )?;
+        ctx.resources.insert(CutCameras {
+            live: self.director.live(),
+            keys: std::mem::take(&mut self.cuts),
+        });
         ctx.resources.insert(ActiveCamera(active));
         ctx.resources.insert::<Option<ActiveStack>>(stack);
         Ok(())
@@ -159,9 +168,25 @@ impl Cameras {
         }
         let mut candidates = Vec::with_capacity(seen.len());
         self.layered.clear();
+        self.cuts.clear();
+        // The tick of the picture this tick makes, as a teleport marks it.
+        let shown = world.tick() + 1;
+        // The parents of a camera are read only in the picture of a cut.
+        let mut cut_now = false;
+        world.for_each::<(&InterpolationCut,)>(|_, (cut,)| cut_now |= cut.0 == shown)?;
         for camera in seen {
             let state = self.state_of(&camera, world, tick, dt)?;
             let key = fnv1a64(camera.id.as_bytes());
+            // A follow camera goes where its target goes; one with a half-life glides there.
+            let carrier = match &camera.follow {
+                Some(follow) if follow.half_life > 0.0 => None,
+                Some(follow) => self.ids.get(&follow.target).copied(),
+                None => Some(camera.entity),
+            };
+            let is_moved = |entity| is_cut(world, Links::new(world), entity, shown);
+            if cut_now && carrier.is_some_and(is_moved) {
+                self.cuts.insert(key);
+            }
             if let Some(layer) = world.get::<CameraLayer>(camera.entity) {
                 let layered = Layered::new(layer, (&camera.id, key), state, &self.names)?;
                 self.layered.push(layered);
@@ -230,10 +255,9 @@ impl Cameras {
             let own = world
                 .get::<WorldMatrix>(seen.entity)
                 .map_or(Mat4::IDENTITY, |matrix| matrix.0);
-            let (_, rotation, position) = own.to_scale_rotation_translation();
             CameraState {
-                position,
-                rotation,
+                position: own.w_axis.truncate(),
+                rotation: camera_turn::of(world, seen.entity, &own),
                 lens,
             }
         };
@@ -359,10 +383,12 @@ impl ProjectRun {
             return Ok(None);
         };
         let mut place = Mat4::from_rotation_translation(at.rotation(), at.eye);
-        if let Some(parent) = world.get::<Parent>(entity).map(|p| p.0) {
+        if let Some(parent) = Links::new(world).parent(entity) {
             // The world matrices are written by the first tick; the parent's is needed now.
             atlas_scene::propagate(world)?;
-            if let Some(matrix) = world.get::<WorldMatrix>(parent) {
+            // One whose transform is off keeps an old matrix and places nothing.
+            let placing = Links::new(world).transform(parent);
+            if let Some(matrix) = placing.and_then(|_| world.get::<WorldMatrix>(parent)) {
                 place = matrix.0.inverse() * place;
             }
         }

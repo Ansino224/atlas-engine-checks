@@ -248,6 +248,8 @@ impl UiTree {
     /// Frees a slot: the generation grows, so every handle to it becomes stale.
     pub(crate) fn release(&mut self, i: usize) {
         self.live[i] = false;
+        // A free slot keeps no memory: the longest text of each slot would stay for good.
+        self.text[i] = String::new();
         self.generation[i] = self.generation[i].wrapping_add(1);
         self.live_count -= 1;
         self.free.push(i as u32);

@@ -35,14 +35,24 @@ fn sibling_runner() -> Option<std::path::PathBuf> {
 }
 
 /// The person's state folder (design `studio-settings-and-new-project.md` section 3: local,
-/// never roaming): `%LOCALAPPDATA%/Atlas/state` on Windows, `$XDG_STATE_HOME/atlas` or
-/// `~/.local/state/atlas` elsewhere. Only the binary reads the environment.
+/// never roaming): on Windows the install's `state\`, or `%LOCALAPPDATA%\Atlas Engine\state` for
+/// a development build, with what the old `%LOCALAPPDATA%\Atlas\state` held copied once
+/// ([`atlas_studio::state_place`]); `$XDG_STATE_HOME/atlas` or `~/.local/state/atlas` elsewhere.
+/// Only the binary reads the environment.
 #[cfg(feature = "window")]
 fn user_state() -> Option<std::path::PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     if cfg!(windows) {
-        return var("LOCALAPPDATA")
-            .map(|d| std::path::PathBuf::from(d).join("Atlas").join("state"));
+        let local = var("LOCALAPPDATA").map(std::path::PathBuf::from);
+        let exe = std::env::current_exe().ok();
+        let state = atlas_studio::state_place::state_folder(local.as_deref(), exe.as_deref())?;
+        if let Some(local) = local {
+            let old = local
+                .join(atlas_install::OLD_ROOT_NAME)
+                .join(atlas_install::STATE_DIR);
+            let _ = atlas_studio::state_place::carry_over(&old, &state);
+        }
+        return Some(state);
     }
     var("XDG_STATE_HOME")
         .map(std::path::PathBuf::from)

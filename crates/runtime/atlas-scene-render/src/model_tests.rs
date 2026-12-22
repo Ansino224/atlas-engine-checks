@@ -361,6 +361,37 @@ fn a_mirroring_node_keeps_the_faces_outward() {
     );
 }
 
+#[test]
+fn a_mirroring_node_mirrors_the_normals_of_its_mesh() {
+    let nodes = r#"[{ "mesh": 0, "scale": [-1, 1, 1] }]"#;
+    let mut asset = with_nodes(nodes, r#"[{ "nodes": [0] }]"#, "", 1.0);
+    asset.meshes[0].normals = vec![[0.6, 0.0, 0.8]; 3];
+    let part = &convert(&asset, "m", &mut no_files).parts[0];
+    for normal in &part.mesh.normals {
+        let [x, y, z] = *normal;
+        let near = (x + 0.6).abs() < 1e-6 && y.abs() < 1e-6 && (z - 0.8).abs() < 1e-6;
+        assert!(near, "mirrored along x, not turned inside out: {normal:?}");
+    }
+}
+
+#[test]
+fn a_node_with_no_size_along_an_axis_is_drawn_flat() {
+    let drawn = |scale: &str| {
+        let nodes = format!(r#"[{{ "mesh": 0, "scale": {scale} }}]"#);
+        let mut asset = with_nodes(&nodes, r#"[{ "nodes": [0] }]"#, "", 1.0);
+        asset.meshes[0].normals = vec![[0.6, 0.0, 0.8]; 3];
+        convert(&asset, "m", &mut no_files).parts[0].clone()
+    };
+    // Squashed along x: a sheet that looks along x, twice as high.
+    let flat = drawn("[0, 2, 1]");
+    assert_eq!(corners(&flat), (Vec3::ZERO, Vec3::new(0.0, 2.0, 0.0)));
+    assert_eq!(flat.mesh.normals, [[1.0, 0.0, 0.0]; 3]);
+    // No size at all, how a tool hides a thing: nothing to see, and not a thing at full size.
+    let hidden = drawn("[0, 0, 0]");
+    assert_eq!(corners(&hidden), (Vec3::ZERO, Vec3::ZERO));
+    assert!(hidden.mesh.normals.iter().flatten().all(|n| n.is_finite()));
+}
+
 /// A binary glTF of the textured triangle with a JPEG base colour in its binary chunk.
 fn jpeg_glb() -> Vec<u8> {
     let jpeg = include_bytes!("../tests/data/red_8x8.jpg");

@@ -8,7 +8,7 @@ use atlas_ecs::World;
 use atlas_math::{Transform, Vec3};
 use atlas_physics::rapier::RapierBackend;
 use atlas_physics::PhysicsSettings;
-use atlas_scene::LocalTransform;
+use atlas_scene::{CollisionLayers, LocalTransform};
 
 use crate::physics::{wanted, CharacterController, Collider, RigidBody};
 use crate::physics_world::Physics;
@@ -79,8 +79,7 @@ fn physics_sync_builds_only_changed_bodies() {
     assert_eq!(tick(&mut world, &mut physics), (0, 102));
     assert!(physics.character(walker).is_none());
 
-    // A disabled component removes the body; enabling it again (which touches no chunk)
-    // brings it back.
+    // A disabled component removes the body; enabling it again brings it back.
     let other = world
         .iter_entities()
         .find(|e| physics.body_of(*e).is_some())
@@ -89,6 +88,38 @@ fn physics_sync_builds_only_changed_bodies() {
     assert_eq!(tick(&mut world, &mut physics).1, 101);
     world.set_enabled::<RigidBody>(other, true);
     assert_eq!(tick(&mut world, &mut physics).1, 102);
+}
+
+#[test]
+fn layers_turned_off_while_others_are_turned_on_are_seen() {
+    let backend = RapierBackend::new(PhysicsSettings::default()).unwrap();
+    let mut physics = Physics::new(Box::new(backend));
+    let mut world = World::new();
+    let layers = CollisionLayers {
+        layers: "3".to_owned(),
+        ..CollisionLayers::default()
+    };
+    let rows = (0..2_u32).map(|i| {
+        let place = at(f64::from(i));
+        (
+            RigidBody::default(),
+            Collider::default(),
+            place,
+            layers.clone(),
+        )
+    });
+    let boxes = world.spawn_batch(rows).unwrap();
+    assert!(world.set_enabled::<CollisionLayers>(boxes[1], false));
+    assert_eq!(tick(&mut world, &mut physics), (2, 2));
+    assert_eq!(tick(&mut world, &mut physics), (0, 2), "nothing changed");
+    // As many components are off as before, so only the marks tell.
+    assert!(world.set_enabled::<CollisionLayers>(boxes[0], false));
+    assert!(world.set_enabled::<CollisionLayers>(boxes[1], true));
+    assert_eq!(
+        tick(&mut world, &mut physics),
+        (2, 2),
+        "both are made again"
+    );
 }
 
 #[test]

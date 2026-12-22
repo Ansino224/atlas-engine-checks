@@ -13,6 +13,7 @@ mod game;
 mod pointer;
 mod reload;
 mod saves;
+mod settings;
 mod sound;
 mod state;
 mod values;

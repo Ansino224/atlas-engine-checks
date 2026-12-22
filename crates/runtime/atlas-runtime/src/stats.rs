@@ -15,7 +15,9 @@ const HITCHES: usize = 8; // fixed: the last eight are enough to see a pattern
 pub(crate) struct TickStats {
     budgets: Budgets,
     zones: bool,
-    ticks: Vec<u64>,
+    /// How many ticks took each number of microseconds, the unit the lines show: a run of days
+    /// has no more of these than one of minutes.
+    ticks: BTreeMap<u64, u64>,
     /// Per zone over budget: ticks over, the worst total and the budget, in nanoseconds.
     over: BTreeMap<String, (u64, u64, u64)>,
     ring: HitchRing,
@@ -33,7 +35,7 @@ impl TickStats {
         Self {
             budgets: table,
             zones,
-            ticks: Vec::new(),
+            ticks: BTreeMap::new(),
             over: BTreeMap::new(),
             ring: HitchRing::new(HITCHES),
         }
@@ -41,8 +43,8 @@ impl TickStats {
 
     /// One tick: how long it took and the zones it recorded.
     pub(crate) fn record(&mut self, tick: u64, took: Duration, trace: &Trace) {
-        self.ticks
-            .push(u64::try_from(took.as_nanos()).unwrap_or(u64::MAX));
+        let micros = u64::try_from((took.as_nanos() + 500) / 1000).unwrap_or(u64::MAX);
+        *self.ticks.entry(micros).or_default() += 1;
         for over in self.budgets.over(&trace.zone_stats()) {
             let entry = self.over.entry(over.name).or_insert((0, 0, over.budget_ns));
             entry.0 += 1;
@@ -55,15 +57,24 @@ impl TickStats {
     /// zone over its budget, then the hitch ring.
     pub(crate) fn lines(&self) -> Vec<String> {
         let ms = |ns: u64| ns as f64 / 1e6;
-        let mut sorted = self.ticks.clone();
-        sorted.sort_unstable();
-        let at = |i: usize| sorted.get(i).copied().unwrap_or(0);
+        let count: u64 = self.ticks.values().sum();
+        // The time of the tick at `place`, the fastest first.
+        let at = |place: u64| {
+            let mut seen = 0;
+            let mut times = self.ticks.iter();
+            times
+                .find(|(_, ticks)| {
+                    seen += **ticks;
+                    seen > place
+                })
+                .map_or(0.0, |(micros, _)| *micros as f64 / 1e3)
+        };
         let mut out = vec![format!(
             "atlas run: stats {} ticks, tick ms fastest {:.3} median {:.3} slowest {:.3}",
-            sorted.len(),
-            ms(at(0)),
-            ms(at(sorted.len() / 2)),
-            ms(at(sorted.len().saturating_sub(1)))
+            count,
+            at(0),
+            at(count / 2),
+            at(count.saturating_sub(1))
         )];
         if !self.zones {
             out.push(
@@ -72,10 +83,10 @@ impl TickStats {
             );
             return out;
         }
-        for (name, (count, worst, budget)) in &self.over {
+        for (name, (over, worst, budget)) in &self.over {
             out.push(format!(
-                "atlas run: over budget {name} in {count} of {} ticks, worst {:.3} ms, budget {:.3} ms",
-                sorted.len(),
+                "atlas run: over budget {name} in {over} of {} ticks, worst {:.3} ms, budget {:.3} ms",
+                count,
                 ms(*worst),
                 ms(*budget)
             ));

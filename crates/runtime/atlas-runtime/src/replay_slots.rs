@@ -11,7 +11,7 @@
 //! replay checks every copy before its first tick and puts it in its slot at the tick of the
 //! event. A save, a load or a delete between ticks ([`ProjectRun::load_slot`], a menu of native
 //! code) is an event of the tick that follows, `{ slot: "old", call: "load" }`, which the replay
-//! makes before that tick.
+//! makes before that tick; a save with a save kind says it (`call: "save", kind: "checkpoint"`).
 //!
 //! A recording made before this says nothing of its slots: they start empty in the replay, and
 //! the first look at one the project does have is the warning `ATL-SAVE-0013`.
@@ -105,16 +105,23 @@ enum SlotEvent {
 
 impl SlotEvent {
     fn value(&self) -> Value {
+        let mut kept_by = None;
         let (slot, key, said) = match self {
             Self::Found(slot, hash) => (slot, "found", hash.as_deref().unwrap_or_default()),
             Self::Call(SaveRequest::Save(slot)) => (slot, "call", "save"),
+            Self::Call(SaveRequest::SaveAs(slot, kind)) => {
+                kept_by = Some(("kind".to_owned(), Value::Str(kind.clone())));
+                (slot, "call", "save")
+            }
             Self::Call(SaveRequest::Load(slot)) => (slot, "call", "load"),
             Self::Call(SaveRequest::Delete(slot)) => (slot, "call", "delete"),
         };
-        Value::Struct(vec![
+        let mut fields = vec![
             ("slot".to_owned(), Value::Str(slot.clone())),
             (key.to_owned(), Value::Str(said.to_owned())),
-        ])
+        ];
+        fields.extend(kept_by);
+        Value::Struct(fields)
     }
 
     /// The event in `value`; `None` when it is none, or names something that is not a slot.
@@ -131,7 +138,10 @@ impl SlotEvent {
                 let hash = (!hash.is_empty()).then(|| hash.to_owned());
                 Some(Self::Found(slot, hash))
             }
-            (None, Some("save")) => Some(Self::Call(SaveRequest::Save(slot))),
+            (None, Some("save")) => Some(Self::Call(match text("kind") {
+                Some(kind) => SaveRequest::SaveAs(slot, kind.to_owned()),
+                None => SaveRequest::Save(slot),
+            })),
             (None, Some("load")) => Some(Self::Call(SaveRequest::Load(slot))),
             (None, Some("delete")) => Some(Self::Call(SaveRequest::Delete(slot))),
             _ => None,
@@ -303,8 +313,7 @@ pub(crate) fn start(run: &mut ProjectRun, replay: SlotReplay) {
     let Some(service) = run.host.sim_mut().resources.get_mut::<SaveService>() else {
         return;
     };
-    let own = SaveSlots::new(&replay.folder.0, service.slots.game())
-        .with_max_size(service.slots.max_size());
+    let own = service.slots.in_folder(&replay.folder.0);
     let left = std::mem::replace(&mut service.slots, own);
     let mut watch = service.watch.lock();
     // A run that replays a second time had left the project's slots already.

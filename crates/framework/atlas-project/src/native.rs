@@ -54,6 +54,19 @@ fn toml_path(path: &Path) -> String {
 /// # Errors
 /// `ATL-PROJECT-0008` if `dir` already holds a manifest, `ATL-PROJECT-0005` on I/O errors.
 pub fn create_native_project(dir: &Path, engine: &Path) -> Result<String> {
+    create_native_project_with_id(dir, engine, None)
+}
+
+/// [`create_native_project`] with the `id` of the project; `None` draws a new one.
+///
+/// # Errors
+/// As [`create_native_project`]; `ATL-PROJECT-0001` for an id the manifest refuses (nothing is
+/// written).
+pub fn create_native_project_with_id(
+    dir: &Path,
+    engine: &Path,
+    id: Option<&str>,
+) -> Result<String> {
     let lock_path = engine.join("Cargo.lock");
     let lock = match std::fs::read_to_string(&lock_path) {
         Ok(text) => Some(text),
@@ -67,7 +80,7 @@ pub fn create_native_project(dir: &Path, engine: &Path) -> Result<String> {
             ))
         }
     };
-    create_with(dir, |name| {
+    create_with(dir, id, |name| {
         let cargo = CARGO_TOML
             .replace("{name}", name)
             .replace("{engine}", &toml_path(engine));

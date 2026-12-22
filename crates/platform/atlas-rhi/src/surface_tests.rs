@@ -4,8 +4,8 @@
 
 use crate::gpu::{request_device, LIFETIME};
 use crate::{
-    BlendMode, CullMode, Gpu, PipelineDesc, PrimitiveTopology, Surface, SurfaceFault, TestWindow,
-    TextureFormat, SURFACE_LOSSES_IN_A_ROW,
+    BlendMode, CullMode, Gpu, PipelineDesc, PresentMode, PrimitiveTopology, Surface, SurfaceFault,
+    TestWindow, TextureFormat, SURFACE_LOSSES_IN_A_ROW,
 };
 
 const SIZE: (u32, u32) = (8, 4);
@@ -311,4 +311,28 @@ fn no_adapter_is_a_coded_error() {
         .map(|_| ())
         .unwrap_err();
     assert_eq!(error.code().to_string(), "ATL-RHI-0001");
+}
+
+#[test]
+fn a_changed_present_mode_makes_the_images_again_once_and_outlives_a_loss() {
+    let Some(gpu) = gpu() else { return };
+    let (window, mut surface) = window();
+    assert!(frame(&mut surface, &gpu));
+    assert_eq!(surface.present_mode(), PresentMode::Vsync);
+    assert_eq!(window.configured(), 1);
+    surface.set_present_mode(PresentMode::Immediate);
+    assert_eq!(surface.present_mode(), PresentMode::Immediate);
+    assert!(frame(&mut surface, &gpu));
+    assert_eq!(window.configured(), 2);
+    // The mode it has changes nothing.
+    surface.set_present_mode(PresentMode::Immediate);
+    assert!(frame(&mut surface, &gpu));
+    assert_eq!(window.configured(), 2);
+    window.fault(SurfaceFault::Lost);
+    assert!(!frame(&mut surface, &gpu));
+    assert!(frame(&mut surface, &gpu));
+    assert_eq!(surface.present_mode(), PresentMode::Immediate);
+    // One the window does not have is the one it has.
+    surface.set_present_mode(PresentMode::Adaptive);
+    assert_eq!(surface.present_mode(), PresentMode::Vsync);
 }

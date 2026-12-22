@@ -69,6 +69,19 @@ impl LogFile {
         let _ = self.put(&line);
     }
 
+    /// Removes the file, its older half, and the folder when it is left empty.
+    pub(crate) fn remove(self) {
+        // Closed before it is removed.
+        drop(self.file);
+        for path in [&self.path, &self.older] {
+            let _ = std::fs::remove_file(path);
+        }
+        if let Some(folder) = self.path.parent() {
+            // Only an empty folder goes.
+            let _ = std::fs::remove_dir(folder);
+        }
+    }
+
     fn put(&mut self, line: &str) -> io::Result<()> {
         if self.file.is_some() && self.written + line.len() as u64 > self.half {
             // Closed before it is renamed.

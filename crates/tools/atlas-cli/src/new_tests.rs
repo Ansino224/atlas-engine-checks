@@ -30,7 +30,12 @@ fn atlas_new_refuses_an_existing_project_and_bad_lines() {
         "{:?}",
         again.stderr
     );
-    for bad in [&["new"][..], &["new", "a", "b"], &["new", "-x"]] {
+    for bad in [
+        &["new"][..],
+        &["new", "a", "b"],
+        &["new", "-x"],
+        &["new", "a", "--id"],
+    ] {
         assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
     }
     assert!(matches!(

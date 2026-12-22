@@ -32,7 +32,7 @@ use atlas_project::{report_settings_of, Manifest, ProjectReports, MANIFEST_FILE}
 
 use crate::content::{user_logs, user_reports};
 use crate::report::{Report, ReportKind, Reports, LOG_LINES};
-use crate::runner_main::{pack_name, pack_path, RunnerArgs, RunnerEnv};
+use crate::runner_main::{pack_folder, pack_name, pack_path, RunnerArgs, RunnerEnv};
 use crate::shown_failure::{show_crash, Crash};
 
 /// The option that makes a runner the game of its watcher.
@@ -141,7 +141,7 @@ pub(crate) fn wanted(args: &RunnerArgs, pack: &Path) -> bool {
 
 /// The game of the watcher `exe` that was started with `args`.
 pub(crate) fn game_command(exe: &Path, args: impl Iterator<Item = OsString>) -> Command {
-    let mut command = Command::new(exe);
+    let mut command = atlas_core::process::command(exe);
     command.args(args).arg(WATCHED);
     command
 }
@@ -151,8 +151,10 @@ pub(crate) fn game_command(exe: &Path, args: impl Iterator<Item = OsString>) -> 
 pub(crate) struct Place {
     /// As [`RunnerEnv::user_base`].
     pub(crate) user_base: Result<PathBuf, String>,
-    /// The name of its data folder.
+    /// Its name.
     pub(crate) game: String,
+    /// The name of its data folder.
+    pub(crate) folder: String,
     /// Whether a person started it.
     pub(crate) person: bool,
 }
@@ -160,9 +162,11 @@ pub(crate) struct Place {
 impl Place {
     /// The place of the game of `args`: named by its pack, as an export names it by its project.
     pub(crate) fn of(args: &RunnerArgs, env: &RunnerEnv) -> Self {
+        let pack = pack_path(args, &env.exe);
         Self {
             user_base: env.user_base.clone(),
-            game: pack_name(&pack_path(args, &env.exe)),
+            game: pack_name(&pack),
+            folder: pack_folder(&pack),
             person: args.is_a_persons(),
         }
     }
@@ -171,26 +175,30 @@ impl Place {
 /// What a game told its watcher of itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Game {
-    /// The name of its data folder.
+    /// Its name.
     pub(crate) name: String,
+    /// The name of its data folder.
+    pub(crate) folder: String,
     /// The reports it keeps (`reports.keep`).
     pub(crate) keep: usize,
     /// The file name of its log.
     pub(crate) log: Option<String>,
 }
 
-/// The line that says the game is `name`, keeps `keep` reports and writes the log file `log`.
-pub(crate) fn told(name: &str, keep: usize, log: Option<&Path>) -> Vec<u8> {
+/// The line that says the game is `name` with its data in `folder`, keeps `keep` reports and writes
+/// the log file `log`.
+pub(crate) fn told((name, folder): (&str, &str), keep: usize, log: Option<&Path>) -> Vec<u8> {
     let log = log.and_then(Path::file_name).unwrap_or_default();
     let mut line = vec![TOLD];
-    line.extend(format!("game\t{keep}\t{}\t{name}\n", log.to_string_lossy()).bytes());
+    let log = log.to_string_lossy();
+    line.extend(format!("game\t{keep}\t{log}\t{folder}\t{name}\n").bytes());
     line
 }
 
 /// Tells the watcher of this process what [`told`] says. A watcher that is gone is the business of
 /// the beats.
-pub(crate) fn tell(name: &str, keep: usize, log: Option<&Path>) {
-    let _ = std::io::stderr().write_all(&told(name, keep, log));
+pub(crate) fn tell(game: (&str, &str), keep: usize, log: Option<&Path>) {
+    let _ = std::io::stderr().write_all(&told(game, keep, log));
 }
 
 /// Tells the watcher of this process that the person read how the game failed.
@@ -253,14 +261,15 @@ impl Ear {
         let Some(message) = message.and_then(|m| String::from_utf8(m).ok()) else {
             return;
         };
-        let mut parts = message.splitn(4, '\t');
-        match (parts.next(), parts.next(), parts.next(), parts.next()) {
-            (Some("shown"), ..) => self.shown = true,
-            (Some("game"), Some(keep), Some(log), Some(name)) => {
+        let parts: Vec<&str> = message.splitn(5, '\t').collect();
+        match parts.as_slice() {
+            ["shown", ..] => self.shown = true,
+            ["game", keep, log, folder, name] => {
                 self.game = keep.parse().ok().map(|keep| Game {
-                    name: name.to_owned(),
+                    name: (*name).to_owned(),
+                    folder: (*folder).to_owned(),
                     keep,
-                    log: (!log.is_empty()).then(|| log.to_owned()),
+                    log: (!log.is_empty()).then(|| (*log).to_owned()),
                 });
             }
             _ => {}
@@ -307,13 +316,15 @@ fn log_tail(path: &Path) -> std::io::Result<String> {
 
 /// Writes the report of the game of process `pid` that ended by `end`; none when it has no folder
 /// or it cannot be written.
-fn report(end: &str, ear: &Ear, place: &Place, name: &str, pid: u32) -> Option<PathBuf> {
-    let base = place.user_base.as_ref().ok().filter(|_| !name.is_empty())?;
+fn report(end: &str, ear: &Ear, place: &Place, pid: u32) -> Option<PathBuf> {
     let game = ear.game();
+    let folder = game.map_or(&place.folder, |game| &game.folder);
+    let base = place.user_base.as_ref().ok();
+    let base = base.filter(|_| !folder.is_empty())?;
     let keep = game.map_or_else(|| ProjectReports::default().keep, |game| game.keep);
     let log = game
         .and_then(|game| game.log.as_ref())
-        .and_then(|log| log_tail(&user_logs(base, name).join(log)).ok())
+        .and_then(|log| log_tail(&user_logs(base, folder).join(log)).ok())
         .unwrap_or_default();
     let report = Report {
         kind: ReportKind::Crash,
@@ -322,7 +333,7 @@ fn report(end: &str, ear: &Ear, place: &Place, name: &str, pid: u32) -> Option<P
     };
     // The lines come from the file of the game: this process has no log.
     let none = Arc::new(LogTail::new(1));
-    Reports::at(&user_reports(base, name), keep, none)
+    Reports::at(&user_reports(base, folder), keep, none)
         .write_crash(&report, pid, &log, &ear.last_words())
         .ok()
 }
@@ -385,7 +396,7 @@ pub(crate) fn watch(
         end = format!("out of memory, {end}");
     }
     let name = ear.game().map_or(&place.game, |game| &game.name);
-    let report = report(&end, &ear, place, name, child.id());
+    let report = report(&end, &ear, place, child.id());
     if let Some(mut errors) = errors {
         let _ = writeln!(errors, "error: the game stopped working: {end}");
         if let Some(report) = &report {

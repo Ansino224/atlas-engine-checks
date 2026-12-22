@@ -282,3 +282,132 @@ fn a_copy_stops_one_byte_after_the_ceiling() {
     slots.put("big", &[7; 51]).unwrap();
     assert_eq!(code(&slots.read("big").unwrap_err()), "ATL-SAVE-0005");
 }
+
+/// The slots of the game `demo` with the id `id` in `dir`.
+fn of_id(dir: &Path, id: &str) -> SaveSlots {
+    SaveSlots::new(dir, "demo").with_id(id)
+}
+
+/// RR-26: the name is the same, the game is not.
+#[test]
+fn a_save_of_another_id_is_refused_and_never_overwritten() {
+    let dir = Scratch::new();
+    let (ours, theirs) = (of_id(dir.path(), "demo-1"), of_id(dir.path(), "demo-2"));
+    for marker in 1..=3 {
+        theirs
+            .write(&save("one", marker).with_id("demo-2"))
+            .unwrap();
+    }
+    let before: Vec<Vec<u8>> = (0..GENERATIONS)
+        .map(|g| std::fs::read(theirs.path_of("one", g).unwrap()).unwrap())
+        .collect();
+    let refused = |error: atlas_core::AtlasError| {
+        assert_eq!(code(&error), "ATL-SAVE-0009");
+        let text = error.to_string();
+        assert!(text.contains("demo-1") && text.contains("demo-2"), "{text}");
+    };
+    refused(ours.write(&save("one", 9).with_id("demo-1")).unwrap_err());
+    refused(ours.read("one").unwrap_err());
+    // A game without an id does not take it either.
+    let plain = SaveSlots::new(dir.path(), "demo");
+    assert_eq!(
+        code(&plain.write(&save("one", 9)).unwrap_err()),
+        "ATL-SAVE-0009"
+    );
+    // Nor when only an older file is of the other game.
+    std::fs::remove_file(theirs.path_of("one", 0).unwrap()).unwrap();
+    refused(ours.write(&save("one", 9).with_id("demo-1")).unwrap_err());
+    for (g, bytes) in before.iter().enumerate().skip(1) {
+        let now = std::fs::read(theirs.path_of("one", g).unwrap()).unwrap();
+        assert_eq!(&now, bytes, "generation {g}");
+    }
+    assert_eq!(ours.list().unwrap()[0].header, None);
+    // A slot of its own beside it works.
+    ours.write(&save("two", 4).with_id("demo-1")).unwrap();
+    assert_eq!(ours.read("two").unwrap().file.tick, 4);
+}
+
+/// A damaged file is nobody's: the slot is written again, as before.
+#[test]
+fn a_damaged_file_does_not_block_its_slot() {
+    let dir = Scratch::new();
+    let slots = of_id(dir.path(), "demo-1");
+    slots.write(&save("one", 1).with_id("demo-1")).unwrap();
+    std::fs::write(slots.path_of("one", 0).unwrap(), b"garbage").unwrap();
+    slots.write(&save("one", 2).with_id("demo-1")).unwrap();
+    assert_eq!(slots.read("one").unwrap().file.tick, 2);
+}
+
+/// RR-26: a renamed game reads what it saved under its id, and the saves of its old name.
+#[test]
+fn an_id_outlives_the_name() {
+    let dir = Scratch::new();
+    of_id(dir.path(), "demo-1")
+        .write(&save("one", 1).with_id("demo-1"))
+        .unwrap();
+    SaveSlots::new(dir.path(), "demo")
+        .write(&save("two", 2))
+        .unwrap();
+    let renamed = SaveSlots::new(dir.path(), "new").with_id("demo-1");
+    assert_eq!(renamed.read("one").unwrap().file.tick, 1);
+    assert_eq!(code(&renamed.read("two").unwrap_err()), "ATL-SAVE-0009");
+    let renamed = renamed.with_old_name("demo");
+    assert_eq!(renamed.read("two").unwrap().file.tick, 2);
+}
+
+/// RR-26: a project that gains an id finds its old saves; the old folder is only read.
+#[test]
+fn the_saves_of_the_old_folder_are_copied_once() {
+    let (old, new) = (Scratch::new(), Scratch::new());
+    let before = SaveSlots::new(old.path(), "demo");
+    for marker in 1..=3 {
+        before.write(&save("one", marker)).unwrap();
+    }
+    before.write(&save("two", 7)).unwrap();
+    SaveSlots::new(old.path(), "other")
+        .write(&SaveFile::new("other", "three"))
+        .unwrap();
+    let there = old.names();
+    let slots = SaveSlots::new(new.path(), "demo")
+        .with_id("demo-1")
+        .with_old_name("demo");
+    // One saved since the game has its id is newer: it stays.
+    slots.write(&save("two", 8).with_id("demo-1")).unwrap();
+    assert_eq!(slots.adopt(old.path()).unwrap(), 1);
+    assert_eq!(slots.read("one").unwrap().file.tick, 3);
+    let older = slots.path_of("one", 2).unwrap();
+    assert!(older.is_file(), "with its older generations");
+    assert_eq!(slots.read("two").unwrap().file.tick, 8);
+    assert!(!slots.exists("three"), "of another game");
+    // A slot the person deletes does not come back.
+    assert!(slots.delete("one").unwrap());
+    assert_eq!(slots.adopt(old.path()).unwrap(), 0);
+    assert!(!slots.exists("one"));
+    assert_eq!(old.names(), there);
+    assert_eq!(before.read("one").unwrap().file.tick, 3);
+}
+
+#[test]
+fn a_copy_that_was_cut_goes_on_at_the_next_start() {
+    let (old, new) = (Scratch::new(), Scratch::new());
+    let before = SaveSlots::new(old.path(), "demo");
+    before.write(&save("one", 1)).unwrap();
+    before.write(&save("one", 2)).unwrap();
+    // The older file was copied, the game ended before the current one.
+    std::fs::create_dir_all(new.path()).unwrap();
+    std::fs::copy(
+        before.path_of("one", 1).unwrap(),
+        new.path().join("one.atlsave.1"),
+    )
+    .unwrap();
+    let slots = of_id(new.path(), "demo-1");
+    assert_eq!(slots.adopt(old.path()).unwrap(), 1);
+    assert_eq!(slots.read("one").unwrap().file.tick, 2);
+    // Nothing to take makes nothing.
+    let (none, empty) = (Scratch::new(), Scratch::new());
+    let slots = of_id(none.path(), "demo-1");
+    assert_eq!(slots.adopt(empty.path()).unwrap(), 0);
+    std::fs::create_dir_all(empty.path()).unwrap();
+    assert_eq!(slots.adopt(empty.path()).unwrap(), 0);
+    assert!(!none.path().exists());
+}

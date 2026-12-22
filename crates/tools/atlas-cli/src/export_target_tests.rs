@@ -13,7 +13,7 @@ const ARM64: u16 = 0xaa64;
 
 /// A small Windows executable of arm64: the test image of x64 (also PE32+) with the machine of
 /// arm64.
-fn arm64_image() -> Vec<u8> {
+pub(crate) fn arm64_image() -> Vec<u8> {
     let mut bytes = crate::pe::tests::image("KERNEL32.dll");
     bytes[0x44..0x46].copy_from_slice(&ARM64.to_le_bytes());
     bytes

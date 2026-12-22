@@ -28,4 +28,4 @@ export_project_with(Path::new("game"), &preset, &sample_engine(&folder))
 
 The program ends with this error (the test suite runs it, so this text is what the engine really says):
 
-> This engine cannot export for `web` yet: it builds windows-x64, windows-x86, windows-arm64
+> This engine cannot export for `web` yet: it builds windows-x64, windows-arm64

@@ -34,6 +34,10 @@ const MIN_SQUARED: f32 = 1e-12; // fixed: far below any bone or target distance 
 /// squared length (about 1e-4 radians from the axis).
 const MIN_SIDE: f32 = 1e-8; // fixed: below it the bend plane is rounding noise
 
+/// Two directions are opposite when their half-way sum is below this fraction of their lengths
+/// (about 1e-3 radians from half a turn).
+const OPPOSITE: f32 = 1e-6; // fixed: some rounding steps of an f32; below it the sum is noise
+
 /// Distances past this many full lengths are eased as this many: the soft curve is then the
 /// full length to the last bit, and a far target cannot overflow it.
 const FAR: f32 = 1e6; // fixed: the soft curve's limit is reached long before
@@ -419,17 +423,20 @@ fn any_perpendicular(v: Vec3) -> Vec3 {
     unit(cross(v, other)).unwrap_or([1.0, 0.0, 0.0])
 }
 
-/// The shortest-arc rotation that turns the direction of `a` onto that of `b`; half a turn
-/// about a perpendicular axis when they are opposite.
+/// The shortest-arc rotation that turns the direction of `from` onto that of `to`. When they are
+/// opposite, half a turn about a perpendicular axis, then the small rest: their sum is rounding
+/// noise there, and noise above zero would leave `from` where it is.
 fn arc(from: Vec3, to: Vec3) -> Quat {
     let norms = (dot(from, from) * dot(to, to)).sqrt();
-    let real = norms + dot(from, to);
-    if real <= MIN_SIDE * norms {
+    let short = |from: Vec3| {
+        let [x, y, z] = cross(from, to);
+        normalise([x, y, z, norms + dot(from, to)])
+    };
+    if norms + dot(from, to) <= OPPOSITE * norms {
         let [x, y, z] = any_perpendicular(unit(from).unwrap_or([0.0, -1.0, 0.0]));
-        return [x, y, z, 0.0];
+        return normalise(product(short(scale(from, -1.0)), [x, y, z, 0.0]));
     }
-    let [x, y, z] = cross(from, to);
-    normalise([x, y, z, real])
+    short(from)
 }
 
 /// `from` taken `w` of the way to `to`: rotations by the shortest arc, normalised; translations

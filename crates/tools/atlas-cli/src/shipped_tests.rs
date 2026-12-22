@@ -318,7 +318,6 @@ fn every_target_has_its_row() {
         rows,
         [
             (ExportTarget::WindowsX64, "x86_64-pc-windows-msvc", 0x8664),
-            (ExportTarget::WindowsX86, "i686-pc-windows-msvc", 0x14c),
             (
                 ExportTarget::WindowsArm64,
                 "aarch64-pc-windows-msvc",
@@ -350,25 +349,17 @@ fn every_target_has_its_row() {
         );
     }
     assert_eq!(runner_place(host()), Path::new("atlas-runner.exe"));
-    let x86 = target(ExportTarget::WindowsX86).unwrap();
+    let arm64 = target(ExportTarget::WindowsArm64).unwrap();
     assert_eq!(
-        runner_place(x86),
+        runner_place(arm64),
         Path::new("runners")
-            .join("windows-x86")
+            .join("windows-arm64")
             .join("atlas-runner.exe")
     );
     // The engine's own programs are built for the host alone.
     let programs = release_programs(Path::new("engine"), Path::new("t"), &places(), "beta");
     let args: Vec<_> = programs.get_args().map(|a| a.to_string_lossy()).collect();
     assert!(args.iter().any(|a| a == host().triple), "{args:?}");
-    // An x86 executable is handed out as an x64 one is.
-    let scratch = Scratch::new();
-    let file = scratch.path().join("x86.exe");
-    std::fs::write(&file, pe::tests::image32("KERNEL32.dll")).unwrap();
-    assert_eq!(
-        check_files(&[file], &[PathBuf::from("C:\\Users\\ana")]).unwrap(),
-        Vec::<String>::new()
-    );
 }
 
 #[test]
@@ -380,10 +371,7 @@ fn an_unknown_target_is_a_coded_error_listing_the_known_ones() {
     ] {
         assert_eq!(error.code().to_string(), "ATL-EXPORT-0001", "{error}");
         let text = error.to_string();
-        assert!(
-            text.contains("windows-x64, windows-x86, windows-arm64"),
-            "{text}"
-        );
+        assert!(text.contains("windows-x64, windows-arm64"), "{text}");
     }
     let text = target_named("linux-x64").unwrap_err().to_string();
     assert!(text.contains("`linux-x64`"), "{text}");
@@ -440,7 +428,7 @@ fn lua_is_compiled_with_strict_floats_on_arm64() {
     assert!(runner
         .get_envs()
         .any(|(key, value)| key == arm64.c_flags.0 && value.is_some_and(|v| v == arm64.c_flags.1)));
-    // Only arm64 needs it: x64 and x86 have no fused multiply-add at their default instruction set.
+    // Only arm64 needs it: x64 has no fused multiply-add at its default instruction set.
     for row in TARGETS
         .iter()
         .filter(|t| t.export != ExportTarget::WindowsArm64)

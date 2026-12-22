@@ -135,3 +135,38 @@ fn a_model_reloaded_100_times_keeps_the_viewport_counts() {
     let (mut fresh, mut other) = opened();
     assert_eq!(draw(&mut fresh, &mut other), last);
 }
+
+/// What the counts above do not see: the memory and the handles of a picture written again and
+/// again, from the file to the pixels read back.
+#[test]
+fn a_picture_written_again_and_again_leaves_nothing() {
+    let Ok(gpu) = Gpu::shared_headless_software() else {
+        eprintln!("skipping GPU test: no software device");
+        return;
+    };
+    let folder = Folder::project("reload-flat", SCENE);
+    write(folder.path(), "assets/tri.gltf", TRI);
+    write(folder.path(), "assets/rock.png", ROCK);
+    let project =
+        Project::open(folder.path(), engine_components(ComponentTypes::default())).unwrap();
+    let scene = project.scene().unwrap();
+    let opened = || {
+        let mut view = ViewState::default();
+        view.loader.set_root(folder.path());
+        assert!(view.sync(Some(scene), &[]).is_empty());
+        (view, ViewportRenderer::new(&gpu).unwrap(), 0_u8)
+    };
+    let measured = atlas_memtrack_alloc::flat(30, opened, |(view, renderer, n)| {
+        *n = n.wrapping_add(1);
+        let rock = atlas_image::encode_png(1, 1, &[*n, 80, 80, 255]).unwrap();
+        write(folder.path(), "assets/rock.png", &rock);
+        assert!(view.reload_file(scene, "assets/rock.png").is_none());
+        view.touch();
+        assert!(renderer.draw(&gpu, view, (64, 64)).unwrap());
+        view.release_pixels(&renderer.take_uploaded());
+        // The copy waits for the device, which frees what went only then.
+        renderer.read(&gpu).unwrap();
+    })
+    .unwrap();
+    println!("viewport picture: {measured}");
+}

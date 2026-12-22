@@ -177,7 +177,8 @@ impl Prefs {
     /// # Errors
     /// `ATL-PROJECT-0005` naming the file when it cannot be written.
     pub fn save(&self, file: &Path) -> Result<()> {
-        crate::start::recent::write_over(file, &self.document())
+        let reads = |t: &str| Self::parse(&file.display().to_string(), t).is_ok();
+        crate::start::recent::write_over(file, &self.document(), reads)
     }
 
     /// Applies a zoom key; `true` when the scale changed (it stays from [`SCALE_MIN`] to

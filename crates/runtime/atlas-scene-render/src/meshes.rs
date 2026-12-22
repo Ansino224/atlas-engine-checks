@@ -2,10 +2,10 @@
 //! and sphere, and the parts of converted models with their textures, by name.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use atlas_math::{Aabb, Mat4, Real, Vec3};
-use atlas_render::{Material, MeshData, Mips, SamplerDesc, Surface, SurfaceMaterial};
+use atlas_render::{Material, MeshData, Mips, SamplerDesc, Surface, SurfaceMaterial, WarmUp};
 
 use crate::items::Shape;
 
@@ -84,6 +84,8 @@ pub struct SurfaceData {
     pub params: Vec<[f64; 4]>,
     /// The texture in each slot of the type.
     pub textures: Vec<Option<String>>,
+    /// The choices of its options ([`atlas_render::SurfaceMaterial::options`]).
+    pub options: u32,
 }
 
 impl SurfaceData {
@@ -95,6 +97,7 @@ impl SurfaceData {
             surface: Arc::clone(&self.surface),
             params: self.params.clone(),
             textures: self.textures.iter().map(look).collect(),
+            options: self.options,
         }
     }
 }
@@ -123,6 +126,30 @@ impl TextureData {
     }
 }
 
+/// The variants of the materials a library was given ([`MeshLibrary::record_variants`]), in the
+/// order they came; clones share the list.
+#[derive(Clone, Debug, Default)]
+pub struct VariantLog(Arc<Mutex<WarmUp>>);
+
+impl VariantLog {
+    fn add(&self, material: &SurfaceData) {
+        let ty = material.surface.material_type();
+        // The engine's own type is no file, and every renderer has it.
+        if ty.file() != atlas_assets::STANDARD {
+            let options = ty.describe_options(material.options);
+            let mut list = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            list.add(ty.file(), &options);
+        }
+    }
+
+    /// The list until now.
+    #[must_use]
+    pub fn list(&self) -> WarmUp {
+        let list = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        list.clone()
+    }
+}
+
 /// The meshes and textures of a scene, by name.
 #[derive(Clone, Debug)]
 pub struct MeshLibrary {
@@ -136,6 +163,8 @@ pub struct MeshLibrary {
     mips: BTreeMap<String, Arc<Mips>>,
     /// How many times something was forgotten.
     removals: u64,
+    /// The variants of the materials it is given, when a host asked for them.
+    seen: Option<VariantLog>,
 }
 
 impl Default for MeshLibrary {
@@ -149,6 +178,7 @@ impl Default for MeshLibrary {
             surfaces: BTreeMap::new(),
             mips: BTreeMap::new(),
             removals: 0,
+            seen: None,
         }
     }
 }
@@ -272,8 +302,22 @@ impl MeshLibrary {
         self.materials.get(name)
     }
 
+    /// Writes down the variant of each material with its own surface it has and is given from
+    /// now on, for the list a run makes ahead ([`WarmUp`]).
+    pub fn record_variants(&mut self) -> VariantLog {
+        let log = VariantLog::default();
+        for material in self.surfaces.values() {
+            log.add(material);
+        }
+        self.seen = Some(log.clone());
+        log
+    }
+
     /// Adds (or replaces) a material with its own surface.
     pub fn add_surface(&mut self, name: &str, material: SurfaceData) {
+        if let Some(seen) = &self.seen {
+            seen.add(&material);
+        }
         self.surfaces.insert(name.to_owned(), material);
     }
 

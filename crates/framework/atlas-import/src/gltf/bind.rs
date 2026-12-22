@@ -6,10 +6,65 @@ use atlas_anim::errors::{NO_CLIP, NO_SKELETON};
 use atlas_anim::{BoneDesc, BoneTransform, Channel, Clip, Skeleton, TrackDesc};
 use atlas_core::{err, Result};
 
-use super::{ClipProduct, Interpolation, ModelAsset, SkeletonProduct, TrackPath};
+use super::nodes::{rotated, scaled_by, turned, under, Local};
+use super::skins::{single, Joint, JointFrame};
+use super::{ClipProduct, ClipTrack, Interpolation, ModelAsset, SkeletonProduct, TrackPath};
 
 /// The prefix of a clip's label inside its model.
 const CLIP_PREFIX: &str = "clip/"; // fixed: the label prefix of a clip product
+
+fn wide((translation, rotation, scale): &JointFrame) -> Local {
+    (
+        translation.map(f64::from),
+        rotation.map(f64::from),
+        scale.map(f64::from),
+    )
+}
+
+/// The rest pose of `joint` from its parent joint: its node's transform inside the nodes above it.
+fn rest(joint: &Joint) -> BoneTransform {
+    let own = (joint.translation, joint.rotation, joint.scale);
+    let (translation, rotation, scale) = joint.above.as_ref().map_or(own, |above| {
+        let (t, r, s) = under(&wide(above), &wide(&own));
+        (single(t), single(r), single(s))
+    });
+    BoneTransform {
+        translation,
+        rotation,
+        scale,
+    }
+}
+
+/// `values`, `N` numbers a key, each put through `place` with its position in the list.
+fn mapped<const N: usize>(
+    values: &[f32],
+    place: impl Fn(usize, &[f64; N]) -> [f64; N],
+) -> Vec<f32> {
+    let keys = values.as_chunks::<N>().0.iter().enumerate();
+    keys.flat_map(|(at, key)| single(place(at, &key.map(f64::from))))
+        .collect()
+}
+
+/// The keys of `track`, which moves the node of `joint`, from the joint's parent joint.
+fn placed(joint: &Joint, track: &ClipTrack) -> Vec<f32> {
+    let Some(above) = &joint.above else {
+        return track.values.clone();
+    };
+    let (at, turn, size) = wide(above);
+    let curve = track.interpolation == Interpolation::CubicSpline;
+    match track.path {
+        TrackPath::Translation => mapped::<3>(&track.values, |key, v| {
+            let moved = rotated(&turn, scaled_by(&size, v));
+            // The tangents of a curve are speeds: they turn and scale, but have no place.
+            if curve && key % 3 != 1 {
+                return moved;
+            }
+            [0, 1, 2].map(|i| at[i] + moved[i])
+        }),
+        TrackPath::Rotation => mapped::<4>(&track.values, |_, q| turned(&turn, q)),
+        TrackPath::Scale => mapped::<3>(&track.values, |_, s| scaled_by(&size, s)),
+    }
+}
 
 /// One bone per joint of `product`, in the order of the skin, so a bone's source index is the
 /// joint index a skinned mesh's influences name.
@@ -20,11 +75,7 @@ fn bones(product: &SkeletonProduct) -> Vec<BoneDesc> {
         .map(|joint| BoneDesc {
             name: joint.name.clone(),
             parent: joint.parent,
-            rest: BoneTransform {
-                translation: joint.translation,
-                rotation: joint.rotation,
-                scale: joint.scale,
-            },
+            rest: rest(joint),
             inverse_bind: joint.inverse_bind,
         })
         .collect()
@@ -58,7 +109,7 @@ fn tracks(product: &SkeletonProduct, clip: &ClipProduct) -> Vec<TrackDesc> {
                     Interpolation::CubicSpline => atlas_anim::Interpolation::CubicSpline,
                 },
                 times: track.times.clone(),
-                values: track.values.clone(),
+                values: placed(&product.joints[bone], track),
             })
         })
         .collect()

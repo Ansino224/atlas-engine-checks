@@ -84,15 +84,13 @@ fn t2_is_everything_the_ci_did_before_tiers_and_no_more() {
     ] {
         assert!(names.contains(&expected), "T2 must run {expected}");
     }
-    // the cross checks are the one exception: nothing affected, nothing to cross-compile (G9)
+    // the cross check is the one exception: nothing affected, nothing to cross-compile (G9)
     let all = runs(Tier::T2, &full(), Mode::Normal);
-    for cross in [
-        "cross-compilation i686-pc-windows-msvc",
-        "cross-compilation aarch64-pc-windows-msvc",
-    ] {
-        assert!(!names.contains(&cross), "{cross} with nothing affected");
-        assert!(all.contains(&cross), "{cross} in a full T2");
-    }
+    let cross = "cross-compilation aarch64-pc-windows-msvc";
+    assert!(!names.contains(&cross), "{cross} with nothing affected");
+    assert!(all.contains(&cross), "{cross} in a full T2");
+    // 32-bit x86 is no target of the engine (ADR 0049)
+    assert!(!STEPS.iter().any(|s| s.name.contains("i686")));
     assert!(!names.contains(&"feature runs, one at a time"));
     assert!(!names.iter().any(|n| n.starts_with("nightly")));
     // the selection never narrows T2, even when it names nothing
@@ -134,7 +132,7 @@ fn t1_for_a_leaf_runs_its_own_clippy_and_tests_and_nothing_tied_elsewhere() {
     for later in [
         "headless determinism (1, 2, 4, 8 threads)",
         "windowed examples (GPU validation clean)",
-        "cross-compilation i686-pc-windows-msvc",
+        "cross-compilation aarch64-pc-windows-msvc",
     ] {
         assert!(!names.contains(&later), "{later} belongs to T2");
     }
@@ -264,6 +262,7 @@ fn the_f32_steps_build_the_maths_and_physics_crates_in_f32() {
         "atlas-math",
         "atlas-spatial",
         "atlas-collision",
+        "atlas-anim",
         "atlas-physics",
     ];
     let features = "atlas-math/precision-f32,atlas-physics/rapier-f32";
@@ -495,23 +494,13 @@ fn determinism_and_window_steps_build_once_then_run_the_built_program() {
 }
 
 #[test]
-fn cross_compilation_checks_the_whole_workspace_for_both_targets() {
-    for (step, target) in [
-        (
-            "cross-compilation i686-pc-windows-msvc",
-            "i686-pc-windows-msvc",
-        ),
-        (
-            "cross-compilation aarch64-pc-windows-msvc",
-            "aarch64-pc-windows-msvc",
-        ),
-    ] {
-        let cmds = commands(step, Scope::Full);
-        assert_eq!(
-            cmds[0].args,
-            ["check", "--locked", "--workspace", "--target", target]
-        );
-    }
+fn cross_compilation_checks_the_whole_workspace() {
+    let cmds = commands("cross-compilation aarch64-pc-windows-msvc", Scope::Full);
+    let target = "aarch64-pc-windows-msvc";
+    assert_eq!(
+        cmds[0].args,
+        ["check", "--locked", "--workspace", "--target", target]
+    );
 }
 
 #[test]

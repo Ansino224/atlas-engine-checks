@@ -89,11 +89,12 @@ fn clippy_f64(plan: &Plan) -> Vec<Cmd> {
 /// The packages built in f32 by `clippy (f32)` and `tests (f32)`, each with the feature that
 /// selects f32 for it (`precision-f32` of `atlas-math` reaches the crates that use `Real`; the
 /// physics crate needs its f32 Rapier backend).
-const F32_RUNS: [(&str, &str); 4] = [
+const F32_RUNS: [(&str, &str); 5] = [
     // fixed: the crates whose code or tests depend on the precision of `Real` (L-physics-06)
     ("atlas-math", "atlas-math/precision-f32"),
     ("atlas-spatial", "atlas-math/precision-f32"),
     ("atlas-collision", "atlas-math/precision-f32"),
+    ("atlas-anim", "atlas-math/precision-f32"),
     ("atlas-physics", "atlas-physics/rapier-f32"),
 ];
 
@@ -116,6 +117,7 @@ const F32_TIED: &[&str] = &[
     "atlas-math",
     "atlas-spatial",
     "atlas-collision",
+    "atlas-anim",
     "atlas-physics",
 ];
 
@@ -125,6 +127,7 @@ const F32_TESTS_TIED: &[&str] = &[
     "atlas-math",
     "atlas-spatial",
     "atlas-collision",
+    "atlas-anim",
     "atlas-physics",
     "atlas-runtime",
 ];
@@ -657,10 +660,6 @@ fn runtime_tests(_plan: &Plan) -> Vec<Cmd> {
     ]
 }
 
-fn cross_i686(plan: &Plan) -> Vec<Cmd> {
-    cross(plan, "i686-pc-windows-msvc")
-}
-
 fn cross_aarch64(plan: &Plan) -> Vec<Cmd> {
     cross(plan, "aarch64-pc-windows-msvc")
 }
@@ -940,12 +939,6 @@ pub const STEPS: &[Step] = &[
         Tier::T2,
         Rule::Always,
         crate::deny::step,
-    ),
-    build(
-        "cross-compilation i686-pc-windows-msvc",
-        Tier::T2,
-        Rule::Built,
-        cross_i686,
     ),
     build(
         "cross-compilation aarch64-pc-windows-msvc",

@@ -92,21 +92,27 @@ pub(crate) fn engine_source(built: Option<&str>) -> Result<PathBuf> {
 
 /// Creates a project from `template` in `dir` (made if missing) and returns its name; a
 /// native project uses the engine source at `engine` (by default the one this `atlas` was
-/// built from).
+/// built from). `id` is the project's id; `None` draws a new one.
 ///
 /// # Errors
 /// `ATL-CLI-0009` for a native project without `engine` when this `atlas` has no source (an
 /// installed engine; nothing is written); `ATL-CLI-0004` for a template that is not one of [`TEMPLATES`] (nothing is written);
-/// `ATL-PROJECT-0008` if `dir` already holds a project; `ATL-PROJECT-0005` on I/O errors.
-pub fn create_from_template(dir: &Path, template: &str, engine: Option<&Path>) -> Result<String> {
+/// `ATL-PROJECT-0001` for an id the manifest refuses (nothing is written); `ATL-PROJECT-0008` if
+/// `dir` already holds a project; `ATL-PROJECT-0005` on I/O errors.
+pub fn create_from_template(
+    dir: &Path,
+    template: &str,
+    engine: Option<&Path>,
+    id: Option<&str>,
+) -> Result<String> {
     match template {
-        "data" => atlas_project::create_project(dir),
+        "data" => atlas_project::create_project_with_id(dir, id),
         "native" => {
             let engine = match engine {
                 Some(engine) => engine.to_path_buf(),
                 None => engine_source(BUILT_FROM)?,
             };
-            atlas_project::create_native_project(dir, &engine)
+            atlas_project::create_native_project_with_id(dir, &engine, id)
         }
         other => Err(err!(
             UNKNOWN_TEMPLATE,
@@ -333,16 +339,18 @@ pub fn register_project_commands_with(
 
     let create = CommandSpec::new(
         "project.create",
-        "Create a project from a template (data or native) in a new folder",
+        "Create a project from a template (data or native) in a new folder; the answer has its id, and the same id makes the same project again",
         Tier::Edit,
         Schema::Object(vec![
             Field::required("path", Schema::Str),
             Field::optional("template", Schema::Str),
+            Field::optional("id", Schema::Str),
         ]),
         Schema::Object(vec![
             Field::required("name", Schema::Str),
             Field::required("path", Schema::Str),
             Field::required("template", Schema::Str),
+            Field::required("id", Schema::Str),
         ]),
         Value::Struct(vec![
             ("path".into(), text("new-project")),
@@ -359,11 +367,22 @@ pub fn register_project_commands_with(
             Some(Value::Str(template)) => template.clone(),
             _ => TEMPLATES[0].to_owned(),
         };
-        let name = create_from_template(Path::new(&path), &template, None)?;
+        let given = match args.field("id") {
+            Some(Value::Str(id)) => Some(id.as_str()),
+            _ => None,
+        };
+        let dir = Path::new(&path);
+        let name = create_from_template(dir, &template, None, given)?;
+        // The one drawn when none was given: a recorded command has it from here.
+        let id = match given {
+            Some(id) => id.to_owned(),
+            None => crate::export::read_manifest(dir)?.id.unwrap_or_default(),
+        };
         Ok(Done::new(Value::Struct(vec![
             ("name".into(), text(name)),
             ("path".into(), text(path)),
             ("template".into(), text(template)),
+            ("id".into(), text(id)),
         ])))
     })?;
 

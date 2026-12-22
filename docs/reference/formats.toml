@@ -35,6 +35,15 @@ version_const = "INPUT_VERSION"
 files = ["v1/input.atl"]
 test = "old_input_fixtures_load"
 
+# The save kinds of a project (SV-5): what each kind of save of the game keeps.
+[[format]]
+name = "save_kinds"
+crate = "crates/framework/atlas-project"
+version_file = "src/save_kinds.rs"
+version_const = "SAVE_KINDS_VERSION"
+files = ["v1/saves.atl"]
+test = "old_save_kinds_fixtures_load"
+
 [[format]]
 name = "mcp_grants"
 crate = "crates/framework/atlas-project"
@@ -135,6 +144,16 @@ version_const = "SAVE_VERSION"
 header = false
 files = ["v1/slot.atlsave"]
 test = "old_save_fixtures_load"
+
+# The section `chosen` of a save (SV-5): what a save kind of the game keeps, and nothing else.
+[[format]]
+name = "chosen_state"
+crate = "crates/framework/atlas-save"
+version_file = "src/chosen.rs"
+version_const = "CHOSEN_STATE_VERSION"
+header = false
+files = ["v1/chosen.state"]
+test = "old_chosen_state_fixtures_load"
 
 [[format]]
 name = "pack"
@@ -295,6 +314,24 @@ version_file = "src/material.rs"
 version_const = "MATERIAL_TYPE_VERSION"
 files = ["v1/rock.material-type.atl"]
 test = "old_material_type_fixtures_load"
+
+# The accepted shader variants of a project (SH-5): `shaders/variants.txt`, text and not a document.
+[[format]]
+name = "shader_variants"
+crate = "crates/services/atlas-shader"
+version_file = "src/report.rs"
+version_const = "VARIANTS_VERSION"
+files = ["v1/variants.txt"]
+test = "old_shader_variants_fixtures_load"
+
+# The variants made at the start of a run (SH-6): `shaders/warm-up.txt`, text and not a document.
+[[format]]
+name = "shader_warm_up"
+crate = "crates/services/atlas-shader"
+version_file = "src/warm_up.rs"
+version_const = "WARM_UP_VERSION"
+files = ["v1/warm-up.txt"]
+test = "old_shader_warm_up_fixtures_load"
 
 # The material (SH-4): the values of a type that a mesh names.
 [[format]]

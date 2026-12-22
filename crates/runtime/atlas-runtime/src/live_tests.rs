@@ -14,13 +14,13 @@ use atlas_assets::WatchOptions;
 use crate::project::{run_project, ProjectRun};
 use crate::Simulation as _;
 
-const NODES: &[u8] = include_bytes!("../tests/data/nodes.gltf");
+pub(crate) const NODES: &[u8] = include_bytes!("../tests/data/nodes.gltf");
 
 /// A temporary project folder, removed on drop.
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(scene: &str, files: &[(&str, &[u8])]) -> Self {
+    pub(crate) fn new(scene: &str, files: &[(&str, &[u8])]) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir =
@@ -40,11 +40,11 @@ impl Folder {
         me
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 
-    fn write(&self, relative: &str, bytes: &[u8]) {
+    pub(crate) fn write(&self, relative: &str, bytes: &[u8]) {
         let full = self.0.join(relative);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(full, bytes).unwrap();
@@ -62,7 +62,7 @@ fn ms(n: u64) -> Duration {
 }
 
 /// A run watching its folder with a 100 ms listing and a 50 ms quiet window.
-fn watched(folder: &Folder) -> ProjectRun {
+pub(crate) fn watched(folder: &Folder) -> ProjectRun {
     let mut run = run_project(folder.path(), |_| {}).unwrap();
     run.watch_with(WatchOptions {
         interval: ms(100),
@@ -74,14 +74,14 @@ fn watched(folder: &Folder) -> ProjectRun {
 
 /// Polls until the change written before is queued (a listing, then the quiet window), waits for
 /// the worker, and returns how many reloads were queued.
-fn settle(run: &mut ProjectRun, from: u64) -> usize {
+pub(crate) fn settle(run: &mut ProjectRun, from: u64) -> usize {
     let mut queued = run.poll_files(ms(from)).unwrap();
     queued += run.poll_files(ms(from + 50)).unwrap();
     run.wait_reloads();
     queued
 }
 
-const ONE_BODY: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_body1\", transform: { position: [0.0, 0.0, 0.0] } } ] }\n";
+pub(crate) const ONE_BODY: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_body1\", transform: { position: [0.0, 0.0, 0.0] } } ] }\n";
 
 fn x_of(run: &mut ProjectRun) -> f64 {
     run.places().unwrap()[0].1[0]
@@ -188,9 +188,9 @@ fn lua_reload_keeps_the_old_chunk_on_error() {
     assert_eq!(x_of(&mut run), 7.0, "the new chunk");
 }
 
-const HUD_SCENE: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_body1\", transform: { position: [0.0, 0.0, 0.0] } }, { id: \"ent_hudscreen\", UiScreen: { document: \"ui/hud.atl\", visible: true } } ] }\n";
+pub(crate) const HUD_SCENE: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_body1\", transform: { position: [0.0, 0.0, 0.0] } }, { id: \"ent_hudscreen\", UiScreen: { document: \"ui/hud.atl\", visible: true } } ] }\n";
 
-fn hud(format: &str) -> Vec<u8> {
+pub(crate) fn hud(format: &str) -> Vec<u8> {
     format!(
         "//! atlas ui 1\n{{ name: \"hud\", reference: [320, 180], safe_area: {{ left: 0, top: 0, right: 0, bottom: 0 }}, \
          theme: {{ base: \"dark\", colors: {{}} }}, elements: [ {{ kind: \"label\", key: \"x\", format: \"{format}\", \
@@ -231,9 +231,9 @@ fn ui_screen_reloads() {
     );
 }
 
-const MESH_SCENE: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_model\", transform: { position: [0.0, 0.0, 0.0] }, Mesh: { path: \"assets/nodes.gltf\", texture: \"assets/paint.png\", color: [] } } ] }\n";
+pub(crate) const MESH_SCENE: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_model\", transform: { position: [0.0, 0.0, 0.0] }, Mesh: { path: \"assets/nodes.gltf\", texture: \"assets/paint.png\", color: [] } } ] }\n";
 
-fn png(rgba: [u8; 4]) -> Vec<u8> {
+pub(crate) fn png(rgba: [u8; 4]) -> Vec<u8> {
     atlas_image::encode_png(2, 2, &rgba.repeat(4)).unwrap()
 }
 

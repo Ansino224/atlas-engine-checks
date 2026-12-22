@@ -321,6 +321,30 @@ fn without_a_cap_the_pacer_only_reports_the_delta() {
 }
 
 #[test]
+fn a_changed_cap_counts_from_now_and_the_same_one_changes_nothing() {
+    let mut pacer = FramePacer::new(FakeClock::new(1), None);
+    pacer.clock_mut().work(Duration::from_secs(5));
+    pacer.wait();
+    pacer.set_target(Some(50.0));
+    let frame = |pacer: &mut FramePacer<FakeClock>| {
+        pacer.clock_mut().work(Duration::from_millis(3));
+        pacer.wait()
+    };
+    let near = |delta: Duration, ms: u64| {
+        delta.abs_diff(Duration::from_millis(ms)) < Duration::from_micros(100)
+    };
+    let first = frame(&mut pacer);
+    assert!(near(first, 20), "{first:?}");
+    pacer.clock_mut().work(Duration::from_millis(5));
+    pacer.set_target(Some(50.0));
+    let same = frame(&mut pacer);
+    assert!(near(same, 20), "{same:?}");
+    pacer.set_target(None);
+    let free = frame(&mut pacer);
+    assert!(near(free, 3), "{free:?}");
+}
+
+#[test]
 fn the_reported_delta_is_the_real_frame_time() {
     let mut pacer = FramePacer::new(FakeClock::new(1_000), Some(60.0));
     pacer.wait();

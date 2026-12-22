@@ -4,6 +4,9 @@
 
 mod animator;
 mod audio;
+mod bulk;
+#[cfg(test)]
+mod bulk_tests;
 mod cache;
 #[cfg(test)]
 mod cache_tests;
@@ -39,6 +42,7 @@ mod kind_tests;
 mod light;
 #[cfg(test)]
 mod light_tests;
+mod links;
 #[cfg(test)]
 mod lock_tests;
 mod look;
@@ -70,6 +74,7 @@ mod ui_screen;
 
 pub use animator::Animator;
 pub use audio::{AudioListener, AudioSource};
+pub use bulk::BulkLimits;
 pub use cache::FlattenCache;
 pub use camera::{
     view_name, Camera, CameraFollow, CameraLayer, CameraShake, RenderLayers, MAX_VIEWS,
@@ -89,11 +94,12 @@ pub use grouping::{
     Folder, Group,
 };
 pub use hierarchy::{
-    propagate, propagate_if_changed, HierarchyCache, HierarchyReport, LocalTransform, Parent,
-    WorldMatrix,
+    propagate, propagate_if_changed, propagate_if_changed_on, HierarchyCache, HierarchyReport,
+    LocalTransform, Parent, WorldMatrix,
 };
 pub use kind::{entity_kind, kind_by_name, section_for, Kind, Kinds};
 pub use light::Light;
+pub use links::Links;
 pub use look::{Look, LOOK_SHAPES};
 pub use mesh::Mesh;
 pub use navigation::{NavArea, PathFollower};

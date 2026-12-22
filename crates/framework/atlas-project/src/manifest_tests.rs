@@ -232,6 +232,8 @@ prop_compose! {
         locked in any::<bool>(),
         entry_scene in path(),
         settings in path(),
+        id in proptest::option::of("id-[a-z0-9_-]{0,61}"),
+        old_name in proptest::option::of("old[a-z0-9_-]{0,61}"),
     ) -> Manifest {
         let min = ApiVersion { major: min.0, minor: min.1 };
         let max = if span.0 == 0 {
@@ -245,6 +247,8 @@ prop_compose! {
             trust: if locked { Trust::Locked } else { Trust::Full },
             entry_scene,
             settings,
+            old_name: id.as_ref().and(old_name),
+            id,
         }
     }
 }
@@ -268,4 +272,52 @@ fn a_manifest_over_the_size_limit_is_refused_before_parsing() {
     );
     let ok = format!("{CANONICAL}// {}\n", "x".repeat(60_000));
     assert_eq!(code_of(Manifest::parse("p.atl", &ok)), "ok");
+}
+
+/// RR-26: the id is optional, stays through a rename, and names the folder of the people's data.
+#[test]
+fn an_id_is_optional_and_a_rename_keeps_it() {
+    let plain = Manifest::parse("p.atl", CANONICAL).unwrap();
+    assert_eq!((plain.id.as_ref(), plain.old_name.as_ref()), (None, None));
+    assert_eq!(plain.data_folder(), "arena", "as before there were ids");
+    let text = CANONICAL.replace(
+        "  engine_api:",
+        "  id: \"arena-0123456789abcdef\", // never changed\n  old_name: \"pit\",\n  engine_api:",
+    );
+    let mut manifest = Manifest::parse("p.atl", &text).unwrap();
+    assert_eq!(manifest.id.as_deref(), Some("arena-0123456789abcdef"));
+    assert_eq!(manifest.old_name.as_deref(), Some("pit"));
+    assert_eq!(manifest.data_folder(), "arena-0123456789abcdef");
+    manifest.name = "ring".to_owned();
+    let renamed = manifest.text_over(&text).unwrap();
+    assert!(renamed.contains("name: \"ring\""), "{renamed}");
+    assert!(renamed.contains("// never changed"), "{renamed}");
+    let back = Manifest::parse("p.atl", &renamed).unwrap();
+    assert_eq!(back, manifest);
+    assert_eq!(back.data_folder(), "arena-0123456789abcdef");
+}
+
+#[test]
+fn a_bad_id_and_an_old_name_without_an_id_are_refused() {
+    let with = |lines: &str| {
+        let text = CANONICAL.replace("  engine_api:", &format!("  {lines}\n  engine_api:"));
+        let error = Manifest::parse("p.atl", &text).unwrap_err();
+        (error.code().to_string(), error.to_string())
+    };
+    let long = format!("id: \"{}\",", "a".repeat(65));
+    for (lines, says) in [
+        ("id: \"\",", "id"),
+        ("id: \"../other\",", "id"),
+        ("id: \"Arena\",", "id"),
+        ("id: \"con\",", "id"),
+        ("id: 3,", "id"),
+        (long.as_str(), "id"),
+        ("id: \"a-1\", old_name: \"../b\",", "old_name"),
+        ("id: \"a-1\", old_name: \"nul\",", "old_name"),
+        ("old_name: \"arena\",", "old_name"),
+    ] {
+        let (code, text) = with(lines);
+        assert_eq!(code, "ATL-PROJECT-0001", "{lines}");
+        assert!(text.contains(says), "{lines}: {text}");
+    }
 }

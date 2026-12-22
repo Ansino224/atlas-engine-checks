@@ -46,7 +46,7 @@ fn without_window(_command: &mut Command) {}
 fn run(exe: &Path, args: &[&str], user: &Path, log: &Path, deadline: Duration) -> Result<String> {
     let file = File::create(log).map_err(failed)?;
     let errors = file.try_clone().map_err(failed)?;
-    let mut command = Command::new(exe);
+    let mut command = atlas_core::process::command(exe);
     command
         .args(args)
         .current_dir(user)

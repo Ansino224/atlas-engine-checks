@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use atlas_core::{err, Result};
+use atlas_core::Result;
 
 /// How Play shows the run, chosen per project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -167,15 +167,5 @@ fn save_choice(root: &Path, choice: Choice) -> Result<()> {
             text.push('\n');
         }
     }
-    path.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&path, text))
-        .map_err(|e| {
-            err!(
-                atlas_project::errors::PROJECT_IO,
-                action = "write",
-                path = path.display(),
-                reason = e
-            )
-        })
+    crate::kept::write_kept(&path, &text, crate::kept::first_line(MODE_HEADER))
 }

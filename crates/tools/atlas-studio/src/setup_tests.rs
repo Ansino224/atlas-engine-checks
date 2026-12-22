@@ -34,8 +34,8 @@ const DATE: &str = "2026-12-12";
 const HANG: Duration = Duration::from_mins(5);
 
 /// A machine of the test's own with a payload and the one-file setup that carries it.
-struct Machine {
-    dir: PathBuf,
+pub(crate) struct Machine {
+    pub(crate) dir: PathBuf,
     payload: PathBuf,
     setup: PathBuf,
     registry: Arc<Mutex<MemoryRegistry>>,
@@ -53,7 +53,7 @@ fn put(path: &Path, bytes: &[u8]) {
 }
 
 impl Machine {
-    fn new(test: &str) -> Self {
+    pub(crate) fn new(test: &str) -> Self {
         let name = format!("atlas-studio-setup-{test}-{}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&dir);
@@ -92,7 +92,7 @@ impl Machine {
         }
     }
 
-    fn root(&self) -> PathBuf {
+    pub(crate) fn root(&self) -> PathBuf {
         self.dir.join("Local").join("Atlas")
     }
 
@@ -107,7 +107,7 @@ impl Machine {
         }
     }
 
-    fn watch(&self) -> Watch {
+    pub(crate) fn watch(&self) -> Watch {
         Watch {
             shortcuts: vec![self.dir.join("Programs").join("Atlas Hub.lnk")],
             owned_keys: vec![KEY.to_owned()],
@@ -116,7 +116,7 @@ impl Machine {
         }
     }
 
-    fn shared(&self) -> SharedRegistry {
+    pub(crate) fn shared(&self) -> SharedRegistry {
         self.registry.clone()
     }
 
@@ -125,15 +125,15 @@ impl Machine {
     }
 
     /// Installs, then the uninstall of that install.
-    fn uninstall(&self) -> Task {
+    pub(crate) fn uninstall(&self) -> Task {
         let done = run_quiet(&self.install(), &self.shared());
         assert_eq!(done.code, 0, "{:?}", done.stderr);
-        Task::uninstall(&self.root(), self.watch(), None).unwrap()
+        Task::uninstall(&self.root(), Vec::new(), self.watch(), None).unwrap()
     }
 
     /// What the install made: every file with its bytes (the install folder, the Start menu) and
     /// the registry.
-    fn state(&self) -> (BTreeMap<String, Vec<u8>>, MemoryRegistry) {
+    pub(crate) fn state(&self) -> (BTreeMap<String, Vec<u8>>, MemoryRegistry) {
         let mut files = BTreeMap::new();
         let mut stack = vec![self.dir.join("Local"), self.dir.join("Programs")];
         while let Some(dir) = stack.pop() {
@@ -160,7 +160,7 @@ fn options(task: &Task, lang: Lang, theme: ThemeChoice) -> SessionOptions {
     }
 }
 
-fn session(task: Task, registry: SharedRegistry, lang: Lang) -> Session<SetupApp> {
+pub(crate) fn session(task: Task, registry: SharedRegistry, lang: Lang) -> Session<SetupApp> {
     let options = options(&task, lang, ThemeChoice::Dark);
     let app = SetupApp::new(Ok(task), registry, lang, ThemeChoice::Dark);
     let mut s = Session::with_app(bridge(), &options, app);
@@ -168,7 +168,7 @@ fn session(task: Task, registry: SharedRegistry, lang: Lang) -> Session<SetupApp
     s
 }
 
-fn click(s: &mut Session<SetupApp>, path: &[&str]) {
+pub(crate) fn click(s: &mut Session<SetupApp>, path: &[&str]) {
     let whole: Vec<&str> = [ROOT].iter().chain(path).copied().collect();
     let node = s.node(&whole).unwrap_or_else(|| panic!("no {whole:?}"));
     let r = s.host().tree().layout_abs_rect(node).unwrap();
@@ -179,7 +179,7 @@ fn click(s: &mut Session<SetupApp>, path: &[&str]) {
 }
 
 /// Frames until the work in the background ended.
-fn finish(s: &mut Session<SetupApp>) {
+pub(crate) fn finish(s: &mut Session<SetupApp>) {
     let start = Instant::now();
     while s.app().working() {
         assert!(start.elapsed() < HANG, "the work did not end");
@@ -472,7 +472,7 @@ fn a_chosen_folder_is_never_filled_among_other_files() {
     assert_eq!(install_folder(&empty), empty);
     let used = machine.dir.join("Used");
     put(&used.join("photo.png"), b"x");
-    assert_eq!(install_folder(&used), used.join("Atlas"));
+    assert_eq!(install_folder(&used), used.join("Atlas Engine"));
     let _ = run_quiet(&machine.install(), &machine.shared());
     assert_eq!(install_folder(&machine.root()), machine.root());
     // The person's choice is where the install goes.
@@ -481,7 +481,7 @@ fn a_chosen_folder_is_never_filled_among_other_files() {
     let Some(Task::Install { request, .. }) = s.app().task() else {
         panic!("an install")
     };
-    assert_eq!(request.places.root, used.join("Atlas"));
+    assert_eq!(request.places.root, used.join("Atlas Engine"));
 }
 
 fn args(list: &[&str]) -> Vec<String> {

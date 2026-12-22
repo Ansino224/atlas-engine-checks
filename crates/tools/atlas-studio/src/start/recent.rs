@@ -162,7 +162,8 @@ impl RecentProjects {
     /// # Errors
     /// `ATL-PROJECT-0005` naming the file when it cannot be written.
     pub fn save(&self, file: &Path) -> Result<()> {
-        write_over(file, &self.document())
+        let reads = |t: &str| Self::parse(&file.display().to_string(), t).is_ok();
+        write_over(file, &self.document(), reads)
     }
 
     /// The projects in the order shown.
@@ -383,11 +384,12 @@ pub fn full_path(path: &Path) -> PathBuf {
 /// Writes `document` to the state file `file` as [`write_whole`] does, as edits of the text the
 /// file holds ([`atlas_format::update_text`]): comments, blank lines and order a person wrote
 /// stay and only the changed values differ (L-format-07). Nothing is written when the file
-/// already says this.
+/// already says this. A file there that `reads` refuses is kept aside first ([`crate::kept`]).
 ///
 /// # Errors
-/// `ATL-PROJECT-0005` naming the file when it cannot be written.
-pub fn write_over(file: &Path, document: &Document) -> Result<()> {
+/// `ATL-PROJECT-0005` naming the file when it cannot be kept aside or written.
+pub fn write_over(file: &Path, document: &Document, reads: impl Fn(&str) -> bool) -> Result<()> {
+    crate::kept::keep_unread(file, reads)?;
     let old = std::fs::read_to_string(file).ok();
     let name = file.display().to_string();
     let text = atlas_format::update_text(&name, old.as_deref(), document, &Limits::default())?;

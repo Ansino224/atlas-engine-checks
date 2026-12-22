@@ -14,6 +14,7 @@ use crate::game::{GamePause, GameWishes};
 use crate::log::{bad_category, call_level, level_named, ScriptLog};
 use crate::physics_calls::{script_numbers, BodyIs, PhysicsCalls, PhysicsContext};
 use crate::pointer::Pointer;
+use crate::run_settings::{RunSettings, SettingWrites};
 use crate::sema::View;
 use crate::spawn::{SpawnCalls, Spawner};
 use crate::values::{GameValues, ValueWrites};
@@ -52,6 +53,10 @@ pub(super) struct EcsHost<'a> {
     pub(super) values: Option<&'a dyn GameValues>,
     /// Value writes of this call, in order, sent when it ends well.
     pub(super) value_writes: ValueWrites,
+    /// The settings of the person who plays; `None` refuses changes and reads the defaults.
+    pub(super) settings: Option<&'a dyn RunSettings>,
+    /// Setting changes of this call, in order, sent when it ends well.
+    pub(super) setting_writes: SettingWrites,
     /// The run's game pause; `None` is never paused and refuses a pause.
     pub(super) game: Option<&'a dyn GamePause>,
     /// The last pause wish of this call, sent when it ends well.
@@ -169,6 +174,7 @@ impl<'a> EcsHost<'a> {
             pointer.send(hold);
         }
         self.value_writes.send(self.values);
+        self.setting_writes.send(self.settings);
         self.wishes.send(self.game);
         self.spawn_calls.send(self.spawns, self.world)
     }
@@ -200,14 +206,18 @@ impl<'a> EcsHost<'a> {
     }
 
     /// `spawn` (the handle, or `-1`) or `despawn` (whether the request was taken), kept until
-    /// the call ends well.
-    fn spawn_call(&mut self, link: &Link, args: &[Value]) -> Result<Value> {
+    /// the call ends well; `preload`, asked at once, answers nothing.
+    fn spawn_call(&mut self, link: &Link, args: &[Value]) -> Result<Option<Value>> {
         match (link, args) {
-            (Link::Spawn(prefab), [Value::F64(x), Value::F64(y), Value::F64(z)]) => Ok(Value::I64(
-                self.spawn_calls.spawn(self.spawns, prefab, [*x, *y, *z]),
+            (Link::Spawn(prefab), [Value::F64(x), Value::F64(y), Value::F64(z)]) => Ok(Some(
+                Value::I64(self.spawn_calls.spawn(self.spawns, prefab, [*x, *y, *z])),
             )),
-            (Link::Despawn, [Value::I64(id)]) => {
-                Ok(Value::Bool(self.spawn_calls.despawn(self.spawns, *id)))
+            (Link::Despawn, [Value::I64(id)]) => Ok(Some(Value::Bool(
+                self.spawn_calls.despawn(self.spawns, *id),
+            ))),
+            (Link::Preload(prefab), []) => {
+                SpawnCalls::preload(self.spawns, prefab);
+                Ok(None)
             }
             _ => Err(internal("a spawn call has the wrong arguments".to_owned())),
         }
@@ -301,6 +311,25 @@ impl<'a> EcsHost<'a> {
         self.sounds.push(call);
         Ok(None)
     }
+
+    /// Answers a call of the save slots: what a script asks waits until its call ends well.
+    fn save(&mut self, link: &Link) -> Result<Value> {
+        let Some(saves) = self.frame.saves else {
+            return Ok(Value::Bool(false));
+        };
+        Ok(Value::Bool(match link {
+            Link::Save(call) => {
+                let accepted = saves.takes(call);
+                if accepted {
+                    self.saves.push(call.clone());
+                }
+                accepted
+            }
+            Link::SlotExists(slot) => saves.exists(slot),
+            Link::FromSave => saves.began_from_save(),
+            _ => return Err(internal("not a save call".to_owned())),
+        }))
+    }
 }
 
 impl Host for EcsHost<'_> {
@@ -345,16 +374,7 @@ impl Host for EcsHost<'_> {
             | Link::SoundPlaying
             | Link::SoundClip
             | Link::SoundBus(_) => self.sound(link, args)?,
-            Link::Save(call) => {
-                let accepted = self.frame.saves.is_some_and(|s| s.takes(call));
-                if accepted {
-                    self.saves.push(call.clone());
-                }
-                Some(Value::Bool(accepted))
-            }
-            Link::SlotExists(slot) => Some(Value::Bool(
-                self.frame.saves.is_some_and(|s| s.exists(slot)),
-            )),
+            Link::Save(_) | Link::SlotExists(_) | Link::FromSave => Some(self.save(link)?),
             Link::Anim(call) => {
                 let call = match (call, args) {
                     (AnimCall::Float(name, _), [Value::F64(v)]) => {
@@ -382,9 +402,12 @@ impl Host for EcsHost<'_> {
             Link::Value(name, call) => {
                 Some(call.answer(self.values, &mut self.value_writes, name, args)?)
             }
+            Link::Setting(call) => {
+                Some(call.answer(self.settings, &mut self.setting_writes, args)?)
+            }
             Link::Game(call) => Some(call.answer(self.game, &mut self.wishes, args)?),
             Link::Contact(at, layer) => Some(self.contact(*at, layer.as_deref(), args)?),
-            Link::Spawn(_) | Link::Despawn => Some(self.spawn_call(link, args)?),
+            Link::Spawn(_) | Link::Despawn | Link::Preload(_) => self.spawn_call(link, args)?,
             Link::Log(call, category, text) => {
                 self.log_line(call, category, text)?;
                 None

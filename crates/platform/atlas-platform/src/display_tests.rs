@@ -604,3 +604,33 @@ fn display_settings_are_presentation_only_and_the_user_layer_overrides_the_proje
         .unwrap();
     assert_eq!(config.get_text("display.mode"), Some("windowed"));
 }
+
+#[test]
+fn a_monitor_is_the_same_one_by_the_name_of_the_system_and_of_the_setting() {
+    let second = MonitorId::named(r"\\.\DISPLAY2");
+    assert_eq!(MonitorId::named("DISPLAY2"), second);
+    assert_eq!(MonitorId::named("display2"), second);
+    assert_ne!(MonitorId::named("DISPLAY1"), second);
+    for (name, choice) in [
+        ("current", MonitorChoice::Current),
+        ("primary", MonitorChoice::Primary),
+        ("DISPLAY2", MonitorChoice::Id(second)),
+    ] {
+        assert_eq!(MonitorChoice::named(name), choice);
+    }
+}
+
+#[test]
+fn a_mode_is_read_by_name_with_its_monitor() {
+    let on = MonitorChoice::Primary;
+    let exclusive = WindowMode::Exclusive(on, VideoModeChoice::Desktop);
+    for (name, mode) in [
+        ("windowed", WindowMode::Windowed),
+        ("maximized", WindowMode::Maximized),
+        ("borderless", WindowMode::Borderless(on)),
+        ("exclusive", exclusive),
+        ("other", WindowMode::Windowed),
+    ] {
+        assert_eq!(WindowMode::named(name, on), mode, "{name}");
+    }
+}

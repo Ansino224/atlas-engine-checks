@@ -12,12 +12,12 @@
 //! to the display size). SMAA and TAA are named so a project can ask for them; until they exist
 //! they resolve to FXAA.
 
-use atlas_config::{Apply, Config, Configurable, Scope, Spec};
+use atlas_config::{Apply, Config, Configurable, Scope, Spec, Value};
 use atlas_core::{err, AtlasError};
 use atlas_rhi::{Capabilities, TextureFormat};
 
 use crate::errors::AA_DOWNGRADED;
-use crate::SunShadow;
+use crate::{Pending, SunShadow};
 
 /// The format of the scene target when the post chain runs: linear light in 16-bit float.
 pub(crate) const SCENE_FORMAT: TextureFormat = TextureFormat::Rgba16Float; // fixed: design section 4, scene colour
@@ -120,6 +120,9 @@ pub struct RenderSettings {
     pub scale: f32,
     /// The sun shadow's filter.
     pub shadow_filter: ShadowFilter,
+    /// What an item shows while the pipelines of its material are made
+    /// ([`crate::Renderer::make_pipelines_behind`]).
+    pub pending: Pending,
 }
 
 impl Default for RenderSettings {
@@ -132,6 +135,7 @@ impl Default for RenderSettings {
             sharpen: 0.0,
             scale: 1.0,
             shadow_filter: ShadowFilter::Pcf3x3,
+            pending: Pending::default(),
         }
     }
 }
@@ -158,6 +162,7 @@ impl RenderSettings {
             sharpen: narrow(sharpen),
             scale: narrow(scale),
             shadow_filter: ShadowFilter::from_name(shadow_filter).unwrap_or(d.shadow_filter),
+            pending: d.pending,
         }
     }
 }
@@ -205,6 +210,7 @@ impl Configurable for RenderSettings {
         .into_iter()
         .chain(cascade_specs())
         .chain(crate::contact::contact_specs())
+        .chain(shader_specs())
         .collect()
     }
 
@@ -230,8 +236,49 @@ impl Configurable for RenderSettings {
                 .get_text("render.shadow.filter")
                 .and_then(ShadowFilter::from_name)
                 .unwrap_or(d.shadow_filter),
+            pending: config
+                .get_text("render.shader.pending")
+                .and_then(Pending::from_name)
+                .unwrap_or(d.pending),
         }
     }
+}
+
+/// The specs of the materials' shaders (`render.shader.*`, SH-5): the loader of the materials
+/// takes them ([`crate::Surface::compile_with`]), not the renderer.
+fn shader_specs() -> Vec<Spec> {
+    let spec = |key: &'static str, doc: &'static str, default: Value| {
+        Spec::new(key, default)
+            .scope(Scope::Engine)
+            .apply(Apply::Restart)
+            .doc(doc)
+    };
+    let d = atlas_shader::Budget::default();
+    vec![
+        spec(
+            "render.shader.features",
+            "The features the materials of the project may use, separated by commas: `all`, or only those named; an option of a material type that needs another one is compiled out, with its variants",
+            "all".into(),
+        ),
+        spec(
+            "render.shader.pending",
+            "What an item shows while the pipelines of its material are made: `ubershader` the slower variant of the type that fits every choice once there is one, `skip` nothing, `placeholder` the plain lit model",
+            Pending::default().name().into(),
+        )
+        .choices(&Pending::ALL.map(Pending::name)),
+        spec(
+            "render.shader.pipeline_budget",
+            "The most pipelines of a material type; a set of six draws one variant",
+            i64::from(d.pipelines).into(),
+        )
+        .range(6.0, 16384.0),
+        spec(
+            "render.shader.variant_budget",
+            "The most shaders of a material type: over it its options of the highest rank become constants of the pipeline or branches",
+            i64::from(d.variants).into(),
+        )
+        .range(1.0, 2048.0),
+    ]
 }
 
 /// The specs of the sun's cascades (`render.shadow.directional.*`, LG-3a), defaults from

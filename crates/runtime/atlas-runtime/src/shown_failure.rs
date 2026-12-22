@@ -1,6 +1,6 @@
 //! What the person of an exported game sees when it fails: one message with a plain sentence, the
-//! code to look up and the log of the run; and that log, `<user>/<project>/logs/<UTC time>-<pid>.log`
-//! (bounded, the last few runs kept). Neither can stop the game.
+//! code to look up and the log of the run; and that log, `<user>/<id>/logs/<UTC time>-<pid>.log`
+//! (bounded, the last few runs kept, and none of a run that ended well unless its project asks). Neither can stop the game.
 
 use std::path::{Path, PathBuf};
 
@@ -182,7 +182,7 @@ fn say(dialogs: &mut Dialogs, game: &str, text: String) -> Result<()> {
     dialogs.poll().map_or(Ok(()), |answer| answer.map(drop))
 }
 
-/// The log file of this run of `game`, under the user's data folder `base`; none when there is no
+/// The log file of this run of the game whose data folder is `game`, under the user's data folder `base`; none when there is no
 /// folder or it cannot be written. The logs beyond [`KEEP_LOGS`] are removed.
 pub(crate) fn open_log(base: &std::result::Result<PathBuf, String>, game: &str) -> Option<LogFile> {
     let base = base.as_ref().ok().filter(|_| !game.is_empty())?;

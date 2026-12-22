@@ -1,7 +1,8 @@
 //! Spawn and despawn of prefabs in a run (SPN-3, scene-prefabs-and-overrides section 11.4).
 //!
 //! - **Native:** the resource [`Spawns`] of a run whose project has prefabs: [`Spawns::spawn`]
-//!   asks for a prefab at a [`Place`], [`Spawns::despawn`] for an entity and everything under it.
+//!   asks for a prefab at a [`Place`], [`Spawns::despawn`] for an entity, everything under it and
+//!   the other roots of its spawn.
 //!   The step [`SPAWN_SYSTEM`] carries the requests out in the order asked, after the project's
 //!   systems and the scripts and before animation, physics and transform propagation, so what a
 //!   system asks for appears in the tick that asked and a body made in a tick is stepped in it.
@@ -12,11 +13,12 @@
 //! - **Cost:** a prefab is flattened once, at its first spawn, and kept.
 //! - **Limit:** [`SPAWN_LIMIT`] spawns a tick; more are refused with `ATL-SCENE-0027`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use atlas_core::{err, AtlasError, Result};
 use atlas_ecs::{Entity, World};
 use atlas_math::{Quat, Transform, Vec3};
+use atlas_reflect::reflect;
 use atlas_scene::errors::{SPAWN_LIMIT as OVER_LIMIT, UNKNOWN_SPAWN};
 use atlas_scene::{
     flatten, spawn_copy, spawn_flat_registered, Flat, FlattenLimits, LocalTransform, Parent,
@@ -63,6 +65,19 @@ impl Place {
         }
     }
 }
+
+/// On each other root of a spawn with several: the first entity the spawn made, by its two
+/// numbers. It is a number and not an entity because it stays good when that entity is gone; a
+/// load keeps the numbers of every entity, so a save keeps the link as it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SpawnedWith {
+    index: u32,
+    generation: u32,
+}
+reflect!(SpawnedWith {
+    index: u32,
+    generation: u32
+});
 
 /// A request of a tick.
 enum Request {
@@ -180,8 +195,9 @@ impl Spawns {
         Ok(())
     }
 
-    /// Asks for `entity` and everything under it to go, in the order of the requests. An
-    /// entity already gone then is skipped.
+    /// Asks for `entity` and everything under it to go, in the order of the requests. For the
+    /// first entity of a spawn (the one [`Spawns::made`] gives) everything that spawn made and
+    /// that still lives goes, also when that entity is gone already.
     pub fn despawn(&mut self, entity: Entity) {
         self.requests.push(Request::Despawn(entity));
     }
@@ -251,6 +267,7 @@ impl Spawns {
         let copy = spawn_copy(self.maker.flat(prefab)?, &key)?;
         let made = spawn_flat_registered(world, &copy, &self.maker.registry)?;
         self.counter += 1;
+        let first = made.first().copied();
         for &entity in &made {
             if world.get::<Parent>(entity).is_some() {
                 continue;
@@ -261,8 +278,12 @@ impl Spawns {
                     world.insert(entity, LocalTransform(at.apply(Transform::default())));
                 }
             }
+            if let Some(first) = first.filter(|first| *first != entity) {
+                let (index, generation) = (first.index(), first.generation());
+                world.insert(entity, SpawnedWith { index, generation });
+            }
         }
-        Ok(made.first().copied())
+        Ok(first)
     }
 
     /// Puts the counter of a save in place, with no request waiting, as at the start of a run.
@@ -288,7 +309,9 @@ impl Spawns {
                         self.made.push(first);
                     }
                 }
-                Request::Despawn(entity) => despawn_tree(world, entity)?,
+                Request::Despawn(entity) => {
+                    despawn_tree(world, entity.index(), entity.generation())?;
+                }
             }
         }
         Ok(())
@@ -310,31 +333,41 @@ impl Spawns {
     }
 }
 
-/// Removes `root` and every entity under it (by `Parent`), in entity order after the root, so
-/// the slots are freed in the same order in every run.
+/// Removes the entity of these two numbers, every entity under it (by `Parent`) and, for each
+/// one that was the first of a spawn, the other roots of that spawn with what is under them. The
+/// entity itself goes first and the rest in entity order, so the slots are freed in the same
+/// order in every run. When it is gone already, the other roots of its spawn go all the same.
 ///
 /// # Errors
 /// A failed query.
-pub(crate) fn despawn_tree(world: &mut World, root: Entity) -> Result<()> {
-    if !world.is_alive(root) {
+pub(crate) fn despawn_tree(world: &mut World, index: u32, generation: u32) -> Result<()> {
+    let numbers = |entity: Entity| (entity.index(), entity.generation());
+    let mut follow: BTreeMap<(u32, u32), Vec<Entity>> = BTreeMap::new();
+    world.for_each::<(&SpawnedWith,)>(|entity, (with,)| {
+        let first = (with.index, with.generation);
+        follow.entry(first).or_default().push(entity);
+    })?;
+    let named = world.live_entity(index, generation);
+    if named.is_none() && !follow.contains_key(&(index, generation)) {
         return Ok(());
     }
-    let mut children: BTreeMap<Entity, Vec<Entity>> = BTreeMap::new();
     world.for_each::<(&Parent,)>(|entity, (parent,)| {
-        children.entry(parent.0).or_default().push(entity);
+        follow.entry(numbers(parent.0)).or_default().push(entity);
     })?;
-    let mut under = Vec::new();
-    let mut stack = vec![root];
-    while let Some(entity) = stack.pop() {
-        if let Some(list) = children.get(&entity) {
-            stack.extend(list.iter().copied());
-            under.extend(list.iter().copied());
+    // Each once: an entity may follow two others, and parents may make a loop.
+    let mut going = BTreeSet::new();
+    let mut stack = vec![(index, generation)];
+    while let Some(at) = stack.pop() {
+        for &entity in follow.get(&at).into_iter().flatten() {
+            if going.insert(entity) {
+                stack.push(numbers(entity));
+            }
         }
     }
-    under.sort_unstable();
-    under.dedup();
-    world.despawn(root);
-    for entity in under {
+    if let Some(named) = named {
+        world.despawn(named);
+    }
+    for entity in going {
         world.despawn(entity);
     }
     Ok(())
@@ -363,3 +396,8 @@ mod tests;
 #[cfg(all(feature = "scripts", feature = "lua"))]
 #[path = "script_spawn_tests.rs"]
 mod script_tests;
+
+#[cfg(test)]
+#[cfg(all(feature = "scripts", feature = "lua"))]
+#[path = "script_preload_tests.rs"]
+mod script_preload_tests;

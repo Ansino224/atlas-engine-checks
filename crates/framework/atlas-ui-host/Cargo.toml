@@ -30,6 +30,10 @@ atlas-ui-style.workspace = true
 atlas-ui-text.workspace = true
 
 [dev-dependencies]
+# The leak checks count what the test program holds.
+atlas-memtrack-alloc.workspace = true
+# The arguments of a command in those checks.
+atlas-reflect.workspace = true
 # One shared GPU device per test binary (L-rhi-07), for the presenter tests.
 atlas-rhi = { workspace = true, features = ["test-device"] }
 atlas-text = { workspace = true, features = ["test-fonts"] }

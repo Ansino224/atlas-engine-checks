@@ -10,6 +10,11 @@ mod alpha_tests;
 mod backend;
 #[cfg(test)]
 mod backend_tests;
+mod behind;
+#[cfg(test)]
+mod behind_tests;
+#[cfg(test)]
+mod cache_tests;
 mod camera;
 #[cfg(test)]
 mod cascade_tests;
@@ -25,6 +30,8 @@ mod debug_shapes;
 pub mod errors;
 #[cfg(test)]
 mod facing_tests;
+#[cfg(test)]
+mod furnace_tests;
 #[cfg(test)]
 mod grade_tests;
 mod graph;
@@ -105,6 +112,8 @@ pub mod tonemap;
 #[cfg(test)]
 mod tonemap_tests;
 #[cfg(test)]
+mod variant_tests;
+#[cfg(test)]
 mod view_tests;
 mod views;
 
@@ -113,7 +122,9 @@ pub use aa::{
 };
 pub use atlas_image::encode_png;
 pub use atlas_rhi::{AddressMode, FilterMode, Gpu, SamplerDesc, MAX_ANISOTROPY};
+pub use atlas_shader::{ShaderCache, ShaderRules, WarmUp, WARM_UP_FILE};
 pub use backend::{GpuBackend, RenderBackend};
+pub use behind::{Pending, PipelineMaker, PipelineStats};
 pub use camera::{Camera, Light};
 pub use contact::{contact_shadow_of, ContactShadow};
 pub use graph::{

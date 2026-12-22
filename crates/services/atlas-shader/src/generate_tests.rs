@@ -151,7 +151,7 @@ fn the_bytes_of_a_material_follow_the_layout() {
         [1.0, 0.0, 0.0, 0.0],
         [4_294_967_295.0, 0.0, 0.0, 0.0],
     ];
-    let block = ty.block(&values, &[true, false, true]);
+    let block = ty.block(&values, &[true, false, true], 0);
     assert_eq!(block.len(), ty.layout().size() as usize);
     let word = |at: usize| <[u8; 4]>::try_from(&block[at..at + 4]).unwrap();
     assert_eq!(f32::from_ne_bytes(word(0)), 1.5);

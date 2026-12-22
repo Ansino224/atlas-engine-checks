@@ -223,6 +223,15 @@ impl Project {
             .set_grants(actor, Grants::read_only().with(Tier::Edit));
     }
 
+    /// Keeps a short past, so a leak test fills it in its first cycles.
+    #[cfg(test)]
+    pub(crate) fn keep_little(&mut self) {
+        self.dispatcher.set_kept(8, 8);
+        if let Some(session) = self.host.session.as_mut() {
+            session.set_log_limit(8);
+        }
+    }
+
     /// Whether [`Self::undo`] has a step to undo.
     #[must_use]
     pub fn has_undo(&self) -> bool {

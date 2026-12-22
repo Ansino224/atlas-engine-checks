@@ -4,7 +4,7 @@
 //! The functions here are the CPU reference of `pbr.wgsl`, so the tests can hold the shader to
 //! the formulas.
 //!
-//! The model: Lambert diffuse and a GGX specular lobe with the height-correlated Smith
+//! The model: Lambert diffuse, of the light the lobe leaves, and a GGX specular lobe with the height-correlated Smith
 //! visibility and Schlick's Fresnel (the model of the glTF specification, appendix B), written
 //! from the published formulas. Specular anti-aliasing limits the roughness where the normal
 //! changes fast across a pixel (Tokuyoshi and Kaplanyan, "Improved Geometric Specular
@@ -144,6 +144,7 @@ impl Material {
                 one(self.occlusion_strength),
             ],
             textures: self.textures().to_vec(),
+            options: 0,
         }
     }
 }

@@ -53,9 +53,11 @@ impl RunBuild {
     ) -> Result<Self> {
         let mut settings = Settings::read(source.as_ref())?;
         settings.run = run_values(settings.run, source.as_ref(), &project)?;
-        let data = writes.folders(source.as_ref(), &settings.manifest.name)?;
+        let data = writes.folders(source.as_ref(), &settings.manifest)?;
         let mut pending = std::mem::take(&mut settings.retired);
-        let (scene, sim) = scene_simulation(source.as_ref(), &settings, &project, &mut pending)?;
+        let (scene, mut sim) =
+            scene_simulation(source.as_ref(), &settings, &project, &mut pending)?;
+        sim.resources.insert(settings.personal.clone());
         Ok(Self {
             source,
             data,
@@ -112,6 +114,7 @@ impl RunBuild {
             #[cfg(feature = "live-reload")]
             folder: self.source.folder().map(std::path::Path::to_path_buf),
             data: self.data,
+            settings: self.settings.personal,
             report_settings: self.settings.reports,
             log_settings: self.settings.log,
             heart: None,

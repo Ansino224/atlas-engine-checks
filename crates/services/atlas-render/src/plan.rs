@@ -29,13 +29,21 @@ pub(crate) fn reversed(
     desc: &PipelineDesc<'_>,
     depth: DepthMode,
 ) -> Result<RenderPipeline> {
-    gpu.create_pipeline_with(
-        desc,
-        &PipelineState {
-            depth: depth.reversed(),
-            targets: None,
-        },
-    )
+    reversed_with(gpu, desc, depth, &[])
+}
+
+/// [`reversed`] with these constants of the shader.
+pub(crate) fn reversed_with(
+    gpu: &Gpu,
+    desc: &PipelineDesc<'_>,
+    depth: DepthMode,
+    constants: &[(&str, f64)],
+) -> Result<RenderPipeline> {
+    let state = PipelineState {
+        depth: depth.reversed(),
+        targets: None,
+    };
+    gpu.create_pipeline_with_constants(desc, &state, constants)
 }
 
 /// What one frame drew: the same numbers on every backend for the same input.

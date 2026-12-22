@@ -2,7 +2,8 @@
 //! by the simulation, instead of by a call each host makes after it.
 //!
 //! [`add_propagation`] registers the group [`TRANSFORM_GROUP`] and in it the system
-//! [`PROPAGATE_SYSTEM`], which runs [`propagate_if_changed`] with a cache it keeps between ticks.
+//! [`PROPAGATE_SYSTEM`], which runs [`propagate_if_changed_on`] with a cache it keeps between ticks
+//! and the threads of the simulation.
 //! It has the lowest priority, so it ends the tick unless a constraint says otherwise: a system
 //! that reads world matrices it wants current orders itself with
 //! `.after(PROPAGATE_SYSTEM)`, and one that must move things first needs nothing. It declares no
@@ -15,7 +16,7 @@ use atlas_ecs::Entity;
 use atlas_sim::{Simulation, System, SystemGroup};
 
 use crate::errors::NON_FINITE_TRANSFORM;
-use crate::hierarchy::{propagate_if_changed, HierarchyCache, LocalTransform};
+use crate::hierarchy::{propagate_if_changed_on, HierarchyCache, LocalTransform};
 
 /// The group of the transform systems; disabling it stops propagation.
 // fixed: a public name other systems order against
@@ -33,7 +34,7 @@ pub fn propagation_system() -> System {
     let mut cache = HierarchyCache::default();
     let mut named: BTreeSet<Entity> = BTreeSet::new();
     System::new(PROPAGATE_SYSTEM, move |ctx| {
-        let report = propagate_if_changed(ctx.world, &mut cache)?;
+        let report = propagate_if_changed_on(ctx.world, &mut cache, ctx.jobs)?;
         let refused = report.map(|r| r.non_finite).unwrap_or_default();
         if !refused.is_empty() {
             named.retain(|e| ctx.world.is_alive(*e));

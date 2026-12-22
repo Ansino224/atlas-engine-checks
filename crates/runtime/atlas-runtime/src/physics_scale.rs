@@ -88,9 +88,10 @@ pub(crate) fn scales(world: &World, entity: Entity, own: Vec3) -> Option<Vec<Vec
     out.iter().any(|s| *s != Vec3::ONE).then_some(out)
 }
 
-/// Whether a parent among `scales` (the entity's own first) has another scale on each axis.
+/// Whether a parent among `scales` (the entity's own first) has another scale on each axis, so
+/// that a turn of the entity changes its size; a mirror alone does not.
 pub(crate) fn uneven_parent(scales: &[Vec3]) -> bool {
-    scales.iter().skip(1).any(|s| uniform(*s).is_none())
+    scales.iter().skip(1).any(|s| uniform(s.abs()).is_none())
 }
 
 impl Stretch {
@@ -98,7 +99,7 @@ impl Stretch {
     pub(crate) fn of(world: &World, entity: Entity, local: &Transform) -> Option<Self> {
         let scales = scales(world, entity, local.scale)?;
         let own = *scales.first()?;
-        if !uneven_parent(&scales) {
+        if scales.iter().skip(1).all(|s| uniform(*s).is_some()) {
             // The turns of the parents do not matter under uniform scales.
             let above: Real = scales.iter().skip(1).map(|s| s.x).product();
             return Some(match uniform(own) {

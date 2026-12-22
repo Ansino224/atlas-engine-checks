@@ -155,6 +155,7 @@ fn data_args(
         window: options.window,
         record: options.record.clone(),
         replay: options.replay.clone(),
+        record_pipelines: options.record_pipelines,
         camera_at: options.camera_at,
         log: None,
         captures: options.captures.clone(),

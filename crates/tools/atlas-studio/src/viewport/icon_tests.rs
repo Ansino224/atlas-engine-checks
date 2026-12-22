@@ -3,7 +3,7 @@
 //! box-selected, framed and hidden like the rest, away in a run; a selected light and camera show
 //! their shape; a parallel view stands where the perspective one stood.
 
-use atlas_math::Vec3;
+use atlas_math::{Mat4, Quat, Vec3};
 use atlas_platform::{ButtonState, MouseButton, PlatformEvent};
 use atlas_ui::layout::Rect;
 use atlas_ui_style::StudioIcon;
@@ -12,7 +12,7 @@ use super::bridge::SceneDraw;
 use super::camera::{Projection, ViewportCamera};
 use super::composite::out_of_view_layer;
 use super::gizmo::project;
-use super::icons::{icon_name, selected_shapes, shown, ICON_SIZE};
+use super::icons::{camera_lines, icon_name, selected_shapes, shown, ICON_SIZE};
 use super::overlay::LineKind;
 use super::panel::{view_node, ID};
 use crate::session::ThemeChoice;
@@ -381,4 +381,40 @@ fn an_icon_behind_a_wall_is_dimmed() {
     assert_eq!(label(&r), 50);
     look_from(&mut r, std::f64::consts::PI);
     assert_eq!(label(&r), 100);
+}
+
+/// The outline of a camera is the view a run has from it: square corners, the same size and
+/// along the way it points under a stretched parent, and there at all on an entity with no size.
+#[test]
+fn the_outline_of_a_camera_under_a_scaled_parent_has_square_corners() {
+    let camera = atlas_scene::Camera::default();
+    let own = Mat4::from_quat(Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-0.4));
+    let mut plain = None;
+    for scale in [
+        Vec3::ONE,
+        Vec3::new(4.0, 1.0, 1.0),
+        Vec3::new(-1.0, 0.3, 2.0),
+        Vec3::ZERO,
+    ] {
+        let world = Mat4::from_scale(scale) * own;
+        let lines = camera_lines(&camera, &world);
+        // Every other line is an edge of the far side, in turn.
+        let edges: Vec<Vec3> = lines.iter().step_by(2).map(|l| l.to - l.from).collect();
+        assert_eq!(edges.len(), 4);
+        for pair in edges.windows(2) {
+            assert!(pair[0].length() > 0.1, "{scale:?}: {edges:?}");
+            let corner = pair[0].normalize().dot(pair[1].normalize());
+            assert!(corner.abs() < 1e-9, "{scale:?}: {corner}");
+        }
+        let far = lines.iter().step_by(2).map(|l| l.from).sum::<Vec3>() / 4.0;
+        let reach = *plain.get_or_insert(far.length());
+        assert!((far.length() - reach).abs() < 1e-6, "{scale:?}: {far:?}");
+        if scale != Vec3::ZERO {
+            let ahead = world.transform_vector3(Vec3::NEG_Z).normalize();
+            assert!(
+                (far.normalize() - ahead).length() < 1e-6,
+                "{scale:?}: {far:?}"
+            );
+        }
+    }
 }

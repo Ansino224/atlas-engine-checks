@@ -731,3 +731,23 @@ fn measure_thread_latency_and_block_times() {
         stats.stalls, stats.late, stats.prerolls, stats.underruns
     );
 }
+
+/// A device opened again at a lower rate in the middle of a tick: the rest of the tick may be
+/// over already at the new rate, and the thread goes on.
+#[test]
+fn a_lower_rate_in_the_middle_of_a_tick_ends_the_tick() {
+    let mut d = driver(Box::new(NullOutput::new(RATE)), 64);
+    d.commit_only();
+    let (core, _) = d.inline_parts().unwrap();
+    // 768 frames of the 800 of tick 0 at 48 kHz; at 8 kHz a tick is 133.
+    let mut rendered = 0;
+    while rendered < 700 {
+        rendered += core.render_block().unwrap().len() / 2;
+    }
+    assert_eq!(core.tick(), 0);
+    core.set_rate(8000).unwrap();
+    assert_eq!(core.next_len(), 1);
+    core.render_block().unwrap();
+    assert_eq!(core.tick(), 1);
+    assert_eq!(core.next_len(), 128);
+}

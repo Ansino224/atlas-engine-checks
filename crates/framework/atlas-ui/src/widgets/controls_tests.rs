@@ -5,10 +5,11 @@ use atlas_reflect::Value;
 use super::test_support::{metrics, surface};
 use super::{
     button, checkbox, icon_button, panel_chrome, radio_group, switch, tabs, toggle_button,
-    ButtonStyle, Choice, Role,
+    ButtonStyle, Choice, Role, Widget,
 };
 use crate::input::HitMode;
 use crate::input::NodeProps;
+use crate::{Decl, NodeKind};
 
 fn args() -> Value {
     Value::Struct(Vec::new())
@@ -185,6 +186,27 @@ fn tabs_move_with_arrows_home_and_end_and_the_selection_is_view_state() {
     run.widgets
         .bind(&mut tree, &mut run.router, at, &w, None)
         .unwrap();
+    assert_eq!(run.widgets.selected_tab(&tree, strip), Some(2));
+}
+
+#[test]
+fn a_strip_that_comes_back_shows_the_tab_the_person_chose() {
+    let w = tabs("strip", &metrics(), "strip.name", &choices(), 1);
+    let s = surface(&w, &["strip", "strip/a", "strip/b", "strip/c"]);
+    let strip = s.run.names.key("strip").unwrap();
+    let (mut tree, mut run) = (s.tree, s.run);
+    run.run(&mut tree, "focus b; key Right; expect selected c")
+        .unwrap();
+    // Another widget takes its place for a frame, and what the strip bound is forgotten.
+    let other = Widget::new(Decl::named("other", NodeKind::Panel));
+    for widget in [&other, &w] {
+        let root = Decl::named("root", NodeKind::Panel).child(widget.decl.clone());
+        tree.reconcile(&root).unwrap();
+        let at = tree.root().and_then(|r| tree.children(r).next()).unwrap();
+        run.widgets
+            .bind(&mut tree, &mut run.router, at, widget, None)
+            .unwrap();
+    }
     assert_eq!(run.widgets.selected_tab(&tree, strip), Some(2));
 }
 

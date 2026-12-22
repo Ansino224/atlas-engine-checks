@@ -14,6 +14,7 @@ authors = ["The Atlas Engine Authors"]
 [workspace.dependencies]
 atlas-core = { path = "crates/core/atlas-core" }
 atlas-handles = { path = "crates/core/atlas-handles" }
+atlas-memtrack-alloc = { path = "crates/core/atlas-memtrack-alloc" }
 atlas-profile = { path = "crates/core/atlas-profile" }
 atlas-math = { path = "crates/core/atlas-math" }
 atlas-jobs = { path = "crates/core/atlas-jobs" }

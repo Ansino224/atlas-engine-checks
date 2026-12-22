@@ -139,6 +139,8 @@ pub struct Dispatcher<S> {
     audit: VecDeque<AuditLine>,
     seq: u64,
     logs: BTreeMap<Actor, ActorLog<S>>,
+    most_audit: usize,
+    most_undo: usize,
 }
 
 impl<S> Dispatcher<S> {
@@ -153,7 +155,27 @@ impl<S> Dispatcher<S> {
             audit: VecDeque::new(),
             seq: 0,
             logs: BTreeMap::new(),
+            most_audit: MAX_AUDIT,
+            most_undo: MAX_UNDO,
         }
+    }
+
+    /// Keeps at most this many audit lines and undo steps of each actor, instead of the 10 000
+    /// and 1 000 of a long session.
+    pub fn set_kept(&mut self, audit: usize, undo: usize) {
+        self.most_audit = audit;
+        self.most_undo = undo;
+        self.audit.drain(..self.audit.len().saturating_sub(audit));
+        for log in self.logs.values_mut() {
+            log.stack.drain(..log.stack.len().saturating_sub(undo));
+        }
+    }
+
+    /// Forgets the grants and the undo steps of an actor that will not call again; its audit
+    /// lines stay.
+    pub fn forget(&mut self, actor: &Actor) {
+        self.grants.remove(actor);
+        self.logs.remove(actor);
     }
 
     /// Sets what actors without their own grants may do.
@@ -304,7 +326,7 @@ impl<S> Dispatcher<S> {
         let n = log.next;
         log.next += 1;
         log.stack.push(UndoStep { n, inverse });
-        if log.stack.len() > MAX_UNDO {
+        if log.stack.len() > self.most_undo {
             log.stack.remove(0);
         }
         format!("u{n}")
@@ -328,7 +350,7 @@ impl<S> Dispatcher<S> {
             batch,
             approval: None,
         });
-        if self.audit.len() > MAX_AUDIT {
+        if self.audit.len() > self.most_audit {
             self.audit.pop_front();
         }
         self.seq

@@ -72,16 +72,22 @@ impl Studio {
         }
         let text = self.panels.layout_text();
         let text = layouts::person_layout(&text, self.shared.hierarchy_look());
-        self.write_layout(LAYOUT_FILE, Ok(text));
+        self.write_layout(LAYOUT_FILE, Ok(text), layouts::reads_person);
     }
 
-    /// Writes a layout file of the open project; a refusal is a console line.
-    fn write_layout(&mut self, file: &str, text: atlas_core::Result<String>) {
+    /// Writes a layout file of the open project, a file there that `reads` refuses kept aside
+    /// first ([`crate::kept`]); a refusal is a console line.
+    fn write_layout(
+        &mut self,
+        file: &str,
+        text: atlas_core::Result<String>,
+        reads: impl Fn(&str) -> bool,
+    ) {
         let root = self.shared.project.as_ref().and_then(|p| p.root());
         let Some(path) = root.map(|r| r.join(file)) else {
             return;
         };
-        let written = text.and_then(|t| crate::start::recent::write_whole(&path, &t));
+        let written = text.and_then(|t| crate::kept::write_kept(&path, &t, reads));
         if let Err(e) = written {
             self.shared.report(Diagnostic::of(&e, None));
         }
@@ -203,7 +209,8 @@ impl Studio {
                 let text = self.panels.layout_text();
                 self.panels.set_project_layout(Some(text.clone()));
                 let file = layouts::PROJECT_LAYOUT_FILE;
-                self.write_layout(file, layouts::project_text(&text));
+                let reads = |t: &str| layouts::parse_project(file, t).is_ok();
+                self.write_layout(file, layouts::project_text(&text), reads);
             }
             _ => return false,
         }
@@ -233,7 +240,8 @@ impl Studio {
     fn write_named(&mut self) {
         self.redeclare.dirty = true;
         let text = layouts::named_text(self.panels.named());
-        self.write_layout(layouts::NAMED_FILE, text);
+        let reads = |t: &str| layouts::parse_named(layouts::NAMED_FILE, t).is_ok();
+        self.write_layout(layouts::NAMED_FILE, text, reads);
     }
 
     /// Saves the layout under the name a person typed, when it can be one.

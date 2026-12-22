@@ -51,8 +51,9 @@ impl Product {
 pub enum Step<'a> {
     /// The reading of this file starts.
     Read(&'a str),
-    /// A material was read and its surface is this one: its pipelines can be made ahead.
-    Surface(&'a Arc<Surface>),
+    /// A material was read; its surface is this one and its options are this word: its pipelines
+    /// can be made ahead ([`Surface::prepare`]).
+    Surface(&'a Arc<Surface>, u32),
     /// A load ended and can be joined.
     Done,
 }
@@ -106,7 +107,7 @@ impl Work {
         tell(Step::Read(&self.path));
         let done = self.load();
         if let Ok(Product::Material(Ok(read))) = &done {
-            tell(Step::Surface(read.surface()));
+            tell(Step::Surface(read.surface(), read.options()));
         }
         done
     }

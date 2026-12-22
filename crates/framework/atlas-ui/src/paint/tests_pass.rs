@@ -600,3 +600,43 @@ fn a_child_added_or_removed_damages_only_its_own_bounds() {
     }
     assert_eq!(frame.list, paint(&mut tree, &mut PaintState::new()).list);
 }
+
+/// A surface whose nodes come and go keeps the commands of the nodes it shows, not the most
+/// each slot ever held.
+#[test]
+fn a_node_that_went_leaves_no_room_for_its_commands() {
+    struct Curve;
+    impl PaintHooks for Curve {
+        fn custom(&mut self, _: UiNode, rect: PhysRect, out: &mut DrawList) {
+            for i in 0..100 {
+                let points = [[rect.x, rect.y + i], [rect.x + 5, rect.y]];
+                out.polyline(&points, 1, RED);
+            }
+        }
+    }
+    let shown = |name: &str, kind: NodeKind| {
+        colored("root", NodeKind::Panel, RED).child(colored(name, kind, RED))
+    };
+    let mut tree = build(&shown("curve", NodeKind::Canvas), 100.0, 60.0, 1.0);
+    let mut state = PaintState::new();
+    let mut frame = PaintFrame::default();
+    let mut show = |name: &str, kind: NodeKind, emptied: bool| {
+        if emptied {
+            // The slot is free, and taken again before the next paint.
+            let bare = colored("root", NodeKind::Panel, RED);
+            tree.reconcile(&bare).expect("declares");
+        }
+        tree.reconcile(&shown(name, kind)).expect("declares");
+        let node = child(&tree, tree.root().expect("root"), name);
+        sized(&mut tree, node, 30.0, 20.0);
+        settle(&mut tree);
+        tree.paint_pass(&mut state, &mut Curve, &mut frame);
+        state.room()
+    };
+    let plain = show("plain", NodeKind::Container, false);
+    for emptied in [false, true] {
+        let curve = show("curve", NodeKind::Canvas, emptied);
+        assert!(curve > plain + 200, "{curve} against {plain}");
+        assert_eq!(show("plain", NodeKind::Container, emptied), plain);
+    }
+}

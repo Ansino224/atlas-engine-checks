@@ -25,7 +25,7 @@ fn sample_engine(folder: &Path) -> Engine {
 }
 
 pub(super) fn project_0031() -> AtlasError {
-    // A preset whose target is not one of the four.
+    // A preset whose target is not one of the three.
     atlas_project::export_presets_of(
         "export.atl",
         "//! atlas export 1\n{ presets: [ { name: \"Phone\", target: \"android\" } ] }\n",
@@ -40,6 +40,16 @@ pub(super) fn project_0032() -> AtlasError {
     atlas_project::export_preset(Path::new("no-such-project"), Some("Web"))
         .err()
         .unwrap_or_else(unexpected)
+}
+
+pub(super) fn project_0052() -> AtlasError {
+    // A preset from before 32-bit Windows was dropped.
+    atlas_project::export_presets_of(
+        "export.atl",
+        "//! atlas export 2\n{ presets: [ { name: \"Old PCs\", target: \"windows-x86\" } ] }\n",
+    )
+    .err()
+    .unwrap_or_else(unexpected)
 }
 
 pub(super) fn export_0001() -> AtlasError {
@@ -85,7 +95,7 @@ pub(super) fn export_0007() -> AtlasError {
     let _ = std::fs::create_dir_all(game.join("scenes"));
     let _ = std::fs::write(
         game.join("project.atl"),
-        "//! atlas project 1\n{ name: \"fall\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
+        "//! atlas project 1\n{ name: \"fall\", id: \"fall-1\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
     );
     let _ = std::fs::write(game.join("settings.atl"), "//! atlas settings 1\n{}\n");
     let _ = std::fs::write(
@@ -100,6 +110,11 @@ pub(super) fn export_0007() -> AtlasError {
     let error = export_project_with(&game, &preset, &sample_engine(&folder)).err();
     let _ = std::fs::remove_dir_all(&folder);
     error.unwrap_or_else(unexpected)
+}
+
+/// The export of a project made before a game had an id; the id it proposes is a new one each time.
+pub(super) fn project_0055() -> AtlasError {
+    atlas_project::no_game_id("fall", "fall-0123456789abcdef")
 }
 
 pub(super) fn export_0009() -> AtlasError {

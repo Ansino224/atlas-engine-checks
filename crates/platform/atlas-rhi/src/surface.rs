@@ -161,6 +161,8 @@ pub struct Surface {
     /// `None` between a loss and the next acquire, which makes them again.
     images: Option<Box<dyn Images>>,
     remake: Remake,
+    /// The presentation modes the window has.
+    modes: Vec<wgpu::PresentMode>,
     config: wgpu::SurfaceConfiguration,
     format: TextureFormat,
     /// The size the user asked for; zero in either axis means "nothing to draw".
@@ -195,6 +197,7 @@ impl SurfaceFrame {
 pub(crate) struct Parts {
     pub(crate) images: Box<dyn Images>,
     pub(crate) remake: Remake,
+    pub(crate) modes: Vec<wgpu::PresentMode>,
     pub(crate) config: wgpu::SurfaceConfiguration,
     pub(crate) format: TextureFormat,
     pub(crate) size: (u32, u32),
@@ -227,6 +230,7 @@ impl Surface {
         Ok(Self::of(Parts {
             images: Box::new(surface),
             remake,
+            modes: caps.present_modes,
             config,
             format,
             size,
@@ -238,6 +242,7 @@ impl Surface {
         Self {
             images: Some(parts.images),
             remake: parts.remake,
+            modes: parts.modes,
             config: parts.config,
             format: parts.format,
             size: parts.size,
@@ -264,6 +269,26 @@ impl Surface {
     pub fn resize(&mut self, width: u32, height: u32) {
         self.needs_configure |= (width, height) != self.size;
         self.size = (width, height);
+    }
+
+    /// Changes how frames are presented, to the closest mode the window has; the next
+    /// [`Surface::acquire`] makes the images for it.
+    pub fn set_present_mode(&mut self, requested: PresentMode) {
+        let mode = resolve_present_mode(requested, &self.modes);
+        self.needs_configure |= mode != self.config.present_mode;
+        self.config.present_mode = mode;
+    }
+
+    /// Returns how frames are presented: the mode the window has, which may not be the one asked
+    /// for.
+    #[must_use]
+    pub fn present_mode(&self) -> PresentMode {
+        match self.config.present_mode {
+            wgpu::PresentMode::Immediate => PresentMode::Immediate,
+            wgpu::PresentMode::Mailbox => PresentMode::Mailbox,
+            wgpu::PresentMode::FifoRelaxed => PresentMode::Adaptive,
+            _ => PresentMode::Vsync,
+        }
     }
 
     /// Acquires the next image to draw into.

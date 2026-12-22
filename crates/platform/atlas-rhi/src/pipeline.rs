@@ -254,6 +254,25 @@ impl Gpu {
         desc: &PipelineDesc<'_>,
         state: &PipelineState<'_>,
     ) -> Result<RenderPipeline> {
+        self.create_pipeline_with_constants(desc, state, &[])
+    }
+
+    /// As [`Gpu::create_pipeline_with`], with a value for the shader's `override` constants by
+    /// name (0 and 1 for a `bool`); one that is not given keeps the shader's own.
+    ///
+    /// # Errors
+    /// As [`Gpu::create_pipeline_with`]: a name the shader does not declare is refused with
+    /// `ATL-RHI-0011`.
+    pub fn create_pipeline_with_constants(
+        &self,
+        desc: &PipelineDesc<'_>,
+        state: &PipelineState<'_>,
+        constants: &[(&str, f64)],
+    ) -> Result<RenderPipeline> {
+        let options = wgpu::PipelineCompilationOptions {
+            constants,
+            ..wgpu::PipelineCompilationOptions::default()
+        };
         let single = [ColorTarget {
             format: desc.color_format,
             blend: desc.blend,
@@ -294,7 +313,7 @@ impl Gpu {
                     vertex: wgpu::VertexState {
                         module: &desc.shader.module,
                         entry_point: Some(desc.vertex_entry),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        compilation_options: options.clone(),
                         buffers: &buffers,
                     },
                     primitive: primitive_state(desc),
@@ -306,7 +325,7 @@ impl Gpu {
                     fragment: Some(wgpu::FragmentState {
                         module: &desc.shader.module,
                         entry_point: Some(desc.fragment_entry),
-                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        compilation_options: options.clone(),
                         targets: &targets,
                     }),
                     multiview_mask: None,

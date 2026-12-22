@@ -9,7 +9,7 @@ use atlas_core::{AtlasError, Result};
 use atlas_ecs::{Entity, World};
 use atlas_math::{Quat, Real, Transform, Vec3};
 use atlas_physics::{BodyKind, BodyState, TeleportVelocity};
-use atlas_scene::{LocalTransform, Parent, RigidBody};
+use atlas_scene::{Links, LocalTransform, Parent, RigidBody};
 
 use super::Physics;
 use crate::physics_desc::loss_of;
@@ -48,8 +48,9 @@ pub(super) struct Watch {
     pub(super) refusals: Vec<(Entity, AtlasError)>,
 }
 
+/// The local transform of `entity`, unless it is turned off.
 fn local(world: &World, entity: Entity) -> Option<Transform> {
-    world.get::<LocalTransform>(entity).map(|l| l.0)
+    Links::new(world).transform(entity).map(|l| l.0)
 }
 
 impl Watch {
@@ -146,9 +147,10 @@ impl Watch {
                 }
             },
         )?;
-        // An entity given another parent: itself and the bodies under it.
+        // An entity given another parent, or its parent turned on or off (asking for the `Parent`
+        // would leave that one out): itself and the bodies under it.
         let above = &self.above;
-        world.for_each_chunk_changed::<(&Parent,), Parent>(since, |entities, _| {
+        world.for_each_chunk_changed::<(&LocalTransform,), Parent>(since, |entities, _| {
             for entity in entities {
                 out.insert(*entity);
                 out.extend(above.get(entity).into_iter().flat_map(|a| &a.bodies));

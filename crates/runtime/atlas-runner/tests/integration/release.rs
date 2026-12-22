@@ -11,7 +11,6 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use atlas_cli::export::{export_project_with, Engine};
 use atlas_cli::{pe, pe_resources, shipped};
@@ -114,89 +113,6 @@ fn exported_runner_links_no_importer() {
         .collect();
     assert_eq!(linked, Vec::<String>::new());
     assert!(has("the load panicked: "), "the search finds what is there");
-}
-
-/// The ticks the x86 game and the x64 run are compared at.
-const X86_TICKS: u32 = 600;
-
-/// `samples/third-person` exported to windows-x86 (EXP-K): an x86 game with the game's identity,
-/// that loads no library the x64 runner does not, runs on this machine and gives the state hash
-/// of the x64 run at tick 600. The x86 runner is built once into `target/shipped`, beside the x64
-/// one (each target has its own folder there).
-#[test]
-#[ignore = "builds the x86 release runner (fat LTO): the T3 step runs it"]
-fn an_x86_export_gives_the_hash_of_x64() {
-    let x86 = shipped::target(ExportTarget::WindowsX86).unwrap();
-    let target = engine_root().join("target").join("shipped");
-    let mut command = shipped::release_runner(&engine_root(), &target, &places(), x86);
-    assert!(command.status().unwrap().success(), "{command:?}");
-    let temp = Temp::new("x86_hash");
-    let x64_runner = PathBuf::from(env!("CARGO_BIN_EXE_atlas-runner"));
-    let engine_runner = temp.path("release/atlas-runner.exe");
-    let x86_runner = temp.path("release").join(shipped::runner_place(x86));
-    std::fs::create_dir_all(x86_runner.parent().unwrap()).unwrap();
-    std::fs::copy(&x64_runner, &engine_runner).unwrap();
-    std::fs::copy(shipped::release_runner_path(&target, x86), &x86_runner).unwrap();
-    let sample = engine_root().join("samples/third-person");
-    let dir = temp.path("sample");
-    copy_dir(&sample, &dir);
-    let engine = Engine {
-        places: places(),
-        ..Engine::new(engine_runner, temp.path("cache"))
-    };
-    let preset = Preset {
-        target: ExportTarget::WindowsX86,
-        ..temp.preset("dist")
-    };
-    let report = export_project_with(&dir, &preset, &engine).unwrap();
-    assert_eq!(report.profile, Some(BuildProfile::Release));
-    assert_eq!(report.faults, Vec::<String>::new());
-    let game = temp.path("dist/third-person.exe");
-    let bytes = std::fs::read(&game).unwrap();
-    let read = pe::read(&bytes).unwrap();
-    assert_eq!(read.machine, x86.machine);
-    let x64 = pe::read(&std::fs::read(&x64_runner).unwrap()).unwrap();
-    for library in &read.libraries {
-        assert!(
-            x64.libraries
-                .iter()
-                .any(|l| l.eq_ignore_ascii_case(library)),
-            "{library} is not loaded by the x64 runner: {:?}",
-            x64.libraries
-        );
-    }
-    let kinds: Vec<_> = pe_resources::read(&bytes)
-        .unwrap()
-        .into_iter()
-        .map(|r| r.kind)
-        .collect();
-    for kind in [3, 14, 16, 24] {
-        assert!(kinds.contains(&pe_resources::Id::Number(kind)), "{kind}");
-    }
-
-    let mut run = atlas_runtime::run_project(&dir, |_| {}).unwrap();
-    for _ in 0..X86_TICKS {
-        run.step().unwrap();
-    }
-    let expected = run.report().unwrap().hash.to_string();
-    let user = temp.path("user");
-    std::fs::create_dir_all(&user).unwrap();
-    let frames = X86_TICKS.to_string();
-    let output = Command::new(&game)
-        .args(["--headless", "--frames", &frames, "--result"])
-        .current_dir(&user)
-        .env("APPDATA", &user)
-        .output()
-        .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "{stdout}\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let line = format!("atlas runner: {X86_TICKS} ticks, result {expected}");
-    assert!(stdout.lines().any(|l| l == line), "{line}\n{stdout}");
 }
 
 /// The release runner of `machine` built into `target/<name>` of the engine; `fresh` builds in a

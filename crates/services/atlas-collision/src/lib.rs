@@ -18,6 +18,8 @@ mod shape;
 mod shape_posed;
 #[cfg(test)]
 mod test_real;
+#[cfg(test)]
+mod tolerance_tests;
 mod world;
 
 pub use atlas_spatial::RayHit;

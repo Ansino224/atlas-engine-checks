@@ -11,6 +11,7 @@ use atlas_rhi::{
 use super::sun::FrameShadow;
 use super::Renderer;
 use crate::aa::{render_size, ResolvedAa, ShadowFilter};
+use crate::behind::Behind;
 use crate::graph::{Group, PassId, ResourceId, Size};
 use crate::plan::{FramePlan, FrameStats, Layers, PlanCache, PostKey, DEPTH_CLEAR};
 use crate::pool::TexturePool;
@@ -185,10 +186,13 @@ impl Renderer {
 
     /// What a host tells its user of this renderer, each once: the anti-aliasing that went down a
     /// step (`ATL-RENDER-0016`) and each pass the device refused, which is off
-    /// (`ATL-RENDER-0020`).
+    /// (`ATL-RENDER-0020`), and each material type whose pipelines it refused away from the frame
+    /// (`ATL-SHADER-0007`).
     pub fn take_warnings(&mut self) -> Vec<AtlasError> {
         let mut warnings = self.take_aa_warnings();
         warnings.extend(self.off.take());
+        let behind = self.materials.behind.as_mut();
+        warnings.extend(behind.map(Behind::take_warnings).unwrap_or_default());
         warnings
     }
 
@@ -524,7 +528,8 @@ impl Renderer {
             if run.blend != blend || run.shadow_only {
                 continue;
             }
-            let pipeline = if let Some(m) = run.material {
+            let own = |m: &usize| !self.materials.placeholder(*m);
+            let pipeline = if let Some(m) = run.material.filter(own) {
                 let Some(group) = self.materials.group(m, run.texture) else {
                     continue;
                 };

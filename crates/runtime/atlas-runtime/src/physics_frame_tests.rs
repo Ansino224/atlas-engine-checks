@@ -114,3 +114,28 @@ fn a_chain_stops_at_a_parent_without_a_transform_or_a_loop() {
     );
     assert!(depth(&world, b) >= 1);
 }
+
+#[test]
+fn a_parent_or_a_transform_turned_off_ends_the_chain_as_the_pass_does() {
+    let mut world = World::new();
+    let (root, middle, leaf) = chain(&mut world);
+    let check = |world: &mut World, parents: usize| {
+        atlas_scene::propagate(world).unwrap();
+        assert_eq!(depth(world, leaf), parents);
+        let local = world.get::<LocalTransform>(leaf).unwrap().0;
+        let drawn = world.get::<WorldMatrix>(leaf).unwrap().0.w_axis.truncate();
+        let position = world_pose(world, leaf, &local).0;
+        assert!(
+            (position - drawn).length() < 1e-12,
+            "{position:?} {drawn:?}"
+        );
+    };
+    check(&mut world, 2);
+    assert!(world.set_enabled::<LocalTransform>(root, false));
+    check(&mut world, 1);
+    assert!(world.set_enabled::<LocalTransform>(root, true));
+    assert!(world.set_enabled::<Parent>(middle, false));
+    check(&mut world, 1);
+    assert!(world.set_enabled::<Parent>(leaf, false));
+    check(&mut world, 0);
+}

@@ -24,6 +24,7 @@ use crate::bodies::EntitySinks;
 use crate::contacts::CONTACT_CALLS;
 use crate::game::{GameCall, GamePause, GameWishes};
 use crate::physics_calls::{PhysicsCall, PhysicsCalls};
+use crate::run_settings::{SettingCall, SettingWrites};
 use crate::sema::{compile_with, View};
 use crate::values::{ValueCall, ValueWrites};
 
@@ -54,7 +55,7 @@ pub struct Frame<'a> {
     pub screens: Option<&'a dyn UiScreens>,
     /// The sounds played from code (`sound_*`); `None` when the run has no sound.
     pub sounds: Option<&'a dyn Sounds>,
-    /// The save slots (`save_slot`, `load_slot`, `delete_slot`, `slot_exists`); `None` when the
+    /// The save slots (`save_slot`, `load_slot` and the others of [`Saves`]); `None` when the
     /// run has no saves.
     pub saves: Option<&'a dyn Saves>,
 }
@@ -118,8 +119,11 @@ pub trait Sounds {
 /// it out at the end of the tick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveCall {
-    /// `save_slot`: save the world to the slot.
+    /// `save_slot`: save the whole run to the slot.
     Save(String),
+    /// `save_slot_as`: save to the slot (the first) what a save kind of the project (the second)
+    /// keeps.
+    SaveAs(String, String),
     /// `load_slot`: load the world of the slot.
     Load(String),
     /// `delete_slot`: delete every file of the slot.
@@ -128,12 +132,14 @@ pub enum SaveCall {
 
 /// The save slots of a run, as scripts see them.
 pub trait Saves {
-    /// Whether the run takes `call`: its slot name is one the run accepts, and a load names a
-    /// slot that has a save. The script's call says the answer, so a script can test a load
+    /// Whether the run takes `call`: its slot name is one the run accepts, a load names a
+    /// slot that has a save, and a save kind is one of the project. The script's call says the answer, so a script can test a load
     /// before it counts on it; the run logs why it refused a good name.
     fn takes(&self, call: &SaveCall) -> bool;
     /// Whether the slot has a save (`slot_exists`).
     fn exists(&self, slot: &str) -> bool;
+    /// Whether the run, as it stands, began from the load of a save (`run_from_save`).
+    fn began_from_save(&self) -> bool;
     /// The requests of a call that ended well, in call order.
     fn send(&self, calls: Vec<SaveCall>);
 }
@@ -187,6 +193,8 @@ enum Link {
     Shown(String),
     /// A value call (`value_set_number`, `value_number`, ...) of this value.
     Value(String, ValueCall),
+    /// A setting call, with the setting and the text it names.
+    Setting(SettingCall),
     /// `pause_game` or `game_paused`.
     Game(GameCall),
     /// The contact call at this place of [`CONTACT_CALLS`], with the layer of `contact_other_on`.
@@ -201,10 +209,12 @@ enum Link {
     SoundClip,
     /// `sound_bus` to this bus.
     SoundBus(String),
-    /// `save_slot`, `load_slot` or `delete_slot` of this slot (the request with its name).
+    /// `save_slot`, `save_slot_as`, `load_slot` or `delete_slot` (the request with its names).
     Save(SaveCall),
     /// `slot_exists` of this slot.
     SlotExists(String),
+    /// `run_from_save`.
+    FromSave,
     /// `anim_set_float`, `anim_set_bool` or `anim_trigger` of this parameter (the value is the
     /// call's argument).
     Anim(AnimCall),
@@ -224,6 +234,8 @@ enum Link {
     Spawn(String),
     /// `despawn`.
     Despawn,
+    /// `preload` of this prefab (L-runtime-72).
+    Preload(String),
     /// A log line (LOG-6): its call, its category (or the name refused) and its text.
     Log(&'static str, std::result::Result<String, String>, String),
     /// `log_enabled` of this level name and this category (or the name refused).
@@ -297,6 +309,23 @@ fn log_link(name: &str) -> Option<Link> {
     Some(Link::LogEnabled(level.to_owned(), category(enabled, named)))
 }
 
+/// The link of a save call `kind` of what `rest` names: a slot, and for `save_slot_as` a save kind.
+fn save_link(kind: &str, rest: &str) -> Option<Link> {
+    let slot = || rest.to_owned();
+    match kind {
+        "save_slot" => Some(Link::Save(SaveCall::Save(slot()))),
+        "save_slot_as" => {
+            let (slot, kept) = rest.split_once(':')?;
+            let call = SaveCall::SaveAs(slot.to_owned(), kept.to_owned());
+            Some(Link::Save(call))
+        }
+        "load_slot" => Some(Link::Save(SaveCall::Load(slot()))),
+        "delete_slot" => Some(Link::Save(SaveCall::Delete(slot()))),
+        "slot_exists" => Some(Link::SlotExists(slot())),
+        _ => None,
+    }
+}
+
 /// The link of the import called `name` (`dt`, `action_down:jump`, `get:Mover.count`).
 fn link(name: &str, views: &[View], ty: Option<Type>, params: &[Type]) -> Option<Linked> {
     if let Some(log) = log_link(name) {
@@ -316,6 +345,7 @@ fn link(name: &str, views: &[View], ty: Option<Type>, params: &[Type]) -> Option
         "pointer_hold" => Some(Link::PointerHold),
         "pointer_held" => Some(Link::PointerHeld),
         "despawn" => Some(Link::Despawn),
+        "run_from_save" => Some(Link::FromSave),
         _ => GameCall::of(name).map(Link::Game).or_else(|| {
             if let Some(at) = CONTACT_CALLS.iter().position(|c| *c == name) {
                 return Some(Link::Contact(at, None));
@@ -355,6 +385,7 @@ fn link(name: &str, views: &[View], ty: Option<Type>, params: &[Type]) -> Option
         "sound_bus" => return Some(Linked::Done(Link::SoundBus(rest.to_owned()))),
         "ui_shown" => return Some(Linked::Done(Link::Shown(rest.to_owned()))),
         "spawn" => return Some(Linked::Done(Link::Spawn(rest.to_owned()))),
+        "preload" => return Some(Linked::Done(Link::Preload(rest.to_owned()))),
         "contact_other_on" => {
             let at = crate::contacts::OTHER_ON;
             return Some(Linked::Done(Link::Contact(at, Some(rest.to_owned()))));
@@ -367,11 +398,11 @@ fn link(name: &str, views: &[View], ty: Option<Type>, params: &[Type]) -> Option
     if let Some(call) = ValueCall::of(kind) {
         return Some(Linked::Done(Link::Value(rest.to_owned(), call)));
     }
+    let own = save_link(kind, rest).or_else(|| SettingCall::of(kind, rest).map(Link::Setting));
+    if let Some(link) = own {
+        return Some(Linked::Done(link));
+    }
     match kind {
-        "save_slot" => return Some(Linked::Done(Link::Save(SaveCall::Save(rest.to_owned())))),
-        "load_slot" => return Some(Linked::Done(Link::Save(SaveCall::Load(rest.to_owned())))),
-        "delete_slot" => return Some(Linked::Done(Link::Save(SaveCall::Delete(rest.to_owned())))),
-        "slot_exists" => return Some(Linked::Done(Link::SlotExists(rest.to_owned()))),
         "anim_set_float" => {
             return Some(Linked::Done(Link::Anim(AnimCall::Float(
                 rest.to_owned(),
@@ -642,6 +673,8 @@ impl ScriptSystem {
             wish: None,
             values: sinks.values,
             value_writes: ValueWrites::default(),
+            settings: sinks.settings,
+            setting_writes: SettingWrites::default(),
             game: sinks.game,
             wishes: GameWishes::default(),
             contacts: sinks.contacts,
@@ -665,6 +698,7 @@ impl ScriptSystem {
             host.physics.clear();
             host.wish = None;
             host.value_writes.clear();
+            host.setting_writes.clear();
             host.wishes = GameWishes::default();
             let result = machine
                 .call_entry_with(entry, &[], self.code.limits, &mut host)

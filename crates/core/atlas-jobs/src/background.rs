@@ -202,6 +202,22 @@ impl Background {
     }
 }
 
+impl Background {
+    /// Stops the lane without waiting for it: what is queued is dropped, and a task that runs
+    /// ends on its own thread, which nobody joins. For a lane whose results nobody wants any
+    /// more (a run that closes while a file is read): the process may end while it runs. A
+    /// ticket of a dropped task still gives its result to a waiter, which runs it.
+    pub fn let_go(mut self) {
+        {
+            let mut queue = lock(&self.shared.queue);
+            queue.closing = true;
+            queue.jobs.iter_mut().for_each(VecDeque::clear);
+        }
+        self.shared.wake.notify_all();
+        self.workers.clear();
+    }
+}
+
 impl Drop for Background {
     /// Finishes what is queued, then stops the workers.
     fn drop(&mut self) {

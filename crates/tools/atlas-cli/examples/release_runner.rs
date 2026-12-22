@@ -1,7 +1,7 @@
 //! Builds the release runner an export ships (`atlas_cli::shipped`) and puts it beside a release
 //! `atlas`: `cargo run -p atlas-cli --example release_runner [-- <target folder> [<target>]]`,
 //! the engine's own `target` and the host by default. The runner of another target
-//! (`windows-x86`) goes to `release/runners/<target>/`, where `atlas export` looks for it.
+//! (`windows-arm64`) goes to `release/runners/<target>/`, where `atlas export` looks for it.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

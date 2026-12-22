@@ -37,6 +37,7 @@ struct State {
     alive: usize,
     most_alive: usize,
     unready: u64,
+    configured: u64,
     image: Option<wgpu::Texture>,
 }
 
@@ -66,7 +67,7 @@ impl TestWindow {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The window's surface, `size` physical pixels: the images are made on the device that asks
+    /// The window's surface (it presents with or without vertical sync), `size` physical pixels: the images are made on the device that asks
     /// for them.
     #[must_use]
     pub fn surface(&self, size: (u32, u32)) -> Surface {
@@ -86,6 +87,7 @@ impl TestWindow {
         Surface::of(Parts {
             images: Box::new(Chain::new(self)),
             remake,
+            modes: vec![wgpu::PresentMode::Fifo, wgpu::PresentMode::Immediate],
             config,
             format: FORMAT,
             size,
@@ -124,6 +126,12 @@ impl TestWindow {
     #[must_use]
     pub fn unready(&self) -> u64 {
         self.state().unready
+    }
+
+    /// How many times images were made for a size and a presentation mode.
+    #[must_use]
+    pub fn configured(&self) -> u64 {
+        self.state().configured
     }
 
     /// The pixels of the last image, which `gpu` drew; `None` before the first one.
@@ -168,7 +176,11 @@ impl Images for Chain {
         _: &Gpu,
         config: &wgpu::SurfaceConfiguration,
     ) -> std::result::Result<(), String> {
-        let refused = self.window.state().fault(true).is_some();
+        let refused = {
+            let mut state = self.window.state();
+            state.configured += 1;
+            state.fault(true).is_some()
+        };
         let mut size = self.size.lock().unwrap_or_else(PoisonError::into_inner);
         *size = (!refused).then_some((config.width, config.height));
         if refused {

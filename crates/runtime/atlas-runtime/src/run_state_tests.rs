@@ -21,6 +21,8 @@ use crate::GameState;
 
 /// The game of every test project, as its manifest names it.
 pub(crate) const GAME: &str = "keeper";
+/// Its id.
+const ID: &str = "keeper-1";
 
 /// A temporary project folder, removed on drop.
 pub(crate) struct Folder(PathBuf);
@@ -39,7 +41,7 @@ impl Folder {
         std::fs::write(
             dir.join("project.atl"),
             format!(
-                "//! atlas project 1\n{{ name: \"{GAME}\", engine_api: \"0.1..0.2\", \
+                "//! atlas project 1\n{{ name: \"{GAME}\", id: \"{ID}\", engine_api: \"0.1..0.2\", \
                  trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }}\n"
             ),
         )
@@ -53,13 +55,23 @@ impl Folder {
         Self(dir)
     }
 
+    /// The project as one made before there were ids.
+    fn without_id(self) -> Self {
+        let path = self.0.join("project.atl");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let old = text.replace(&format!("id: \"{ID}\", "), "");
+        assert_ne!(old, text);
+        std::fs::write(&path, old).unwrap();
+        self
+    }
+
     pub(crate) fn path(&self) -> &Path {
         &self.0
     }
 
     /// The slots of the project, as a person's play fills them.
     pub(crate) fn slots(&self) -> SaveSlots {
-        SaveSlots::new(self.0.join(".atlas/saves"), GAME)
+        SaveSlots::new(self.0.join(".atlas/saves"), GAME).with_id(ID)
     }
 
     /// Every file of the project's slots, with its bytes.
@@ -496,6 +508,10 @@ fn every_engine_resource_of_a_run_is_classified() {
         // And what a load leaves for the next tick.
         let state = run.capture_state().unwrap();
         run.restore_state(&state).unwrap();
+        if folder == own.path() {
+            run.save_slot("one").unwrap();
+            run.load_slot("one").unwrap();
+        }
         seen.extend(run.host().sim().resources.type_names());
     }
     let missing: Vec<_> = seen.iter().filter(|n| !known.contains_key(**n)).collect();
@@ -509,7 +525,8 @@ fn every_engine_resource_of_a_run_is_classified() {
 
 #[test]
 fn the_four_sections_keep_their_bytes() {
-    let folder = Folder::new(FALLING, &[("counter.as", COUNTER)]);
+    // The bytes of 2026-12-11 have no id in the header.
+    let folder = Folder::new(FALLING, &[("counter.as", COUNTER)]).without_id();
     let mut run = full_run(&folder);
     hashes(&mut run, 12);
     run.save_slot("now").unwrap();

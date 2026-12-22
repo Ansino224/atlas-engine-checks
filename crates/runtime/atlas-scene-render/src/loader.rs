@@ -403,6 +403,13 @@ impl ModelLoader {
         self.replaced.extend(old.filter(|o| o != name));
     }
 
+    /// Whether a version a newer one replaced is still in the library
+    /// ([`ModelLoader::forget_replaced`]).
+    #[must_use]
+    pub fn replacing(&self) -> bool {
+        !self.replaced.is_empty()
+    }
+
     /// Takes out of `library` the versions of models and pictures that a newer one replaced
     /// (L-scene-render-09). One that another path still has, or that is `drawn` (asked with its
     /// library name), stays, and the next call asks again.

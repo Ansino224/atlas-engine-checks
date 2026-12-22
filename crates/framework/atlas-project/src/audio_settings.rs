@@ -11,6 +11,7 @@ use atlas_core::{err, AtlasError, Result};
 use atlas_reflect::Value;
 
 use crate::errors::BAD_AUDIO_SETTING;
+use crate::player_settings::VOLUME;
 use crate::settings::parse_settings;
 
 /// The section of the settings about sound.
@@ -23,7 +24,7 @@ const PRELOAD: &str = "preload"; // fixed: the settings key of the sounds loaded
 ///
 /// # Errors
 /// The parse error of the settings document; `ATL-PROJECT-0034` naming the key when `audio` is not
-/// a struct, has a key other than `preload`, or `audio.preload` is not a list of distinct project
+/// a struct, has a key other than `preload` and `volume` ([`player_settings_of`](crate::player_settings_of)), or `audio.preload` is not a list of distinct project
 /// paths.
 pub fn preload_sounds_of(file: &str, text: &str) -> Result<Vec<String>> {
     let bad = |key: &str, reason: &str| -> AtlasError {
@@ -39,8 +40,12 @@ pub fn preload_sounds_of(file: &str, text: &str) -> Result<Vec<String>> {
     let mut sounds: Vec<String> = Vec::new();
     for (key, value) in keys {
         let place = format!("{SECTION}.{key}");
+        if key == VOLUME {
+            continue;
+        }
         if key != PRELOAD {
-            return Err(bad(&place, "it is an unknown key; the section has preload"));
+            let reason = "it is an unknown key; the section has preload and volume";
+            return Err(bad(&place, reason));
         }
         let Value::List(items) = value else {
             return Err(bad(&place, "it must be a list of sound paths"));

@@ -122,7 +122,7 @@ fn note(id: &str, kind: &str, title: &str, sent: bool) -> Feedback {
 /// A new data project with `notes` under `.atlas/feedback/` and `settings` as its settings body.
 fn project(notes: &[Feedback], settings: Option<&str>) -> Scratch {
     let dir = Scratch::new();
-    create_from_template(dir.path(), "data", None).unwrap();
+    create_from_template(dir.path(), "data", None, None).unwrap();
     for n in notes {
         dir.write(
             &format!("{FEEDBACK_FOLDER}/{}.atl", n.id),
@@ -452,7 +452,7 @@ fn a_sample_session_pushes_nothing() {
     repo.write("Cargo.toml", "[workspace]\n");
     repo.write("crates/README.md", "crates\n");
     let sample = repo.path().join("samples/demo");
-    create_from_template(&sample, "data", None).unwrap();
+    create_from_template(&sample, "data", None, None).unwrap();
     let rel = format!("samples/demo/{FEEDBACK_FOLDER}/f-000000000000000a.atl");
     repo.write(
         &rel,
@@ -491,7 +491,7 @@ fn a_real_project_still_pushes_by_default() {
 
     let mine = Scratch::new();
     let game = mine.path().join("samples/game");
-    create_from_template(&game, "data", None).unwrap();
+    create_from_template(&game, "data", None, None).unwrap();
     let rel = format!("samples/game/{FEEDBACK_FOLDER}/f-000000000000000a.atl");
     mine.write(
         &rel,

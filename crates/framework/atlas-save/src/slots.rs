@@ -27,6 +27,8 @@ pub const GENERATIONS: usize = 3; // fixed: SG-3, current plus two older generat
 pub const SAVE_EXTENSION: &str = "atlsave"; // fixed: the file name of a slot
 /// The longest slot name.
 const MAX_SLOT: usize = 32; // fixed: short enough for every file system with the suffixes
+/// The file that says the saves of the folder before were copied ([`SaveSlots::adopt`]).
+const ADOPTED: &str = "older-saves-copied"; // fixed: no slot has this name
 /// The suffix of the staging file of a write.
 const STAGING: &str = "new"; // fixed: the staging name of a write
 
@@ -59,6 +61,10 @@ pub struct Loaded {
 pub struct SaveSlots {
     folder: PathBuf,
     game: String,
+    /// The id of the game; empty when it has none.
+    id: String,
+    /// The name of the game before it had its id.
+    old_name: Option<String>,
     max_size: u64,
 }
 
@@ -89,7 +95,34 @@ impl SaveSlots {
         Self {
             folder: folder.into(),
             game: game.to_owned(),
+            id: String::new(),
+            old_name: None,
             max_size: DEFAULT_MAX_SIZE,
+        }
+    }
+
+    /// These slots, of the game with the id `id`: a save of another id is another game's, whatever
+    /// its name, and one of this id is its own after a rename.
+    #[must_use]
+    pub fn with_id(mut self, id: &str) -> Self {
+        id.clone_into(&mut self.id);
+        self
+    }
+
+    /// These slots, of a game that was called `name` before it had its id: a save of that name
+    /// without an id is its own.
+    #[must_use]
+    pub fn with_old_name(mut self, name: &str) -> Self {
+        self.old_name = Some(name.to_owned());
+        self
+    }
+
+    /// The slots of the same game in `folder`.
+    #[must_use]
+    pub fn in_folder(&self, folder: impl Into<PathBuf>) -> Self {
+        Self {
+            folder: folder.into(),
+            ..self.clone()
         }
     }
 
@@ -116,6 +149,34 @@ impl SaveSlots {
     #[must_use]
     pub fn game(&self) -> &str {
         &self.game
+    }
+
+    /// The id of that game; empty when it has none.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Refuses the save in `file` when its header says another game wrote it.
+    fn check_owner(&self, file: &str, game: &str, id: &str) -> Result<()> {
+        let ours = if id.is_empty() {
+            game == self.game || self.old_name.as_deref() == Some(game)
+        } else {
+            id == self.id
+        };
+        if ours {
+            return Ok(());
+        }
+        let named = |game: &str, id: &str| match id {
+            "" => game.to_owned(),
+            id => format!("{game} ({id})"),
+        };
+        Err(err!(
+            OTHER_GAME,
+            file = file,
+            found = named(game, id),
+            expected = named(&self.game, &self.id)
+        ))
     }
 
     /// The file of generation `generation` of `slot` (0 is the current file).
@@ -151,18 +212,18 @@ impl SaveSlots {
     /// Writes `file` to its slot, keeping the older generations.
     ///
     /// # Errors
-    /// `ATL-SAVE-0006` for a bad slot name; `ATL-SAVE-0009` for a save of another game;
+    /// `ATL-SAVE-0006` for a bad slot name; `ATL-SAVE-0009` for a save of another game, and when a
+    /// file of the slot is one (nothing is written: the write would replace it in time);
     /// `ATL-SAVE-0005` above the ceiling (nothing is written); `ATL-SAVE-0008` when the folder or
     /// a file cannot be written, or the file read back is not the save (the old files stay).
     pub fn write(&self, file: &SaveFile) -> Result<()> {
         check_slot_name(&file.slot)?;
-        if file.game != self.game {
-            return Err(err!(
-                OTHER_GAME,
-                file = file.slot,
-                found = file.game,
-                expected = self.game
-            ));
+        self.check_owner(&file.slot, &file.game, &file.id)?;
+        for (path, _) in self.candidates(&file.slot) {
+            // A file that does not read is nobody's: the slot goes on.
+            if let Some(there) = self.read_head(&file.slot, &path) {
+                self.check_owner(&file.slot, &there.game, &there.id)?;
+            }
         }
         let bytes = file.encode(self.max_size)?;
         fs::create_dir_all(&self.folder).map_err(|e| io("create", &self.folder, &e))?;
@@ -236,14 +297,7 @@ impl SaveSlots {
         }
         let bytes = fs::read(path).map_err(|e| io("read", path, &e))?;
         let (file, migrated) = decode_with(slot, &bytes, self.max_size, &SaveMigrations::engine())?;
-        if file.game != self.game {
-            return Err(err!(
-                OTHER_GAME,
-                file = slot,
-                found = file.game,
-                expected = self.game
-            ));
-        }
+        self.check_owner(slot, &file.game, &file.id)?;
         Ok((file, migrated))
     }
 
@@ -269,7 +323,7 @@ impl SaveSlots {
                 })
                 .map_err(|e| io("read", &path, &e))?;
             let reads = SaveFile::decode(slot, &bytes, self.max_size)
-                .is_ok_and(|file| file.game == self.game);
+                .is_ok_and(|file| self.check_owner(slot, &file.game, &file.id).is_ok());
             if reads {
                 return Ok(Some(bytes));
             }
@@ -322,14 +376,15 @@ impl SaveSlots {
                 let header = self
                     .candidates(&slot)
                     .iter()
-                    .filter(|(p, _)| p.is_file())
-                    .find_map(|(p, _)| self.read_head(&slot, p));
+                    .filter_map(|(p, _)| self.read_head(&slot, p))
+                    .find(|h| self.check_owner(&slot, &h.game, &h.id).is_ok());
                 SlotInfo { slot, header }
             })
             .collect())
     }
 
-    /// The header of the save at `path`, reading only the prefix and the header.
+    /// The header of the save at `path` whoever wrote it, reading only the prefix and the header;
+    /// `None` when there is no file or it does not read.
     fn read_head(&self, slot: &str, path: &Path) -> Option<SaveHeader> {
         let mut file = File::open(path).ok()?;
         let mut head = Vec::new();
@@ -343,9 +398,54 @@ impl SaveSlots {
         file.take(u64::from(length).min(self.max_size))
             .read_to_end(&mut head)
             .ok()?;
-        SaveFile::decode_header(slot, &head, self.max_size)
-            .ok()
-            .filter(|h| h.game == self.game)
+        SaveFile::decode_header(slot, &head, self.max_size).ok()
+    }
+
+    /// Copies here, once, the slots this game had in the folder `old` before it had its id, with
+    /// their older generations; `old` is only read. A slot this folder has already is newer and
+    /// stays; one of another game is left out. When all are copied a file says so, so that a slot
+    /// deleted here does not come back. The number of slots copied.
+    ///
+    /// # Errors
+    /// `ATL-SAVE-0008` when a file cannot be read or written: the next call goes on.
+    pub fn adopt(&self, old: &Path) -> Result<usize> {
+        let done = self.folder.join(ADOPTED);
+        if done.is_file() {
+            return Ok(0);
+        }
+        let from = self.in_folder(old);
+        let there = from.list()?;
+        if there.is_empty() {
+            return Ok(0);
+        }
+        fs::create_dir_all(&self.folder).map_err(|e| io("create", &self.folder, &e))?;
+        let write = |path: &Path, bytes: &[u8]| {
+            atlas_core::fs::write_atomically(path, bytes).map_err(|e| io("write", path, &e))
+        };
+        let mut copied = 0;
+        for SlotInfo { slot, header } in there {
+            // The current file goes last: a slot without one was cut on the way.
+            let whole = self.staging(&slot).is_file() || self.file(&slot, 0).is_file();
+            if header.is_none() || whole {
+                continue;
+            }
+            let older = (1..GENERATIONS)
+                .rev()
+                .map(|g| (from.file(&slot, g), self.file(&slot, g)));
+            let newest = [
+                (from.staging(&slot), self.staging(&slot)),
+                (from.file(&slot, 0), self.file(&slot, 0)),
+            ];
+            for (source, target) in older.chain(newest) {
+                if source.is_file() {
+                    let bytes = fs::read(&source).map_err(|e| io("read", &source, &e))?;
+                    write(&target, &bytes)?;
+                }
+            }
+            copied += 1;
+        }
+        write(&done, b"")?;
+        Ok(copied)
     }
 
     /// Deletes every file of `slot`; `false` when it had none.

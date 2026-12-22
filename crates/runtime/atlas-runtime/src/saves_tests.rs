@@ -31,7 +31,7 @@ impl Folder {
         std::fs::create_dir_all(dir.join("scenes")).unwrap();
         std::fs::write(
             dir.join("project.atl"),
-            "//! atlas project 1\n{ name: \"keeper\", engine_api: \"0.1..0.2\", trust: \"full\", \
+            "//! atlas project 1\n{ name: \"keeper\", id: \"keeper-1\", engine_api: \"0.1..0.2\", trust: \"full\", \
              entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
         )
         .unwrap();

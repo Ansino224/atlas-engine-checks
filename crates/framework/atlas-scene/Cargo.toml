@@ -16,6 +16,7 @@ atlas-core.workspace = true
 atlas-profile.workspace = true
 atlas-ecs.workspace = true
 atlas-format.workspace = true
+atlas-jobs.workspace = true
 atlas-math.workspace = true
 atlas-reflect.workspace = true
 atlas-sim = { workspace = true, optional = true }

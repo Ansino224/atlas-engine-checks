@@ -130,11 +130,15 @@ fn sweep_ball_against_a_rotated_capsule() {
         )
     };
     assert!(near(hit(0.0).unwrap(), 4.0), "onto the side");
+    assert!(near(hit(2.0).unwrap(), 4.0), "where side and end meet");
     assert!(
-        near(hit(3.0).unwrap(), 5.0),
+        near(hit(2.8).unwrap(), 4.4),
         "onto the rounded end at x = 2"
     );
-    assert!(hit(3.5).is_none(), "beyond the end and both radii");
+    // At x = 3 the ball only grazes the end: the turn puts the end one rounding short of x = 2 or
+    // past it, and a rounding decides between a miss and a hit. Either side of that is decided.
+    assert!(hit(2.999).is_some(), "just inside the end and both radii");
+    assert!(hit(3.001).is_none(), "just beyond them");
     assert!(
         capsule
             .sweep_ball([0.0; 3], [3.0, 5.0, 0.0], [0.0, -1.0, 0.0], 0.5, 100.0)

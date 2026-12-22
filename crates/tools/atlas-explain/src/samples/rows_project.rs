@@ -243,4 +243,24 @@ pub(super) const ROWS: &[Sample] = &[
         "A widest picture narrower than the narrowest one",
         project_0051
     ),
+    sample!(
+        "ATL-PROJECT-0052",
+        "Exporting a preset for 32-bit Windows, which the engine no longer builds",
+        project_0052
+    ),
+    sample!(
+        "ATL-PROJECT-0053",
+        "A game that keeps a setting nobody playing can change",
+        project_0053
+    ),
+    sample!(
+        "ATL-PROJECT-0054",
+        "A save kind that does not say what a load does",
+        project_0054
+    ),
+    sample!(
+        "ATL-PROJECT-0055",
+        "Exporting a project that has no id",
+        project_0055
+    ),
 ];

@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use atlas_math::Vec3;
 use atlas_reflect::reflect;
-use atlas_scene::LocalTransform;
+use atlas_scene::{LocalTransform, Parent};
 use atlas_sim::System;
 
 use crate::camera::CameraAt;
-use crate::project::{run_project, Project};
+use crate::project::{run_project, Project, SceneId};
 use crate::{parse_control, run_controlled, Control};
 
 /// A temporary data project, removed on drop.
@@ -101,6 +101,34 @@ fn play_from_here_places_the_camera() {
     assert!(close(at("ent_lower"), Vec3::splat(9.0)));
     assert!(close(at("ent_holder"), Vec3::new(10.0, 0.0, 0.0)));
     assert!(close(at("ent_maincam"), eye), "{:?}", at("ent_maincam"));
+}
+
+#[test]
+fn play_from_here_places_a_camera_whose_parent_is_off() {
+    let folder = Folder::new(SCENE);
+    // Its parent is off, and then the transform of its parent.
+    for transform in [false, true] {
+        let mut run = run_project(folder.path(), |_| {}).unwrap();
+        // The parent has a world matrix, which it keeps when its transform is turned off.
+        run.step().unwrap();
+        let world = &mut run.host.sim_mut().world;
+        let mut found = Vec::new();
+        world
+            .for_each::<(&SceneId,)>(|entity, (id,)| found.push((id.0.clone(), entity)))
+            .unwrap();
+        let find = |id: &str| found.iter().find(|(name, _)| name == id).unwrap().1;
+        assert!(if transform {
+            world.set_enabled::<LocalTransform>(find("ent_holder"), false)
+        } else {
+            world.set_enabled::<Parent>(find("ent_maincam"), false)
+        });
+        let eye = Vec3::new(3.0, 4.0, 5.0);
+        run.place_camera(&CameraAt::new(eye, Vec3::ZERO).unwrap())
+            .unwrap();
+        run.step().unwrap();
+        let live = run.active_camera().unwrap();
+        assert!(close(live.position, eye), "{:?}", live.position);
+    }
 }
 
 #[test]

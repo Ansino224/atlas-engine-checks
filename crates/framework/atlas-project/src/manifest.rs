@@ -4,27 +4,42 @@
 //! //! atlas project 1
 //! {
 //!   name: "arena",
+//!   id: "arena-0123456789abcdef",
 //!   engine_api: "0.1..0.2",
 //!   trust: "full",
 //!   entry_scene: "scenes/main.atl",
 //!   settings: "settings.atl",
 //! }
 //! ```
+//!
+//! The `id` tells this game from another one of the same name (RR-26): it is made with the project,
+//! no rename changes it, and what a person saves goes in the folder it names
+//! ([`Manifest::data_folder`]). A project made before there were ids has none: it runs, and
+//! is not exported until it has one ([`Manifest::require_id`]).
 
 use atlas_core::{err, AtlasError, Result};
 use atlas_format::{parse, to_text, Document, Limits};
 use atlas_reflect::Value;
 
-use crate::errors::{BAD_ENGINE_API, MANIFEST_INVALID};
+use crate::create::new_project_id;
+use crate::errors::{BAD_ENGINE_API, MANIFEST_INVALID, NO_GAME_ID};
 
 /// The manifest file at the project root.
 pub const MANIFEST_FILE: &str = "project.atl"; // fixed: the name of the manifest file
 const DOC_TYPE: &str = "project"; // fixed: the document type of the manifest
 const VERSION: u32 = 1; // fixed: the manifest schema version
-const MAX_NAME: usize = 64; // fixed: longest project name
+pub(crate) const MAX_NAME: usize = 64; // fixed: longest project name and id
 const MAX_PATH: usize = 256; // fixed: longest project path
 const MAX_BYTES: usize = 64 << 10; // fixed: a manifest is small; refuse more before parsing
-const KEYS: [&str; 5] = ["name", "engine_api", "trust", "entry_scene", "settings"]; // fixed: the schema keys
+const KEYS: [&str; 7] = [
+    "name",
+    "id",
+    "old_name",
+    "engine_api",
+    "trust",
+    "entry_scene",
+    "settings",
+]; // fixed: the schema keys
 const DEFAULT_API: EngineApi = EngineApi {
     min: ApiVersion { major: 0, minor: 1 },
     max: ApiVersion { major: 0, minor: 2 },
@@ -114,11 +129,28 @@ pub enum Trust {
     Locked,
 }
 
+/// The refusal of a project `name` without an id, with the lines that give it the id `id`.
+#[must_use]
+pub fn no_game_id(name: &str, id: &str) -> AtlasError {
+    err!(
+        NO_GAME_ID,
+        file = MANIFEST_FILE,
+        name = name,
+        id = format!("id: \"{id}\","),
+        old_name = format!("old_name: \"{name}\",")
+    )
+}
+
 /// The project manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Manifest {
     /// Project name.
     pub name: String,
+    /// What tells this game from another one of the same name (RR-26), never changed; `None` for a
+    /// project made before there were ids.
+    pub id: Option<String>,
+    /// The name of a project that got its id later, as it was then: where its people's data is.
+    pub old_name: Option<String>,
     /// Engine API range the project accepts.
     pub engine_api: EngineApi,
     /// Trust level.
@@ -259,6 +291,8 @@ impl Manifest {
     pub fn new(name: &str) -> Result<Self> {
         let manifest = Self {
             name: name.to_owned(),
+            id: None,
+            old_name: None,
             engine_api: DEFAULT_API,
             trust: Trust::Full,
             entry_scene: DEFAULT_SCENE.to_owned(),
@@ -266,6 +300,25 @@ impl Manifest {
         };
         manifest.validate()?;
         Ok(manifest)
+    }
+
+    /// The name of the folder of what a person saves in this game, in the user's data folder: the
+    /// id, or the project's name when it has none.
+    #[must_use]
+    pub fn data_folder(&self) -> &str {
+        self.id.as_deref().unwrap_or(&self.name)
+    }
+
+    /// Checks that the project has an id: an export needs one (L-runner-11), a run of the project
+    /// folder does not.
+    ///
+    /// # Errors
+    /// `ATL-PROJECT-0055` with the lines that give it one (a new id each time).
+    pub fn require_id(&self) -> Result<()> {
+        match self.id {
+            Some(_) => Ok(()),
+            None => Err(no_game_id(&self.name, &new_project_id(&self.name))),
+        }
     }
 
     /// Checks every field.
@@ -285,6 +338,23 @@ impl Manifest {
                     self.name
                 ),
             ));
+        }
+        for (key, value) in [("id", &self.id), ("old_name", &self.old_name)] {
+            // Each names a folder on the computer of who plays.
+            if let Some(bad) = value
+                .as_ref()
+                .filter(|v| !valid_name(v) || !valid_segment(v))
+            {
+                return Err(invalid(
+                    file,
+                    format!(
+                        "{key} `{bad}` must be 1 to {MAX_NAME} characters of a-z, 0-9, `_` and `-`, not starting with `_` or `-`, and no name Windows reserves such as `con`"
+                    ),
+                ));
+            }
+        }
+        if self.old_name.is_some() && self.id.is_none() {
+            return Err(invalid(file, "`old_name` needs an `id` beside it"));
         }
         if self.engine_api.min >= self.engine_api.max {
             return Err(invalid(file, "engine_api: MIN must be lower than MAX"));
@@ -334,6 +404,10 @@ impl Manifest {
             Some(_) => Err(invalid(file, format!("`{key}` must be text"))),
             None => Err(invalid(file, format!("missing key `{key}`"))),
         };
+        let optional = |key: &str| {
+            let given = document.value.field(key).is_some();
+            given.then(|| text_of(key).map(str::to_owned)).transpose()
+        };
         let trust = match text_of("trust")? {
             "full" => Trust::Full,
             "locked" => Trust::Locked,
@@ -346,6 +420,8 @@ impl Manifest {
         };
         let manifest = Self {
             name: text_of("name")?.to_owned(),
+            id: optional("id")?,
+            old_name: optional("old_name")?,
             engine_api: EngineApi::parse(text_of("engine_api")?)?,
             trust,
             entry_scene: text_of("entry_scene")?.to_owned(),
@@ -381,13 +457,16 @@ impl Manifest {
             Trust::Locked => "locked",
         };
         let text = |s: &str| Value::Str(s.to_owned());
-        let value = Value::Struct(vec![
-            ("name".into(), text(&self.name)),
-            ("engine_api".into(), text(&self.engine_api.to_string())),
-            ("trust".into(), text(trust)),
-            ("entry_scene".into(), text(&self.entry_scene)),
-            ("settings".into(), text(&self.settings)),
+        let mut fields = vec![("name".to_owned(), text(&self.name))];
+        for (key, value) in [("id", &self.id), ("old_name", &self.old_name)] {
+            fields.extend(value.as_ref().map(|v| (key.to_owned(), text(v))));
+        }
+        fields.extend([
+            ("engine_api".to_owned(), text(&self.engine_api.to_string())),
+            ("trust".to_owned(), text(trust)),
+            ("entry_scene".to_owned(), text(&self.entry_scene)),
+            ("settings".to_owned(), text(&self.settings)),
         ]);
-        Ok(Document::new(DOC_TYPE, VERSION, value))
+        Ok(Document::new(DOC_TYPE, VERSION, Value::Struct(fields)))
     }
 }

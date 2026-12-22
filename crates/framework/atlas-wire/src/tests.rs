@@ -162,6 +162,8 @@ fn quantization_keeps_the_error_inside_half_a_step() {
         quantize(0.0, 1.0, 1.0, bits),
         quantize(0.0, min, max, 0),
         quantize(0.0, min, max, 33),
+        // Two finite ends too far apart for their distance to be a number.
+        quantize(0.0, f64::MIN, f64::MAX, bits),
     ] {
         assert!(code(bad).contains("ATL-WIRE-0007"));
     }
@@ -169,6 +171,7 @@ fn quantization_keeps_the_error_inside_half_a_step() {
         dequantize(1 << 16, min, max, 16).is_err(),
         "out of range index"
     );
+    assert!(dequantize(1, f64::MIN, f64::MAX, bits).is_err());
     assert_eq!(quantize(1.0, 0.0, 1.0, 32).unwrap(), u32::MAX);
 }
 

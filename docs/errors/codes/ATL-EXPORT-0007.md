@@ -19,7 +19,7 @@ let game = folder.join("game");
 let _ = std::fs::create_dir_all(game.join("scenes"));
 let _ = std::fs::write(
     game.join("project.atl"),
-    "//! atlas project 1\n{ name: \"fall\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
+    "//! atlas project 1\n{ name: \"fall\", id: \"fall-1\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
 );
 let _ = std::fs::write(game.join("settings.atl"), "//! atlas settings 1\n{}\n");
 let _ = std::fs::write(

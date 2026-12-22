@@ -138,6 +138,7 @@ struct Look {
     settings: atlas_render::RenderSettings,
     shading: Option<Shading>,
     contact: Option<ContactShadow>,
+    behind: crate::pipelines::Behind,
 }
 
 #[cfg(feature = "project")]
@@ -150,8 +151,10 @@ impl Look {
     ) -> Result<(Renderer, GpuObjects)> {
         let mut renderer = Renderer::with_settings(gpu, VIEW_FORMAT, &self.settings)?;
         look(&mut renderer, self.shading.as_ref(), self.contact);
+        self.behind.begin(&mut renderer, gpu, self.settings.pending);
         let mut objects = GpuObjects::default();
         objects.apply(gpu, &mut renderer, uploads)?;
+        self.behind.open(&renderer, gpu);
         Ok((renderer, objects))
     }
 }
@@ -165,6 +168,7 @@ impl GpuFrames {
             settings: run.render_settings(),
             shading: run.shading().copied(),
             contact: run.contact_shadow(),
+            behind: run.meshes.pipelines.presenter(),
         };
         let changes = run.meshes.follow();
         let (renderer, objects) = look.renderer(&gpu, &run.meshes.all())?;
@@ -273,6 +277,7 @@ impl GpuFrames {
                 };
                 match crate::window_recovery::Guard::loss_of(&self.gpu, &error) {
                     Some(reason) => {
+                        self.look.behind.close();
                         guard.lost(now, reason)?;
                         Ok(Vec::new())
                     }

@@ -7,7 +7,7 @@ The report setting `{key}` in `{file}` is invalid: {reason}
 - Severity: error
 - Kind: problem in content
 - Defined in: `atlas-project`
-- What to do: Set reports.keep to a whole number from 1 to 1000 and watchdog.seconds to 0 (off) or a number from 0.1 to 3600 and runtime.crash_watcher to true or false, or remove them to use the defaults (20 reports, 5 seconds, true).
+- What to do: Set reports.keep to a whole number from 1 to 1000 and watchdog.seconds to 0 (off) or a number from 0.1 to 3600 and reports.log_every_run and runtime.crash_watcher to true or false, or remove them to use the defaults (20 reports, 5 seconds, false, true).
 
 ## Example: A project that keeps no crash reports
 

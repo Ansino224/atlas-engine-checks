@@ -9,8 +9,9 @@ use atlas_rhi::{Gpu, TextureFormat, TextureUsage};
 
 use crate::alpha_tests::square;
 use crate::{
-    specular_aa_roughness, AlphaMode, Camera, DrawItem, Grade, Light, Material, MeshData,
-    NullRenderer, RenderBackend, Renderer, SceneLighting, ToneMap, MIN_ROUGHNESS,
+    specular_aa_roughness, AlphaMode, Camera, DrawItem, Grade, Light, LightKind, LocalLight,
+    Material, MeshData, NullRenderer, RenderBackend, Renderer, SceneLighting, ToneMap,
+    MIN_ROUGHNESS,
 };
 
 fn gpu() -> Option<Gpu> {
@@ -272,4 +273,59 @@ fn material_sphere_grid_gpu_reference() {
             m.psnr, m.ssim, m.differing_pixels
         );
     }
+}
+
+/// A light held at the eye leaves every pixel of a floor lit with a number: where the light and
+/// the eye are the same way, the half vector's cosine may round past one, and WGSL leaves the
+/// power of what is then below zero undefined. The shader keeps it at zero; the hosted software
+/// adapter gives a number without that too.
+#[test]
+fn a_light_at_the_eye_leaves_no_pixel_without_a_number() {
+    const SIZE: u32 = 256; // fixed: 65 536 directions between the eye and the floor
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(&gpu, TextureFormat::Rgba16Float).unwrap();
+    let floor = r
+        .add_mesh(&gpu, &MeshData::cuboid([10.0, 0.5, 10.0]))
+        .unwrap();
+    let material = Material {
+        roughness: 0.6,
+        ..Material::default()
+    };
+    let material = r.add_material(&gpu, &material).unwrap();
+    let eye = Vec3::new(0.3, 3.0, 1.7);
+    r.set_lights(vec![LocalLight {
+        kind: LightKind::Point,
+        position: eye,
+        direction: Vec3::NEG_Y,
+        color: [1.0, 1.0, 1.0],
+        intensity: 3000.0,
+        range: 40.0,
+    }]);
+    let target = gpu
+        .create_texture(
+            "target",
+            SIZE,
+            SIZE,
+            TextureFormat::Rgba16Float,
+            TextureUsage::RENDER_TARGET | TextureUsage::COPY_SRC,
+        )
+        .unwrap();
+    let light = Light {
+        direction: Vec3::Y,
+        ambient: 0.0,
+    };
+    let camera = Camera::looking_at(eye, Vec3::ZERO, Vec3::Y);
+    let floor = item(floor, Vec3::new(0.0, -0.5, 0.0), Some(material));
+    r.render(&gpu, &target, &camera, &light, &[floor], [0.0; 4])
+        .unwrap();
+    assert!(gpu.take_errors().is_empty(), "GPU validation must be clean");
+    let pixels = gpu.read_texture(&target).unwrap();
+    // The three colours of each pixel as the bits of half floats: every exponent set is no
+    // number, and nothing at all is a pixel the light left out.
+    let half = |at: usize| u16::from_le_bytes([pixels[at], pixels[at + 1]]);
+    let wrong = |at: usize| half(at) & 0x7c00 == 0x7c00 || half(at) == 0;
+    let count = (0..(SIZE * SIZE) as usize)
+        .filter(|p| (0..3).any(|c| wrong(p * 8 + c * 2)))
+        .count();
+    assert_eq!(count, 0, "of {} pixels", SIZE * SIZE);
 }

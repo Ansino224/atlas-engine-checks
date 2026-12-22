@@ -264,6 +264,24 @@ fn group_pivot_reads_a_nested_group_without_a_pass() {
 }
 
 #[test]
+fn the_pivot_of_a_group_does_not_follow_a_parent_that_is_off() {
+    let mut s = scene();
+    let inner = named(&mut s.world, "Axle", at(0.0, 0.5, 0.0), Some(s.parts[0]));
+    s.world.insert(inner, Group::default());
+    let check = |world: &mut World, place: Vec3| {
+        let read = group_pivot(world, inner).unwrap();
+        propagate(world).unwrap();
+        assert_eq!(read, world_of(world, inner), "the same bits as the pass");
+        assert_eq!(read.w_axis.truncate(), place);
+    };
+    check(&mut s.world, Vec3::new(11.0, 0.5, 0.0));
+    assert!(s.world.set_enabled::<Parent>(s.parts[0], false));
+    check(&mut s.world, Vec3::new(1.0, 0.5, 0.0));
+    assert!(s.world.set_enabled::<LocalTransform>(s.parts[0], false));
+    check(&mut s.world, Vec3::new(0.0, 0.5, 0.0));
+}
+
+#[test]
 fn set_group_pivot_is_one_write() {
     let mut s = scene();
     let everyone = [s.folder, s.group, s.parts[0], s.parts[1], s.loose];

@@ -21,7 +21,7 @@ use atlas_ecs::{Entity, World};
 use atlas_reflect::{Reflect, Value};
 
 use crate::grouping::Folder;
-use crate::hierarchy::Parent;
+use crate::links::Links;
 
 /// What an entity is, from its components. The order of the variants is the role order: an
 /// entity's kind is the first that applies.
@@ -215,10 +215,7 @@ pub fn section_for(world: &mut World, kind: Kind) -> Result<Option<Entity>> {
         }
     })?;
     placing.sort_unstable();
-    let is_root = |e: &Entity| {
-        world
-            .get::<Parent>(*e)
-            .is_none_or(|parent| !world.is_alive(parent.0))
-    };
+    let links = Links::new(world);
+    let is_root = |e: &Entity| links.parent(*e).is_none_or(|p| !world.is_alive(p));
     Ok(placing.into_iter().find(is_root))
 }

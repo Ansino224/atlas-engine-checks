@@ -10,12 +10,13 @@ commands:
                    references (results are cached in <folder>/.atlas/cache)
   build [folder]   check, then store the resolved documents in the content-addressed store and
                    write <folder>/.atlas/build/manifest.txt
-  new <folder> [--template data|native] [--engine <dir>]
+  new <folder> [--template data|native] [--engine <dir>] [--id <id>]
                    create a minimal project (project.atl, scenes/main.atl, settings.atl); the
                    native template adds a Cargo.toml and src/main.rs that use the engine crates
-                   of <dir> (default: the engine source this atlas was built from)
+                   of <dir> (default: the engine source this atlas was built from); --id gives
+                   the project's id, to make the same project again (default: a new one)
   run [folder] [--frames N] [--control] [--places] [--window] [--record <file>]
-      [--replay <file>] [--view <address> --view-token <hex>]
+      [--replay <file>] [--record-pipelines] [--view <address> --view-token <hex>]
       [--camera-at <x,y,z> <x,y,z>] [--capture <tick>:<file.png>]...
       [--capture-size <w>x<h>] [--capture-adapter software|card]
                    load the entry scene and run it headless for N ticks (default 60), then
@@ -27,7 +28,9 @@ commands:
                    window (N frames, or until it closes; with --control the window obeys the
                    control lines and stop or the end of the input closes it); --record writes
                    the input of every tick to the file and --replay runs the ticks with the
-                   input of one (or of a scenario, tests/<name>.scenario.atl); --capture
+                   input of one (or of a scenario, tests/<name>.scenario.atl);
+                   --record-pipelines adds the shader variants the run used to
+                   shaders/warm-up.txt, which later runs make ready at their start; --capture
                    draws the run after that tick to a PNG file with no window (640x360 on
                    the software adapter unless given) and the run ends at the last one;
                    --view renders off screen and sends the frames to the
@@ -52,12 +55,14 @@ commands:
                    THIRD-PARTY-NOTICES.txt, which a game that is distributed needs; --strict
                    refuses content the exported game cannot show (a warning without it);
                    --verify runs the exported game and compares its result with the project's;
-                   --target replaces the preset's target: windows-x64, windows-x86, windows-arm64
+                   --target replaces the preset's target: windows-x64, windows-arm64
   clean [folder]   empty the project's build cache (outside the project, and .atlas/cache and
                    .atlas/build)
-  shader check [project]
+  shader check [project] [--accept]
                    compose and validate the engine's shaders and the project's .wgsl files with no
-                   graphics card (the project of the current folder, if there is one)
+                   graphics card (the project of the current folder, if there is one), with every
+                   variant its materials need; once --accept has written shaders/variants.txt, a
+                   changed shader is an error until it is accepted again
   feedback push [folder]
                    send the project's unsent agent notes (.atlas/feedback) as GitHub issues
                    with your own `gh` session; off with feedback.upload = false
@@ -72,7 +77,7 @@ commands:
                    write the name, the version, the icon and the manifest of that engine
                    executable into the file (the release step; version 0.1.0 or 0.1.0-beta.3)
   install --from <payload zip or release folder> [--root <folder>] [--yes]
-                   install the release for this user (%LOCALAPPDATA%\\Atlas by default) with the
+                   install the release for this user (%LOCALAPPDATA%\\Atlas Engine by default) with the
                    Atlas Hub Start menu entry and Settings > Apps; --yes adopts older folders
   uninstall [--root <folder>] [--dry-run] [--keep <groups>] [--remove-settings] [--yes]
                    print the plan, or with --yes remove it (settings stay without --remove-settings)

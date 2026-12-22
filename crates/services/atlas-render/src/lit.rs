@@ -7,12 +7,12 @@
 use atlas_core::Result;
 use atlas_rhi::{
     BindGroup, BindLayout, BlendMode, Buffer, CullMode, DepthMode, Gpu, PipelineDesc,
-    PrimitiveTopology, RenderPipeline, Resource, Sampler, SamplerDesc, StepMode, Texture,
+    PrimitiveTopology, RenderPipeline, Resource, Sampler, SamplerDesc, Shader, StepMode, Texture,
     TextureFormat, VertexFormat, VertexLayout,
 };
 
 use crate::instances::Facing;
-use crate::plan::{reversed, DEPTH_FORMAT};
+use crate::plan::{reversed_with, DEPTH_FORMAT};
 use crate::renderer::attribute;
 
 /// Bytes of one vertex: position, normal, texture coordinates and tangent.
@@ -34,6 +34,9 @@ struct ByFacing {
     mirrored: RenderPipeline,
     both: RenderPipeline,
 }
+
+/// How many pipelines a set of [`LitPipelines`] has: a blend state times a facing.
+pub(crate) const PIPELINE_SET: u32 = 6; // fixed: the fields of LitPipelines
 
 /// The lit pipelines: opaque and masked meshes, and blended ones.
 pub(crate) struct LitPipelines {
@@ -66,23 +69,24 @@ impl LitPipelines {
         samples: u32,
         layout: &BindLayout,
     ) -> Result<Self> {
-        Self::with_entries(gpu, source, PLAIN, (color_format, samples), layout)
+        let shader = gpu.create_shader(PLAIN.label, source)?;
+        Self::with_entries(gpu, (&shader, &[]), PLAIN, (color_format, samples), layout)
     }
 
+    /// The set of `shader` with these constants of it.
     pub(crate) fn with_entries(
         gpu: &Gpu,
-        source: &str,
+        (shader, constants): (&Shader, &[(&str, f64)]),
         entries: Entries,
         (color_format, samples): (TextureFormat, u32),
         layout: &BindLayout,
     ) -> Result<Self> {
-        let shader = gpu.create_shader(entries.label, source)?;
         let make = |cull, blend, depth| {
-            reversed(
+            reversed_with(
                 gpu,
                 &PipelineDesc {
                     label: entries.label,
-                    shader: &shader,
+                    shader,
                     vertex_entry: entries.vertex,
                     fragment_entry: entries.fragment,
                     vertex_buffers: &vertex_layouts(entries.tangents),
@@ -96,6 +100,7 @@ impl LitPipelines {
                     samples,
                 },
                 depth,
+                constants,
             )
         };
         let facings = |blend, depth| -> Result<ByFacing> {

@@ -2,21 +2,28 @@
 //! (the project's physics, propagation and a following camera), the extract step, and the
 //! interpolation of two snapshots, at 10 000 and 100 000 drawn entities that do not change.
 //! `tick_bodies` adds one static body per ten entities, and `tick_pile` is a tick of a pile of boxes
-//! that never sleep, its bodies written back every tick. Run with
-//! `cargo bench -p atlas-runtime --bench tick`.
+//! that never sleep, its bodies written back every tick. Before them the cases of `tick/road.rs`:
+//! entities that move, stage by stage from the system that moves them to the instance bytes. Run
+//! with `cargo bench -p atlas-runtime --bench tick`.
+
+#[path = "tick/road.rs"]
+mod road;
 
 use std::path::PathBuf;
 
 use atlas_math::{Mat4, Transform, Vec3};
 use atlas_runtime::{
-    run_project, Collider, Renderable, RigidBody, SceneId, SimHost, Simulation, Snapshot,
+    run_project, Collider, Project, Renderable, RigidBody, SceneId, SimHost, Simulation, Snapshot,
 };
 use atlas_scene::{LocalTransform, WorldMatrix};
 
 const SIZES: [usize; 2] = [10_000, 100_000];
 
 fn main() {
-    divan::main();
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if road::run(&arguments) {
+        divan::main();
+    }
 }
 
 const SCENE: &str = "//! atlas scene 1\n{ entities: [\n\
@@ -36,7 +43,8 @@ const SCENE: &str = "//! atlas scene 1\n{ entities: [\n\
 struct Folder(PathBuf);
 
 impl Folder {
-    fn new(tag: &str) -> Option<Self> {
+    /// The bench project, with the script `script` when there is one.
+    fn new(tag: &str, script: Option<&str>) -> Option<Self> {
         let dir =
             std::env::temp_dir().join(format!("atlas-runtime-bench-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -49,7 +57,20 @@ impl Folder {
         .ok()?;
         std::fs::write(dir.join("settings.atl"), "//! atlas settings 1\n{}\n").ok()?;
         std::fs::write(dir.join("scenes/main.atl"), SCENE).ok()?;
+        if let Some(script) = script {
+            std::fs::create_dir_all(dir.join("scripts")).ok()?;
+            std::fs::write(dir.join("scripts/move.as"), script).ok()?;
+        }
         Some(Self(dir))
+    }
+
+    /// The project loaded with what `setup` adds, not stepped yet.
+    fn host(&self, setup: impl FnOnce(&mut Project)) -> Option<SimHost> {
+        let run = run_project(&self.0, setup);
+        if let Err(error) = &run {
+            eprintln!("the bench project does not load: {error}");
+        }
+        Some(run.ok()?.into_host())
     }
 }
 
@@ -70,12 +91,8 @@ fn place(i: usize) -> Transform {
 /// The bench project with `n` drawn entities (and `bodies` of them static bodies), stepped
 /// twice so the bodies exist and the first-tick work is done.
 fn host(n: usize, bodies: usize) -> Option<SimHost> {
-    let folder = Folder::new(&format!("{n}-{bodies}"))?;
-    let run = run_project(&folder.0, |_| {});
-    if let Err(error) = &run {
-        eprintln!("the bench project does not load: {error}");
-    }
-    let mut host = run.ok()?.into_host();
+    let folder = Folder::new(&format!("{n}-{bodies}"), None)?;
+    let mut host = folder.host(|_| {})?;
     let world = &mut host.sim_mut().world;
     let drawn = |i: usize| {
         (

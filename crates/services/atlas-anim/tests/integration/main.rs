@@ -7,6 +7,7 @@ mod graph;
 mod graph_reference;
 mod hash;
 mod ik;
+mod ik_opposite;
 mod playback;
 mod pose;
 mod root;

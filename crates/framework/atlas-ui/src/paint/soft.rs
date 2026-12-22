@@ -68,6 +68,13 @@ impl SoftPainter {
         self
     }
 
+    /// Drops the glyph pictures kept only to be fast ([`GlyphSource::trim`]).
+    pub fn trim(&mut self) {
+        if let Some(glyphs) = &mut self.glyphs {
+            glyphs.trim();
+        }
+    }
+
     /// Sets where image texels come from.
     #[must_use]
     pub fn with_images(mut self, source: Box<dyn ImageSource>) -> Self {

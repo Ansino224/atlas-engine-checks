@@ -53,6 +53,13 @@ impl Clock for SystemClock {
     }
 }
 
+/// The time of a frame at `target_fps`; `None` for no cap (or a rate no loop can hold).
+fn interval(target_fps: Option<f64>) -> Option<Duration> {
+    target_fps
+        .filter(|fps| fps.is_finite() && *fps > 0.0)
+        .map(|fps| Duration::from_secs_f64(1.0 / fps))
+}
+
 /// Holds a loop at a target frame rate, or only measures it when uncapped.
 #[derive(Debug)]
 pub struct FramePacer<C: Clock> {
@@ -67,9 +74,7 @@ pub struct FramePacer<C: Clock> {
 impl<C: Clock> FramePacer<C> {
     /// Creates a pacer. `target_fps` of `None` (or a non-positive value) means uncapped.
     pub fn new(clock: C, target_fps: Option<f64>) -> Self {
-        let target = target_fps
-            .filter(|fps| fps.is_finite() && *fps > 0.0)
-            .map(|fps| Duration::from_secs_f64(1.0 / fps));
+        let target = interval(target_fps);
         let now = clock.now();
         Self {
             clock,
@@ -87,6 +92,16 @@ impl<C: Clock> FramePacer<C> {
         Self {
             margin: Duration::ZERO,
             ..Self::new(clock, target_fps)
+        }
+    }
+
+    /// Changes the target, as [`FramePacer::new`] takes it. A new one counts from now; the same
+    /// one changes nothing.
+    pub fn set_target(&mut self, target_fps: Option<f64>) {
+        let target = interval(target_fps);
+        if target != self.target {
+            self.target = target;
+            self.next_deadline = self.clock.now() + target.unwrap_or_default();
         }
     }
 

@@ -7,7 +7,9 @@
 //! `length` 0.3, `steps` 16, `thickness` 0.1; written `contact: false`, or a section of the
 //! numbers with an optional `on`), and the names of the render layers (`render.layer_names`,
 //! layer 0 always `default`). Each project sets its own; the renderer resolves them
-//! against the device (`atlas_render::aa`).
+//! against the device (`atlas_render::aa`). `render.shader.*` is for the materials with a surface
+//! of their own (SH-5): the features they may use (`features`, default `all`) and the most
+//! shaders (`variant_budget` 64) and pipelines (`pipeline_budget` 256) of a type.
 //!
 //! ```text
 //! //! atlas settings 1
@@ -35,6 +37,9 @@ const SHADOW: &str = "shadow"; // fixed: the settings key of the shadow settings
 const DIRECTIONAL: &str = "directional"; // fixed: the settings key of the sun's cascades
 /// The sun's contact shadows, under [`SHADOW`]: `true`, `false` or a section of their numbers.
 const CONTACT: &str = "contact"; // fixed: the settings key of the sun's contact shadows
+
+/// The section of the materials' shaders, under [`RENDER`].
+const SHADER: &str = "shader"; // fixed: the settings key of the shader settings
 
 /// The render settings of a project, validated: the names are ones the engine knows.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,6 +77,15 @@ pub struct ProjectRender {
     /// The names of the render layers: name `k` is layer `k`, the first always `default`
     /// (`render.layer_names`).
     pub layer_names: Vec<String>,
+    /// The features an option of a material type may need (`render.shader.features`); `None` for
+    /// every one.
+    pub shader_features: Option<Vec<String>>,
+    /// One of [`ProjectRender::SHADER_PENDING`] (`render.shader.pending`).
+    pub shader_pending: &'static str,
+    /// The most shaders of a material type, 1 to 2048 (`render.shader.variant_budget`).
+    pub shader_variants: u32,
+    /// The most pipelines of a material type, 6 to 16384 (`render.shader.pipeline_budget`).
+    pub shader_pipelines: u32,
 }
 
 impl ProjectRender {
@@ -79,6 +93,10 @@ impl ProjectRender {
     pub const AA_MODES: [&'static str; 5] = ["none", "fxaa", "msaa", "smaa", "taa"]; // fixed: atlas_render::AaMode::ALL
     /// The shadow filters, as `atlas_render::ShadowFilter` names them.
     pub const SHADOW_FILTERS: [&'static str; 3] = ["hard", "pcf3x3", "disk16"]; // fixed: atlas_render::ShadowFilter::ALL
+    /// What is drawn while pipelines are made, as `atlas_render::Pending` names them.
+    pub const SHADER_PENDING: [&'static str; 3] = ["ubershader", "skip", "placeholder"]; // fixed: atlas_render::Pending::ALL
+    /// What `render.shader.features` says for every feature.
+    pub const EVERY_FEATURE: &'static str = "all"; // fixed: the default of the setting
     /// The name of layer 0.
     const DEFAULT_LAYER: &'static str = "default"; // fixed: the layer of an entity that names none
     /// How many render layers there are.
@@ -91,7 +109,8 @@ impl Default for ProjectRender {
     /// MSAA with 4 samples, no sharpening, full size and 3x3 PCF; four cascades of 2048 over
     /// 150 metres, the first ending at 10, overlapping by a tenth, lambda 0.75 (as
     /// `atlas_render::SunShadow::default`); contact shadows on, 16 steps over 0.3 metres, 0.1
-    /// thick (as `atlas_render::ContactShadow::default`).
+    /// thick (as `atlas_render::ContactShadow::default`); every shader feature, 64 shaders and
+    /// 256 pipelines of a material type (as `atlas_shader::Budget::default`).
     fn default() -> Self {
         Self {
             aa_mode: "msaa",
@@ -110,6 +129,10 @@ impl Default for ProjectRender {
             shadow_contact_steps: 16,
             shadow_contact_thickness: 0.1,
             layer_names: vec![Self::DEFAULT_LAYER.to_owned()],
+            shader_features: None,
+            shader_pending: Self::SHADER_PENDING[0],
+            shader_variants: 64,
+            shader_pipelines: 256,
         }
     }
 }
@@ -152,12 +175,13 @@ pub(crate) fn one_of(value: &Value, known: &[&'static str]) -> Option<&'static s
 ///
 /// # Errors
 /// The parse error of the settings document; `ATL-PROJECT-0028` naming the key when `render`,
-/// `render.aa`, `render.shadow` or `render.shadow.directional` is not a struct, a name is not
+/// `render.aa`, `render.shader`, `render.shadow` or `render.shadow.directional` is not a struct, a name is not
 /// one the engine knows, the samples are not 1, 2, 4 or 8, the sharpener is not a number from 0
 /// to 1, the scale is not a number from 0.25 to 1, a cascade key is out of its range or
 /// inconsistent (a first far bound at or past the distance with more than one cascade),
 /// `render.shadow.contact` is neither a switch nor a struct, a contact key is out of its
-/// range, or `render.layer_names` is not a list of names separated by commas.
+/// range, `render.layer_names` or `render.shader.features` is not a list of names separated by
+/// commas, or a budget of `render.shader` is out of its range.
 pub fn render_settings_of(file: &str, text: &str) -> Result<ProjectRender> {
     let bad = |key: &str, reason: &str| -> AtlasError {
         err!(BAD_RENDER_SETTING, key = key, file = file, reason = reason)
@@ -217,6 +241,9 @@ pub fn render_settings_of(file: &str, text: &str) -> Result<ProjectRender> {
             "it must be a number from 0.25 to 1",
         )?;
     }
+    if let Some(shader) = section(render, SHADER, "render.shader", &bad)? {
+        read_shader(shader, &mut out, &bad)?;
+    }
     if let Some(shadow) = section(render, SHADOW, "render.shadow", &bad)? {
         if let Some(value) = shadow.field("filter") {
             out.shadow_filter = one_of(value, &ProjectRender::SHADOW_FILTERS).ok_or_else(|| {
@@ -267,6 +294,67 @@ fn layer_names(value: &Value) -> Option<Vec<String>> {
         names.push(name.to_owned());
     }
     Some(names)
+}
+
+/// The settings of the materials' shaders of the section `render.shader` into `out`.
+///
+/// # Errors
+/// `ATL-PROJECT-0028` naming the key for a value of the wrong kind or out of its range.
+fn read_shader(
+    shader: &Value,
+    out: &mut ProjectRender,
+    bad: &dyn Fn(&str, &str) -> AtlasError,
+) -> Result<()> {
+    if let Some(value) = shader.field("features") {
+        let reason = "it must be `all`, or a text of names separated by commas, each of \
+                      lowercase letters, digits and `_`; an empty one allows none";
+        let Value::Str(text) = value else {
+            return Err(bad("render.shader.features", reason));
+        };
+        let listed = text.split(',').map(str::trim).filter(|n| !n.is_empty());
+        let names: Vec<String> = listed.map(str::to_owned).collect();
+        let is_name = |n: &String| {
+            n.bytes()
+                .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+        };
+        let every = names.iter().any(|n| n == ProjectRender::EVERY_FEATURE);
+        if !names.iter().all(is_name) || (every && names.len() > 1) {
+            return Err(bad("render.shader.features", reason));
+        }
+        out.shader_features = (!every).then_some(names);
+    }
+    if let Some(value) = shader.field("pending") {
+        let reason = "it must be `ubershader`, `skip` or `placeholder`";
+        out.shader_pending = one_of(value, &ProjectRender::SHADER_PENDING)
+            .ok_or_else(|| bad("render.shader.pending", reason))?;
+    }
+    let budgets: [(&str, (u64, u64), &str, &mut u32); 2] = [
+        (
+            "variant_budget",
+            (1, 2048),
+            "it must be a whole number from 1 to 2048",
+            &mut out.shader_variants,
+        ),
+        (
+            "pipeline_budget",
+            (6, 16384),
+            "it must be a whole number from 6 to 16384",
+            &mut out.shader_pipelines,
+        ),
+    ];
+    for (name, (min, max), reason, slot) in budgets {
+        if let Some(value) = shader.field(name) {
+            let n = match value {
+                Value::UInt(n) => Some(*n),
+                _ => None,
+            };
+            *slot = n
+                .filter(|n| (min..=max).contains(n))
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| bad(&format!("render.shader.{name}"), reason))?;
+        }
+    }
+    Ok(())
 }
 
 /// The sun's contact shadows of the section `render.shadow.contact` into `out`: a section turns

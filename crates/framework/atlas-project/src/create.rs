@@ -8,10 +8,11 @@ use atlas_format::{to_text, Document};
 use atlas_reflect::Value;
 
 use crate::errors::{ALREADY_A_PROJECT, PROJECT_IO};
-use crate::manifest::{Manifest, MANIFEST_FILE};
+use crate::manifest::{Manifest, MANIFEST_FILE, MAX_NAME};
 
 const DEFAULT_NAME: &str = "project"; // fixed: the name when the folder name gives no valid one
-const NAME_LIMIT: usize = 64; // fixed: the longest project name
+/// The digits of the random part of an id.
+const ID_DIGITS: usize = 16; // fixed: 64 bits, more than chance repeats
 
 /// A project name from a folder name: lowercase letters and digits, other runs become `-`.
 pub(crate) fn name_from(folder: &str) -> String {
@@ -23,13 +24,27 @@ pub(crate) fn name_from(folder: &str) -> String {
             name.push('-');
         }
     }
-    name.truncate(NAME_LIMIT);
+    name.truncate(MAX_NAME);
     let name = name.trim_end_matches('-');
     if name.is_empty() {
         DEFAULT_NAME.to_owned()
     } else {
         name.to_owned()
     }
+}
+
+/// A new id for the project `name`: the name, so that a person knows its folder, and 64 random bits
+/// from the keys the standard library draws from the system's random source.
+pub(crate) fn new_project_id(name: &str) -> String {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    let mut hasher = RandomState::new().build_hasher();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    hasher.write_u128(now.map_or(0, |d| d.as_nanos()));
+    hasher.write_u32(std::process::id());
+    let mut start = name.to_owned();
+    // A name is ASCII; `floor_char_boundary` makes the cut safe for any text.
+    start.truncate(name.floor_char_boundary(MAX_NAME - ID_DIGITS - 1));
+    format!("{start}-{:016x}", hasher.finish())
 }
 
 fn write(path: &Path, text: &str) -> Result<()> {
@@ -56,7 +71,16 @@ fn io(path: &Path, error: &std::io::Error) -> AtlasError {
 /// # Errors
 /// `ATL-PROJECT-0008` if `dir` already holds a manifest, `ATL-PROJECT-0005` on I/O errors.
 pub fn create_project(dir: &Path) -> Result<String> {
-    create_with(dir, |_| {
+    create_project_with_id(dir, None)
+}
+
+/// [`create_project`] with the `id` of the project; `None` draws a new one. The same id in a
+/// folder of the same name gives the same files, so what makes a creation again gives its id.
+///
+/// # Errors
+/// As [`create_project`]; `ATL-PROJECT-0001` for an id the manifest refuses (nothing is written).
+pub fn create_project_with_id(dir: &Path, id: Option<&str>) -> Result<String> {
+    create_with(dir, id, |_| {
         Ok(Template {
             scene: Some(DEFAULT_SCENE.to_owned()),
             files: vec![(
@@ -111,10 +135,11 @@ pub(crate) struct Template {
     pub(crate) files: Vec<(String, String)>,
 }
 
-/// Creates a project in `dir` with the files `template` makes from the project name. The
-/// manifest is written last.
+/// Creates a project in `dir` with the `id` (a new one when `None`) and the files `template` makes
+/// from the project name. The manifest is written last.
 pub(crate) fn create_with(
     dir: &Path,
+    id: Option<&str>,
     template: impl FnOnce(&str) -> Result<Template>,
 ) -> Result<String> {
     if dir.join(MANIFEST_FILE).exists() {
@@ -127,7 +152,9 @@ pub(crate) fn create_with(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let manifest = Manifest::new(&name_from(&folder))?;
+    let mut manifest = Manifest::new(&name_from(&folder))?;
+    manifest.id = Some(id.map_or_else(|| new_project_id(&manifest.name), str::to_owned));
+    manifest.validate()?;
     let template = template(&manifest.name)?;
     let empty = |doc_type: &str| to_text(&Document::new(doc_type, 1, Value::Struct(Vec::new())));
     let scene = match template.scene {

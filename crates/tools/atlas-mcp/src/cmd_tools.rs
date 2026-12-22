@@ -33,7 +33,7 @@ use atlas_project::{mcp_grants, register, McpGrants, ProjectHost, MANIFEST_FILE}
 use atlas_reflect::Value;
 
 use crate::cmd_json::{hit_json, parse_tier, to_json, to_value};
-use crate::docs_tools::{bad, number_arg, only, required, string_arg};
+use crate::docs_tools::{args_object, bad, bool_arg, number_arg, only, required, string_arg};
 use crate::docs_tools::{ToolOutput, ToolSet, ToolSpec};
 use crate::errors::PROJECT_FOLDER;
 use crate::json_util::{count, obj, text};
@@ -110,6 +110,16 @@ impl State {
         Ok(actor)
     }
 
+    /// The connection of `actor` ended or took another name, and nobody can come back as it.
+    /// The id of one that `ran` stays taken: the audit log names it.
+    fn leave(&mut self, actor: &Actor, ran: bool) {
+        self.dispatcher.forget(actor);
+        self.host.forget_actor(actor);
+        if !ran {
+            self.taken.remove(actor.id());
+        }
+    }
+
     /// Who approves this use of `id` by `actor`, asking the person only for a dangerous command
     /// the actor holds the grant of; `None` when nobody does.
     fn approval(&self, actor: &Actor, id: &str) -> Option<String> {
@@ -168,22 +178,6 @@ fn busy() -> AtlasError {
     AtlasError::Internal("the connection is busy".into())
 }
 
-fn args_object<'a>(args: &'a Json, name: &str) -> Result<Option<&'a Json>> {
-    match args.get(name) {
-        None => Ok(None),
-        Some(object @ Json::Object(_)) => Ok(Some(object)),
-        Some(_) => Err(bad(name, "it must be an object")),
-    }
-}
-
-fn bool_arg(args: &Json, name: &str) -> Result<bool> {
-    match args.get(name) {
-        None => Ok(false),
-        Some(Json::Bool(b)) => Ok(*b),
-        Some(_) => Err(bad(name, "it must be true or false")),
-    }
-}
-
 /// The new scene revision, when the call changed a scene (the design's `rev` of the envelope).
 fn revision_field(host: &ProjectHost, before: u64) -> Option<(&'static str, Json)> {
     let (seq, last) = host.last_change();
@@ -200,7 +194,24 @@ fn error_json(error: &AtlasError) -> Json {
         .unwrap_or(Json::Null)
 }
 
+impl Drop for CmdTools {
+    fn drop(&mut self) {
+        let conn = self.conn.get_mut();
+        if conn.client.is_none() {
+            if let Ok(mut state) = self.state.try_borrow_mut() {
+                state.leave(&conn.actor, conn.ran);
+            }
+        }
+    }
+}
+
 impl CmdTools {
+    /// How many actors the session holds something of: ids, grants.
+    #[cfg(test)]
+    pub(crate) fn actors(&self) -> usize {
+        self.state.borrow().taken.len()
+    }
+
     /// The grants an agent starts with: read and edit.
     #[must_use]
     pub fn agent_grants() -> Grants {
@@ -347,7 +358,10 @@ impl CmdTools {
         let mut conn = self.conn.try_borrow_mut().map_err(|_| busy())?;
         let wanted = format!("mcp-{name}");
         if !conn.ran && conn.actor.id() != wanted {
-            conn.actor = self.state()?.take(&wanted)?;
+            let mut state = self.state()?;
+            let named = state.take(&wanted)?;
+            state.leave(&std::mem::replace(&mut conn.actor, named), false);
+            drop(state);
             self.remember(&conn)?;
         }
         Ok(conn.actor.clone())

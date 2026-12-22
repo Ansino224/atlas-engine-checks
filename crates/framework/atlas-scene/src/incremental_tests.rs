@@ -301,6 +301,35 @@ fn seeds_are_computed_parents_first_so_each_matrix_is_written_once() {
     assert_eq!(x_of(&world, leaf), 16.0);
 }
 
+#[test]
+fn a_parent_turned_off_makes_a_root_and_turned_on_again_a_child() {
+    let (mut world, mut cache, chains) = chains();
+    let [_, mid, leaf] = chains[1];
+    assert!(world.set_enabled::<Parent>(mid, false));
+    let report = run(&mut world, &mut cache);
+    assert_eq!((x_of(&world, mid), x_of(&world, leaf)), (1.0, 2.0));
+    assert_eq!((report.updated, report.orphans), (2, Vec::new()));
+    world.advance_tick();
+    world.advance_tick();
+    assert!(world.set_enabled::<Parent>(mid, true));
+    assert_eq!(run(&mut world, &mut cache).updated, 2);
+    assert_eq!((x_of(&world, mid), x_of(&world, leaf)), (101.0, 102.0));
+}
+
+#[test]
+fn a_transform_turned_off_while_another_is_turned_on_is_seen() {
+    // The number of placed entities stays, so only the marks tell.
+    let (mut world, mut cache, chains) = chains();
+    let (first, second) = (chains[0], chains[1]);
+    assert!(world.set_enabled::<LocalTransform>(first[0], false));
+    assert_eq!(run(&mut world, &mut cache).orphans, [first[1]]);
+    world.advance_tick();
+    assert!(world.set_enabled::<LocalTransform>(first[0], true));
+    assert!(world.set_enabled::<LocalTransform>(second[0], false));
+    assert_eq!(run(&mut world, &mut cache).orphans, [second[1]]);
+    assert_eq!(x_of(&world, second[2]), 2.0);
+}
+
 /// One edit of a random sequence. Indices pick from the entities created so far (dead ones too).
 #[derive(Clone, Debug)]
 enum Op {
@@ -312,6 +341,8 @@ enum Op {
     Despawn(usize),
     RemoveLocal(usize),
     AddLocal(usize, [i8; 3], u8),
+    /// The transform (`true`) or the parent, and whether it is on.
+    Enable(usize, bool, bool),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -327,6 +358,8 @@ fn op() -> impl Strategy<Value = Op> {
         2 => (0_usize..16).prop_map(Op::Despawn),
         1 => (0_usize..16).prop_map(Op::RemoveLocal),
         1 => (0_usize..16, xyz, turn).prop_map(|(i, t, r)| Op::AddLocal(i, t, r)),
+        2 => (0_usize..16, any::<bool>(), any::<bool>())
+            .prop_map(|(i, transform, on)| Op::Enable(i, transform, on)),
     ]
 }
 
@@ -340,7 +373,7 @@ fn local_of(t: [i8; 3], turns: u8) -> LocalTransform {
 
 /// Whether linking `child` below `parent` would close a cycle in the links as written (a
 /// conservative test: links through entities without a transform count too).
-fn would_cycle(world: &World, child: Entity, parent: Entity) -> bool {
+pub(crate) fn would_cycle(world: &World, child: Entity, parent: Entity) -> bool {
     let mut at = parent;
     for _ in 0..1000 {
         if at == child {
@@ -405,6 +438,15 @@ fn apply(world: &mut World, pool: &mut Vec<Entity>, op: &Op) {
         Op::AddLocal(i, t, r) => {
             if let Some(e) = pick(i, pool) {
                 world.insert(e, local_of(t, r));
+            }
+        }
+        Op::Enable(i, transform, on) => {
+            if let Some(e) = pick(i, pool) {
+                if transform {
+                    world.set_enabled::<LocalTransform>(e, on);
+                } else {
+                    world.set_enabled::<Parent>(e, on);
+                }
             }
         }
     }

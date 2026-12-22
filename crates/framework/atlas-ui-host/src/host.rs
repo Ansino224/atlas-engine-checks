@@ -334,6 +334,12 @@ impl UiHost {
         self.safe_area = area;
     }
 
+    /// Drops what the caches of text keep only to be fast ([`TextBridge::trim`]).
+    pub fn trim(&mut self) {
+        self.text.trim();
+        self.painter.trim();
+    }
+
     /// Gives the painter the texels of image nodes ([`UiApp::image`] names the handles).
     pub fn set_images(&mut self, source: Box<dyn ImageSource>) {
         let painter = std::mem::take(&mut self.painter);
@@ -593,6 +599,9 @@ impl UiHost {
         }
         self.router
             .after_reconcile(&mut self.tree, &mut self.actions);
+        if done.removed > 0 {
+            self.router.retain_live(&self.tree);
+        }
         report.actions += self.deliver(app);
         Ok(())
     }

@@ -70,8 +70,9 @@ pub use cook::ImportRules;
 pub use gltf::{
     anim_clip, anim_skeleton, generate_tangents, model_animation, model_bones, model_tracks,
     AlphaMode, Cause, ClipProduct, ClipTrack, ElementKind, GltfImporter, GltfLimits, ImportReport,
-    Interpolation, Joint, MaterialProduct, MeshProduct, ModelAsset, Outcome, ReportEntry,
-    SkeletonProduct, TextureProduct, TextureRef, TextureSource, TextureTransform, TrackPath,
+    Interpolation, Joint, JointFrame, MaterialProduct, MeshProduct, ModelAsset, Outcome,
+    ReportEntry, SkeletonProduct, TextureProduct, TextureRef, TextureSource, TextureTransform,
+    TrackPath,
 };
 pub use importer::{Imported, Importer, ImporterSet};
 pub use project::{check_project, import_file, register, sidecar_path, Registered};

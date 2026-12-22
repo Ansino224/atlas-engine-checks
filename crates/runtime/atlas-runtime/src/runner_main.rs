@@ -34,12 +34,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use atlas_assets::errors::NO_USER_FOLDER;
-use atlas_assets::PACK_VERSION;
+use atlas_assets::{PackFile, PACK_VERSION};
 use atlas_core::{err, AtlasError, LogLine, LogTail, Result};
 use atlas_platform::Dialogs;
 use atlas_project::errors::PROJECT_IO;
+use atlas_project::{Manifest, MANIFEST_FILE};
 
-use crate::content::{user_base_reason, user_reports, PackSource, Writes};
+use crate::content::{user_base_reason, user_reports, user_root, PackSource, Writes};
 use crate::project::{run_source, Project, ProjectRun, RunReport};
 use crate::project_main::{run_loaded_reported, RunArgs, DEFAULT_FRAMES, ERROR_PREFIX};
 use crate::report::{now_s, panic_text, PanicReports, Reports, LOG_LINES};
@@ -138,6 +139,17 @@ pub(crate) fn pack_name(pack: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// The name of the data folder of the game of `pack` before its project is loaded, or when it is
+/// not: the id its manifest gives (RR-26), else the name of the pack.
+pub(crate) fn pack_folder(pack: &Path) -> String {
+    let id = || {
+        let bytes = PackFile::open(pack).ok()?.read(MANIFEST_FILE).ok()??;
+        let text = String::from_utf8(bytes).ok()?;
+        Manifest::parse(MANIFEST_FILE, &text).ok()?.id
+    };
+    id().unwrap_or_else(|| pack_name(pack))
+}
+
 /// Opens and checks the pack `file`, and loads its run writing to the user's data folder.
 fn start(file: &Path, env: &RunnerEnv, setup: impl FnOnce(&mut Project)) -> Result<ProjectRun> {
     let bytes = std::fs::read(file).map_err(|e| {
@@ -207,7 +219,8 @@ fn run_command(
         ));
         return 0;
     }
-    if !args.headless && !cfg!(feature = "window") {
+    // A test gives a `play` that needs no window, so it runs with this feature or without it.
+    if !args.headless && !cfg!(any(feature = "window", test)) {
         out(format!(
             "{ERROR_PREFIX}{}",
             AtlasError::InvalidArgument(
@@ -264,21 +277,26 @@ fn run_pack(
             let reason = panic_text(payload.as_ref());
             Err(AtlasError::Internal(format!("the load panicked: {reason}")))
         });
-    // An export names the pack by the project: the same log folder when the project is not read.
-    let game = match &loaded {
-        Ok(run) => run.name().to_owned(),
-        Err(_) => pack_name(&pack),
+    // An export names the pack by the project: the same name and folder when it is not loaded.
+    let (game, folder, reports) = match &loaded {
+        Ok(run) => (
+            run.name().to_owned(),
+            run.data.game.clone(),
+            run.report_settings,
+        ),
+        Err(_) => (
+            pack_name(&pack),
+            pack_folder(&pack),
+            atlas_project::ProjectReports::default(),
+        ),
     };
-    let tail = Arc::new(match shown_failure::open_log(&env.user_base, &game) {
+    let tail = Arc::new(match shown_failure::open_log(&env.user_base, &folder) {
         Some(file) => LogTail::with_file(LOG_LINES, file),
         None => LogTail::new(LOG_LINES),
     });
     if args.watched {
-        let reports = match &loaded {
-            Ok(run) => run.report_settings,
-            Err(_) => atlas_project::ProjectReports::default(),
-        };
-        watcher::tell(&game, reports.keep, tail.log_path().as_deref());
+        let log = tail.log_path();
+        watcher::tell((&game, &folder), reports.keep, log.as_deref());
     }
     let run_args = RunArgs {
         frames: match (args.frames, args.headless) {
@@ -293,7 +311,16 @@ fn run_pack(
             run.tail = Some(Arc::clone(&tail));
             run.a_persons = args.is_a_persons();
             run.panics.clone_from(&panics);
-            (true, play(run, &run_args, out))
+            if run.a_persons {
+                run.keep_player_settings();
+            }
+            let settings = run.player_settings();
+            let played = play(run, &run_args, out);
+            if let Some(line) = settings.save() {
+                tail.push(LogLine::run_line(now_s(), &line));
+                out(line);
+            }
+            (true, played)
         }
         Err(error) => (false, Err(error)),
     };
@@ -310,6 +337,13 @@ fn run_pack(
             }
             if person && broken.is_some() {
                 show_end(dialogs, &game, &pack, None, broken.as_deref(), &tail);
+            }
+            // The log was there for what might have ended the game (`reports.log_every_run`).
+            if !reports.log_every_run && broken.is_none() && tail.drop_quiet_file() {
+                if let Ok(base) = &env.user_base {
+                    // Only an empty folder goes.
+                    let _ = std::fs::remove_dir(user_root(base, &folder));
+                }
             }
             return 0;
         }
@@ -334,12 +368,12 @@ fn run_pack(
     shown_failure::exit_code(&error, started)
 }
 
-/// Where the panics of a game go until its project is read: its settings and its log are not known
-/// yet, and its name is the pack's.
+/// Where the panics of a game go until its project is loaded: its settings and its log are not
+/// known yet.
 fn early_reports(panics: &PanicReports, env: &RunnerEnv, pack: &Path) {
     if let Ok(base) = &env.user_base {
         let keep = atlas_project::ProjectReports::default().keep;
-        let folder = user_reports(base, &pack_name(pack));
+        let folder = user_reports(base, &pack_folder(pack));
         let tail = Arc::new(LogTail::new(1));
         panics.write_to(Arc::new(Reports::at(&folder, keep, tail)));
     }

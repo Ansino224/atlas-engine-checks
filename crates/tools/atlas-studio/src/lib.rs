@@ -36,6 +36,7 @@ mod frame_stats;
 pub mod gate;
 mod gpu_errors;
 pub mod history;
+pub mod kept;
 pub mod layouts;
 pub mod live;
 pub mod look;
@@ -53,6 +54,7 @@ pub mod shaders;
 pub mod shared;
 pub mod shell;
 pub mod start;
+pub mod state_place;
 pub mod strings;
 pub mod task;
 pub mod viewport;
@@ -115,7 +117,11 @@ mod inspector_look_tests;
 #[cfg(test)]
 mod inspector_sweep_tests;
 #[cfg(test)]
+mod kept_tests;
+#[cfg(test)]
 mod keys_tests;
+#[cfg(test)]
+mod leak_tests;
 #[cfg(test)]
 mod list_edit_tests;
 #[cfg(test)]
@@ -161,6 +167,8 @@ mod selection_commands_tests;
 #[cfg(test)]
 mod selection_tests;
 #[cfg(test)]
+mod setup_place_tests;
+#[cfg(test)]
 mod setup_tests;
 #[cfg(test)]
 mod shaders_tests;
@@ -177,6 +185,8 @@ mod start_project_tests;
 #[cfg(test)]
 mod start_tests;
 #[cfg(test)]
+mod state_place_tests;
+#[cfg(test)]
 mod studio_support;
 #[cfg(test)]
 mod tests;
@@ -184,3 +194,8 @@ mod tests;
 mod usability_tests;
 #[cfg(test)]
 mod visual_tests;
+
+/// Counts what is alive for the leak checks.
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: atlas_memtrack_alloc::Counting = atlas_memtrack_alloc::Counting;

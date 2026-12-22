@@ -34,7 +34,7 @@ impl Rig {
         let scratch = Scratch::new();
         scratch.write(
             "game/project.atl",
-            "//! atlas project 1\n{ name: \"fall\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
+            "//! atlas project 1\n{ name: \"fall\", id: \"fall-1\", engine_api: \"0.1..0.2\", trust: \"full\", entry_scene: \"scenes/main.atl\", settings: \"settings.atl\" }\n",
         );
         scratch.write("game/settings.atl", "//! atlas settings 1\n{}\n");
         scratch.write(
@@ -569,7 +569,7 @@ fn the_cache_base_follows_the_environment_in_order() {
     ]);
     assert_eq!(
         crate::export::cache_base_from(all).unwrap(),
-        Path::new("L").join("Atlas/cache")
+        Path::new("L").join("Atlas Engine").join("cache")
     );
     let xdg = env(&[("LOCALAPPDATA", ""), ("XDG_CACHE_HOME", "X"), ("HOME", "H")]);
     assert_eq!(

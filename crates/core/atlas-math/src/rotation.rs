@@ -5,7 +5,7 @@
 //! [`Mat3Repair::orthonormalize_polar`]. Both use only `+ - * /` and `sqrt` (exact in IEEE
 //! 754), so the repair gives the same bits on every machine.
 
-use crate::{approx_eq, Mat3, Quat, Real, Tol};
+use crate::{approx_eq, Mat3, Mat4, Quat, Real, Tol};
 
 /// The most Newton steps of [`Mat3Repair::orthonormalize_polar`]: a scale of `2^k` away from
 /// one takes about `k` steps to come back, then a few more to converge.
@@ -38,6 +38,21 @@ pub trait Mat3Repair: Sized {
     /// (negative determinant) or not finite.
     #[must_use]
     fn orthonormalize_polar(&self) -> Option<Self>;
+}
+
+/// How a frame looks at the world: the unit rotation whose `-Z` is the way the `-Z` axis of `m`
+/// points and whose `+Y` is as near the `+Y` axis of `m` as a right angle allows. The scale, a
+/// mirror and the shear of an uneven scale over a turn are left out, which reading the axes as
+/// they are (`Mat4::to_scale_rotation_translation`) does not do for a shear: that quaternion is
+/// not of unit length and bends what it turns. `None` when `m` has no size along one of the two
+/// axes or is not finite.
+#[must_use]
+pub fn view_turn(m: &Mat4) -> Option<Quat> {
+    let back = m.z_axis.truncate().try_normalize()?;
+    let up = m.y_axis.truncate();
+    let up = (up - back * up.dot(back)).try_normalize()?;
+    let turn = Quat::from_mat3(&Mat3::from_cols(up.cross(back), up, back));
+    Some(turn.normalize())
 }
 
 impl QuatRepair for Quat {

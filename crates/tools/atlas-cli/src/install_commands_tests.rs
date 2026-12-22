@@ -63,7 +63,7 @@ fn payload_of(dir: &Path, version: &str) -> PathBuf {
 }
 
 /// The places of a machine of the test's own under `dir`.
-fn places(dir: &Path) -> Places {
+pub(super) fn places(dir: &Path) -> Places {
     let start_menu = dir.join("Start Menu");
     fs::create_dir_all(&start_menu).unwrap();
     fs::create_dir_all(dir.join("Local")).unwrap();
@@ -128,7 +128,7 @@ fn install_places_follow_the_environment() {
     let places = places_from(None, &var).unwrap();
     assert_eq!(
         places.root,
-        Path::new(r"C:\Users\p\AppData\Local").join("Atlas")
+        Path::new(r"C:\Users\p\AppData\Local").join("Atlas Engine")
     );
     assert_eq!(
         places.start_menu,
@@ -341,8 +341,17 @@ fn program_inside_the_install_folder_runs_from_a_copy() {
 /// Installs the payload under `dir` into places of its own; returns the places and the watch.
 #[cfg(windows)]
 fn installed(dir: &Path, registry: &mut MemoryRegistry) -> (Places, atlas_install::Watch) {
+    installed_in(dir, places(dir), registry)
+}
+
+/// [`installed`] into `places`.
+#[cfg(windows)]
+pub(super) fn installed_in(
+    dir: &Path,
+    places: Places,
+    registry: &mut MemoryRegistry,
+) -> (Places, atlas_install::Watch) {
     payload(dir);
-    let places = places(dir);
     let args = InstallArgs {
         from: "atlas-0.1.0-beta.1.zip".into(),
         root: None,
@@ -364,6 +373,7 @@ fn uninstall_without_yes_prints_the_plan_and_removes_nothing() {
     let outcome = uninstall_with(
         &UninstallArgs::default(),
         &places.root,
+        Vec::new(),
         watch.clone(),
         &mut registry,
     );
@@ -392,7 +402,7 @@ fn uninstall_command_keeps_settings_unless_asked() {
         yes: true,
         ..UninstallArgs::default()
     };
-    let outcome = uninstall_with(&yes, &places.root, watch.clone(), &mut registry);
+    let outcome = uninstall_with(&yes, &places.root, Vec::new(), watch.clone(), &mut registry);
     assert_eq!(outcome.code, 0, "{outcome:?}");
     assert!(outcome.stdout.iter().any(|l| l == "  kept settings"));
     assert_eq!(fs::read_to_string(&prefs).unwrap(), "prefs");
@@ -405,7 +415,7 @@ fn uninstall_command_keeps_settings_unless_asked() {
         remove_settings: true,
         ..UninstallArgs::default()
     };
-    let outcome = uninstall_with(&all, &places.root, watch.clone(), &mut registry);
+    let outcome = uninstall_with(&all, &places.root, Vec::new(), watch.clone(), &mut registry);
     assert_eq!(outcome.code, 0, "{outcome:?}");
     assert!(!places.root.exists());
     let residue = residue_with(&places.root, &watch, &registry);
@@ -637,7 +647,8 @@ fn update_and_rollback_say_what_they_did() {
         Some(local.to_string_lossy().into_owned()),
         "2026-12-12".to_owned(),
     );
-    assert_eq!(request.states, [local.join("Atlas").join("state")]);
+    let states = [local.join("Atlas Engine"), local.join("Atlas")].map(|f| f.join("state"));
+    assert_eq!(request.states, states);
     assert_eq!(request.app_id, "AtlasEngine.Hub");
     let update =
         |registry: &mut MemoryRegistry| update_with(&request, &mut Nobody, &mut Nobody, registry);

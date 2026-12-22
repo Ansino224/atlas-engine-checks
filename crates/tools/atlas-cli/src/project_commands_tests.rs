@@ -83,6 +83,44 @@ fn project_commands_have_their_tiers() {
     );
 }
 
+/// The id of the projects two hosts make alike.
+const ID: &str = "game-0123456789abcdef";
+
+/// `project.create` without an id answers the one it drew, so the same command with that id makes
+/// the same project again; a bad one is refused and writes nothing.
+#[test]
+fn project_create_says_its_id_and_a_replay_with_it_makes_the_same_project() {
+    let (first, again) = (Scratch::new(), Scratch::new());
+    let mut d = dispatcher();
+    let mut host = ProjectHost::default();
+    let create = |scratch: &Scratch, id: Option<Value>| {
+        let path = scratch.path().join("game");
+        let mut fields = vec![("path".into(), text(&path.to_string_lossy()))];
+        fields.extend(id.map(|id| ("id".into(), id)));
+        Value::Struct(fields)
+    };
+    let made = run(&mut d, &mut host, "project.create", create(&first, None));
+    let id = made.field("id").cloned().unwrap();
+    assert!(
+        matches!(&id, Value::Str(id) if id.starts_with("game-")),
+        "{id:?}"
+    );
+    let same = run(
+        &mut d,
+        &mut host,
+        "project.create",
+        create(&again, Some(id)),
+    );
+    assert_eq!(same.field("id"), made.field("id"));
+    assert_eq!(first.snapshot(), again.snapshot());
+    let other = Scratch::new();
+    let ana = Actor::person("ana").unwrap();
+    let request = Request::new("project.create", create(&other, Some(text("../saves"))));
+    let refused = d.run(&mut host, &ana, &request).unwrap_err();
+    assert_eq!(refused.code().to_string(), "ATL-PROJECT-0001");
+    assert!(other.snapshot().is_empty());
+}
+
 #[test]
 fn project_create_from_template_matches_atlas_new() {
     let by_command = Scratch::new();
@@ -99,11 +137,13 @@ fn project_create_from_template_matches_atlas_new() {
             Value::Struct(vec![
                 ("path".into(), text(&target.to_string_lossy())),
                 ("template".into(), text(template)),
+                ("id".into(), text(ID)),
             ]),
         );
         assert_eq!(made.field("name"), Some(&text(&folder)));
+        assert_eq!(made.field("id"), Some(&text(ID)));
         assert_eq!(made.field("template"), Some(&text(template)));
-        let mut line = vec!["new", folder.as_str()];
+        let mut line = vec!["new", folder.as_str(), "--id", ID];
         line.extend_from_slice(flags);
         let cli = execute(&args(&line), by_cli.path());
         assert_eq!(cli.code, 0, "{:?}", cli.stderr);
@@ -195,7 +235,10 @@ fn project_build_matches_atlas_build() {
     for side in ["a", "b"] {
         scratch.write(&format!("{side}/.keep"), "");
         let side_dir = scratch.path().join(side);
-        assert_eq!(execute(&args(&["new", "game"]), &side_dir).code, 0);
+        assert_eq!(
+            execute(&args(&["new", "game", "--id", ID]), &side_dir).code,
+            0
+        );
         scratch.write(
             &format!("{side}/game/scenes/extra.atl"),
             "//! atlas scene 1\n{ entities: [] }\n",

@@ -306,3 +306,46 @@ fn a_preloaded_prefab_spawns_without_a_load() {
         "{lines:?}"
     );
 }
+
+#[test]
+fn steps_asked_while_the_entry_scene_loads_run_once_it_is_there() {
+    use crate::ViewSource as _;
+    let folder = Folder::new();
+    write_model(folder.path(), "body", 16, 8, false);
+    std::fs::write(
+        folder.path().join("scenes/main.atl"),
+        "//! atlas scene 1\n{ entities: [ { id: \"ent_bodyone\", transform: { position: [0.0, 0.0, 0.0] }, \
+         Mesh: { path: \"assets/body.gltf\", texture: \"\", color: [] } } ] }\n",
+    )
+    .unwrap();
+    let (go, gate) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(gate);
+    let hook: atlas_scene_render::Hook = std::sync::Arc::new(move |step| {
+        if let atlas_scene_render::Step::Read(_) = step {
+            let _ = gate.lock().unwrap().recv_timeout(HANG);
+        }
+    });
+    let run = run_project(folder.path(), move |p| {
+        p.load_in_background().set_load_hook(hook.clone());
+    })
+    .unwrap();
+    let mut source = crate::ProjectSource::new(run).unwrap();
+    let input = atlas_platform::InputState::default();
+    assert!(source.run().scene_loading(), "the read waits for the gate");
+    let held = crate::view_run::loading_frame(&mut source, 2, &input);
+    assert!(held.is_some(), "a frame of the load");
+    assert_eq!(source.run_mut().report().unwrap().ticks, 0, "no tick yet");
+    go.send(()).unwrap();
+    let start = Instant::now();
+    while source.run().scene_loading() {
+        assert!(start.elapsed() < HANG, "the entry scene never loaded");
+        let _ = crate::view_run::loading_frame(&mut source, 0, &input);
+        std::thread::yield_now();
+    }
+    source.paused_view(Duration::ZERO, 0, &input).unwrap();
+    assert_eq!(
+        source.run_mut().report().unwrap().ticks,
+        2,
+        "the two steps asked during the load"
+    );
+}

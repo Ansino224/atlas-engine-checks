@@ -9,7 +9,7 @@ define_errors! {
     PATH_OUTSIDE_ROOT = "INSTALL", 2, Content, Error, "The path `{path}` in {file} leaves the install folder", "An install path is relative to the install folder: parts separated by `/`, none empty, `.` or `..`, and no drive, colon or backslash.";
     NO_SENTINEL = "INSTALL", 3, Usage, Error, "The folder `{folder}` holds no Atlas sentinel (.atlas-root) of this install", "Atlas removes a folder as a whole only when it carries the sentinel the installer wrote; remove a folder without one by hand after checking what it holds.";
     PROJECT_INSIDE = "INSTALL", 4, Usage, Error, "The folder `{folder}` holds an Atlas project ({project}); nothing in it is removed", "Projects are never touched by the installer: move the project out of the install folder, then run the uninstall again.";
-    BAD_ROOT = "INSTALL", 5, Usage, Error, "The folder cannot be an install folder: {reason}", "Pick a folder of its own for Atlas, such as the default %LOCALAPPDATA%\\Atlas.";
+    BAD_ROOT = "INSTALL", 5, Usage, Error, "The folder cannot be an install folder: {reason}", "Pick a folder of its own for Atlas, such as the default %LOCALAPPDATA%\\Atlas Engine.";
     UNKNOWN_GROUP = "INSTALL", 6, Usage, Error, "Unknown uninstall group `{name}`", "The groups are releases, release/<version>, hub, caches and settings, separated by commas.";
     INSTALL_IO = "INSTALL", 7, Environment, Error, "Could not {action} {path}: {detail}", "Check that the folder exists, that no other program holds the file and that the account may write there.";
     BAD_ZIP = "INSTALL", 8, Content, Error, "The payload {file} is not a zip Atlas reads: {reason}", "The payload is written by the release step as one plain zip; download it again, or take it from the release folder it came from.";

@@ -106,11 +106,17 @@ impl Task {
     }
 
     /// The uninstall of the install at `root`: a box for each group of its manifest, all ticked
-    /// but the settings (section 12 of the design). Nothing is removed.
+    /// but the settings (section 12 of the design). Nothing is removed. `states` are the person's
+    /// state folders ([`atlas_install::person_states`]).
     ///
     /// # Errors
     /// What [`read_manifest`] refuses.
-    pub fn uninstall(root: &Path, traces: Watch, parent: Option<PathBuf>) -> Result<Self> {
+    pub fn uninstall(
+        root: &Path,
+        states: Vec<PathBuf>,
+        traces: Watch,
+        parent: Option<PathBuf>,
+    ) -> Result<Self> {
         let manifest = read_manifest(root)?;
         let rows = group_sizes(root, &manifest)
             .into_iter()
@@ -130,6 +136,7 @@ impl Task {
                 keep: Keep::nothing(),
                 projects: projects.collect(),
                 traces,
+                states,
             },
             rows,
             parent,

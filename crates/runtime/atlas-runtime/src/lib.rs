@@ -57,8 +57,12 @@ mod bars_tests;
 pub mod camera;
 #[cfg(feature = "project")]
 mod camera_stack;
+#[cfg(feature = "project")]
+mod camera_turn;
 #[cfg(feature = "capture")]
 pub mod capture;
+#[cfg(feature = "saves")]
+mod chosen_state;
 #[cfg(feature = "saves")]
 mod clock_state;
 #[cfg(feature = "project")]
@@ -126,6 +130,12 @@ mod physics_state;
 #[cfg(feature = "physics")]
 mod physics_world;
 mod pipe;
+#[cfg(any(feature = "project", feature = "window", feature = "capture"))]
+mod pipelines;
+#[cfg(all(test, feature = "project", feature = "window"))]
+mod pipelines_tests;
+#[cfg(feature = "project")]
+mod player_settings;
 pub mod pointer;
 #[cfg(test)]
 mod pointer_tests;
@@ -154,7 +164,11 @@ pub mod saves;
 #[cfg(feature = "project")]
 pub mod scene_draw;
 #[cfg(feature = "project")]
+mod scene_kept;
+#[cfg(feature = "project")]
 mod scene_lights;
+#[cfg(feature = "project")]
+mod scene_waiting;
 #[cfg(all(feature = "physics", any(feature = "scripts", feature = "lua")))]
 mod script_bodies;
 #[cfg(feature = "physics")]
@@ -201,6 +215,10 @@ mod view_texture_tests;
 #[cfg(feature = "project")]
 mod view_textures;
 #[cfg(feature = "project")]
+mod warm_up;
+#[cfg(all(test, feature = "project"))]
+mod warm_up_tests;
+#[cfg(feature = "project")]
 mod watchdog;
 #[cfg(feature = "project")]
 mod watcher;
@@ -217,6 +235,8 @@ mod window_recovery;
     any(feature = "window", feature = "capture")
 ))]
 mod window_recovery_tests;
+#[cfg(feature = "window")]
+mod window_settings;
 #[cfg(all(feature = "window", feature = "project"))]
 mod window_source;
 #[cfg(all(test, feature = "window"))]
@@ -252,6 +272,18 @@ mod camera_stack_tests;
 mod camera_tests;
 #[cfg(all(test, feature = "capture", feature = "anim"))]
 mod capture_tests;
+#[cfg(all(
+    test,
+    feature = "saves",
+    feature = "physics",
+    feature = "nav",
+    feature = "scripts",
+    feature = "lua",
+    feature = "audio",
+    feature = "anim",
+    feature = "game-ui"
+))]
+mod chosen_state_tests;
 #[cfg(all(test, feature = "project"))]
 mod entry_load_tests;
 #[cfg(all(test, feature = "project"))]
@@ -266,6 +298,22 @@ mod game_tests;
 mod game_values_tests;
 #[cfg(all(test, feature = "sim-host"))]
 mod host_tests;
+#[cfg(all(test, feature = "live-reload", feature = "nav", feature = "scripts"))]
+mod leak_service_tests;
+#[cfg(all(
+    test,
+    feature = "live-reload",
+    feature = "physics",
+    feature = "scripts",
+    feature = "lua",
+    feature = "audio",
+    feature = "anim",
+    feature = "game-ui",
+    feature = "saves"
+))]
+mod leak_tests;
+#[cfg(all(test, feature = "window", feature = "project"))]
+mod leak_window_tests;
 #[cfg(all(test, feature = "project", not(feature = "live-reload")))]
 mod live_off_tests;
 #[cfg(all(test, feature = "live-reload"))]
@@ -382,6 +430,8 @@ mod run_state_tests;
     feature = "anim"
 ))]
 mod run_values_tests;
+#[cfg(all(test, feature = "saves"))]
+mod saved_looks_tests;
 #[cfg(all(test, feature = "saves", feature = "physics", feature = "lua"))]
 mod saves_tests;
 #[cfg(all(test, feature = "project"))]
@@ -392,6 +442,8 @@ mod scene_lights_tests;
 mod scene_load_tests;
 #[cfg(all(test, feature = "project"))]
 mod scene_made_tests;
+#[cfg(all(test, feature = "live-reload"))]
+mod scene_reload_tests;
 #[cfg(all(test, feature = "physics", feature = "scripts", feature = "lua"))]
 mod script_contacts_tests;
 #[cfg(all(test, feature = "physics", feature = "scripts", feature = "lua"))]
@@ -472,9 +524,11 @@ pub use physics::{
 };
 pub use pipe::{SnapshotPipe, View};
 #[cfg(feature = "project")]
+pub use player_settings::PlayerSettings;
+#[cfg(feature = "project")]
 pub use project::{
-    engine_component_names, project_contact_shadow, project_sun_shadow, run_project, run_source,
-    Project, ProjectRun, RunReport, RunValues, SceneId, WORLD_GROUP,
+    engine_component_names, project_contact_shadow, project_shader_rules, project_sun_shadow,
+    run_project, run_source, Project, ProjectRun, RunReport, RunValues, SceneId, WORLD_GROUP,
 };
 #[cfg(feature = "project")]
 pub use project_input::recorded_values;
@@ -499,6 +553,11 @@ pub use runner_main::{
 pub use saves::{SaveRequest, SaveRequests, SAVES_FOLDER};
 #[cfg(feature = "project")]
 pub use scene_draw::Preloads;
+
+/// Counts what is alive for the leak checks.
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: atlas_memtrack_alloc::Counting = atlas_memtrack_alloc::Counting;
 
 /// Whether this runtime was built with the in-game debug overlay (feature `debug-overlay`).
 pub const DEBUG_OVERLAY: bool = cfg!(feature = "debug-overlay"); // fixed: decided by the build

@@ -559,3 +559,31 @@ fn set_viewport_draws_into_one_tile_only() {
         }
     }
 }
+
+#[test]
+fn a_pipeline_gives_the_shader_its_constants() {
+    let Some(gpu) = gpu() else { return };
+    let text = source(
+        "0.5",
+        "-> @location(0) vec4<f32>",
+        "if (chosen_red) { return vec4<f32>(1.0, 0.0, 0.0, 1.0); } return vec4<f32>(0.0, 0.0, f32(chosen_blue) / 3.0, 1.0);",
+    );
+    let text =
+        format!("override chosen_red: bool = true;\noverride chosen_blue: u32 = 0u;\n{text}");
+    let shader = gpu.create_shader("state", &text).unwrap();
+    let state = PipelineState {
+        depth: DepthMode::Write.forward(),
+        targets: None,
+    };
+    let make = |constants: &[(&str, f64)]| {
+        gpu.create_pipeline_with_constants(&desc(&shader, Some(DEPTH)), &state, constants)
+    };
+    let drawn = |constants: &[(&str, f64)]| draw_all(&gpu, 1.0, &[&make(constants).unwrap()]);
+    assert_eq!(drawn(&[]), RED, "the shader's own values");
+    let blue = [("chosen_red", 0.0), ("chosen_blue", 3.0)];
+    assert_eq!(drawn(&blue), BLUE);
+    assert!(gpu.take_errors().is_empty());
+    // A name the shader does not declare is refused, not passed over.
+    let error = make(&[("chosen_green", 1.0)]).map(|_| ()).unwrap_err();
+    assert_eq!(error.code().to_string(), "ATL-RHI-0011");
+}

@@ -2,8 +2,10 @@
 //! `.atlas/reports/` (`reports.keep`, default 20) and how long the main loop may stop beating
 //! before the hang watchdog writes a report (`watchdog.seconds`, default 5; 0 turns the
 //! watchdog off), and whether an exported game is watched by a second process that reports a
-//! crash (`runtime.crash_watcher`, default true). Each project sets its own; nothing here changes
-//! the engine or another project.
+//! crash (`runtime.crash_watcher`, default true), and whether an exported game keeps the log of a
+//! run that ended well (`reports.log_every_run`, default false: a game leaves on a person's disk
+//! what its developer asks for, and the log of a run that failed). Each project sets its own;
+//! nothing here changes the engine or another project.
 //!
 //! ```text
 //! //! atlas settings 1
@@ -24,6 +26,8 @@ use crate::settings::{parse_settings, read_settings};
 const REPORTS: &str = "reports"; // fixed: the settings key prefix of the reports
 /// The key of the report count, under [`REPORTS`].
 const KEEP: &str = "keep"; // fixed: the settings key of the reports kept
+/// The key of the logs of the runs that ended well, under [`REPORTS`].
+const LOG_EVERY_RUN: &str = "log_every_run"; // fixed: the settings key of the logs kept
 /// The section of the settings that holds the watchdog.
 const WATCHDOG: &str = "watchdog"; // fixed: the settings key prefix of the hang watchdog
 /// The key of the watchdog time, under [`WATCHDOG`].
@@ -48,15 +52,19 @@ pub struct ProjectReports {
     pub watchdog_seconds: f64,
     /// Whether an exported game runs watched by a small process that reports a crash.
     pub crash_watcher: bool,
+    /// Whether an exported game keeps the log of a run that ended well; that of a run that failed,
+    /// said an error or was cut stays always.
+    pub log_every_run: bool,
 }
 
 impl Default for ProjectReports {
-    /// Twenty reports, a hang after five seconds, and a watched game.
+    /// Twenty reports, a hang after five seconds, a watched game, and no log of a clean run.
     fn default() -> Self {
         Self {
             keep: 20,
             watchdog_seconds: 5.0,
             crash_watcher: true,
+            log_every_run: false,
         }
     }
 }
@@ -85,21 +93,29 @@ fn section<'a>(
 }
 
 /// The report settings of the settings text `text` (read from `file`): the defaults
-/// ([`ProjectReports::default`]) with `reports.keep`, `watchdog.seconds` and
-/// `runtime.crash_watcher` where they are set.
+/// ([`ProjectReports::default`]) with `reports.keep`, `reports.log_every_run`, `watchdog.seconds`
+/// and `runtime.crash_watcher` where they are set.
 ///
 /// # Errors
 /// The parse error of the settings document; `ATL-PROJECT-0027` naming the key when `reports`,
 /// `watchdog` or `runtime` is not a struct, `reports.keep` is not a whole number from 1 to 1000,
-/// `watchdog.seconds` is not 0 or a number from 0.1 to 3600, or `runtime.crash_watcher` is not
-/// true or false.
+/// `watchdog.seconds` is not 0 or a number from 0.1 to 3600, or `reports.log_every_run` or
+/// `runtime.crash_watcher` is not true or false.
 pub fn report_settings_of(file: &str, text: &str) -> Result<ProjectReports> {
     let bad = |key: &str, reason: &str| -> AtlasError {
         err!(BAD_REPORT_SETTING, key = key, file = file, reason = reason)
     };
     let mut out = ProjectReports::default();
     let document = parse_settings(file, text)?;
-    if let Some(keep) = section(&document.value, REPORTS, &bad)?.and_then(|s| s.field(KEEP)) {
+    let switch = |part: &str, key: &str, value: &Value| match value {
+        Value::Bool(on) => Ok(*on),
+        _ => Err(bad(&format!("{part}.{key}"), "it must be true or false")),
+    };
+    let reports = section(&document.value, REPORTS, &bad)?;
+    if let Some(on) = reports.and_then(|s| s.field(LOG_EVERY_RUN)) {
+        out.log_every_run = switch(REPORTS, LOG_EVERY_RUN, on)?;
+    }
+    if let Some(keep) = reports.and_then(|s| s.field(KEEP)) {
         // A negative whole number is an `Int`: it is refused like text.
         let n = if let Value::UInt(n) = keep {
             Some(*n)
@@ -134,12 +150,8 @@ pub fn report_settings_of(file: &str, text: &str) -> Result<ProjectReports> {
             })?;
     }
     let runtime = section(&document.value, RUNTIME, &bad)?;
-    if let Some(watcher) = runtime.and_then(|s| s.field(CRASH_WATCHER)) {
-        let Value::Bool(on) = watcher else {
-            let key = format!("{RUNTIME}.{CRASH_WATCHER}");
-            return Err(bad(&key, "it must be true or false"));
-        };
-        out.crash_watcher = *on;
+    if let Some(on) = runtime.and_then(|s| s.field(CRASH_WATCHER)) {
+        out.crash_watcher = switch(RUNTIME, CRASH_WATCHER, on)?;
     }
     Ok(out)
 }

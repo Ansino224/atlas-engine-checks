@@ -7,7 +7,7 @@ The audio setting `{key}` in `{file}` is invalid: {reason}
 - Severity: error
 - Kind: problem in content
 - Defined in: `atlas-project`
-- What to do: Set audio.preload to a list of the project paths of sound files (wav, qoa, ogg) and sound assets (.atl), each once, or remove it.
+- What to do: Set audio.preload to a list of the project paths of sound files (wav, qoa, ogg) and sound assets (.atl), each once, or remove it; and audio.volume.master, audio.volume.music and audio.volume.effects to numbers from 0 to 1.
 
 ## Example: A preload list that is one path
 

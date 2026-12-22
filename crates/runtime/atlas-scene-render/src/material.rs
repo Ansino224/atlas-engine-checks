@@ -11,16 +11,24 @@ use atlas_assets::{material_of, material_type_of, ProjectPath, STANDARD};
 use atlas_core::{AtlasError, Result};
 use atlas_history::Hash;
 use atlas_render::{Mips, Surface};
-use atlas_shader::{bad_material_reference, imports_of, project_module_file};
+use atlas_shader::{
+    bad_material_reference, imports_of, project_module_file, ShaderCache, ShaderRules,
+};
 
 use crate::loader::{LoadCodes, Loaded, ModelLoader, Origin};
 use crate::meshes::{MeshLibrary, SurfaceData, TextureData};
 use crate::work::mips_of;
 
 /// The surfaces in use by the hash of what they were made from, so the materials of one type
-/// compose its shader once. Clones share the table.
+/// compose its shader once, and the rules of the project they are made with. Clones share the
+/// table.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Surfaces(Arc<Mutex<BTreeMap<String, Weak<Surface>>>>);
+pub(crate) struct Surfaces {
+    used: Arc<Mutex<BTreeMap<String, Weak<Surface>>>>,
+    pub(crate) rules: Arc<ShaderRules>,
+    /// Where their composed shaders are kept between runs.
+    cache: Option<Arc<dyn ShaderCache>>,
+}
 
 impl Surfaces {
     /// The surface of `key`, made by `make` when no material uses one.
@@ -29,7 +37,7 @@ impl Surfaces {
         key: String,
         make: impl FnOnce() -> Result<Arc<Surface>>,
     ) -> Result<Arc<Surface>> {
-        let table = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let table = || self.used.lock().unwrap_or_else(PoisonError::into_inner);
         let known = table().get(&key).and_then(Weak::upgrade);
         if let Some(surface) = known {
             return Ok(surface);
@@ -59,6 +67,11 @@ impl ReadMaterial {
     /// Its surface.
     pub(crate) fn surface(&self) -> &Arc<Surface> {
         &self.data.surface
+    }
+
+    /// The word of its options.
+    pub(crate) fn options(&self) -> u32 {
+        self.data.options
     }
 
     /// The same with the mips of its pictures made here.
@@ -186,10 +199,25 @@ impl MaterialRead {
         &self.path
     }
 
+    /// Its surface for the choices `options` ([`atlas_shader::MaterialType::describe_options`])
+    /// with their shader composed, and their word; `None` when one of them is not there.
+    pub(crate) fn variant(&self, options: &str) -> Option<(Arc<Surface>, u32)> {
+        let surface = self.surface()?;
+        let word = surface.material_type().read_options(options)?;
+        surface.compose(word).ok()?;
+        Some((Arc::clone(surface), word))
+    }
+
     /// The surface, when it could be made.
     #[must_use]
     pub fn surface(&self) -> Option<&Arc<Surface>> {
         self.read.as_ref().ok().map(|r| &r.data.surface)
+    }
+
+    /// The word of its options, for [`Surface::prepare`]; 0 when it could not be made.
+    #[must_use]
+    pub fn options(&self) -> u32 {
+        self.read.as_ref().map_or(0, ReadMaterial::options)
     }
 
     /// Why it could not be made.
@@ -221,6 +249,18 @@ impl MaterialRead {
 }
 
 impl ModelLoader {
+    /// The features and the budgets of the project's shaders, for the surfaces made from now on
+    /// (`render.shader.*`); every feature and the default budgets without a call.
+    pub fn set_shader_rules(&mut self, rules: ShaderRules) {
+        self.surfaces.rules = Arc::new(rules);
+    }
+
+    /// Where the composed shaders of the surfaces made from now on are kept between runs; nowhere
+    /// without a call.
+    pub fn set_shader_cache(&mut self, cache: Arc<dyn ShaderCache>) {
+        self.surfaces.cache = Some(cache);
+    }
+
     /// The reading of the material at `path`, to run on another thread while this loader is used;
     /// [`ModelLoader::take_material`] takes what it read.
     ///
@@ -320,8 +360,13 @@ impl<'a> Reader<'a> {
         let text = self.text(&path).map_err(refuse)?;
         let ty = material_type_of(name, &text)?;
         let modules = self.modules(ty.template());
+        let rules = &*surfaces.rules;
+        if *rules != ShaderRules::default() {
+            let _ = writeln!(self.key, "{rules:?}");
+        }
         let key = self.key[before..].to_owned();
-        surfaces.get(key, || Surface::compile(ty, &modules))
+        let cache = surfaces.cache.clone();
+        surfaces.get(key, || Surface::compile_kept(ty, &modules, rules, cache))
     }
 }
 
@@ -358,6 +403,7 @@ fn read_type(
                 data: SurfaceData {
                     params: ty.params().iter().map(|p| p.default).collect(),
                     textures: vec![None; ty.textures().len()],
+                    options: ty.option_bits(&[]),
                     surface,
                 },
                 textures: Vec::new(),
@@ -387,6 +433,8 @@ fn read_whole(
     let surface = reader.surface(file, document.type_name(), surfaces)?;
     let ty = surface.material_type();
     let values = document.resolve(ty)?;
+    // Here and not on the frame that draws the first material of the variant.
+    surface.compose(values.options)?;
     let mut pictures = Vec::new();
     for (slot, path) in ty.textures().iter().zip(&values.textures) {
         let Some(path) = path else {
@@ -415,6 +463,7 @@ fn read_whole(
         data: SurfaceData {
             params: values.params,
             textures: slots,
+            options: values.options,
             surface,
         },
         textures,

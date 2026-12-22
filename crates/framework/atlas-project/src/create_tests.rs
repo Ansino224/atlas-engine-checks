@@ -5,7 +5,10 @@ use atlas_scene::Environment;
 
 use crate::create::DEFAULT_SCENE;
 use crate::testutil::Scratch;
-use crate::{create_native_project, create_project, Manifest, Session, MANIFEST_FILE};
+use crate::{
+    create_native_project, create_native_project_with_id, create_project, create_project_with_id,
+    Manifest, Session, MANIFEST_FILE,
+};
 
 /// The fields of the component the templates leave to their defaults (SA-16: the text of a new
 /// project, and the hashes of the Gate A chain, stay).
@@ -147,4 +150,63 @@ fn a_failed_write_leaves_no_manifest() {
     let error = create_project(scratch.path()).unwrap_err();
     assert_eq!(error.code().to_string(), "ATL-PROJECT-0005");
     assert!(!scratch.path().join(MANIFEST_FILE).exists());
+}
+
+/// RR-26: two projects of one folder name are two games.
+#[test]
+fn a_new_project_has_an_id_of_its_own() {
+    let made = |folder: &str| {
+        let scratch = Scratch::new();
+        let dir = scratch.path().join(folder);
+        create_project(&dir).unwrap();
+        let text = std::fs::read_to_string(dir.join(MANIFEST_FILE)).unwrap();
+        Manifest::parse("p.atl", &text).unwrap()
+    };
+    let (a, b) = (made("My Game"), made("My Game"));
+    assert_eq!(a.name, b.name);
+    assert_ne!(a.id, b.id);
+    assert_ne!(a.data_folder(), a.name);
+    let id = a.id.unwrap();
+    let random = id.strip_prefix("my-game-").unwrap();
+    assert_eq!(random.len(), 16, "{id}");
+    assert!(random.bytes().all(|b| b.is_ascii_hexdigit()), "{id}");
+    assert_eq!(a.old_name, None, "nobody played it before");
+    // The longest name leaves room for the random part.
+    let long = made(&"a".repeat(80));
+    assert_eq!((long.name.len(), long.id.unwrap().len()), (64, 64));
+}
+
+/// The same command makes the same project: a replay of a creation gives its id.
+#[test]
+fn a_given_id_is_the_id_of_the_new_project() {
+    let id = Some("my-game-0123456789abcdef");
+    let scratch = Scratch::new();
+    let made = |place: &str, native: bool| {
+        let dir = scratch.path().join(place).join("game");
+        if native {
+            create_native_project_with_id(&dir, scratch.path(), id).unwrap();
+        } else {
+            create_project_with_id(&dir, id).unwrap();
+        }
+        std::fs::read_to_string(dir.join(MANIFEST_FILE)).unwrap()
+    };
+    let text = made("a", false);
+    assert_eq!(Manifest::parse("p.atl", &text).unwrap().id.as_deref(), id);
+    assert_eq!(made("b", false), text);
+    assert_eq!(made("c", true), text);
+}
+
+/// A given id follows the rule of the manifest, and a refused one writes nothing.
+#[test]
+fn a_bad_id_is_refused_before_anything_is_written() {
+    let scratch = Scratch::new();
+    let long = "a".repeat(65);
+    for id in ["", "My Game", "../saves", "-x", "con", long.as_str()] {
+        let dir = scratch.path().join("game");
+        let error = create_project_with_id(&dir, Some(id)).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-PROJECT-0001", "{id}");
+        let error = create_native_project_with_id(&dir, scratch.path(), Some(id)).unwrap_err();
+        assert_eq!(error.code().to_string(), "ATL-PROJECT-0001", "{id}");
+        assert!(!dir.exists(), "{id}");
+    }
 }

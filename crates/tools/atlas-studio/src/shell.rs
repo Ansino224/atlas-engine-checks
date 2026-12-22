@@ -377,6 +377,15 @@ impl Studio {
         &self.catalog
     }
 
+    /// Keeps a short past, so a leak test fills it in its first cycles.
+    #[cfg(test)]
+    pub(crate) fn keep_little(&mut self) {
+        self.own.set_kept(8, 8);
+        if let Some(project) = self.shared.project.as_mut() {
+            project.keep_little();
+        }
+    }
+
     /// The context of the last refresh (the tests ask the catalog with it).
     #[cfg(test)]
     pub(crate) fn context_for_tests(&self) -> &Context {
@@ -540,7 +549,9 @@ impl Studio {
         self.shared.changed = true;
         if let Some(root) = project.root().map(Path::to_path_buf) {
             self.keep_layout();
-            let _ = std::fs::write(root.join(CAMERA_FILE), self.shared.view.camera().to_text());
+            let text = self.shared.view.camera().to_text();
+            let reads = |t: &str| crate::viewport::camera::ViewportCamera::from_text(t).is_some();
+            let _ = crate::kept::write_kept(&root.join(CAMERA_FILE), &text, reads);
         }
         self.marks.saved(self.time_ms, *self.shared.clock_s);
         self.history_saved();

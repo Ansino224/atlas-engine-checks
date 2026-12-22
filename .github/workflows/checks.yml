@@ -57,6 +57,20 @@ jobs:
             run: >-
               cargo test --locked --no-fail-fast -p atlas-math -p atlas-spatial -p atlas-collision -p atlas-physics
               --no-default-features --features atlas-math/precision-f32,atlas-physics/rapier-f32
+          - name: wasm32
+            # The one check of 32-bit pointers (L-ci-67, ADR 0049): the crates the web target can build today. Left out: those
+            # that need Lua's C compiler, a window or the graphics card. A new engine crate without them goes in this list.
+            run: >-
+              rustup target add wasm32-unknown-unknown
+              && cargo check --locked --lib --target wasm32-unknown-unknown
+              -p atlas-config -p atlas-core -p atlas-handles -p atlas-jobs -p atlas-math -p atlas-profile
+              -p atlas-assets -p atlas-command -p atlas-determinism -p atlas-ecs -p atlas-format -p atlas-import
+              -p atlas-l10n -p atlas-lang -p atlas-project -p atlas-reflect -p atlas-replay -p atlas-save
+              -p atlas-scenarios -p atlas-scene -p atlas-script-as -p atlas-sim -p atlas-text -p atlas-ui-host
+              -p atlas-ui-style -p atlas-ui-text -p atlas-ui -p atlas-vm -p atlas-wire -p atlas-input
+              -p atlas-ui-runtime -p atlas-anim -p atlas-audio -p atlas-camera -p atlas-collision
+              -p atlas-history -p atlas-image -p atlas-nav -p atlas-physics -p atlas-shader -p atlas-spatial
+              -p atlas-spline
     steps:
       - uses: actions/checkout@v4
         with:

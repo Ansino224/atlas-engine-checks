@@ -8,10 +8,10 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use atlas_text::{source_hash, TextStyle};
+use atlas_text::{source_hash, GlyphCache, TextStyle};
 use atlas_ui::paint::GlyphRunId;
 
-use crate::{Inner, TextBridge};
+use crate::{Inner, TextBridge, CACHE_BYTES};
 
 /// Run texts a bridge keeps before it looks for ones no surface draws.
 pub const RUN_TEXTS: usize = 4096; // fixed: several screens of distinct labels
@@ -54,6 +54,18 @@ impl Runs {
     /// Drops the texts that no surface draws and that were last asked before the sweep before
     /// this one (a run asked for now is drawn by a frame still to come).
     fn sweep(&mut self) {
+        let drawn = self.drawn();
+        if self.texts.len() <= RUN_TEXTS + drawn.len() {
+            return;
+        }
+        let sweeps = self.sweeps;
+        self.texts
+            .retain(|id, run| run.asked == sweeps || drawn.binary_search(id).is_ok());
+        self.sweeps += 1;
+    }
+
+    /// What the surfaces draw, sorted.
+    fn drawn(&self) -> Vec<u64> {
         let mut drawn: Vec<u64> = Vec::new();
         for surface in self.surfaces.iter().filter_map(Weak::upgrade) {
             drawn.extend(
@@ -63,14 +75,8 @@ impl Runs {
                     .iter(),
             );
         }
-        if self.texts.len() <= RUN_TEXTS + drawn.len() {
-            return;
-        }
         drawn.sort_unstable();
-        let sweeps = self.sweeps;
-        self.texts
-            .retain(|id, run| run.asked == sweeps || drawn.binary_search(id).is_ok());
-        self.sweeps += 1;
+        drawn
     }
 }
 
@@ -128,6 +134,20 @@ impl TextBridge {
         if g.runs.texts.len() > RUN_TEXTS {
             g.runs.sweep();
         }
+    }
+
+    /// Drops what the caches keep only to be fast: the layouts, the pictures of glyphs and runs,
+    /// and the texts no surface draws. Call it between frames; the next one makes what it needs
+    /// again.
+    pub fn trim(&mut self) {
+        self.bitmaps.clear();
+        self.last = None;
+        let mut g = self.lock();
+        g.measures.clear();
+        g.cache = GlyphCache::new(CACHE_BYTES);
+        g.last_layout = None;
+        let drawn = g.runs.drawn();
+        g.runs.texts.retain(|id, _| drawn.binary_search(id).is_ok());
     }
 
     /// How many run texts are kept.

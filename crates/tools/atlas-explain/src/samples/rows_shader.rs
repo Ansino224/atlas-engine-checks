@@ -33,4 +33,29 @@ pub(super) const ROWS: &[Sample] = &[
         "A parameter block has a padding member of its own",
         shader_0004
     ),
+    sample!(
+        "ATL-SHADER-0005",
+        "The budget of a material type is under what one variant needs",
+        shader_0005
+    ),
+    sample!(
+        "ATL-SHADER-0006",
+        "A pinned option of a material type does not fit its budget",
+        shader_0006
+    ),
+    sample!(
+        "ATL-SHADER-0007",
+        "A device refused the pipelines of a material type",
+        shader_0007
+    ),
+    sample!(
+        "ATL-SHADER-0012",
+        "A material turns on a feature the project leaves out",
+        shader_0012
+    ),
+    sample!(
+        "ATL-SHADER-0017",
+        "The shaders of a project are not the accepted ones",
+        shader_0017
+    ),
 ];

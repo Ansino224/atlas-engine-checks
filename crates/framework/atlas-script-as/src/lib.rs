@@ -26,6 +26,7 @@ mod log;
 mod parser;
 mod physics_calls;
 mod pointer;
+mod run_settings;
 mod sema;
 mod spawn;
 mod syntax;
@@ -63,6 +64,9 @@ pub use physics_calls::{
     PhysicsCalls, PhysicsContext, MAX_CASTS, PHYSICS_CALLS,
 };
 pub use pointer::{Pointer, POINTER_CALLS};
+pub use run_settings::{
+    read_setting, setting_is, RunSettings, SettingValue, SettingWrites, SETTING_CALLS,
+};
 pub use sema::{analyse, compile, compile_with, Compiled, View};
 pub use spawn::{SpawnCall, SpawnCalls, Spawner, SPAWN_CALLS};
 pub use syntax::{Element, Node, NodeKind, SyntaxTree};

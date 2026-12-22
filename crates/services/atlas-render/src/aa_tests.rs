@@ -5,6 +5,7 @@ use atlas_config::{Config, Configurable, Layer};
 use atlas_rhi::{Capabilities, TextureFormat};
 
 use crate::aa::{render_size, resolve_aa, AaMode, RenderSettings, ResolvedAa, ShadowFilter};
+use crate::Pending;
 
 /// The baseline capabilities with exactly `samples` multisample counts on every format.
 fn caps_with(samples: &[u32]) -> Capabilities {
@@ -190,6 +191,7 @@ fn the_specs_hold_the_defaults_and_read_back_what_a_project_sets() {
         ("render.aa.sharpen", 0.5.into()),
         ("render.scale", 0.75.into()),
         ("render.shadow.filter", "disk16".into()),
+        ("render.shader.pending", "skip".into()),
     ] {
         config.set(Layer::Project, key, value).unwrap();
     }
@@ -201,6 +203,7 @@ fn the_specs_hold_the_defaults_and_read_back_what_a_project_sets() {
             sharpen: 0.5,
             scale: 0.75,
             shadow_filter: ShadowFilter::Disk16,
+            pending: Pending::Skip,
         }
     );
     // The specs refuse what the resolver could not use.
@@ -258,6 +261,7 @@ fn settings_from_names_keep_known_names_and_default_the_rest() {
             sharpen: 0.5,
             scale: 0.75,
             shadow_filter: ShadowFilter::Disk16,
+            pending: Pending::Ubershader,
         }
     );
     let unknown = RenderSettings::from_names(("dlss", 4), (0.0, 1.0), "soft");

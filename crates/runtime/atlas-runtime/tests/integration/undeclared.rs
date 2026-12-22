@@ -96,3 +96,33 @@ fn a_declared_resource_lets_the_save_go() {
     }
     run.save_slot("slot").unwrap();
 }
+
+/// A chosen save does not hold the resource, but its load starts the run again and cannot say what
+/// the start of the resource is: both are refused (SV-5).
+#[test]
+fn an_undeclared_resource_refuses_a_chosen_save_and_its_load() {
+    let folder = Folder::new("chosen");
+    std::fs::write(
+        folder.0.join("saves.atl"),
+        "//! atlas save_kinds 1\n{ kinds: [ { name: \"spot\", load: \"restart\", \
+         entities: [ { id: \"ent_alone1\", keep: [\"LocalTransform\"] } ] } ] }\n",
+    )
+    .unwrap();
+    let mut run = run_project(&folder.0, |p| {
+        p.add(hider());
+    })
+    .unwrap();
+    run.step().unwrap();
+    run.save_slot_as("slot", "spot").unwrap();
+    for _ in 0..4 {
+        run.step().unwrap();
+    }
+    for error in [
+        run.save_slot_as("slot", "spot").unwrap_err(),
+        run.load_slot("slot").unwrap_err(),
+    ] {
+        assert_eq!(error.code().to_string(), "ATL-SAVE-0011");
+        assert!(error.to_string().contains("undeclared::Hidden"), "{error}");
+    }
+    assert!(!run.run_from_save(), "a refused load changes nothing");
+}

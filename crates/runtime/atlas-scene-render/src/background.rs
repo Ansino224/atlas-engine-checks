@@ -20,6 +20,7 @@ use atlas_core::{AtlasError, Diagnostic, Result};
 use atlas_jobs::{Background, Priority, Ticket};
 use atlas_math::Mat4;
 use atlas_reflect::Value;
+use atlas_render::Surface;
 
 use crate::items::{ModelSource, ViewItem};
 use crate::loader::{model_load, LoadCodes, ModelLoader};
@@ -128,6 +129,9 @@ pub struct Loads {
     /// The library names nothing draws, the one left first in front.
     unused: VecDeque<String>,
     unused_bytes: usize,
+    /// The surfaces made ready before a material needs them ([`Loads::warm`]), kept while the
+    /// run lasts.
+    warmed: Vec<Ticket<Option<Arc<Surface>>>>,
 }
 
 impl Default for Loads {
@@ -144,6 +148,7 @@ impl Default for Loads {
             kept: BTreeSet::new(),
             unused: VecDeque::new(),
             unused_bytes: crate::staging::UNUSED_BYTES,
+            warmed: Vec::new(),
         }
     }
 }
@@ -186,8 +191,13 @@ impl std::fmt::Debug for Loads {
 }
 
 impl Drop for Loads {
+    /// Ends what is left without waiting for the file the worker reads (L-runtime-72): a run
+    /// that closes during a load ends at once.
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
+        if let Some(lane) = self.lane.take() {
+            lane.let_go();
+        }
     }
 }
 
@@ -231,10 +241,24 @@ impl Loads {
         !self.order.is_empty() || !self.ended.is_empty()
     }
 
-    /// Whether the first load of `path` is on the worker.
+    /// What `path` is loaded as, once it was asked for.
+    #[must_use]
+    pub fn kind(&self, path: &str) -> Option<Kind> {
+        self.files.get(path).map(|f| f.kind)
+    }
+
+    /// Whether a newer version of `path` loads while its last one stays ([`Loads::changed`]).
+    #[must_use]
+    pub fn reloading(&self, path: &str) -> bool {
+        self.files.get(path).is_some_and(|f| f.again.is_some())
+    }
+
+    /// Whether the first load of `path` is on the worker, or a failed one is tried again there.
     #[must_use]
     pub fn is_waiting(&self, path: &str) -> bool {
-        matches!(self.files.get(path), Some(f) if matches!(f.state, State::Waiting(_)))
+        let tried_again = |f: &File| matches!(f.state, State::Failed { .. }) && f.again.is_some();
+        (self.files.get(path))
+            .is_some_and(|f| matches!(f.state, State::Waiting(_)) || tried_again(f))
     }
 
     /// The library name of `path`, once it is loaded.
@@ -281,6 +305,7 @@ impl Loads {
         self.ended.clear();
         self.kept.clear();
         self.unused.clear();
+        self.warmed.clear();
     }
 
     /// Asks for the file `path` as `kind` if it was not: a file `loader` has in `library` is
@@ -328,6 +353,19 @@ impl Loads {
             again: None,
         };
         self.files.insert(path.to_owned(), file);
+    }
+
+    /// The files that failed which a change of `changed` loads again ([`Loads::changed`]): that
+    /// file, and the models that failed in its folder.
+    #[must_use]
+    pub fn failed_by(&self, changed: &str) -> Vec<String> {
+        let folder = |path: &str| path.rsplit_once('/').map(|(folder, _)| folder.to_owned());
+        let failed = self.files.iter().filter(|(path, file)| {
+            matches!(file.state, State::Failed { .. })
+                && (path.as_str() == changed
+                    || (file.kind == Kind::Model && folder(path) == folder(changed)))
+        });
+        failed.map(|(path, _)| path.clone()).collect()
     }
 
     /// Takes in that the file at `changed` changed on disk (or appeared, or went). A load that may
@@ -446,6 +484,38 @@ impl Loads {
             reads: loader.reads_of(path),
             hook: self.hook.clone(),
         })
+    }
+
+    /// Reads the material type at `path` and composes its shader for the choices `options`
+    /// ([`atlas_shader::MaterialType::describe_options`]) on the worker, after every file asked
+    /// for; the hook is told of the surface ([`Step::Surface`]) as it is of a material's. What
+    /// names nothing of the project any more is passed over.
+    ///
+    /// # Errors
+    /// `ATL-ASSET-0003` for a path that is not inside the project; `Internal` when the worker
+    /// cannot be started.
+    pub fn warm(&mut self, loader: &ModelLoader, path: &str, options: &str) -> Result<()> {
+        let job = loader.type_job(path)?;
+        let lane = match self.lane.take() {
+            Some(lane) => lane,
+            None => Background::new(self.threads)?,
+        };
+        let (cancel, hook) = (Arc::clone(&self.cancel), self.hook.clone());
+        let options = options.to_owned();
+        let task = move || {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let (surface, word) = job.run().variant(&options)?;
+            if let Some(hook) = hook {
+                hook(Step::Surface(&surface, word));
+            }
+            Some(surface)
+        };
+        self.warmed
+            .push(lane.submit_with_priority(Priority::Low, task));
+        self.lane = Some(lane);
+        Ok(())
     }
 
     /// Sends `work` to the worker.

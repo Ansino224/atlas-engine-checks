@@ -42,7 +42,7 @@ fn a_watched_run_is_the_same_run() {
         "{written:?}"
     );
     let logs = written.iter().filter(|f| f.contains("/logs/")).count();
-    assert_eq!(logs, 1, "the watcher writes no log of its own: {written:?}");
+    assert_eq!(logs, 0, "both ended well: {written:?}");
 }
 
 #[test]

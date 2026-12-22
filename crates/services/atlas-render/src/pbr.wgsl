@@ -12,9 +12,10 @@ import atlas::surface;
 // radiance E lights a white Lambert surface facing it to E, as the plain lit shader does). With
 // the scene lighting off, the ambient is the constant `light.w` and the sun is `1 - light.w`
 // (the plain shader's split); on, the ambient is the hemisphere and the sun its colour. The
-// ambient's specular part reflects the hemisphere through an analytic fit of the split-sum
-// lookup (Karis, "Physically Based Shading on Mobile", 2014). Occlusion darkens the ambient
-// only. Specular anti-aliasing widens the lobe where the normal changes fast across a pixel
+// ambient's specular part reflects the hemisphere by the lobe's own share of it (`lobe_share`).
+// The diffuse part gets only the light the lobe leaves, so a white surface in a white world gives
+// back what it gets (SH-23, `furnace_tests.rs`). Occlusion darkens the ambient only. Specular
+// anti-aliasing widens the lobe where the normal changes fast across a pixel
 // (`material::specular_aa_roughness` on the CPU).
 
 const PI: f32 = 3.14159265358979;
@@ -90,23 +91,40 @@ fn pbr_light(n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, diffuse: vec3<f32>, f0: v
     let n_dot_v = max(dot(n, v), 1.0e-4);
     let n_dot_h = max(dot(n, h), 0.0);
     let v_dot_h = max(dot(v, h), 0.0);
-    let d_den = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+    // The sine by the cross product: one less the cosine squared has no digits left in a narrow lobe.
+    let across = cross(n, h);
+    let d_den = n_dot_h * n_dot_h * a2 + dot(across, across);
     let d = a2 / (PI * d_den * d_den);
     let vis_v = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2);
     let vis_l = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2);
     let vis = 0.5 / max(vis_v + vis_l, 1.0e-6);
-    let f = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - v_dot_h, 5.0);
+    // A guard: towards a light at the eye the cosine may round past one, and WGSL leaves the power
+    // of a number below zero undefined.
+    let f = f0 + (vec3<f32>(1.0) - f0) * pow(max(1.0 - v_dot_h, 0.0), 5.0);
     return (diffuse + PI * d * vis * f) * n_dot_l * radiance;
 }
 
-// The split-sum lookup's analytic fit: scale and bias of f0 for the ambient's specular part.
-fn env_brdf(f0: vec3<f32>, n_dot_v: f32, roughness: f32) -> vec3<f32> {
-    let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
-    let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
-    let r = roughness * c0 + c1;
-    let a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
-    let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
-    return f0 * ab.x + vec3<f32>(ab.y);
+// What the lobe of `pbr_light` gives back of a white world's light. x: of a surface with f0 = 1,
+// by one bounce; y: the part of it that Schlick's rise towards the edge weighs, so a surface of
+// any f0 gives back f0 * (x - y) + y. A fit of the lobe's integral over roughness 0.045 to 1 and
+// views up to 87 degrees: x is at most 0.003 under it and 0.014 over it, y 0.003 and 0.010.
+fn lobe_share(n_dot_v: f32, roughness: f32) -> vec2<f32> {
+    let a = roughness * roughness;
+    let g = n_dot_v / (n_dot_v + a);
+    let lost = g * (1.0 - g) * (a * a * (4.879 - 1.552 * a + g * (11.267 * g - 7.565))
+        + g * (1.236 - 1.586 * g * g));
+    let m = 1.0 - n_dot_v;
+    let rise = 1.184 + roughness * (-3.373 + roughness * (3.431 - 1.192 * roughness))
+        + g * g * (3.363 * g * roughness - 0.18);
+    return vec2<f32>(1.0 - max(lost, 0.0), 0.0023 + m * m * m * m * m * rise);
+}
+
+// The colour of the diffuse part beside a lobe of `share`: of a dielectric what the lobe (f0 0.04)
+// lets in, of a metal what the lobe loses between its bumps, coloured by a second bounce. It
+// depends on the view alone, so light and eye cannot trade places (L-render-30).
+fn diffuse_color(base: vec3<f32>, metallic: f32, share: vec2<f32>) -> vec3<f32> {
+    let let_in = 1.0 - mix(share.y, share.x, 0.04);
+    return base * ((1.0 - metallic) * let_in + metallic * (1.0 - share.x) * base);
 }
 
 @fragment
@@ -129,13 +147,13 @@ fn fs_pbr(in: PbrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         discard;
     }
     let metallic = clamp(s.metallic, 0.0, 1.0);
-    let diffuse = s.base_color * (1.0 - metallic);
     let f0 = mix(vec3<f32>(0.04), s.base_color, metallic);
     var v = normalize(-in.rel);
     if (globals.grade.w > 0.5) {
         v = -view_forward();
     }
-    let n_dot_v = max(dot(n, v), 1.0e-4);
+    let share = lobe_share(max(dot(n, v), 1.0e-4), sqrt(sqrt(a2)));
+    let diffuse = diffuse_color(s.base_color, metallic, share);
 
     let scene = globals.grade.z > 0.5;
     var sun_radiance = vec3<f32>(1.0 - globals.light.w);
@@ -169,8 +187,8 @@ fn fs_pbr(in: PbrOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
         }
         colour = colour + pbr_light(n, v, l, diffuse, f0, a2, light.color.rgb * (attenuation * cone));
     }
-    let perceptual = sqrt(sqrt(a2));
-    colour = colour + (diffuse * ambient_up + env_brdf(f0, n_dot_v, perceptual) * ambient_reflected) * s.occlusion;
+    let reflected = f0 * (share.x - share.y) + vec3<f32>(share.y);
+    colour = colour + (diffuse * ambient_up + reflected * ambient_reflected) * s.occlusion;
     colour = colour + s.emissive;
     if (scene) {
         colour = fogged(colour, in.rel);

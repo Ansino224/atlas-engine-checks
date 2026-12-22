@@ -436,7 +436,14 @@ fn build_animated(
     let mut skeletons = Vec::with_capacity(skeleton_labels.len());
     for (at, label) in skeleton_labels.iter().enumerate() {
         let label = label.clone();
-        skeletons.push(skins::skeleton(stages, at, label, tree, (unit, limits))?);
+        skeletons.push(skins::skeleton(
+            stages,
+            at,
+            label,
+            tree,
+            (unit, limits),
+            notes,
+        )?);
     }
     let (mut clips, mut clip_labels) = (Vec::new(), Vec::new());
     for (at, animation) in stages.0.animations.iter().enumerate() {

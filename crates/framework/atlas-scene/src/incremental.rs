@@ -8,7 +8,8 @@
 //! it cannot differ. The values written are therefore exactly those of the full pass, whatever the
 //! order of the entities, the storage layout or the number of threads; only the amount of work
 //! changes. Anything this module cannot prove (a cycle, an inconsistent count, a missing matrix)
-//! is answered by the full pass, which also reports the cycle error.
+//! is answered by the full pass, which also reports the cycle error. When much of a scene moves,
+//! [`crate::bulk`] goes over its chunks in parallel instead, with the same table and results.
 // fixed-constants: sentinel values of the algorithm, not settings
 
 use std::collections::BTreeSet;
@@ -17,20 +18,22 @@ use atlas_core::Result;
 use atlas_ecs::{Entity, World};
 use atlas_math::Mat4;
 
+use crate::bulk::Order;
 use crate::hierarchy::{HierarchyReport, LocalTransform, Parent, WorldMatrix};
+use crate::links::Links;
 
 /// Marks the end of a child list.
-const NONE: u32 = u32::MAX;
+pub(crate) const NONE: u32 = u32::MAX;
 
 /// What is known about one entity slot: who is placed there, the parent link it has, and its place
 /// in the (doubly linked) list of children of the slot its link points at. `first` is the head of
 /// the list of the entities whose link points at this slot.
 #[derive(Clone, Copy, Debug)]
-struct Node {
-    placed: Option<Entity>,
-    link: Option<Entity>,
-    first: u32,
-    next: u32,
+pub(crate) struct Node {
+    pub(crate) placed: Option<Entity>,
+    pub(crate) link: Option<Entity>,
+    pub(crate) first: u32,
+    pub(crate) next: u32,
     prev: u32,
 }
 
@@ -49,9 +52,11 @@ impl Default for Node {
 /// The table kept between calls of `propagate_if_changed`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Table {
-    nodes: Vec<Node>,
+    pub(crate) nodes: Vec<Node>,
     /// Placed entities whose parent link does not resolve, sorted (the order of the report).
-    orphans: BTreeSet<Entity>,
+    pub(crate) orphans: BTreeSet<Entity>,
+    /// The children by level, for the pass by chunks; not fresh after any change of a link.
+    pub(crate) order: Order,
 }
 
 /// What an incremental update decided.
@@ -72,13 +77,14 @@ impl Table {
     }
 
     /// The parent entity of slot `i` when its link names a placed entity of that generation.
-    fn resolved(&self, i: usize) -> Option<Entity> {
+    pub(crate) fn resolved(&self, i: usize) -> Option<Entity> {
         let link = self.nodes[i].link?;
         let target = self.nodes.get(link.index() as usize)?;
         (target.placed == Some(link)).then_some(link)
     }
 
     fn attach(&mut self, child: u32, parent: u32) {
+        self.order.fresh = false;
         self.ensure(parent as usize);
         let head = self.nodes[parent as usize].first;
         self.nodes[child as usize].next = head;
@@ -90,6 +96,7 @@ impl Table {
     }
 
     fn detach(&mut self, child: u32, parent: u32) {
+        self.order.fresh = false;
         let Node { next, prev, .. } = self.nodes[child as usize];
         if prev == NONE {
             self.nodes[parent as usize].first = next;
@@ -104,7 +111,7 @@ impl Table {
     }
 
     /// Brings the orphan set in line with the link of slot `i`.
-    fn refresh_orphan(&mut self, i: usize) {
+    pub(crate) fn refresh_orphan(&mut self, i: usize) {
         let Some(entity) = self.nodes[i].placed else {
             return;
         };
@@ -125,8 +132,15 @@ impl Table {
             self.detach(u32_of(i), link.index());
         }
         self.orphans.remove(&old);
-        self.nodes[i].placed = None;
+        self.occupy(i, None);
         changed.push(i);
+    }
+
+    /// Puts `entity` in slot `i`, or nobody. Links that point at the slot may resolve now, or no
+    /// longer.
+    fn occupy(&mut self, i: usize, entity: Option<Entity>) {
+        self.nodes[i].placed = entity;
+        self.order.fresh &= self.nodes[i].first == NONE;
     }
 
     /// The number of ancestors of slot `i`, or `None` if the walk does not end (a cycle).
@@ -159,7 +173,7 @@ impl Table {
     }
 
     /// Pushes the slots of the entities whose link points at slot `i`.
-    fn children_of(&self, i: usize, out: &mut Vec<usize>) {
+    pub(crate) fn children_of(&self, i: usize, out: &mut Vec<usize>) {
         let mut c = self.nodes[i].first;
         while c != NONE {
             out.push(c as usize);
@@ -173,7 +187,7 @@ fn u32_of(i: usize) -> u32 {
 }
 
 /// Whether two matrices are the same bit for bit (`==` would equate `0.0` and `-0.0`).
-fn same_bits(a: Mat4, b: Mat4) -> bool {
+pub(crate) fn same_bits(a: Mat4, b: Mat4) -> bool {
     a.to_cols_array()
         .iter()
         .zip(b.to_cols_array())
@@ -204,7 +218,7 @@ pub(crate) fn rebuild(world: &mut World) -> Result<Table> {
 }
 
 /// The report of the orphans kept in the table and of the refused entities looked at.
-fn report(table: &Table, walked: Walked) -> HierarchyReport {
+pub(crate) fn report(table: &Table, walked: Walked) -> HierarchyReport {
     let mut non_finite = walked.non_finite;
     non_finite.sort_unstable();
     non_finite.dedup();
@@ -219,10 +233,10 @@ fn report(table: &Table, walked: Walked) -> HierarchyReport {
 /// What a walk did: the matrices written, the deepest level looked at, and the entities whose
 /// local transform was refused.
 #[derive(Default)]
-struct Walked {
-    updated: usize,
-    depth: usize,
-    non_finite: Vec<Entity>,
+pub(crate) struct Walked {
+    pub(crate) updated: usize,
+    pub(crate) depth: usize,
+    pub(crate) non_finite: Vec<Entity>,
 }
 
 /// Updates the table and the world matrices after the changes made since tick `since`.
@@ -238,7 +252,8 @@ pub(crate) fn update(
     world.for_each_chunk_changed::<(&LocalTransform,), LocalTransform>(since, |entities, _| {
         touched.extend_from_slice(entities);
     })?;
-    world.for_each_chunk_changed::<(&LocalTransform, &Parent), Parent>(since, |entities, _| {
+    // Not asking for the `Parent` also gives those whose parent was turned off.
+    world.for_each_chunk_changed::<(&LocalTransform,), Parent>(since, |entities, _| {
         touched.extend_from_slice(entities);
     })?;
     if touched.is_empty() && count == before {
@@ -326,7 +341,7 @@ fn recompute(world: &mut World, table: &Table, seeds: &[usize]) -> Outcome {
 /// find (a despawn, a removed transform) are found by comparing the count of placed entities with
 /// the count of arrivals, then looking at who is still placed. `counts` is (before, now).
 /// Returns `false` if the books do not balance (the caller rebuilds).
-fn sync_slots(
+pub(crate) fn sync_slots(
     world: &mut World,
     table: &mut Table,
     touched: &[Entity],
@@ -351,7 +366,7 @@ fn sync_slots(
     for &entity in touched {
         let i = entity.index() as usize;
         if table.nodes[i].placed != Some(entity) {
-            table.nodes[i].placed = Some(entity);
+            table.occupy(i, Some(entity));
             changed.push(i);
         }
     }
@@ -378,12 +393,13 @@ fn sync_slots(
 }
 
 /// Links: what the touched entities say now against what the table knew. Gives the slots whose link
-/// is another one.
-fn relink(world: &World, table: &mut Table, touched: &[Entity]) -> BTreeSet<usize> {
+/// is another one. A parent that is turned off is none.
+pub(crate) fn relink(world: &World, table: &mut Table, touched: &[Entity]) -> BTreeSet<usize> {
     let mut relinked = BTreeSet::new();
+    let links = Links::new(world);
     for &entity in touched {
         let i = entity.index() as usize;
-        let now = world.get::<Parent>(entity).map(|p| p.0);
+        let now = links.parent(entity);
         if now != table.nodes[i].link {
             relinked.insert(i);
             if let Some(old) = table.nodes[i].link {

@@ -1,2 +1,2 @@
 //! atlas project 1
-{ name: "feature-lab-joints", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/main.atl", settings: "settings.atl" }
+{ name: "feature-lab-joints", id: "feature-lab-joints-4434a4694df4934c", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/main.atl", settings: "settings.atl" }

@@ -152,6 +152,12 @@ impl<A: UiApp> Session<A> {
         &self.host
     }
 
+    /// Drops what the caches of text keep only to be fast (a leak check looks at the rest).
+    #[cfg(test)]
+    pub(crate) fn trim(&mut self) {
+        self.host.trim();
+    }
+
     /// Measures where the paint and text time of each frame goes (see the frame report).
     pub fn set_profiling(&mut self, on: bool) {
         self.host.set_profiling(on);

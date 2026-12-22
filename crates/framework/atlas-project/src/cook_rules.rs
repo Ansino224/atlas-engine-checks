@@ -6,7 +6,7 @@
 //! | Document type | Names |
 //! |---|---|
 //! | `project` | `entry_scene`; `settings` when the file exists, else the defaults below |
-//! | `settings` | `input.map`, else `input.atl` when it exists; `scripts.files`, else every `.as` and `.lua` under `scripts/`; `audio.preload`; every content file a glob of `pack.include` matches |
+//! | `settings` | `input.map`, else `input.atl` when it exists; `saves.kinds`, else `saves.atl` when it exists; `scripts.files`, else every `.as` and `.lua` under `scripts/`; `audio.preload`; every content file a glob of `pack.include` matches |
 //! | `scene`, `prefab` | in every component, at any depth and in lists too: the fields of [`SCENE_FILE_FIELDS`] and [`SCENE_LIST_FILE_FIELDS`] (an empty field and a view texture, `view:<name>`, name nothing), and any other text that is a content file of the project or is written as one (`icons/key.png`); the prefab file of every instance (`prefabs/<name>.atl`, or the file of that stem in a subfolder) and the files the overrides of an instance write into a component (SPN-1) |
 //! | `sound_asset` | the `sound` of every entry of `clips` |
 //! | `ui` | `theme.font` and the `image` of every element, without the view textures |
@@ -31,7 +31,7 @@ use crate::manifest::Manifest;
 use crate::pack_settings::{bad_pack_setting, pack_include_of};
 use crate::script_names::script_strings;
 use crate::scripts::{script_files_of, SCRIPTS_DIR};
-use crate::INPUT_MAP_FILE;
+use crate::{save_kinds_file_of, INPUT_MAP_FILE, SAVE_KINDS_FILE};
 
 /// The scene components whose fields name project files: the component and the field.
 pub const SCENE_FILE_FIELDS: [(&str, &str); 8] = [
@@ -87,6 +87,14 @@ fn child(parent: &str, name: &str) -> String {
     }
 }
 
+/// `saves.atl` when it exists: the save kinds of a project whose settings name none.
+fn default_save_kinds(project: &Project, out: &mut Vec<Named>) -> Result<()> {
+    if project.exists(&ProjectPath::new(SAVE_KINDS_FILE)?) {
+        out.push(named("saves.kinds (default)", SAVE_KINDS_FILE));
+    }
+    Ok(())
+}
+
 /// `input.atl` when it exists and every script under the scripts folder: what the runtime reads
 /// when the settings name neither.
 fn default_input(project: &Project, out: &mut Vec<Named>) -> Result<()> {
@@ -125,12 +133,13 @@ fn manifest_files(project: &Project, path: &ProjectPath) -> Result<Vec<Named>> {
         out.push(named("settings", manifest.settings));
     } else {
         default_input(project, &mut out)?;
+        default_save_kinds(project, &mut out)?;
         default_scripts(project, &mut out)?;
     }
     Ok(out)
 }
 
-/// The settings name the input map and the scripts, each or its default, and the sounds to load
+/// The settings name the input map, the save kinds and the scripts, each or its default, and the sounds to load
 /// with the scene.
 fn settings_files(project: &Project, path: &ProjectPath) -> Result<Vec<Named>> {
     let file = path.as_str();
@@ -139,6 +148,10 @@ fn settings_files(project: &Project, path: &ProjectPath) -> Result<Vec<Named>> {
     match named_file(file, &text)? {
         Some(map) => out.push(named("input.map", map)),
         None => default_input(project, &mut out)?,
+    }
+    match save_kinds_file_of(file, &text)? {
+        Some(kinds) => out.push(named("saves.kinds", kinds)),
+        None => default_save_kinds(project, &mut out)?,
     }
     match script_files_of(file, &text)? {
         Some(list) => out.extend(

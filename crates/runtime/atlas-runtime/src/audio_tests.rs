@@ -6,7 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::project::run_project;
+use atlas_ecs::{Entity, World};
+use atlas_math::Vec3;
+use atlas_scene::{LocalTransform, Parent};
+
+use crate::project::{run_project, SceneId};
 
 /// A temporary project folder with a scene and a short sound, removed on drop.
 pub(crate) struct Folder(PathBuf);
@@ -45,7 +49,7 @@ impl Drop for Folder {
 }
 
 /// A 16-bit mono WAV at 48 kHz: 0.1 s of a square wave at half scale.
-fn beep() -> Vec<u8> {
+pub(crate) fn beep() -> Vec<u8> {
     let data: Vec<u8> = (0..4800)
         .flat_map(|n| (if n / 24 % 2 == 0 { 16_384i16 } else { -16_384 }).to_le_bytes())
         .collect();
@@ -149,7 +153,7 @@ fn unchanged_sources_do_not_allocate_per_tick() {
     let world = &mut run.host.sim_mut().world;
     let mut speaker = None;
     world
-        .for_each::<(&crate::project::SceneId,)>(|e, (id,)| {
+        .for_each::<(&SceneId,)>(|e, (id,)| {
             if id.0 == "ent_speaker1" {
                 speaker = Some(e);
             }
@@ -163,6 +167,63 @@ fn unchanged_sources_do_not_allocate_per_tick() {
     }
     assert_eq!(run.audio_stats().unwrap().mix.playing, 1);
     assert_eq!(run.audio.as_ref().unwrap().prepared(), 2);
+}
+
+/// Ears on an entity the game shrinks to nothing keep their turn: a sound at their right is still
+/// heard at the right. (A scene cannot give a scale of zero; a run can.)
+#[test]
+fn ears_on_an_entity_with_no_size_still_hear_the_side() {
+    let (left, right) = heard_under("", |world, holder, _| {
+        world.get_mut::<LocalTransform>(holder).unwrap().0.scale = Vec3::ZERO;
+    });
+    // The ears look along -X, so the sound, 3 m along -Z, is at their right.
+    assert!(right > 10.0 * left && right > 1.0, "{left} {right}");
+}
+
+/// A parent that is off turns no ears: under one turned around, the sound would be at the left.
+#[test]
+fn a_parent_turned_off_turns_no_ears() {
+    let (left, right) = heard_under("rotation: [0.0, 1.0, 0.0, 0.0]", |world, _, ears| {
+        world.get_mut::<LocalTransform>(ears).unwrap().0.scale = Vec3::ZERO;
+        assert!(world.set_enabled::<Parent>(ears, false));
+    });
+    // The ears are at the origin and look along -X; the sound is at (3, 0, -1).
+    assert!(right > 1.1 * left && right > 1.0, "{left} {right}");
+}
+
+/// What the left and the right ear hear in five ticks. The ears look along -X under a holder at
+/// (3, 0, 2) with the fields `turned`, after `change` to the world, the holder and the ears.
+fn heard_under(turned: &str, change: impl Fn(&mut World, Entity, Entity)) -> (f32, f32) {
+    let turn = 0.5_f64.sqrt();
+    let ears = format!(
+        "    {{ id: \"ent_holder\", transform: {{ position: [3.0, 0.0, 2.0], \
+         {turned} }} }},\n    {{ id: \"ent_ears1\", transform: {{ position: [0.0, 0.0, 0.0], rotation: \
+         [0.0, {turn}, 0.0, {turn}] }}, AudioListener: {{ volume: 1.0 }} }},\n"
+    );
+    let speaker = source("ent_speaker1", "sounds/beep.wav", true, "effects");
+    let text = scene(&format!("{speaker}{ears}")).replace(
+        "  ],\n}\n",
+        "  ],\n  relations: [\n    { kind: \"parent\", from: \"ent_ears1\", to: \"ent_holder\" },\n  ],\n}\n",
+    );
+    let folder = Folder::new(&text);
+    let mut run = run_project(folder.path(), |_| {}).unwrap();
+    run.hear_offline().unwrap();
+    let world = &mut run.host.sim_mut().world;
+    let (mut holder, mut ears) = (None, None);
+    world
+        .for_each::<(&SceneId,)>(|e, (id,)| match id.0.as_str() {
+            "ent_holder" => holder = Some(e),
+            "ent_ears1" => ears = Some(e),
+            _ => {}
+        })
+        .unwrap();
+    change(world, holder.unwrap(), ears.unwrap());
+    for _ in 0..5 {
+        run.step().unwrap();
+    }
+    let heard = run.heard().unwrap();
+    let side = |first: usize| -> f32 { heard.iter().skip(first).step_by(2).map(|s| s.abs()).sum() };
+    (side(0), side(1))
 }
 
 /// With a sound card or without one, the run hands its sound to the audio thread, which finds a

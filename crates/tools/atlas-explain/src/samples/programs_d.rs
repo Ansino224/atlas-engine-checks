@@ -40,7 +40,7 @@ pub(super) fn cli_0003() -> AtlasError {
 
 pub(super) fn cli_0004() -> AtlasError {
     // The template is checked before anything is written.
-    create_from_template(std::path::Path::new("never-made"), "blank", None)
+    create_from_template(std::path::Path::new("never-made"), "blank", None, None)
         .err()
         .unwrap_or_else(unexpected)
 }

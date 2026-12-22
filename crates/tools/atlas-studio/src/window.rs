@@ -390,23 +390,25 @@ impl StudioWindow {
                     u32::try_from(r.h).unwrap_or(0),
                 );
                 let started = Instant::now();
-                view3d.drawn = gfx.viewport.draw(&gfx.gpu, view, size)?;
+                let viewport = gfx.viewport.get(&gfx.gpu)?;
+                view3d.drawn = viewport.draw(&gfx.gpu, view, size)?;
                 view3d.cpu = started.elapsed();
-                view3d.problems = gfx.viewport.take_problems();
-                uploaded = gfx.viewport.take_uploaded();
+                view3d.problems = viewport.take_problems();
+                uploaded = viewport.take_uploaded();
                 if view3d.drawn {
-                    view3d.gpu_ms = gfx
-                        .viewport
+                    view3d.gpu_ms = viewport
                         .renderer_mut()
                         .gpu_timings()
                         .iter()
                         .map(|t| t.1)
                         .sum();
-                    view3d.stats = Some(gfx.viewport.renderer_mut().last_stats());
+                    view3d.stats = Some(viewport.renderer_mut().last_stats());
                 }
             }
             if self.session.app().shared().project.is_none() {
-                gfx.viewport.release(&gfx.gpu, view);
+                if let Some(viewport) = gfx.viewport.ready_mut() {
+                    viewport.release(&gfx.gpu, view);
+                }
             }
             let mut fresh = false;
             if let Some((_, frame)) = game {

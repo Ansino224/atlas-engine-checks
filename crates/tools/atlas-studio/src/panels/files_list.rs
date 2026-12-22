@@ -7,8 +7,7 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use atlas_assets::{Project, ProjectPath};
-use atlas_core::{err, AtlasError, Result};
-use atlas_project::errors::PROJECT_IO;
+use atlas_core::{AtlasError, Result};
 
 /// The file of the folders the person folded (the person's layer of the project folder).
 pub const FOLDED_FILE: &str = ".atlas/studio-files.atl"; // fixed: the person's layer of the project folder
@@ -252,15 +251,5 @@ pub fn save_folded(root: &Path, folded: &BTreeSet<String>) -> Result<()> {
         text.push('\n');
     }
     let path = root.join(FOLDED_FILE);
-    path.parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::write(&path, text))
-        .map_err(|e| {
-            err!(
-                PROJECT_IO,
-                action = "write",
-                path = path.display(),
-                reason = e
-            )
-        })
+    crate::kept::write_kept(&path, &text, crate::kept::first_line(FOLDED_HEADER))
 }

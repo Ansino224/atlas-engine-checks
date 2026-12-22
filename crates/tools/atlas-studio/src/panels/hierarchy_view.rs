@@ -19,7 +19,6 @@ use super::index::{problems, Node, TreeIndex};
 use super::{Hierarchy, ROW_H};
 use crate::commands::{spec, PROJECT_OPEN};
 use crate::panel::{Diagnostic, Shared};
-use crate::start::recent::write_whole;
 
 /// The file of the rows the person folded or unfolded, like the hidden and locked ones.
 pub const FOLDS_FILE: &str = ".atlas/studio-folds.atl"; // fixed: the person's layer of the project folder
@@ -298,5 +297,7 @@ impl Hierarchy {
 }
 
 fn write_folds(root: &Path, saved: &BTreeMap<String, SceneFolds>) -> atlas_core::Result<()> {
-    write_whole(&root.join(FOLDS_FILE), &folds_text(saved))
+    let header = header();
+    let reads = crate::kept::first_line(&header);
+    crate::kept::write_kept(&root.join(FOLDS_FILE), &folds_text(saved), reads)
 }

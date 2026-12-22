@@ -405,6 +405,7 @@ fn rollback_needs_the_release_before() {
         keep: Keep::parse(&format!("release/{V2},hub,caches,settings")).unwrap(),
         projects: Vec::new(),
         traces: alone.watch(),
+        states: Vec::new(),
     };
     uninstall(&removal, &mut alone.registry).unwrap();
     let error = back(&mut alone).unwrap_err();
@@ -641,6 +642,7 @@ fn the_scan_is_empty_after_updates_and_an_uninstall() {
         keep: Keep::parse(&format!("release/{V1},hub,caches,settings")).unwrap(),
         projects: Vec::new(),
         traces: machine.watch(),
+        states: Vec::new(),
     };
     uninstall(&removal, &mut machine.registry).unwrap();
     assert_eq!(
@@ -673,6 +675,7 @@ fn an_update_makes_the_folders_of_removed_groups_again() {
             keep: Keep::parse("releases,hub").unwrap(),
             projects: Vec::new(),
             traces: machine.watch(),
+            states: Vec::new(),
         };
         uninstall(&removal, &mut machine.registry).unwrap();
         assert!(!machine.root.join("update").exists());

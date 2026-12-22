@@ -203,3 +203,21 @@ fn save_reader_survives_random_damage() {
         let _ = SaveFile::decode_header("fuzz", &damaged, BIG);
     }
 }
+
+/// RR-26: the id of the game is in the header when the game has one; a save without it has the
+/// bytes it always had.
+#[test]
+fn the_id_of_the_game_is_in_the_header_only_when_there_is_one() {
+    let plain = sample();
+    let bytes = plain.encode(BIG).unwrap();
+    assert!(!bytes.windows(2).any(|w| w == b"id"), "no field, no byte");
+    assert_eq!(SaveFile::decode("s", &bytes, BIG).unwrap().id, "");
+    let with = sample().with_id("demo-0123");
+    let bytes = with.encode(BIG).unwrap();
+    assert_eq!(SaveFile::decode("s", &bytes, BIG).unwrap(), with);
+    let header = SaveFile::decode_header("s", &bytes, BIG).unwrap();
+    assert_eq!(
+        (header.game.as_str(), header.id.as_str()),
+        ("demo", "demo-0123")
+    );
+}

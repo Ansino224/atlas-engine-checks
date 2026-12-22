@@ -7,6 +7,9 @@
 //!   a tick or a place that is not finite answers `-1` (the run says why for the first two).
 //! - `despawn(id)` asks for the entity and everything under it to go; it answers whether the
 //!   request was taken (an id that names no entity then is skipped).
+//! - `preload("prefab")` asks for the models and pictures of the prefab before its first spawn,
+//!   at once (it changes nothing a tick reads, so a call that fails after it changes nothing
+//!   either); a prefab the run does not have is the run's warning (L-runtime-72).
 //! - The requests of a call that ends well are carried out right after it, the spawns first in
 //!   order, so the next call and the next script see them; a call that fails asks nothing.
 
@@ -14,7 +17,7 @@ use atlas_core::Result;
 use atlas_ecs::World;
 
 /// The spawn calls of both script languages.
-pub const SPAWN_CALLS: [&str; 2] = ["spawn", "despawn"]; // fixed: scene-prefabs-and-overrides 11.4
+pub const SPAWN_CALLS: [&str; 3] = ["spawn", "despawn", "preload"]; // fixed: scene-prefabs-and-overrides 11.4 and L-runtime-72
 
 /// A spawn a call asked for.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +49,11 @@ pub trait Spawner {
         spawns: Vec<SpawnCall>,
         despawns: Vec<i64>,
     ) -> Result<()>;
+    /// Starts loading the models and pictures of `prefab` (`preload`); a prefab the run does
+    /// not have is the run's warning. The default asks for nothing.
+    fn preload(&self, prefab: &str) {
+        let _ = prefab;
+    }
 }
 
 /// The spawn requests of one call, sent when it ends well.
@@ -97,6 +105,13 @@ impl SpawnCalls {
         }
         self.despawns.push(id);
         true
+    }
+
+    /// `preload(prefab)`: asked at once (see the module documentation).
+    pub fn preload(spawner: Option<&dyn Spawner>, prefab: &str) {
+        if let Some(spawner) = spawner {
+            spawner.preload(prefab);
+        }
     }
 
     /// Carries out the requests of a call that ended well.

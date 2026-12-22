@@ -222,6 +222,8 @@ fn the_gate_lets_one_thread_in_at_a_time() {
 fn a_device_can_move_between_threads_and_its_drop_frees_the_gate() {
     fn shared<T: Send + Sync>() {}
     shared::<Gpu>();
+    // What a worker makes ahead and the frame draws with (SH-6).
+    shared::<(crate::Shader, crate::BindLayout, crate::RenderPipeline)>();
     let Some(gpu) = open(std::env::var("ATLAS_TEST_GPU").is_ok_and(|v| v == "software")) else {
         return;
     };

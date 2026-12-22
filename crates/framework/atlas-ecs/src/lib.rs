@@ -7,6 +7,8 @@ mod component;
 mod enable;
 mod entity;
 pub mod errors;
+#[cfg(test)]
+mod leak_tests;
 mod lod;
 mod memory;
 #[cfg(test)]
@@ -18,6 +20,7 @@ mod part_tests;
 mod query;
 #[cfg(test)]
 mod spawn_bulk_tests;
+mod update;
 mod view;
 mod world;
 
@@ -32,3 +35,8 @@ pub use part::{Access, WorldPart};
 pub use query::{Query, QueryItem};
 pub use view::{ChunkKey, ChunkView};
 pub use world::{Timeline, World, CHUNK_CAPACITY};
+
+/// Counts what is alive for the leak checks.
+#[cfg(test)]
+#[global_allocator]
+static COUNTING: atlas_memtrack_alloc::Counting = atlas_memtrack_alloc::Counting;

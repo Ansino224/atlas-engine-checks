@@ -130,6 +130,8 @@ pub enum Command {
         native: bool,
         /// `--engine <dir>`: the engine source of a native project.
         engine: Option<PathBuf>,
+        /// `--id <id>`: the id of the project instead of a new one.
+        id: Option<String>,
     },
     /// Run the tests of a project (`atlas test [folder]`).
     ProjectTest {
@@ -171,7 +173,7 @@ pub enum Command {
         notices: bool,
         /// `--strict` and `--verify`.
         options: ExportOptions,
-        /// `--target <name>`: the target instead of the preset's, as typed (`windows-x86`).
+        /// `--target <name>`: the target instead of the preset's, as typed (`windows-arm64`).
         target: Option<String>,
     },
     /// Empty the build cache of a project (`atlas clean [folder]`).
@@ -179,10 +181,12 @@ pub enum Command {
         /// The project folder as given (relative to the current folder).
         folder: PathBuf,
     },
-    /// Check the engine's shaders and a project's (`atlas shader check [project]`).
+    /// Check the engine's shaders and a project's (`atlas shader check [project] [--accept]`).
     ShaderCheck {
         /// The project folder as given; `None` for the project of the current folder, if any.
         folder: Option<PathBuf>,
+        /// Write the variants the project has now as the accepted ones.
+        accept: bool,
     },
     /// Send the unsent feedback notes of a project as GitHub issues (`atlas feedback push`).
     FeedbackPush {
@@ -221,7 +225,7 @@ pub enum Command {
     Update {
         /// `--rollback`.
         rollback: bool,
-        /// The install folder; `%LOCALAPPDATA%\\Atlas` without it.
+        /// The install folder; `%LOCALAPPDATA%\\Atlas Engine` without it.
         root: Option<PathBuf>,
     },
     /// Ask the sources for a newer release (`atlas update --check [--root <folder>]`).
@@ -303,6 +307,7 @@ fn parse_run(rest: &[&str]) -> Result<Command> {
             "--control" => control = true,
             "--places" => places = true,
             "--window" => options.window = true,
+            "--record-pipelines" => options.record_pipelines = true,
             "--view" | "--view-token" => {
                 let Some(value) = args.next().filter(|v| !v.starts_with('-')) else {
                     return Err(err!(USAGE, reason = format!("`{arg}` needs a value")));
@@ -396,8 +401,8 @@ fn parse_run(rest: &[&str]) -> Result<Command> {
 
 /// Reads the arguments of `atlas new`.
 fn parse_new(rest: &[&str]) -> Result<Command> {
-    const USE: &str = "atlas new <folder> [--template data|native] [--engine <dir>]";
-    let (mut folder, mut native, mut engine) = (None, false, None);
+    const USE: &str = "atlas new <folder> [--template data|native] [--engine <dir>] [--id <id>]";
+    let (mut folder, mut native, mut engine, mut id) = (None, false, None, None);
     let mut args = rest.iter().copied();
     while let Some(arg) = args.next() {
         match arg {
@@ -410,6 +415,10 @@ fn parse_new(rest: &[&str]) -> Result<Command> {
                 Some(dir) if !dir.starts_with('-') => engine = Some(PathBuf::from(dir)),
                 _ => return Err(err!(USAGE, reason = USE)),
             },
+            "--id" => match args.next() {
+                Some(text) => id = Some(text.to_owned()),
+                None => return Err(err!(USAGE, reason = USE)),
+            },
             path if !path.starts_with('-') && folder.is_none() => {
                 folder = Some(PathBuf::from(path));
             }
@@ -421,6 +430,7 @@ fn parse_new(rest: &[&str]) -> Result<Command> {
             folder,
             native,
             engine,
+            id,
         }),
         None => Err(err!(USAGE, reason = USE)),
     }
@@ -592,9 +602,9 @@ pub(crate) fn refused(error: &atlas_core::AtlasError) -> Outcome {
     }
 }
 
-fn create(dir: &Path, native: bool, engine: Option<&Path>) -> Outcome {
+fn create(dir: &Path, native: bool, engine: Option<&Path>, id: Option<&str>) -> Outcome {
     let template = if native { "native" } else { "data" };
-    match create_from_template(dir, template, engine) {
+    match create_from_template(dir, template, engine, id) {
         Ok(name) => Outcome {
             code: 0,
             stdout: vec![format!("atlas new: created project `{name}`")],
@@ -669,9 +679,10 @@ pub(crate) fn execute_with(args: &[String], cwd: &Path, scenarios: &[Scenario]) 
             folder,
             native,
             engine,
+            id,
         }) => {
             let engine = engine.map(|e| cwd.join(e));
-            create(&cwd.join(folder), native, engine.as_deref())
+            create(&cwd.join(folder), native, engine.as_deref(), id.as_deref())
         }
         Ok(Command::RunProject {
             folder,
@@ -701,7 +712,9 @@ pub(crate) fn execute_with(args: &[String], cwd: &Path, scenarios: &[Scenario]) 
             options,
         ),
         Ok(Command::Clean { folder }) => crate::export::clean_command(&cwd.join(folder)),
-        Ok(Command::ShaderCheck { folder }) => crate::shader_check::run(cwd, folder.as_deref()),
+        Ok(Command::ShaderCheck { folder, accept }) => {
+            crate::shader_check::run(cwd, folder.as_deref(), accept)
+        }
         Ok(Command::FeedbackPush { folder }) => {
             crate::feedback::push(&cwd.join(folder), &mut crate::feedback::ProcessGh)
         }

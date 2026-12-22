@@ -530,8 +530,20 @@ impl World {
             .get_mut(loc.row)
     }
 
+    /// Marks the column of the component `id` in the entity's chunk as modified now.
+    pub(crate) fn mark_changed(&mut self, entity: Entity, id: TypeId) {
+        let Some(loc) = self.locate(entity) else {
+            return;
+        };
+        let arch = &mut self.archetypes[loc.archetype];
+        if let Some(column) = arch.column_index(id) {
+            arch.chunks[loc.chunk].changed[column] = self.tick;
+        }
+    }
+
     /// Change tick of the column that holds the component `id` in the entity's chunk: the tick
-    /// of the last write through [`get_mut`](Self::get_mut), a mutable query or a move.
+    /// of the last write through [`get_mut`](Self::get_mut), a mutable query, a move or a
+    /// component turned on or off.
     /// `None` if the entity is dead or has no such component. Chunk granularity: a write to
     /// another row of the same chunk also moves it.
     #[must_use]

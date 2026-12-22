@@ -50,7 +50,9 @@ pub use atlas_project::RunValues;
 pub use atlas_reflect::reflect;
 pub use atlas_scene::LocalTransform;
 pub use atlas_sim::{FailurePolicy, SimContext, System};
-pub use load::{cook_entry_scene, project_contact_shadow, project_sun_shadow};
+pub use load::{
+    cook_entry_scene, project_contact_shadow, project_shader_rules, project_sun_shadow,
+};
 pub use names::entity_names;
 pub use registration::{engine_component_names, Project, WORLD_GROUP};
 pub(crate) use run::InputFeed;

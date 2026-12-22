@@ -23,6 +23,9 @@
 mod actions;
 #[cfg(test)]
 mod actions_tests;
+pub mod cache_place;
+#[cfg(test)]
+mod cache_place_tests;
 #[cfg(test)]
 mod capture_tests;
 mod cli;
@@ -68,6 +71,7 @@ pub mod identity;
 #[cfg(test)]
 mod import_tests;
 pub mod install_commands;
+mod kept;
 #[cfg(test)]
 mod limits_tests;
 mod mcp;
@@ -99,9 +103,15 @@ mod run_tests;
 mod script_check;
 #[cfg(test)]
 mod settings_read_tests;
+pub mod shader_cache;
+#[cfg(test)]
+mod shader_cache_tests;
 mod shader_check;
 #[cfg(test)]
 mod shader_check_tests;
+mod shader_variants;
+#[cfg(test)]
+mod shader_variants_tests;
 pub mod shipped;
 pub mod sign;
 pub mod sound_cache;

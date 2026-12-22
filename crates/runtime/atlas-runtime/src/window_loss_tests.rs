@@ -24,8 +24,8 @@ const SIZE: (u32, u32) = (64, 36);
 const ENDLESS: usize = 200;
 
 /// A game in a window of the test.
-struct Game {
-    window: TestWindow,
+pub(crate) struct Game {
+    pub(crate) window: TestWindow,
     looped: WindowLoop<WindowSource, GpuPresenter>,
     driver: FrameDriver,
     reload: Reload,
@@ -34,7 +34,7 @@ struct Game {
 
 impl Game {
     /// The game after its first frames; `None` with a message on a machine without the adapter.
-    fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         let mut game = Self::with(|_| {}).inspect_err(|e| {
             assert_eq!(e.code().to_string(), "ATL-RHI-0001", "{e}");
             eprintln!("skipping the GPU test: {e}"); // api-style: allow(print) a skipped test says so
@@ -68,7 +68,7 @@ impl Game {
     }
 
     /// `n` frames, 20 ms apart; what the last one said.
-    fn frames(&mut self, n: usize) -> Flow {
+    pub(crate) fn frames(&mut self, n: usize) -> Flow {
         let mut flow = Flow::Continue;
         for _ in 0..n {
             self.looped.source_mut().serve(&self.reload);
@@ -82,12 +82,12 @@ impl Game {
         flow
     }
 
-    fn resize(&mut self, width: u32, height: u32) {
+    pub(crate) fn resize(&mut self, width: u32, height: u32) {
         self.driver.push(PlatformEvent::Resized { width, height });
     }
 
     /// The pixels the window shows.
-    fn picture(&self) -> Vec<u8> {
+    pub(crate) fn picture(&self) -> Vec<u8> {
         let gpu = self.looped.presenter().gpu().unwrap();
         self.window.picture(gpu).unwrap()
     }
@@ -96,7 +96,7 @@ impl Game {
         self.looped.stats().presented
     }
 
-    fn made_again(&self) -> u64 {
+    pub(crate) fn made_again(&self) -> u64 {
         self.looped.presenter().recoveries()
     }
 

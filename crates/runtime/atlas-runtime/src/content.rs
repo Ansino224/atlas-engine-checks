@@ -24,7 +24,7 @@ use atlas_assets::errors::NO_USER_FOLDER;
 use atlas_assets::{refusal_in, Pack, PackManifest};
 use atlas_core::{err, Result};
 use atlas_project::errors::PROJECT_IO;
-use atlas_project::MAX_RATE_HZ;
+use atlas_project::{Manifest, MAX_RATE_HZ};
 use atlas_scene_render::FolderImport;
 
 /// The engine features of a project run this build has, by the names a pack's manifest uses.
@@ -50,7 +50,7 @@ pub const RUN_FEATURES: &[&str] = &[
 /// The folder of a folder run's saves under the project.
 pub(crate) const PROJECT_SAVES: &str = ".atlas/saves"; // fixed: next to the run's reports (L-save-04 for exported games)
 /// The folder of a run's saves under its data folder.
-const USER_SAVES: &str = "saves"; // fixed: build-system design section 6.2, contract item 3
+pub(crate) const USER_SAVES: &str = "saves"; // fixed: build-system design section 6.2, contract item 3
 /// The folder of a run's crash and hang reports under its data folder.
 const USER_REPORTS: &str = "reports"; // fixed: build-system design section 6.2, contract item 3
 /// The folder of the logs of an exported game under its data folder.
@@ -147,6 +147,12 @@ pub trait ContentSource: Send + Sync {
     /// source without one cooks them at each load, to the same samples.
     #[cfg(feature = "audio")]
     fn sounds(&self) -> Option<&dyn atlas_import::SoundCache>;
+
+    /// Where the composed shaders of a project folder are kept between its runs (SH-6); a source
+    /// without one composes them at each load, to the same text.
+    fn shaders(&self) -> Option<Arc<dyn atlas_render::ShaderCache>> {
+        None
+    }
 }
 
 /// The text of the file `path` of `source`: `ATL-PROJECT-0005` naming it when it cannot be read
@@ -189,7 +195,7 @@ pub(crate) fn utf8(source: &dyn ContentSource, path: &str, bytes: Vec<u8>) -> Re
 #[cfg(any(feature = "scripts", feature = "lua"))]
 pub(crate) fn script_files(
     source: &dyn ContentSource,
-    manifest: &atlas_project::Manifest,
+    manifest: &Manifest,
     extension: &str,
 ) -> Result<Vec<String>> {
     let is_script = |name: &str| name.len() > extension.len() && name.ends_with(extension);
@@ -232,6 +238,7 @@ pub struct FolderSource {
     dir: PathBuf,
     #[cfg(feature = "audio")]
     sounds: Option<Arc<dyn atlas_import::SoundCache>>,
+    shaders: Option<Arc<dyn atlas_render::ShaderCache>>,
 }
 
 impl FolderSource {
@@ -242,7 +249,15 @@ impl FolderSource {
             dir: dir.to_path_buf(),
             #[cfg(feature = "audio")]
             sounds: None,
+            shaders: None,
         }
+    }
+
+    /// The same folder, its composed shaders kept in `cache`.
+    #[must_use]
+    pub fn with_shaders(mut self, cache: Arc<dyn atlas_render::ShaderCache>) -> Self {
+        self.shaders = Some(cache);
+        self
     }
 
     /// The same folder, its cooked sounds kept in `cache`.
@@ -317,6 +332,10 @@ impl ContentSource for FolderSource {
     #[cfg(feature = "audio")]
     fn sounds(&self) -> Option<&dyn atlas_import::SoundCache> {
         self.sounds.as_deref()
+    }
+
+    fn shaders(&self) -> Option<Arc<dyn atlas_render::ShaderCache>> {
+        self.shaders.clone()
     }
 }
 
@@ -439,8 +458,9 @@ pub enum Writes {
     /// run from the Studio or `atlas run`. A source without a folder writes nothing there and
     /// is refused.
     Project,
-    /// Under `<base>/<project name>/` (`saves`, `reports`), `base` being the user's data folder
-    /// ([`user_base_folder`]): an exported game.
+    /// Under `<base>/<id>/` (`saves`, `reports`), `base` being the user's data folder
+    /// ([`user_base_folder`]) and `<id>` the project's id, or its name when it has none
+    /// ([`Manifest::data_folder`]): an exported game.
     User(PathBuf),
 }
 
@@ -449,19 +469,34 @@ pub enum Writes {
 pub(crate) struct DataFolders {
     pub(crate) saves: PathBuf,
     pub(crate) reports: PathBuf,
+    /// The settings of the person ([`player_settings`](crate::player_settings)): a file only of
+    /// an exported game that keeps them.
+    pub(crate) settings: Option<PathBuf>,
+    /// The name of the game's folder in the user's data folder ([`Manifest::data_folder`]).
+    pub(crate) game: String,
+    /// The folder an exported game had before its project had an id (`old_name`): only read.
+    pub(crate) old: Option<PathBuf>,
 }
 
 impl Writes {
-    /// The folders of a run of the project `name` read from `source`.
+    /// The folders of a run of the project of `manifest` read from `source`.
     ///
     /// # Errors
     /// `ATL-PACK-0011` for [`Writes::Project`] over a source without a folder.
-    pub(crate) fn folders(&self, source: &dyn ContentSource, name: &str) -> Result<DataFolders> {
+    pub(crate) fn folders(
+        &self,
+        source: &dyn ContentSource,
+        manifest: &Manifest,
+    ) -> Result<DataFolders> {
+        let name = manifest.data_folder();
         match self {
             Self::Project => match source.folder() {
                 Some(dir) => Ok(DataFolders {
                     saves: dir.join(PROJECT_SAVES),
                     reports: dir.join(crate::report::REPORTS_FOLDER),
+                    settings: None,
+                    game: name.to_owned(),
+                    old: None,
                 }),
                 None => Err(err!(
                     NO_USER_FOLDER,
@@ -471,14 +506,17 @@ impl Writes {
             Self::User(base) => Ok(DataFolders {
                 saves: user_root(base, name).join(USER_SAVES),
                 reports: user_reports(base, name),
+                settings: Some(user_root(base, name).join(crate::player_settings::SETTINGS_FILE)),
+                game: name.to_owned(),
+                old: manifest.old_name.as_ref().map(|old| user_root(base, old)),
             }),
         }
     }
 }
 
-/// The data folder of the game `name` in the user's data folder `base`: the one place an exported
-/// game writes to.
-fn user_root(base: &Path, name: &str) -> PathBuf {
+/// The data folder `name` of a game ([`Manifest::data_folder`]) in the user's data folder `base`:
+/// the one place an exported game writes to.
+pub(crate) fn user_root(base: &Path, name: &str) -> PathBuf {
     base.join(name)
 }
 
@@ -531,3 +569,8 @@ pub(crate) fn user_base_reason(
 #[cfg(test)]
 #[path = "content_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[cfg(feature = "saves")]
+#[path = "game_id_tests.rs"]
+mod game_id_tests;

@@ -50,11 +50,15 @@ pub(crate) fn run_stage(
     Ok(Done::Passed(detail))
 }
 
+/// The id of the gate's project: a new one would change the content hash at every run.
+const GATE_ID: &str = "gate-0000000000000001"; // fixed: part of the expected hash
+
 fn new(ctx: &Ctx) -> Result<String> {
     let parent = ctx.dir.parent().unwrap_or(&ctx.dir);
     std::fs::create_dir_all(parent)
         .map_err(|e| stage_error("new", format!("cannot create the folder: {}", e.kind())))?;
-    let out = atlas_cli::execute(&["new".to_owned(), "gate".to_owned()], parent);
+    let line = ["new", "gate", "--id", GATE_ID].map(str::to_owned);
+    let out = atlas_cli::execute(&line, parent);
     if out.code != 0 {
         return Err(stage_error("new", out.stderr.join(" ")));
     }

@@ -12,6 +12,7 @@ use crate::contacts::Contacts;
 use crate::game::GamePause;
 use crate::physics_calls::{BodyIs, BodyMotion, Cast, Hit};
 use crate::pointer::Pointer;
+use crate::run_settings::RunSettings;
 use crate::system::AnimParams;
 use crate::values::GameValues;
 
@@ -120,6 +121,9 @@ pub struct EntitySinks<'a> {
     pub pointer: Option<&'a dyn Pointer>,
     /// The game values (`value_set_number`, `value_set_bool`, `value_number`, `value_bool`).
     pub values: Option<&'a dyn GameValues>,
+    /// The settings of the person who plays (`setting_set_number`, `setting_set_text`,
+    /// `setting_number`, `setting_is`); `None` refuses a change and reads 0 and `false`.
+    pub settings: Option<&'a dyn RunSettings>,
     /// The game pause (`pause_game`, `game_paused`, and which entry runs); `None` is a run that
     /// is never paused.
     pub game: Option<&'a dyn GamePause>,

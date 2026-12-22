@@ -263,6 +263,21 @@ impl Widgets {
         self.links.insert(bar, scroll);
     }
 
+    /// Forgets the nodes that went, once more are kept than the tree has: rows that come and go
+    /// cost no more than a tree of rows. A node whose view state is kept may come back to it (the
+    /// selected tab), so it stays.
+    fn forget_gone(&mut self, tree: &UiTree) {
+        let most = self.nodes.len().max(self.tips.len()).max(self.links.len());
+        if most <= tree.len() {
+            return;
+        }
+        let lives = |key: &WidgetKey| tree.find(*key).is_some();
+        self.nodes
+            .retain(|key, _| lives(key) || tree.view_state_by_key(*key).is_some());
+        self.tips.retain(|key, _| lives(key));
+        self.links.retain(|bar, _| lives(bar));
+    }
+
     /// Binds a widget whose root is the node `at`: layout styles, router properties, behaviours,
     /// accessibility data and initial state are applied. Call it after each reconcile; the
     /// declaration is the model, so what the person changed since (a checked box) is set again
@@ -279,6 +294,7 @@ impl Widgets {
         widget: &Widget,
         mut bridge: Option<&mut CommandBridge>,
     ) -> Result<(), LayoutInputError> {
+        self.forget_gone(tree);
         let tip_shown = self.tip.as_ref().is_some_and(|t| t.shown);
         let mut strips = Vec::new();
         let mut entered = BTreeSet::new();
@@ -335,18 +351,7 @@ impl Widgets {
             }
             let behavior = e.behavior.clone().unwrap_or(Behavior::Static);
             let first = !self.nodes.contains_key(&key);
-            let link = match &behavior {
-                Behavior::MenuTitle { popup } => tree
-                    .parent(node)
-                    .and_then(|p| child_by_local(tree, p, *popup)),
-                Behavior::MenuItem {
-                    submenu: Some(sub), ..
-                } => tree
-                    .parent(node)
-                    .and_then(|p| child_by_local(tree, p, *sub)),
-                _ => None,
-            }
-            .and_then(|n| tree.key(n));
+            let link = linked(tree, node, &behavior);
             match &behavior {
                 Behavior::TabList { selected } => {
                     if first {
@@ -556,4 +561,18 @@ impl Widgets {
             }
         }
     }
+}
+
+/// The menu or submenu a menu title or item opens: a sibling of it.
+fn linked(tree: &UiTree, node: UiNode, behavior: &Behavior) -> Option<WidgetKey> {
+    let (Behavior::MenuTitle { popup: opens }
+    | Behavior::MenuItem {
+        submenu: Some(opens),
+        ..
+    }) = behavior
+    else {
+        return None;
+    };
+    let opened = child_by_local(tree, tree.parent(node)?, *opens)?;
+    tree.key(opened)
 }

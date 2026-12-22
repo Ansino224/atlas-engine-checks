@@ -6,6 +6,7 @@
 use atlas_math::Real;
 use atlas_spatial::BoxN;
 
+use crate::geometry::{ball_span, dot, sub};
 use crate::Rotation;
 
 /// Convex shape, defined relative to the collider center in the collider's own frame (the
@@ -118,24 +119,15 @@ impl<const D: usize> Shape<D> {
                 self.ray_cast_posed(position, &Rotation::identity(), origin, dir, max_t)
             }
             Self::Ball { radius } => {
-                let (mut a, mut b, mut c) = (0.0, 0.0, -radius * radius);
-                for i in 0..D {
-                    let oc = origin[i] - position[i];
-                    a += dir[i] * dir[i];
-                    b += dir[i] * oc;
-                    c += oc * oc;
-                }
-                if c <= 0.0 {
+                let from = sub(&origin, &position);
+                if dot(&from, &from) <= radius * radius {
                     return Some(0.0);
                 }
-                if a <= Real::MIN_POSITIVE {
+                if dot(&dir, &from) >= 0.0 {
                     return None;
                 }
-                let discriminant = b * b - a * c;
-                if b >= 0.0 || discriminant < 0.0 {
-                    return None;
-                }
-                let t = (-b - discriminant.sqrt()) / a;
+                let (enter, _) = ball_span(&position, *radius, &origin, &dir)?;
+                let t = enter.max(0.0);
                 (t <= max_t).then_some(t)
             }
         }
@@ -174,22 +166,7 @@ impl<const D: usize> Shape<D> {
                 (moving && near <= far && near <= max_t).then_some((near, far))
             }
             Self::Ball { radius } => {
-                let (mut a, mut b, mut c) = (0.0, 0.0, -radius * radius);
-                for i in 0..D {
-                    let oc = origin[i] - position[i];
-                    a += dir[i] * dir[i];
-                    b += dir[i] * oc;
-                    c += oc * oc;
-                }
-                if a <= Real::MIN_POSITIVE {
-                    return None;
-                }
-                let discriminant = b * b - a * c;
-                if discriminant < 0.0 {
-                    return None;
-                }
-                let root = discriminant.sqrt();
-                let (t1, t2) = ((-b - root) / a, (-b + root) / a);
+                let (t1, t2) = ball_span(&position, *radius, &origin, &dir)?;
                 let enter = t1.max(0.0);
                 (t2 >= 0.0 && enter <= max_t).then_some((enter, t2))
             }
