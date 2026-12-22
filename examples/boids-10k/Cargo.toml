@@ -1,0 +1,26 @@
+[package]
+name = "example-boids-10k"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-ecs.workspace = true
+atlas-jobs.workspace = true
+atlas-math.workspace = true
+atlas-platform = { workspace = true, features = ["window"] }
+atlas-render.workspace = true
+atlas-rhi.workspace = true
+atlas-spatial.workspace = true
+
+[package.metadata.atlas]
+tier = 9
+family = "example"
+status = "experimental"
+
+[lints]
+workspace = true
