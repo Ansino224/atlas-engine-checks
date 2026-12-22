@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b5279163de9cfeaaa73dca6e5792a3c1caa95da845a71ede28a8661d71b1a198 # shrinks to old = Struct([("f0", Bool(false))])
