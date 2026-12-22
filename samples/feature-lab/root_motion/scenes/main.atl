@@ -1,0 +1,39 @@
+//! atlas scene 1
+// Zone root motion (AN-7, AN-8): two characters that no script and no input moves. The root of
+// their clip (models/strider.glb) walks and turns them through their CharacterController, because
+// they carry RootMotion.
+{
+  entities: [
+    { id: "ent_ground1", name: "Ground", transform: { position: [0.0, -0.5, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 10.0, y: 0.5, z: 10.0 } },
+      Look: { r: 0.35, g: 0.42, b: 0.33, sx: 20.0, sy: 1.0, sz: 20.0 } },
+
+    // Walks a square of 2 m in 12 seconds: two metres and a quarter turn, four times.
+    { id: "ent_patrol1", name: "Patrol", transform: { position: [-3.0, 0.92, -1.0] },
+      CharacterController: { radius: 0.3, half_height: 0.6 },
+      Mesh: { path: "models/strider.glb", texture: "", color: [] },
+      Animator: { skeleton: "models/strider.glb", clip: "Patrol", time: 0.0, pose_hash: 0 },
+      RootMotion: { states: "" } },
+
+    // Marches into a wall, which stops it as it stops a walk by input.
+    { id: "ent_marcher1", name: "Marcher", transform: { position: [2.5, 0.92, -1.0] },
+      CharacterController: { radius: 0.3, half_height: 0.6 },
+      Mesh: { path: "models/strider.glb", texture: "", color: [] },
+      Animator: { skeleton: "models/strider.glb", clip: "March", time: 0.0, pose_hash: 0 },
+      RootMotion: { states: "" } },
+    { id: "ent_wall1", name: "Wall", transform: { position: [2.5, 0.4, 1.25] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.0, y: 0.4, z: 0.25 } },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 2.0, sy: 0.8, sz: 0.5 } },
+
+    { id: "ent_signroot", name: "Sign: root motion", transform: { position: [0.0, 1.0, -4.0] },
+      Mesh: { path: "models/sign.glb", texture: "", color: [] } },
+    { id: "ent_postroot", name: "Sign post: root motion", transform: { position: [0.0, 0.5, -4.0] },
+      Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 1.0, sz: 0.08 } },
+    { id: "ent_camera1", name: "Camera", transform: { position: [0.0, 3.5, 8.0], rotation: [-0.17364818, 0.0, 0.0, 0.98480775] },
+      Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 500.0, ortho_height: 0.0 } },
+    { id: "ent_environment1", name: "Environment",
+      Environment: { sun_altitude: 60.0, sun_azimuth: 30.0 } },
+  ],
+}

@@ -1,0 +1,23 @@
+//! atlas ui 1
+{
+  name: "hud",
+  reference: [320, 180],
+  safe_area: { left: 8, top: 6, right: 8, bottom: 6 },
+  theme: { base: "dark", colors: { accent: "#e0a020" } },
+  elements: [
+    {
+      kind: "panel", key: "status", anchor: { left: 0, top: 0 }, width: 140, height: 44,
+      direction: "column", gap: 4, padding: 6,
+      children: [
+        {
+          kind: "bar", key: "progress", width: 128, height: 10, color: "#d03030",
+          bind: { entity: "ent_meter1", component: "Meter", field: "current", max: "max" },
+        },
+        { kind: "label", key: "score", format: "Score {}", bind: { resource: "Score", field: "points" } },
+      ],
+    },
+    { kind: "button", key: "pause", text: "Pause", anchor: { right: 0, top: 0 }, width: 64, height: 24, event: "pause" },
+    { kind: "button", key: "jump", text: "Jump", anchor: { right: 0, bottom: 0 }, width: 64, height: 24, action: "jump" },
+    { kind: "image", key: "icon", image: "icon", anchor: { left: 0, bottom: 0 }, width: 16, height: 16 },
+  ],
+}
