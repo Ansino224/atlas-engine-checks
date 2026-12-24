@@ -1,0 +1,49 @@
+//! atlas script_state 1
+{
+  scripts: [
+    {
+      file: "scripts/bag.lua",
+      random: [9223372036854775809, 43],
+      globals: [
+        [1, "bool", false, "late"],
+        ["coins", "int", 3],
+        ["first", "gone"],
+        [
+          "items",
+          "table",
+          [
+            [1, "text", "key \"a\""],
+            [
+              2,
+              "table",
+              [],
+            ],
+            ["made", "float", 2.0],
+            [
+              ["ff00"],
+              "hex",
+              "fe",
+            ],
+          ],
+        ],
+        ["none", "f64_bits", 18442240474082181120, "late"],
+      ],
+    },
+    {
+      file: "scripts/door.as",
+      variables: [
+        ["open", "bool", true],
+        ["steps", "i32", -3],
+        ["touched", "i64", 4294967297],
+        ["mask", "u32", 4000000000],
+        ["seed", "u64", 18446744073709551615],
+        ["weight", "f32", 0.10000000149011612],
+        ["angle", "f64", -0.0],
+        ["best", "f64_bits", 9218868437227405312],
+        ["ratio", "f32_bits", 2143289344],
+      ],
+    },
+  ],
+  sounds: 12,
+  pointer: true,
+}

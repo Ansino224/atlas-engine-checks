@@ -1,0 +1,52 @@
+[package]
+name = "atlas-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["window"]
+# The real window backend. Headless builds (servers, simulation, tests) turn it off and do not
+# compile the windowing library at all (ADR 0019).
+# On Windows the list of monitors is the engine's own call (`atlas-platform-glue`, DSP-1).
+window = ["dep:winit", "dep:atlas-platform-glue"]
+# Controllers through the operating system (ADR 0014: device access is never recreated). The
+# controller model and its tests need no hardware and are always built.
+gamepad = ["dep:gilrs"]
+# The system clipboard (`SystemClipboard`, through `arboard`). Off, only `MemoryClipboard` is
+# built (servers, tests).
+clipboard = ["dep:arboard"]
+# The message box of the system (`message_dialogs`, through `rfd`, Windows only today): the window
+# of a runtime turns it on, so an exported game can say why it does not start. The model and the
+# fake are always built.
+message = ["dep:rfd"]
+# The dialogs of the system over a window (`system_dialogs`, through `rfd`, Windows only today). The
+# Studio turns it on, never a game: its test is `the_runner_links_the_message_box_and_no_file_dialog`.
+dialogs = ["window", "message"]
+
+[dependencies]
+atlas-config.workspace = true
+atlas-core.workspace = true
+atlas-math.workspace = true
+winit = { workspace = true, optional = true }
+gilrs = { workspace = true, optional = true }
+arboard = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+atlas-platform-glue = { workspace = true, optional = true }
+rfd = { workspace = true, optional = true }
+
+[package.metadata.atlas]
+tier = 1
+family = "platform"
+status = "experimental"
+
+[lints]
+workspace = true
