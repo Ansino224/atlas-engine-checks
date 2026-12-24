@@ -1,0 +1,21 @@
+//! atlas ui 1
+{
+  name: "hud",
+  reference: [320, 180],
+  safe_area: { left: 8, top: 8, right: 8, bottom: 8 },
+  theme: { base: "dark", colors: { accent: "#40c0e0" } },
+  elements: [
+    {
+      kind: "panel", key: "status", anchor: { left: 0, top: 0 }, width: 120, height: 40,
+      direction: "column", gap: 4, padding: 6,
+      children: [
+        {
+          kind: "bar", key: "height", width: 108, height: 8,
+          bind: { entity: "ent_player1", component: "LocalTransform", field: "translation.y", max: 4 },
+        },
+        { kind: "label", key: "x", format: "x {}", bind: { entity: "ent_player1", component: "LocalTransform", field: "translation.x" } },
+      ],
+    },
+    { kind: "button", key: "jump", text: "Jump", anchor: { right: 0, bottom: 0 }, width: 64, height: 24, action: "jump" },
+  ],
+}

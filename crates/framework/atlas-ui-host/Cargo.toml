@@ -1,0 +1,49 @@
+[package]
+name = "atlas-ui-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = []
+# The presenter: shows the software surface through the graphics layer. Off for headless users.
+present = ["dep:atlas-rhi"]
+# Profiler zones at the pass boundaries (see `atlas-profile`). Off: they compile to nothing.
+profile = ["atlas-profile/enabled"]
+
+[dependencies]
+atlas-core.workspace = true
+atlas-jobs.workspace = true
+atlas-profile.workspace = true
+atlas-platform.workspace = true
+atlas-rhi = { workspace = true, optional = true }
+atlas-text.workspace = true
+atlas-ui.workspace = true
+atlas-ui-style.workspace = true
+atlas-ui-text.workspace = true
+
+[dev-dependencies]
+# The leak checks count what the test program holds.
+atlas-memtrack-alloc.workspace = true
+# The arguments of a command in those checks.
+atlas-reflect.workspace = true
+# One shared GPU device per test binary (L-rhi-07), for the presenter tests.
+atlas-rhi = { workspace = true, features = ["test-device"] }
+atlas-text = { workspace = true, features = ["test-fonts"] }
+# Offline validation of the presenter's shaders, without a GPU (SH-1).
+atlas-shader.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true
