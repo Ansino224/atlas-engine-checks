@@ -1,0 +1,181 @@
+[workspace]
+resolver = "2"
+members = ["crates/*/*", "examples/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.97"
+publish = false
+license-file = "LICENSE.md"
+authors = ["The Atlas Engine Authors"]
+
+# EXACT versions (ADR 0012): nothing updates by itself; raising a version is a reviewed change.
+[workspace.dependencies]
+atlas-core = { path = "crates/core/atlas-core" }
+atlas-handles = { path = "crates/core/atlas-handles" }
+atlas-memtrack-alloc = { path = "crates/core/atlas-memtrack-alloc" }
+atlas-profile = { path = "crates/core/atlas-profile" }
+atlas-math = { path = "crates/core/atlas-math" }
+atlas-jobs = { path = "crates/core/atlas-jobs" }
+atlas-ecs = { path = "crates/framework/atlas-ecs" }
+atlas-format = { path = "crates/framework/atlas-format" }
+atlas-assets = { path = "crates/framework/atlas-assets" }
+atlas-reflect = { path = "crates/framework/atlas-reflect" }
+atlas-reflect-derive = { path = "crates/framework/atlas-reflect-derive" }
+atlas-sim = { path = "crates/framework/atlas-sim" }
+atlas-replay = { path = "crates/framework/atlas-replay" }
+atlas-scenarios = { path = "crates/framework/atlas-scenarios" }
+atlas-scene = { path = "crates/framework/atlas-scene" }
+atlas-ui = { path = "crates/framework/atlas-ui" }
+atlas-text = { path = "crates/framework/atlas-text" }
+atlas-ui-text = { path = "crates/framework/atlas-ui-text" }
+atlas-ui-host = { path = "crates/framework/atlas-ui-host" }
+atlas-ui-style = { path = "crates/framework/atlas-ui-style" }
+atlas-l10n = { path = "crates/framework/atlas-l10n" }
+atlas-determinism = { path = "crates/framework/atlas-determinism" }
+atlas-spatial = { path = "crates/services/atlas-spatial" }
+atlas-camera = { path = "crates/services/atlas-camera" }
+atlas-collision = { path = "crates/services/atlas-collision" }
+atlas-config = { path = "crates/core/atlas-config" }
+atlas-history = { path = "crates/services/atlas-history" }
+atlas-wire = { path = "crates/framework/atlas-wire" }
+atlas-save = { path = "crates/framework/atlas-save" }
+atlas-command = { path = "crates/framework/atlas-command" }
+atlas-project = { path = "crates/framework/atlas-project" }
+atlas-mcp = { path = "crates/tools/atlas-mcp" }
+atlas-ci = { path = "crates/tools/atlas-ci" }
+atlas-ci-core = { path = "crates/tools/atlas-ci-core" }
+atlas-ci-checks = { path = "crates/tools/atlas-ci-checks" }
+atlas-cli = { path = "crates/tools/atlas-cli" }
+atlas-test = { path = "crates/tools/atlas-test" }
+atlas-install = { path = "crates/tools/atlas-install" }
+atlas-studio = { path = "crates/tools/atlas-studio", default-features = false }
+atlas-rhi = { path = "crates/platform/atlas-rhi" }
+atlas-platform = { path = "crates/platform/atlas-platform", default-features = false }
+atlas-platform-glue = { path = "crates/platform/atlas-platform-glue" }
+atlas-input = { path = "crates/platform/atlas-input" }
+atlas-render = { path = "crates/services/atlas-render" }
+atlas-image = { path = "crates/services/atlas-image" }
+atlas-import = { path = "crates/framework/atlas-import", default-features = false } # `audio` only where sounds are (TG-10)
+atlas-runtime = { path = "crates/runtime/atlas-runtime" }
+atlas-ui-runtime = { path = "crates/runtime/atlas-ui-runtime" }
+atlas-scene-render = { path = "crates/runtime/atlas-scene-render" }
+atlas-physics = { path = "crates/services/atlas-physics" }
+atlas-script = { path = "crates/framework/atlas-script" }
+atlas-script-as = { path = "crates/framework/atlas-script-as" }
+atlas-lang = { path = "crates/framework/atlas-lang" }
+atlas-vm = { path = "crates/framework/atlas-vm" }
+atlas-audio = { path = "crates/services/atlas-audio" }
+atlas-anim = { path = "crates/services/atlas-anim" }
+atlas-nav = { path = "crates/services/atlas-nav" }
+atlas-spline = { path = "crates/services/atlas-spline" }
+atlas-shader = { path = "crates/services/atlas-shader" }
+atlas-script-lua = { path = "crates/framework/atlas-script-lua" }
+glam = "=0.30.10"
+rayon = "=1.12.0"
+divan = "=0.1.21"
+proptest = "=1.11.0"
+taffy = { version = "=0.15.1", default-features = false, features = ["std", "taffy_tree", "block_layout", "flexbox", "grid"] }
+parley = { version = "=0.12.0", default-features = false, features = ["libm"] }
+skrifa = { version = "=0.44.0", default-features = false, features = ["libm"] }
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] } # backends per target in atlas-rhi
+naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in"] } # the same pin as wgpu; only atlas-shader names it
+winit = "=0.30.13"
+gilrs = "=0.11.2"
+# The system clipboard of `atlas-platform` (feature `clipboard`); no image support.
+arboard = { version = "=3.7.0", default-features = false }
+# The system dialogs of `atlas-platform` (feature `dialogs`, the Studio on Windows); its default
+# features are the Linux backends.
+rfd = { version = "=0.18.0", default-features = false }
+raw-window-handle = "=0.6.2"
+pollster = "=1.0.1"
+# Scalar paths only: without `x86` and `neon` the crate forbids unsafe code and has no CPU dispatch.
+zune-jpeg = { version = "=0.5.15", default-features = false, features = ["std"] }
+# The standard crates of a derive macro, used only by `atlas-reflect-derive` at compile time.
+proc-macro2 = "=1.0.107"
+quote = "=1.0.47"
+syn = { version = "=2.0.119", features = ["full"] }
+# Physics backend (ADR 0043): pure Rust, cross-platform maths (`enhanced-determinism`), no
+# `parallel` until the thread-count hash test passes with it. One flavour per precision.
+# `serde-serialize` (SV-4): the backend's whole state in a save, written by the own encoder of
+# `atlas-physics` (`rapier/bytes.rs`), so contacts and sleep go on exactly after a load.
+rapier3d-f64 = { version = "=0.36.1", default-features = false, features = ["dim3", "f64", "std", "enhanced-determinism", "serde-serialize"] }
+rapier3d = { version = "=0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism", "serde-serialize"] }
+# The traits Rapier's state implements (SV-4); already in the tree. No format crate: the
+# encoder is `atlas-physics`'s own.
+serde = { version = "=1.0.229", default-features = false, features = ["std"] }
+# Audio device (ADR 0044): the operating system's audio APIs (WASAPI, CoreAudio, ALSA), used by
+# `atlas-audio` only behind its `device` feature. No optional host (ASIO, JACK, PipeWire).
+cpal = { version = "=0.18.2", default-features = false }
+# Lua 5.4 as a project language (ADR 0047, amendment of 2026-11-28): the vendored C interpreter,
+# used by the FFI shell crate `atlas-script-lua` only (ADR 0040). `send` because a system runs on
+# the simulation's worker threads.
+mlua = { version = "=0.12.2", default-features = false, features = ["lua54", "vendored", "send"] }
+# Test oracle only (AU-P3): a dev-dependency of `atlas-audio` that checks the own Vorbis decoder;
+# never a normal dependency, never shipped. No `ogg` feature: the own Ogg reader feeds it packets.
+lewton = { version = "=0.10.2", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "unwind"
+strip = true
+
+# Code that runs when a program starts or a person does something, never per entity or per frame, is
+# built for size: 0.57 MB less in every runner, the start of the renderer unchanged (TG-10). Not here:
+# the script host, the saves and the GPU layers under a draw call.
+[profile.release.package.atlas-project]
+opt-level = "s"
+[profile.release.package.atlas-shader]
+opt-level = "s"
+[profile.release.package.codespan-reporting]
+opt-level = "s"
+[profile.release.package.naga]
+opt-level = "s"
+[profile.release.package.winit]
+opt-level = "s"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = false
+
+# The release build for the CI (tier T2: release determinism and the windowed examples): the same
+# optimisation level as release, without fat LTO and with parallel code generation, so it builds in
+# a fraction of the time. Tier T3 keeps the shipped `release` profile (fat LTO, one unit).
+[profile.ci-release]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+# Incremental in the main folder, so a T2 that changed one top crate recompiles a fraction of it
+# for the Gate A build (ci-speed-3, audit G10); the agent slots keep `build.incremental = false`
+# from their shared overlay, and `worktrees.py prune` clears these caches.
+incremental = true

@@ -1,0 +1,540 @@
+# The persisted formats and their fixtures. Checked by `atlas-ci formats` (T0).
+# Rule and how to add a format or a version: docs/design/foundations/format-upgrades.md
+#
+# name           format name; fixtures live in <crate>/tests/fixtures/formats/<name>/v<N>/
+# crate          folder of the crate that owns the format
+# version_file   file (relative to the crate) that holds the version constant ...
+# version_const  ... and the name of the constant
+# version        the current version when the format has no constant (a literal)
+# oldest         first version this build still reads (default 1)
+# files          every fixture, as v<N>/<file>; one at least per version from oldest to current
+# test           the test that loads every fixture
+# header         false when the first line of a fixture is not `//! atlas <type> <N>`
+
+[[format]]
+name = "project"
+crate = "crates/framework/atlas-project"
+version_file = "src/manifest.rs"
+version_const = "VERSION"
+files = ["v1/project.atl"]
+test = "old_project_fixtures_load"
+
+[[format]]
+name = "scene"
+crate = "crates/framework/atlas-project"
+version_file = "src/scene.rs"
+version_const = "SCENE_VERSION"
+files = ["v1/main.atl"]
+test = "old_scene_fixtures_load"
+
+[[format]]
+name = "input"
+crate = "crates/framework/atlas-project"
+version_file = "src/input_map.rs"
+version_const = "INPUT_VERSION"
+files = ["v1/input.atl"]
+test = "old_input_fixtures_load"
+
+# The save kinds of a project (SV-5): what each kind of save of the game keeps.
+[[format]]
+name = "save_kinds"
+crate = "crates/framework/atlas-project"
+version_file = "src/save_kinds.rs"
+version_const = "SAVE_KINDS_VERSION"
+files = ["v1/saves.atl"]
+test = "old_save_kinds_fixtures_load"
+
+[[format]]
+name = "mcp_grants"
+crate = "crates/framework/atlas-project"
+version_file = "src/mcp_grants.rs"
+version_const = "MCP_GRANTS_VERSION"
+files = ["v1/grants.atl"]
+test = "grants_file_round_trips_and_old_fixtures_load"
+
+[[format]]
+name = "export"
+crate = "crates/framework/atlas-project"
+version_file = "src/export_preset.rs"
+version_const = "EXPORT_VERSION"
+files = ["v1/export.atl", "v2/export.atl"]
+test = "old_export_fixtures_load"
+
+[[format]]
+name = "feedback"
+crate = "crates/tools/atlas-mcp"
+version_file = "src/feedback.rs"
+version_const = "FEEDBACK_VERSION"
+files = ["v1/note.atl", "v1/sent.atl"]
+test = "old_feedback_fixtures_load"
+
+[[format]]
+name = "prefab"
+crate = "crates/framework/atlas-scene"
+version_file = "src/prefab.rs"
+version_const = "PREFAB_VERSION"
+files = ["v1/house.atl", "v1/character.atl"]
+test = "old_prefab_fixtures_load"
+
+[[format]]
+name = "ui"
+crate = "crates/runtime/atlas-ui-runtime"
+version_file = "src/document.rs"
+version_const = "DOC_VERSION"
+files = ["v1/hud.atl"]
+test = "old_ui_fixtures_load"
+
+[[format]]
+name = "settings"
+crate = "crates/framework/atlas-import"
+version_file = "src/settings.rs"
+version_const = "VERSION"
+files = ["v1/texture.atl"]
+test = "old_settings_fixtures_load"
+
+[[format]]
+name = "anim_graph"
+crate = "crates/framework/atlas-import"
+version_file = "src/anim_graph.rs"
+version_const = "VERSION"
+files = ["v1/locomotion.atl"]
+test = "old_anim_graph_fixtures_load"
+
+[[format]]
+name = "catalogue"
+crate = "crates/framework/atlas-l10n"
+version_file = "src/table.rs"
+version_const = "VERSION"
+files = ["v1/en.atl"]
+test = "old_catalogue_fixtures_load"
+
+[[format]]
+name = "golden"
+crate = "crates/framework/atlas-determinism"
+version_file = "src/golden.rs"
+version_const = "VERSION"
+files = ["v1/arena.atl"]
+test = "old_golden_fixtures_load"
+
+[[format]]
+name = "recording"
+crate = "crates/framework/atlas-replay"
+version_file = "src/recording.rs"
+version_const = "VERSION"
+oldest = 4
+header = false
+files = ["v4/arena.atl", "v5/arena.atl"]
+test = "old_recording_fixtures_load"
+
+[[format]]
+name = "atvm"
+crate = "crates/framework/atlas-vm"
+version_file = "src/encode.rs"
+version_const = "VERSION"
+oldest = 2
+header = false
+files = ["v2/import_only.atvm", "v3/text_variable.atvm"]
+test = "old_atvm_fixtures_load"
+
+[[format]]
+name = "save"
+crate = "crates/framework/atlas-save"
+version_file = "src/container.rs"
+version_const = "SAVE_VERSION"
+header = false
+files = ["v1/slot.atlsave"]
+test = "old_save_fixtures_load"
+
+# The section `chosen` of a save (SV-5): what a save kind of the game keeps, and nothing else.
+[[format]]
+name = "chosen_state"
+crate = "crates/framework/atlas-save"
+version_file = "src/chosen.rs"
+version_const = "CHOSEN_STATE_VERSION"
+header = false
+files = ["v1/chosen.state"]
+test = "old_chosen_state_fixtures_load"
+
+[[format]]
+name = "pack"
+crate = "crates/framework/atlas-assets"
+version_file = "src/pack.rs"
+version_const = "PACK_VERSION"
+header = false
+files = ["v1/game.atlaspack", "v2/game.atlaspack", "v3/game.atlaspack", "v4/game.atlaspack", "v5/game.atlaspack", "v6/game.atlaspack"]
+test = "old_pack_fixtures_load"
+
+# The cooked entry scene of a pack (TG-13); one of another version is made again from its text.
+[[format]]
+name = "cooked_scene"
+crate = "crates/framework/atlas-scene"
+version_file = "src/cooked.rs"
+version_const = "COOKED_SCENE_VERSION"
+header = false
+files = ["v1/house.cooked"]
+test = "old_cooked_scene_fixtures_load"
+
+[[format]]
+name = "fonts"
+crate = "crates/framework/atlas-text"
+version_file = "src/manifest.rs"
+version_const = "VERSION"
+header = false
+files = ["v1/manifest.txt"]
+test = "old_fonts_fixtures_load"
+
+[[format]]
+name = "dock"
+crate = "crates/framework/atlas-ui"
+version_file = "src/containers/dock_text.rs"
+version_const = "VERSION"
+header = false
+files = ["v1/layout.txt", "v2/layout.txt"]
+test = "old_dock_fixtures_load"
+
+[[format]]
+name = "theme"
+crate = "crates/framework/atlas-ui-style"
+version_file = "src/serial.rs"
+version_const = "VERSION"
+files = ["v1/amber.atl", "v1/daylight.atl"]
+test = "old_theme_fixtures_load"
+
+[[format]]
+name = "project_settings"
+crate = "crates/framework/atlas-project"
+version_file = "src/settings.rs"
+version_const = "SETTINGS_VERSION"
+files = ["v1/full.atl", "v1/new.atl"]
+test = "old_project_settings_fixtures_load"
+
+[[format]]
+name = "scenario"
+crate = "crates/tools/atlas-test"
+version_file = "src/scenario.rs"
+version_const = "SCENARIO_VERSION"
+files = ["v1/walk.atl"]
+test = "old_scenario_fixtures_load"
+
+[[format]]
+name = "golden_replay"
+crate = "crates/tools/atlas-test"
+version_file = "src/golden.rs"
+version_const = "GOLDEN_VERSION"
+files = ["v1/walk.atl"]
+test = "old_golden_replay_fixtures_load"
+
+[[format]]
+name = "recent"
+crate = "crates/tools/atlas-studio"
+version_file = "src/start/recent.rs"
+version_const = "RECENT_VERSION"
+files = ["v1/recent-projects.atl"]
+test = "old_recent_projects_fixtures_load"
+
+# The person's editor preferences (theme, accent, interface scale), beside the recent list in
+# the user's state folder (CU-2).
+[[format]]
+name = "prefs"
+crate = "crates/tools/atlas-studio"
+version_file = "src/prefs.rs"
+version_const = "PREFS_VERSION"
+files = ["v1/studio-prefs.atl"]
+test = "old_prefs_fixtures_load"
+
+# The Studio's layouts of a project: the project's own (`studio.layout.atl`) and the person's
+# named ones (`.atlas/studio-layouts.atl`); the dock inside is the text of the `dock` format
+# (CU-1). The person's layout in use (`.atlas/studio-layout.atl`) is that text, then the line
+# `marks on` when the Hierarchy shows component marks (HO-4) and the line `sort name` or
+# `sort kind` when it is not in scene order (HO-6).
+[[format]]
+name = "layout"
+crate = "crates/tools/atlas-studio"
+version_file = "src/layouts.rs"
+version_const = "LAYOUT_VERSION"
+files = ["v1/studio.layout.atl", "v1/studio-layouts.atl"]
+test = "old_layout_fixtures_load"
+
+# The entities a person locked in the hierarchy of a project (`.atlas/studio-locked.atl`, GR-3):
+# the line `atlas-locked 1`, then one `<entity id> <scene path>` per line.
+[[format]]
+name = "locked"
+crate = "crates/tools/atlas-studio"
+version_file = "src/shared.rs"
+version_const = "LOCKED_VERSION"
+header = false
+files = ["v1/studio-locked.atl"]
+test = "old_locked_fixtures_load"
+
+# The rows a person folded or unfolded in the hierarchy of a project (`.atlas/studio-folds.atl`,
+# HO-6): the line `atlas-folds 1`, then one `<entity id> <scene path> open|shut` per line.
+[[format]]
+name = "folds"
+crate = "crates/tools/atlas-studio"
+version_file = "src/panels/hierarchy_view.rs"
+version_const = "FOLDS_VERSION"
+header = false
+files = ["v1/studio-folds.atl"]
+test = "old_folds_fixtures_load"
+
+# QOA (Quite OK Audio, the 2023 specification): an external binary format, the cooked form of
+# imported sound effects (AU-P3). The fixtures are written by the own encoder.
+[[format]]
+name = "qoa"
+crate = "crates/services/atlas-audio"
+version_file = "src/qoa.rs"
+version_const = "QOA_VERSION"
+header = false
+files = ["v1/burst_mono.qoa", "v1/tone_stereo.qoa"]
+test = "old_qoa_fixtures_load"
+
+# The sound asset (AU-P5a): several clips and how a play chooses among them.
+[[format]]
+name = "sound_asset"
+crate = "crates/framework/atlas-assets"
+version_file = "src/sound_asset.rs"
+version_const = "SOUND_ASSET_VERSION"
+files = ["v1/steps.atl"]
+test = "old_sound_asset_fixtures_load"
+
+# The physics material (PX-2): the surface of the colliders that name it.
+[[format]]
+name = "physics_material"
+crate = "crates/framework/atlas-assets"
+version_file = "src/physics_material.rs"
+version_const = "PHYSICS_MATERIAL_VERSION"
+files = ["v1/ice.atl"]
+test = "old_physics_material_fixtures_load"
+
+# The material type (SH-4): the parameters, the textures and the surface of its materials.
+[[format]]
+name = "material_type"
+crate = "crates/framework/atlas-assets"
+version_file = "src/material.rs"
+version_const = "MATERIAL_TYPE_VERSION"
+files = ["v1/rock.material-type.atl"]
+test = "old_material_type_fixtures_load"
+
+# The accepted shader variants of a project (SH-5): `shaders/variants.txt`, text and not a document.
+[[format]]
+name = "shader_variants"
+crate = "crates/services/atlas-shader"
+version_file = "src/report.rs"
+version_const = "VARIANTS_VERSION"
+files = ["v1/variants.txt"]
+test = "old_shader_variants_fixtures_load"
+
+# The variants made at the start of a run (SH-6): `shaders/warm-up.txt`, text and not a document.
+[[format]]
+name = "shader_warm_up"
+crate = "crates/services/atlas-shader"
+version_file = "src/warm_up.rs"
+version_const = "WARM_UP_VERSION"
+files = ["v1/warm-up.txt"]
+test = "old_shader_warm_up_fixtures_load"
+
+# The material (SH-4): the values of a type that a mesh names.
+[[format]]
+name = "material"
+crate = "crates/framework/atlas-assets"
+version_file = "src/material.rs"
+version_const = "MATERIAL_VERSION"
+files = ["v1/wet.material.atl"]
+test = "old_material_fixtures_load"
+
+# A cooked sound of a pack (AU-P5b).
+[[format]]
+name = "sound_product"
+crate = "crates/framework/atlas-assets"
+version_file = "src/sound_product.rs"
+version_const = "SOUND_PRODUCT_VERSION"
+header = false
+files = ["v1/loop.sound"]
+test = "old_sound_product_fixtures_load"
+
+# The section `sounds` of a save (AU-P5a): what the sound assets of a run remember.
+[[format]]
+name = "sound_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/sound_state.rs"
+version_const = "SOUND_STATE_VERSION"
+files = ["v1/sounds.atl"]
+test = "old_sound_state_fixtures_load"
+
+# The section `physics` of a save (L-save-06): the velocities and sleep of the bodies and the
+# state of the characters of a run; from version 2 (SV-4) the body of each entity, then a zero
+# byte and the backend's whole state in its own bytes (contacts, islands, sleep).
+[[format]]
+name = "physics_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/physics_state.rs"
+version_const = "PHYSICS_STATE_VERSION"
+files = ["v1/physics.atl", "v2/physics.state"]
+test = "old_physics_state_fixtures_load"
+
+# The section `game` of a save (GS-1a): the game values of the scripts and the pause flag.
+[[format]]
+name = "game_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/game_state.rs"
+version_const = "GAME_STATE_VERSION"
+files = ["v1/game.atl"]
+test = "old_game_state_fixtures_load"
+
+# The section `scripts` of a save (SV-2): the variables of the scripts, the last sound handle and
+# the wish for the pointer.
+[[format]]
+name = "script_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/script_text.rs"
+version_const = "SCRIPT_STATE_VERSION"
+files = ["v1/every_type.atl", "v1/text_variable.atl"]
+test = "old_script_state_fixtures_load"
+
+# The section `clock` of a save (SV-3): the tick, the waiting events of the agenda and the clock
+# of each system (runs, last run, deferral).
+[[format]]
+name = "clock_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/clock_state.rs"
+version_const = "CLOCK_STATE_VERSION"
+files = ["v1/clock.atl"]
+test = "old_clock_state_fixtures_load"
+
+# The section `spawns` of a save (SPN-3): the counter of the spawns of a run, written above zero.
+[[format]]
+name = "spawn_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/spawn_state.rs"
+version_const = "SPAWN_STATE_VERSION"
+files = ["v1/spawns.atl"]
+test = "old_spawn_state_fixtures_load"
+
+# The section `anim` of a save (SV-3): the parameters, the state, the cross-fade of every
+# animation graph, and the parameter requests still waiting.
+[[format]]
+name = "anim_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/anim_state.rs"
+version_const = "ANIM_STATE_VERSION"
+files = ["v1/graphs.atl"]
+test = "old_anim_state_fixtures_load"
+
+# The section `resources` of a save (SV-3): the native resources a project declares with
+# `Project::save_resource`, by reflected name.
+[[format]]
+name = "resource_state"
+crate = "crates/runtime/atlas-runtime"
+version_file = "src/resource_state.rs"
+version_const = "RESOURCE_STATE_VERSION"
+files = ["v1/resources.atl"]
+test = "old_resource_state_fixtures_load"
+
+# Imported products: the entries of a pack that a run draws without an importer (EXP-C1).
+[[format]]
+name = "model_product"
+crate = "crates/runtime/atlas-scene-render"
+version_file = "src/product.rs"
+version_const = "MODEL_PRODUCT_VERSION"
+header = false
+files = ["v1/mixed.model"]
+test = "old_model_product_fixtures_load"
+
+[[format]]
+name = "picture_product"
+crate = "crates/runtime/atlas-scene-render"
+version_file = "src/product.rs"
+version_const = "PICTURE_PRODUCT_VERSION"
+header = false
+files = ["v1/small.picture"]
+test = "old_picture_product_fixtures_load"
+
+# The animation of an imported model, played by a run without an importer (EXP-C2).
+[[format]]
+name = "skeleton_product"
+crate = "crates/runtime/atlas-scene-render"
+version_file = "src/animation.rs"
+version_const = "SKELETON_PRODUCT_VERSION"
+header = false
+files = ["v1/leg.skeleton"]
+test = "old_skeleton_product_fixtures_load"
+
+[[format]]
+name = "clip_product"
+crate = "crates/runtime/atlas-scene-render"
+version_file = "src/animation.rs"
+version_const = "CLIP_PRODUCT_VERSION"
+header = false
+files = ["v1/leg.clip"]
+test = "old_clip_product_fixtures_load"
+
+[[format]]
+name = "install_root"
+crate = "crates/tools/atlas-install"
+version_file = "src/sentinel.rs"
+version_const = "SENTINEL_VERSION"
+files = ["v1/.atlas-root"]
+test = "old_install_root_fixtures_load"
+
+[[format]]
+name = "installed"
+crate = "crates/tools/atlas-install"
+version_file = "src/installed.rs"
+version_const = "INSTALLED_VERSION"
+files = ["v1/installed.atl"]
+test = "old_installed_fixtures_load"
+
+[[format]]
+name = "install_manifest"
+crate = "crates/tools/atlas-install"
+version_file = "src/manifest.rs"
+version_const = "MANIFEST_VERSION"
+files = ["v1/install-manifest.atl"]
+test = "old_install_manifest_fixtures_load"
+
+# A release folder's list of files with sizes and SHA-256, inside the payload zip (INS-2).
+[[format]]
+name = "release"
+crate = "crates/tools/atlas-install"
+version_file = "src/release.rs"
+version_const = "RELEASE_VERSION"
+files = ["v1/release.atl"]
+test = "old_release_fixtures_load"
+
+# The newest release of each channel, beside the payload and in a folder source (INS-6).
+[[format]]
+name = "channel"
+crate = "crates/tools/atlas-install"
+version_file = "src/channel.rs"
+version_const = "CHANNEL_VERSION"
+files = ["v1/channel.atl"]
+test = "old_channel_fixtures_load"
+
+# Where an installed Atlas looks for updates, in order (INS-8).
+[[format]]
+name = "sources"
+crate = "crates/tools/atlas-install"
+version_file = "src/source.rs"
+version_const = "SOURCES_VERSION"
+files = ["v1/sources.atl"]
+test = "old_sources_fixtures_load"
+
+# The step an update or a rollback is at, under `update/` of the install folder (INS-9).
+[[format]]
+name = "update_journal"
+crate = "crates/tools/atlas-install"
+version_file = "src/journal.rs"
+version_const = "JOURNAL_VERSION"
+files = ["v1/journal.atl"]
+test = "old_update_journal_fixtures_load"
+
+# The one-file setup: an executable, the payload zip, then a trailer (length, SHA-256, version,
+# magic `ATLSETUP`); INS-6 writes it, INS-7 reads it.
+[[format]]
+name = "setup"
+crate = "crates/tools/atlas-install"
+version_file = "src/overlay.rs"
+version_const = "SETUP_VERSION"
+header = false
+files = ["v1/setup.bin"]
+test = "old_setup_fixtures_load"

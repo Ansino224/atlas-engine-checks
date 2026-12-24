@@ -1,0 +1,209 @@
+//! atlas prefab 1
+// A town: a ground slab and 48 houses (8 by 6, CELL metres apart) instanced from
+// house.prefab.atl. Each house overrides its root: its place, its turn rate (it
+// depends on its index) and, for a few houses, its starting yaw.
+{
+  entities: [
+    { id: "ent_ground", transform: { position: [0.0, -0.1, 0.0] },
+      Look: { r: 0.3, g: 0.33, b: 0.36, sx: 104.0, sy: 0.2, sz: 80.0 } },
+  ],
+  instances: [
+    { id: "ins_house00", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-42.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.1 },
+    ] },
+    { id: "ins_house01", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-30.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.2 },
+    ] },
+    { id: "ins_house02", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-18.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.3 },
+    ] },
+    { id: "ins_house03", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-6.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.4 },
+    ] },
+    { id: "ins_house04", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [6.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.5 },
+      { target: "ent_house", op: "set", path: "Spin.angle", value: 0.7853981633974483 },
+    ] },
+    { id: "ins_house05", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [18.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.1 },
+    ] },
+    { id: "ins_house06", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [30.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.2 },
+    ] },
+    { id: "ins_house07", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [42.0, 0.0, -30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.3 },
+    ] },
+    { id: "ins_house08", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-42.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.4 },
+    ] },
+    { id: "ins_house09", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-30.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.5 },
+    ] },
+    { id: "ins_house10", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-18.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.1 },
+    ] },
+    { id: "ins_house11", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-6.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.2 },
+    ] },
+    { id: "ins_house12", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [6.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.3 },
+    ] },
+    { id: "ins_house13", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [18.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.4 },
+      { target: "ent_house", op: "set", path: "Spin.angle", value: 0.7853981633974483 },
+    ] },
+    { id: "ins_house14", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [30.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.5 },
+    ] },
+    { id: "ins_house15", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [42.0, 0.0, -18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.1 },
+    ] },
+    { id: "ins_house16", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-42.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.2 },
+    ] },
+    { id: "ins_house17", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-30.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.3 },
+    ] },
+    { id: "ins_house18", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-18.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.4 },
+    ] },
+    { id: "ins_house19", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-6.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.5 },
+    ] },
+    { id: "ins_house20", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [6.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.1 },
+    ] },
+    { id: "ins_house21", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [18.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.2 },
+    ] },
+    { id: "ins_house22", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [30.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.3 },
+      { target: "ent_house", op: "set", path: "Spin.angle", value: 0.7853981633974483 },
+    ] },
+    { id: "ins_house23", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [42.0, 0.0, -6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.4 },
+    ] },
+    { id: "ins_house24", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-42.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.5 },
+    ] },
+    { id: "ins_house25", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-30.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.1 },
+    ] },
+    { id: "ins_house26", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-18.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.2 },
+    ] },
+    { id: "ins_house27", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-6.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.3 },
+    ] },
+    { id: "ins_house28", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [6.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.4 },
+    ] },
+    { id: "ins_house29", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [18.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.5 },
+    ] },
+    { id: "ins_house30", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [30.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.1 },
+    ] },
+    { id: "ins_house31", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [42.0, 0.0, 6.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.2 },
+      { target: "ent_house", op: "set", path: "Spin.angle", value: 0.7853981633974483 },
+    ] },
+    { id: "ins_house32", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-42.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.3 },
+    ] },
+    { id: "ins_house33", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-30.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.4 },
+    ] },
+    { id: "ins_house34", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-18.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.5 },
+    ] },
+    { id: "ins_house35", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-6.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.1 },
+    ] },
+    { id: "ins_house36", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [6.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.2 },
+    ] },
+    { id: "ins_house37", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [18.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.3 },
+    ] },
+    { id: "ins_house38", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [30.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.4 },
+    ] },
+    { id: "ins_house39", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [42.0, 0.0, 18.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.5 },
+    ] },
+    { id: "ins_house40", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-42.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.1 },
+      { target: "ent_house", op: "set", path: "Spin.angle", value: 0.7853981633974483 },
+    ] },
+    { id: "ins_house41", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-30.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.2 },
+    ] },
+    { id: "ins_house42", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-18.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.3 },
+    ] },
+    { id: "ins_house43", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [-6.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.4 },
+    ] },
+    { id: "ins_house44", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [6.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.5 },
+    ] },
+    { id: "ins_house45", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [18.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.1 },
+    ] },
+    { id: "ins_house46", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [30.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: 0.2 },
+    ] },
+    { id: "ins_house47", prefab: "house", overrides: [
+      { target: "ent_house", op: "set", path: "transform.position", value: [42.0, 0.0, 30.0] },
+      { target: "ent_house", op: "set", path: "Spin.rate", value: -0.3 },
+    ] },
+  ],
+}

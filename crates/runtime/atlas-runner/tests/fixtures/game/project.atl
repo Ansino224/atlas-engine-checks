@@ -1,0 +1,2 @@
+//! atlas project 1
+{ name: "fallgame", id: "fallgame-5d1c2e7a9b3f4860", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/main.atl", settings: "settings.atl" }
