@@ -140,7 +140,7 @@ mod windows {
             unsafe { DeleteObject(new) };
             return Err(error);
         }
-        if old > SYSTEM_COLOURS || old < 0 {
+        if !(0..=SYSTEM_COLOURS).contains(&old) {
             // SAFETY: only the class named `old`, and it names `new` now. A value that names no
             // object is refused without effect. Test: many_changes_leave_no_brush_behind.
             unsafe { DeleteObject(old) };

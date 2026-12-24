@@ -350,52 +350,8 @@ impl Console {
             bar = bar.children(self.filters.chips(shared, m, theme));
         }
         for level in fits.levels() {
-            let mut chip = LayoutStyle::row();
-            chip.shrink = 0.0;
-            chip.height = Len::Px(m.control);
-            chip.padding = Edges::xy(Len::Px(CHIP_X), Len::Px(0.0));
-            if let Container::Stack(s) = &mut chip.container {
-                s.align = Align::Center;
-                s.gap = Len::Px(CHIP_GAP);
-            }
-            let title = shared.text(&format!("console.{}", level.name()), &[]);
-            let shows = self.shows(*level);
-            let label = |name: &str, text: String, component: Component| {
-                let mut s = LayoutStyle::for_kind(NodeKind::Label);
-                s.shrink = 0.0;
-                Widget::new(
-                    Decl::named(name, NodeKind::Label)
-                        .component(component)
-                        .text(text),
-                )
-                .with_layout(s)
-                .with_props(NodeProps::new().hit(HitMode::Pass))
-            };
-            let mut decl =
-                Decl::named(level.name(), NodeKind::Panel).component(Component::FilterChip);
-            if shows {
-                decl = decl.overrides(shown_look(theme));
-            }
-            // The icon has the level's colour only when there is something to see.
             let count = counts[level.index()];
-            let tint = if count > 0 {
-                icon_color(theme, level.icon())
-            } else {
-                theme.color(ColorRole::TextMuted)
-            };
-            let mut widget = Widget::new(decl)
-                .with_layout(chip)
-                .with_props(NodeProps::new().reacts())
-                .with_access(Access {
-                    selected: Some(shows),
-                    ..Access::new(Role::ToggleButton, &title)
-                })
-                .child(icon_in("icon", level.icon(), ICON_LIST, tint));
-            if fits == Fit::Full {
-                widget = widget.child(label("title", title.clone(), Component::Text));
-            }
-            let count = label("count", count.to_string(), Component::Badge);
-            bar = bar.child(widget.child(count));
+            bar = bar.child(self.level_chip(shared, *level, count, fits == Fit::Full, m, theme));
         }
         if fits < Fit::Icons {
             return bar;
@@ -414,5 +370,61 @@ impl Console {
             None,
             theme,
         ))
+    }
+
+    /// The chip that shows or hides one level: its icon, its name when `named`, and its count.
+    fn level_chip(
+        &self,
+        shared: &Shared,
+        level: Level,
+        count: u64,
+        named: bool,
+        m: &Metrics,
+        theme: &Theme,
+    ) -> Widget {
+        let mut chip = LayoutStyle::row();
+        chip.shrink = 0.0;
+        chip.height = Len::Px(m.control);
+        chip.padding = Edges::xy(Len::Px(CHIP_X), Len::Px(0.0));
+        if let Container::Stack(s) = &mut chip.container {
+            s.align = Align::Center;
+            s.gap = Len::Px(CHIP_GAP);
+        }
+        let title = shared.text(&format!("console.{}", level.name()), &[]);
+        let shows = self.shows(level);
+        let label = |name: &str, text: String, component: Component| {
+            let mut s = LayoutStyle::for_kind(NodeKind::Label);
+            s.shrink = 0.0;
+            Widget::new(
+                Decl::named(name, NodeKind::Label)
+                    .component(component)
+                    .text(text),
+            )
+            .with_layout(s)
+            .with_props(NodeProps::new().hit(HitMode::Pass))
+        };
+        let mut decl = Decl::named(level.name(), NodeKind::Panel).component(Component::FilterChip);
+        if shows {
+            decl = decl.overrides(shown_look(theme));
+        }
+        // The icon has the level's colour only when there is something to see.
+        let tint = if count > 0 {
+            icon_color(theme, level.icon())
+        } else {
+            theme.color(ColorRole::TextMuted)
+        };
+        let mut widget = Widget::new(decl)
+            .with_layout(chip)
+            .with_props(NodeProps::new().reacts())
+            .with_access(Access {
+                selected: Some(shows),
+                ..Access::new(Role::ToggleButton, &title)
+            })
+            .child(icon_in("icon", level.icon(), ICON_LIST, tint));
+        if named {
+            widget = widget.child(label("title", title.clone(), Component::Text));
+        }
+        let count = label("count", count.to_string(), Component::Badge);
+        widget.child(count)
     }
 }

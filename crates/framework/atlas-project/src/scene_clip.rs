@@ -140,7 +140,9 @@ fn follow_refs(value: &mut Value, map: &BTreeMap<String, String>) {
                     return follow(id, map);
                 }
             }
-            fields.iter_mut().for_each(|(_, v)| follow_refs(v, map));
+            for (_, v) in fields {
+                follow_refs(v, map);
+            }
         }
         Value::List(items) => items.iter_mut().for_each(|i| follow_refs(i, map)),
         _ => {}

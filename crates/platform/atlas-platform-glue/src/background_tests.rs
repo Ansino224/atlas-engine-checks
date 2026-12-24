@@ -44,8 +44,8 @@ mod window {
     struct Class {
         style: u32,
         procedure: unsafe extern "system" fn(isize, u32, usize, isize) -> isize,
-        class_extra: i32,
-        window_extra: i32,
+        extra_of_class: i32,
+        extra_of_window: i32,
         instance: isize,
         icon: isize,
         cursor: isize,
@@ -101,8 +101,8 @@ mod window {
             let of = Class {
                 style: 0,
                 procedure: DefWindowProcW,
-                class_extra: 0,
-                window_extra: 0,
+                extra_of_class: 0,
+                extra_of_window: 0,
                 instance,
                 icon: 0,
                 cursor: 0,

@@ -444,18 +444,18 @@ fn a_run_error_speaks_the_language_of_the_studio() {
         let row = said(&r, rows(&r)[0]);
         (d.message, d.fix.expect("what to do"), row)
     };
-    let (en, en_fix, row) = said_in(Lang::En);
+    let (en, advice, row) = said_in(Lang::En);
     assert!(en.contains("does not exist"), "{en}");
     assert!(
-        en_fix.contains("cargo studio"),
-        "a development build: {en_fix}"
+        advice.contains("cargo studio"),
+        "a development build: {advice}"
     );
-    assert!(row.contains(&format!("{en}. {en_fix}")), "{row}");
-    let (es, es_fix, row) = said_in(Lang::Es);
+    assert!(row.contains(&format!("{en}. {advice}")), "{row}");
+    let (es, consejo, row) = said_in(Lang::Es);
     assert!(
         es.contains("no existe") && es.contains("fake-atlas"),
         "{es}"
     );
-    assert_ne!(es_fix, en_fix);
-    assert!(row.contains(&format!("{es}. {es_fix}")), "{row}");
+    assert_ne!(consejo, advice);
+    assert!(row.contains(&format!("{es}. {consejo}")), "{row}");
 }

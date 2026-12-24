@@ -7,7 +7,7 @@ Arithmetic error in {function}: {what}
 - Severity: error
 - Kind: problem in content
 - Defined in: `atlas-vm`
-- What to do: Check the divisor (or the exponent) before the operation.
+- What to do: Check the numbers before the operation: the divisor, the exponent, or how large the result can be.
 
 ## Example: An integer division by zero
 

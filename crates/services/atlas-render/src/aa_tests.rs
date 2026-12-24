@@ -191,6 +191,7 @@ fn the_specs_hold_the_defaults_and_read_back_what_a_project_sets() {
         ("render.aa.sharpen", 0.5.into()),
         ("render.scale", 0.75.into()),
         ("render.shadow.filter", "disk16".into()),
+        ("render.post.ao", "cheap".into()),
         ("render.shader.pending", "skip".into()),
     ] {
         config.set(Layer::Project, key, value).unwrap();
@@ -203,6 +204,7 @@ fn the_specs_hold_the_defaults_and_read_back_what_a_project_sets() {
             sharpen: 0.5,
             scale: 0.75,
             shadow_filter: ShadowFilter::Disk16,
+            ao: AoMode::Cheap,
             pending: Pending::Skip,
         }
     );
