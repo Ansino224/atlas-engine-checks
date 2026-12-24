@@ -632,7 +632,7 @@ fn the_engine_licence_is_the_atlas_licence() {
     );
     assert!(RUNNER_NOTICES.contains(&normalised(&licence)));
     assert!(!RUNNER_NOTICES.contains("== Atlas Engine (MIT"));
-    assert!(RUNNER_NOTICES.contains("\nwgpu 30.0.1: MIT OR Apache-2.0 ("));
+    assert!(RUNNER_NOTICES.contains("\nwgpu 30.0.2: MIT OR Apache-2.0 ("));
     let text = notices_text("# Own Terms 2\n\nbody\n", &[]);
     assert!(text.contains("== Atlas Engine (Own Terms 2) ==\n\n# Own Terms 2\n\nbody\n"));
 }

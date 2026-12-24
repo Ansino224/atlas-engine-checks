@@ -6,7 +6,7 @@ use atlas_core::{AtlasError, Result};
 
 /// The version of the composer and of `naga`, which decide the text a pipeline is made from. A
 /// test holds it to `Cargo.lock`.
-pub const COMPILER: &str = "composer 2, naga 30.0.1"; // fixed: raised when the composer writes other text
+pub const COMPILER: &str = "composer 2, naga 30.0.2"; // fixed: raised when the composer writes other text
 
 /// What a pipeline is made from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

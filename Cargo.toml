@@ -79,8 +79,8 @@ proptest = "=1.11.0"
 taffy = { version = "=0.15.1", default-features = false, features = ["std", "taffy_tree", "block_layout", "flexbox", "grid"] }
 parley = { version = "=0.12.0", default-features = false, features = ["libm"] }
 skrifa = { version = "=0.44.0", default-features = false, features = ["libm"] }
-wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] } # backends per target in atlas-rhi
-naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in"] } # the same pin as wgpu; only atlas-shader names it
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "parking_lot", "wgsl"] } # backends per target in atlas-rhi
+naga = { version = "=30.0.2", default-features = false, features = ["wgsl-in"] } # the same pin as wgpu; only atlas-shader names it
 winit = "=0.30.13"
 gilrs = "=0.11.2"
 # The system clipboard of `atlas-platform` (feature `clipboard`); no image support.
@@ -104,14 +104,14 @@ rapier3d-f64 = { version = "=0.36.1", default-features = false, features = ["dim
 rapier3d = { version = "=0.36.1", default-features = false, features = ["dim3", "f32", "std", "enhanced-determinism", "serde-serialize"] }
 # The traits Rapier's state implements (SV-4); already in the tree. No format crate: the
 # encoder is `atlas-physics`'s own.
-serde = { version = "=1.0.229", default-features = false, features = ["std"] }
+serde = { version = "=1.0.230", default-features = false, features = ["std"] }
 # Audio device (ADR 0044): the operating system's audio APIs (WASAPI, CoreAudio, ALSA), used by
 # `atlas-audio` only behind its `device` feature. No optional host (ASIO, JACK, PipeWire).
 cpal = { version = "=0.18.2", default-features = false }
 # Lua 5.4 as a project language (ADR 0047, amendment of 2026-11-28): the vendored C interpreter,
 # used by the FFI shell crate `atlas-script-lua` only (ADR 0040). `send` because a system runs on
 # the simulation's worker threads.
-mlua = { version = "=0.12.2", default-features = false, features = ["lua54", "vendored", "send"] }
+mlua = { version = "=0.12.3", default-features = false, features = ["lua54", "vendored", "send"] }
 # Test oracle only (AU-P3): a dev-dependency of `atlas-audio` that checks the own Vorbis decoder;
 # never a normal dependency, never shipped. No `ogg` feature: the own Ogg reader feeds it packets.
 lewton = { version = "=0.10.2", default-features = false }

@@ -152,16 +152,17 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | litrs | 1.0.0 | MIT OR Apache-2.0 | build or test | https://github.com/LukasKalbertodt/litrs |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | runner | https://github.com/Amanieu/parking_lot |
 | log | 0.4.34 | MIT OR Apache-2.0 | runner | https://github.com/rust-lang/log |
-| lua-src | 551.0.2 | MIT | build or test | https://github.com/mlua-rs/lua-src-rs |
+| lua-src | 551.1.1 | MIT | build or test | https://github.com/mlua-rs/lua-src-rs |
 | luajit-src | 210.7.5+63c8f1a | MIT | build or test | https://github.com/mlua-rs/luajit-src-rs |
 | mach2 | 0.6.0 | BSD-2-Clause OR MIT OR Apache-2.0 | other platforms | https://github.com/JohnTitor/mach2 |
 | matrixmultiply | 0.3.11 | MIT/Apache-2.0 | runner | https://github.com/bluss/matrixmultiply/ |
+| maybe-dangling | 0.1.2 | Zlib OR MIT OR Apache-2.0 | runner | https://github.com/danielhenrymantilla/maybe-dangling.rs |
 | memchr | 2.8.3 | Unlicense OR MIT | runner | https://github.com/BurntSushi/memchr |
 | memmap2 | 0.9.11 | MIT OR Apache-2.0 | runner | https://github.com/RazrFalcon/memmap2-rs |
-| mlua | 0.12.2 | MIT | runner | https://github.com/mlua-rs/mlua |
-| mlua-sys | 0.13.0 | MIT | runner | https://github.com/mlua-rs/mlua |
-| naga | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
-| naga-types | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| mlua | 0.12.3 | MIT | runner | https://github.com/mlua-rs/mlua |
+| mlua-sys | 0.14.0 | MIT | runner | https://github.com/mlua-rs/mlua |
+| naga | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| naga-types | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
 | nalgebra | 0.35.0 | Apache-2.0 | runner | https://github.com/dimforge/nalgebra |
 | nalgebra-macros | 0.3.0 | Apache-2.0 | build or test | https://github.com/dimforge/nalgebra |
 | ndk | 0.9.0 | MIT OR Apache-2.0 | other platforms | https://github.com/rust-mobile/ndk |
@@ -212,7 +213,7 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | runner | https://github.com/matklad/once_cell |
 | orbclient | 0.3.55 | MIT | other platforms | https://gitlab.redox-os.org/redox-os/orbclient |
 | ordered-float | 5.5.0 | MIT | runner | https://github.com/reem/rust-ordered-float |
-| owned_ttf_parser | 0.25.1 | Apache-2.0 | other platforms | https://github.com/alexheretic/owned-ttf-parser |
+| owned_ttf_parser | 0.25.3 | Apache-2.0 | other platforms | https://github.com/alexheretic/owned-ttf-parser |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 | runner | https://github.com/Amanieu/parking_lot |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 | runner | https://github.com/Amanieu/parking_lot |
 | parlance | 0.1.1 | Apache-2.0 OR MIT | runner | https://github.com/linebender/parley |
@@ -225,7 +226,7 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 | other platforms | https://github.com/servo/rust-url/ |
 | pin-project | 1.1.13 | Apache-2.0 OR MIT | other platforms | https://github.com/taiki-e/pin-project |
 | pin-project-internal | 1.1.13 | Apache-2.0 OR MIT | other platforms | https://github.com/taiki-e/pin-project |
-| pin-project-lite | 0.2.17 | Apache-2.0 OR MIT | runner | https://github.com/taiki-e/pin-project-lite |
+| pin-project-lite | 0.2.19 | Apache-2.0 OR MIT | runner | https://github.com/taiki-e/pin-project-lite |
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 | build or test | https://github.com/rust-lang/pkg-config-rs |
 | plain | 0.2.3 | MIT/Apache-2.0 | other platforms | https://github.com/randomites/plain |
 | polling | 3.11.0 | Apache-2.0 OR MIT | other platforms | https://github.com/smol-rs/polling |
@@ -272,7 +273,7 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | runner | https://github.com/rust-lang/rustc-hash |
 | rustc_version | 0.4.1 | MIT OR Apache-2.0 | other platforms | https://github.com/djc/rustc-version-rs |
 | rustix | 0.38.44 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | other platforms | https://github.com/bytecodealliance/rustix |
-| rustix | 1.1.5 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | other platforms | https://github.com/bytecodealliance/rustix |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | other platforms | https://github.com/bytecodealliance/rustix |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 | other platforms | https://github.com/dtolnay/rustversion |
 | rusty-fork | 0.3.1 | MIT/Apache-2.0 | build or test | https://github.com/altsysrq/rusty-fork |
 | safe_arch | 1.2.0 | Zlib OR Apache-2.0 OR MIT | runner | https://github.com/Lokathor/safe_arch |
@@ -281,10 +282,10 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | scopeguard | 1.2.0 | MIT OR Apache-2.0 | runner | https://github.com/bluss/scopeguard |
 | sctk-adwaita | 0.10.1 | MIT | other platforms | https://github.com/PolyMeilex/sctk-adwaita |
 | semver | 1.0.28 | MIT OR Apache-2.0 | other platforms | https://github.com/dtolnay/semver |
-| serde | 1.0.229 | MIT OR Apache-2.0 | runner | https://github.com/serde-rs/serde |
+| serde | 1.0.230 | MIT OR Apache-2.0 | runner | https://github.com/serde-rs/serde |
 | serde_arrays | 0.2.0 | MIT OR Apache-2.0 | runner | https://github.com/Kromey/serde_arrays |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 | runner | https://github.com/serde-rs/serde |
-| serde_derive | 1.0.229 | MIT OR Apache-2.0 | build or test | https://github.com/serde-rs/serde |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 | runner | https://github.com/serde-rs/serde |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 | build or test | https://github.com/serde-rs/serde |
 | shlex | 2.0.1 | MIT OR Apache-2.0 | build or test | https://github.com/comex/rust-shlex |
 | simba | 0.10.2 | Apache-2.0 | runner | https://github.com/dimforge/simba |
 | simd_cesu8 | 1.2.0 | Apache-2.0 OR MIT | other platforms | https://github.com/seancroach/simd_cesu8 |
@@ -314,7 +315,7 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | tiny-skia-path | 0.11.4 | BSD-3-Clause | other platforms | https://github.com/RazrFalcon/tiny-skia/tree/master/path |
 | tinystr | 0.8.5 | Unicode-3.0 | runner | https://github.com/unicode-org/icu4x |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | build or test | https://github.com/Lokathor/tinyvec |
-| tokio | 1.53.2 | MIT | other platforms | https://github.com/tokio-rs/tokio |
+| tokio | 1.53.3 | MIT | other platforms | https://github.com/tokio-rs/tokio |
 | toml_datetime | 1.1.1+spec-1.1.0 | MIT OR Apache-2.0 | other platforms | https://github.com/toml-rs/toml |
 | toml_edit | 0.25.15+spec-1.1.0 | MIT OR Apache-2.0 | other platforms | https://github.com/toml-rs/toml |
 | toml_parser | 1.1.3+spec-1.1.0 | MIT OR Apache-2.0 | other platforms | https://github.com/toml-rs/toml |
@@ -350,13 +351,13 @@ Where used: `runner` is linked by the runner on Windows x64, with the features t
 | wayland-sys | 0.31.11 | MIT | other platforms | https://github.com/smithay/wayland-rs |
 | web-sys | 0.3.106 | MIT OR Apache-2.0 | other platforms | https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys |
 | web-time | 1.1.0 | MIT OR Apache-2.0 | other platforms | https://github.com/daxpedda/web-time |
-| wgpu | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
-| wgpu-core | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
-| wgpu-core-deps-apple | 30.0.1 | MIT OR Apache-2.0 | other platforms | https://github.com/gfx-rs/wgpu |
-| wgpu-core-deps-windows-linux-android | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
-| wgpu-hal | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
-| wgpu-naga-bridge | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
-| wgpu-types | 30.0.1 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| wgpu | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| wgpu-core | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| wgpu-core-deps-apple | 30.0.2 | MIT OR Apache-2.0 | other platforms | https://github.com/gfx-rs/wgpu |
+| wgpu-core-deps-windows-linux-android | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| wgpu-hal | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| wgpu-naga-bridge | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
+| wgpu-types | 30.0.2 | MIT OR Apache-2.0 | runner | https://github.com/gfx-rs/wgpu |
 | which | 8.0.6 | MIT | build or test | https://github.com/harryfei/which-rs.git |
 | wide | 1.7.1 | Zlib OR Apache-2.0 OR MIT | runner | https://github.com/Lokathor/wide |
 | winapi-util | 0.1.11 | Unlicense OR MIT | other platforms | https://github.com/BurntSushi/winapi-util |
