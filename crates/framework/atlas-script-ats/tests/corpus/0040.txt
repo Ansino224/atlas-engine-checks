@@ -1,0 +1,8 @@
+error[ATL-ATS-0040]: This system only reads `Mover`. To change it, write `var m: Mover`
+  --> 0040.ats:4:5
+  |
+4 |     m.at += m.speed * dt
+  |     ^^^^^^^^^^^^^^^^^^^^
+   = help: Systems that only read a component can run at the same time, so a system says what it changes.
+   = fix (maybe): Add `var`
+   = explain: atlas explain ATL-ATS-0040

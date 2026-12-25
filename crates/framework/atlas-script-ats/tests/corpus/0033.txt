@@ -1,0 +1,21 @@
+error[ATL-ATS-0033]: A component is not built yet: package ATS-3 brings it
+  --> 0033.ats:3:1
+  |
+3 | component Lamp:
+  | ^^^^^^^^^
+   = help: The engine reads and formats it already, and cannot run it.
+   = explain: atlas explain ATL-ATS-0033
+error[ATL-ATS-0033]: `wait` is not built yet: package ATS-9 brings it
+  --> 0033.ats:5:9
+  |
+5 |         wait 2s
+  |         ^^^^
+   = help: The engine reads and formats it already, and cannot run it.
+   = explain: atlas explain ATL-ATS-0033
+error[ATL-ATS-0033]: A time is not built yet: package ATS-4 brings it
+  --> 0033.ats:5:14
+  |
+5 |         wait 2s
+  |              ^^
+   = help: The engine reads and formats it already, and cannot run it.
+   = explain: atlas explain ATL-ATS-0033

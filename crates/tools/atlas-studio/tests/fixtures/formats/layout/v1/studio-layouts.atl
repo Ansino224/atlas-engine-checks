@@ -1,0 +1,9 @@
+//! atlas layout 1
+{
+  named: [
+    {
+      name: "Ancho ñ",
+      dock: "atlas-dock 2\ndocked px\n  stack 0 atlas.viewport\n",
+    },
+  ],
+}

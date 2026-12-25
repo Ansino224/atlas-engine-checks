@@ -1,0 +1,7 @@
+error[ATL-ATS-0011]: `\g` means nothing inside a text
+  --> 0011.ats:4:12
+  |
+4 |     log("C:\games")
+  |            ^^
+   = help: Write `\n`, `\t`, `\"`, `\\` or the number of a character, as in `\u{E9}`.
+   = explain: atlas explain ATL-ATS-0011

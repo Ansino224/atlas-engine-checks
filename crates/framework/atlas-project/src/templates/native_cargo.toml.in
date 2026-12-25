@@ -1,0 +1,21 @@
+# The project's own crate: `atlas run` builds and starts it with `cargo run --release -- <folder>`.
+[package]
+name = "{name}"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The project is its own workspace, so cargo never joins it to a workspace in a folder above.
+[workspace]
+
+[dependencies]
+# The engine crates of the engine source this project was created from (ADR 0041, amendment of
+# 2026-11-28). Cargo.lock holds the engine's verified versions of everything they use. The
+# project builds only the engine modules it lists: `project` runs the project folder and
+# `window` lets the binary show the scene with `--window`. Add the ones the project uses:
+# "physics", "ats", "scripts", "lua", "audio", "game-ui".
+atlas-runtime = { path = "{engine}/crates/runtime/atlas-runtime", default-features = false, features = ["project", "window"] }
+
+[dev-dependencies]
+# The test helpers and the scenario runner of the engine (`atlas test` runs `cargo test`).
+atlas-test = { path = "{engine}/crates/tools/atlas-test" }
