@@ -1,0 +1,12 @@
+//! atlas save_kinds 1
+{
+  values: [
+    { name: "player.health", start: 100.0 },
+    { name: "bag.red_key", start: false },
+  ],
+  kinds: [
+    { name: "checkpoint", load: "restart",
+      entities: [ { id: "ent_player1", keep: ["LocalTransform", "Health.now"] } ],
+      values: ["player.health", "bag.*"] },
+  ],
+}

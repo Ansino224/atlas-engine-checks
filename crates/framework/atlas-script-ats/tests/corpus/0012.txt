@@ -1,0 +1,8 @@
+error[ATL-ATS-0012]: The `{` in this text has no partner
+  --> 0012.ats:4:12
+  |
+4 |     log("a { b")
+  |            ^
+   = help: A value stands between two braces, with no quote inside them; write the brace twice to show one.
+   = fix (maybe): Write `{{` to show a brace
+   = explain: atlas explain ATL-ATS-0012

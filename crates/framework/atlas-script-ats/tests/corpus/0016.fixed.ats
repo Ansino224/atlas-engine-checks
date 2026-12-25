@@ -1,0 +1,5 @@
+#! atlas script 1
+
+func main():
+    show(max(1, 2))
+    show(3)
