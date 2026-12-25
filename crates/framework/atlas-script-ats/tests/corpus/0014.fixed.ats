@@ -1,0 +1,5 @@
+#! atlas script 1
+
+func main():
+    while score < 5:
+        score += 1
