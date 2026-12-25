@@ -1,0 +1,176 @@
+# The hosted checks of the public snapshot (scripts/public_snapshot.py copies this file there).
+# The tooling crates atlas-ci* test the private repository itself, so their tests stay local, and so
+# do the tests that read every module document and the design pages. The machine has no graphics card: GPU tests use
+# the software adapter or skip with a message, and the two that draw 300 frames against a clock stay local. Measurements are never taken here.
+#
+# A push to main runs every check. scripts/hosted.py starts a run on a branch check/<name>: every check, or
+# the one command it gives; what that command changes in the tree comes back as the artifact `changes`.
+#
+# The compiled third-party crates of a job are kept for the next run with the same Cargo.lock and toolchain. A branch
+# reads its own and those of main, so a push to main after a change of Cargo.lock is what makes every branch start warm.
+name: checks
+run-name: ${{ inputs.tag || 'snapshot' }}
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Name of the run
+        default: ""
+      command:
+        description: One bash command instead of every check
+        default: ""
+
+# Nothing here writes to the repository; the actions are pinned by commit, so a moved tag changes nothing.
+permissions:
+  contents: read
+
+env:
+  # What is kept between runs. The paths are part of the identity of a cache: one list for who writes it and who reads it.
+  CRATES: |
+    ~/.cargo/registry
+    ~/.cargo/git
+    target/debug/deps
+    target/debug/build
+    target/debug/.fingerprint
+    target/wasm32-unknown-unknown/debug/deps
+    target/wasm32-unknown-unknown/debug/build
+    target/wasm32-unknown-unknown/debug/.fingerprint
+
+concurrency:
+  group: checks-${{ github.ref }}-${{ inputs.command && github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    if: ${{ !inputs.command }}
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: format
+            run: cargo fmt --all -- --check
+          - name: clippy
+            # The runtime with fewer features too, as `atlas-ci` does: a name used only with a feature passes the first command.
+            run: >-
+              cargo clippy --locked --workspace --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features project,window --all-targets -- -D warnings
+              && cargo clippy --locked -p atlas-runtime --no-default-features --features physics --all-targets -- -D warnings
+          - name: tests
+            run: >-
+              cargo test --locked --workspace --no-fail-fast
+              --exclude atlas-ci --exclude atlas-ci-core --exclude atlas-ci-checks
+              -- --skip every_workspace_crate_is_in_docs_crates_with_a_module_document
+              --skip design_page_programs_parse_and_keep_their_format
+              --skip hidden_example_has_no_visible_main_window_while_running
+              --skip hidden_run_reports_the_same_gpu_validation_result
+          - name: f32
+            run: >-
+              cargo test --locked --no-fail-fast -p atlas-math -p atlas-spatial -p atlas-collision -p atlas-physics
+              --no-default-features --features atlas-math/precision-f32,atlas-physics/rapier-f32
+          - name: wasm32
+            # The one check of 32-bit pointers (L-ci-67, ADR 0049): the crates the web target can build today. Left out: those
+            # that need Lua's C compiler, a window or the graphics card. A new engine crate without them goes in this list.
+            run: >-
+              rustup target add wasm32-unknown-unknown
+              && cargo check --locked --lib --target wasm32-unknown-unknown
+              -p atlas-config -p atlas-core -p atlas-handles -p atlas-jobs -p atlas-math -p atlas-profile
+              -p atlas-assets -p atlas-command -p atlas-determinism -p atlas-ecs -p atlas-format -p atlas-import
+              -p atlas-l10n -p atlas-lang -p atlas-project -p atlas-reflect -p atlas-replay -p atlas-save
+              -p atlas-scenarios -p atlas-scene -p atlas-script -p atlas-script-as -p atlas-script-ats -p atlas-sim -p atlas-text
+              -p atlas-ui-host -p atlas-ui-style -p atlas-ui-text -p atlas-ui -p atlas-vm -p atlas-wire -p atlas-input
+              -p atlas-ui-runtime -p atlas-anim -p atlas-audio -p atlas-camera -p atlas-collision
+              -p atlas-history -p atlas-image -p atlas-nav -p atlas-physics -p atlas-shader -p atlas-spatial
+              -p atlas-spline
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: crates
+        if: matrix.name != 'format'
+        with:
+          path: ${{ env.CRATES }}
+          key: crates-${{ hashFiles('rust-toolchain.toml') }}-${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}
+          # The crates of an older lock, on a branch only: main starts clean, so what nobody uses any more is dropped there.
+          restore-keys: ${{ github.ref != 'refs/heads/main' && format('crates-{0}-{1}-', hashFiles('rust-toolchain.toml'), matrix.name) || '' }}
+      - run: ${{ matrix.run }}
+        env:
+          CARGO_INCREMENTAL: 0
+      # Only third-party crates are kept. `cargo clean --workspace` leaves the test programs (cargo 1.97.1), so by name.
+      - name: Drop the first-party crates
+        if: matrix.name != 'format' && steps.crates.outputs.cache-hit != 'true'
+        shell: python
+        run: |
+          import json, pathlib, re, shutil, subprocess
+          packages = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--format-version", "1"]))["packages"]
+          own = {x["name"].replace("-", "_") for p in packages for x in [p, *p["targets"]]}
+          for folder in ("deps", "build", ".fingerprint"):
+              for item in [*pathlib.Path("target").glob(f"debug/{folder}/*"), *pathlib.Path("target").glob(f"*/debug/{folder}/*")]:
+                  name = re.sub(r"(-[0-9a-f]{16})?(\..*)?$", "", item.name).replace("-", "_")
+                  if name in own or name.removeprefix("lib") in own:
+                      shutil.rmtree(item) if item.is_dir() else item.unlink()
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: matrix.name != 'format' && steps.crates.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.CRATES }}
+          key: crates-${{ hashFiles('rust-toolchain.toml') }}-${{ matrix.name }}-${{ hashFiles('Cargo.lock') }}
+
+  command:
+    if: ${{ inputs.command }}
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      # A command compiles what the checks compile: it takes the crates of three of them, one over the other, and saves none.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.CRATES }}
+          key: crates-${{ hashFiles('rust-toolchain.toml') }}-f32-${{ hashFiles('Cargo.lock') }}
+          restore-keys: crates-${{ hashFiles('rust-toolchain.toml') }}-f32-
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.CRATES }}
+          key: crates-${{ hashFiles('rust-toolchain.toml') }}-clippy-${{ hashFiles('Cargo.lock') }}
+          restore-keys: crates-${{ hashFiles('rust-toolchain.toml') }}-clippy-
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ env.CRATES }}
+          key: crates-${{ hashFiles('rust-toolchain.toml') }}-tests-${{ hashFiles('Cargo.lock') }}
+          restore-keys: crates-${{ hashFiles('rust-toolchain.toml') }}-tests-
+      # Cargo builds a crate again when one it needs is newer, and the three were built at different times.
+      - name: One age for every crate
+        shell: python
+        run: |
+          import os, pathlib, time
+          now = time.time()
+          for item in pathlib.Path("target").rglob("*"):
+              os.utime(item, (now, now))
+      - name: The command
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: 0
+          COMMAND: ${{ inputs.command }}
+        run: eval "$COMMAND"
+      - name: What it changed
+        if: always()
+        shell: bash
+        run: |
+          echo "/target/" >> .git/info/exclude
+          git add -A
+          git diff --cached --binary > "$RUNNER_TEMP/changes.patch"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: changes
+          path: ${{ runner.temp }}/changes.patch
