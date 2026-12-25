@@ -1,0 +1,29 @@
+[package]
+name = "atlas-vm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-lang.workspace = true
+atlas-math.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "vm"
+harness = false
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+error[ATL-ATS-0031]: This text is not AtlasScript: its lines end with `;` and its blocks stand between braces
+  --> 0031.ats:3:23
+  |
+3 |     double speed = 3.0;
+  |                       ^
+   = help: If it is AngelScript, give the file the extension `.as`.
+   = explain: atlas explain ATL-ATS-0031
