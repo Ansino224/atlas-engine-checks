@@ -1,0 +1,7 @@
+error[ATL-ATS-0003]: The file asks for edition 9 of AtlasScript, and this engine reads up to 1
+  --> 0003.ats:1:1
+  |
+1 | #! atlas script 9
+  | ^^^^^^^^^^^^^^^^^
+   = help: Open the project with a newer engine, or write the edition this one reads.
+   = explain: atlas explain ATL-ATS-0003

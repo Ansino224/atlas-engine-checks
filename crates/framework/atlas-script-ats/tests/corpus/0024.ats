@@ -1,0 +1,4 @@
+#! atlas script 1
+
+component lamp:
+    pass
