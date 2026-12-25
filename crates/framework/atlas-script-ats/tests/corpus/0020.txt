@@ -1,0 +1,8 @@
+error[ATL-ATS-0020]: Nothing stands under this line
+  --> 0020.ats:4:13
+  |
+4 |     on start:
+  |             ^
+   = help: Write its lines with four spaces more, or `pass` to do nothing.
+   = fix (maybe): Write `pass`
+   = explain: atlas explain ATL-ATS-0020

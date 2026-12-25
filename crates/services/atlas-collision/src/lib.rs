@@ -1,0 +1,36 @@
+//! Atlas collisions, generic over the dimension: shapes, broadphase, narrowphase and queries.
+
+mod broadphase;
+mod contact;
+mod contact_posed;
+pub mod errors;
+mod geometry;
+mod manifold;
+mod penetration;
+#[cfg(test)]
+mod penetration_tests;
+mod precision;
+mod response;
+mod rotation;
+mod settings;
+#[cfg(test)]
+mod settings_tests;
+mod shape;
+mod shape_posed;
+#[cfg(test)]
+mod test_real;
+#[cfg(test)]
+mod tolerance_tests;
+mod world;
+
+pub use atlas_spatial::RayHit;
+pub use broadphase::Broadphase;
+pub use contact::{contact, Contact};
+pub use contact_posed::{contact_between, contact_posed};
+pub use manifold::{manifold, Manifold, Spot};
+pub use penetration::{Outcome, Penetration, PenetrationHit, Surface, SurfaceTable};
+pub use response::{Response, ResponseMatrix};
+pub use rotation::Rotation;
+pub use settings::CollisionSettings;
+pub use shape::{Collider, Shape};
+pub use world::{CollisionWorld, ContactPair, QueryFilter, SensorEvent, SensorEventKind};

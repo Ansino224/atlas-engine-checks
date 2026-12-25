@@ -1,0 +1,7 @@
+error[ATL-ATS-0030]: This line makes a value and does nothing with it
+  --> 0030.ats:4:5
+  |
+4 |     score + 1
+  |     ^^^^^^^^^
+   = help: Keep it with `let name = ...`, or remove the line.
+   = explain: atlas explain ATL-ATS-0030

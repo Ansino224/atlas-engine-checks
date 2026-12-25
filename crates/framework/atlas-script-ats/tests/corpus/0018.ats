@@ -1,0 +1,5 @@
+#! atlas script 1
+
+func main():
+    if score = 10:
+        log("almost")
