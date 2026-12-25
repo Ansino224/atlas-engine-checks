@@ -1,0 +1,4 @@
+#! atlas script 1
+
+func main():
+    log("a { b")

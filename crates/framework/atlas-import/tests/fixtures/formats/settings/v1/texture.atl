@@ -1,0 +1,7 @@
+//! atlas import 1
+{
+  colour_space: "linear",
+  max_side: 4096,
+  max_size: 1024,
+  unit_scale: 0.01,
+}

@@ -1,0 +1,36 @@
+[package]
+name = "atlas-script"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-core.workspace = true
+atlas-ecs.workspace = true
+atlas-lang.workspace = true
+atlas-math.workspace = true
+atlas-reflect.workspace = true
+atlas-vm.workspace = true
+
+[features]
+# The language-conformance suite (`conformance`), for the tests of the script hosts only: off by
+# default, and turned on by their dev-dependencies.
+conformance = []
+
+[dev-dependencies]
+atlas-script = { workspace = true, features = ["conformance"] }
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true

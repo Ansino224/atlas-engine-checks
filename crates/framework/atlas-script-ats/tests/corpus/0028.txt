@@ -1,0 +1,7 @@
+error[ATL-ATS-0028]: `stop` is outside a loop
+  --> 0028.ats:4:14
+  |
+4 |     if done: stop
+  |              ^^^^
+   = help: `stop` ends a loop and `skip` goes to its next turn; `return` leaves a function, a handler or a system.
+   = explain: atlas explain ATL-ATS-0028
