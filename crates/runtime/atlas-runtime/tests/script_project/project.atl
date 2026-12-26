@@ -1,0 +1,2 @@
+//! atlas project 1
+{ name: "scripted", engine_api: "0.1..0.2", trust: "full", entry_scene: "scenes/main.atl", settings: "settings.atl" }

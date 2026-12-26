@@ -1,0 +1,7 @@
+error[ATL-ATS-0025]: An argument without a name comes after one that has a name
+  --> 0025.ats:4:22
+  |
+4 |     spawn(at: place, prefab)
+  |                      ^^^^^^
+   = help: Write the arguments without a name first, or name this one.
+   = explain: atlas explain ATL-ATS-0025

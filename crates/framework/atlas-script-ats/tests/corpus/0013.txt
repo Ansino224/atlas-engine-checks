@@ -1,0 +1,7 @@
+error[ATL-ATS-0013]: `:0,2` does not say how to write a value
+  --> 0013.ats:4:16
+  |
+4 |     log("{ratio:0,2}")
+  |                ^^^^
+   = help: `:.2` gives two decimals, `:02` fills two digits with a zero, `:+` always shows the sign.
+   = explain: atlas explain ATL-ATS-0013

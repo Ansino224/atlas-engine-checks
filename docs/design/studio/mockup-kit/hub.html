@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The Hub, version 2 with the quality pass HS-15 (hub.md sections 4.1 and 11), drawn on the
+     mockup kit (ui-fidelity.md 5.2): 1280 x 800, scale 1. Every value comes from atlas-studio.css;
+     data-ui names the parts. Sizes of hub.md 11 that have no kit token yet (proposed Hub tokens,
+     studio-visual-language 5.6) are written as px until HS-15d adds them to the kit. -->
+<title>Atlas Hub - mockup v2 with HS-15 (1280 x 800, scale 1)</title>
+<link rel="stylesheet" href="atlas-studio.css">
+<style>
+html,body{width:1280px;height:800px;overflow:hidden}
+svg.ui-icon.bar{width:18px;height:18px}
+.header{height:var(--size-header);display:flex;align-items:center;padding:0 var(--space-sm) 0 var(--space-md);position:relative}
+.brand{display:flex;align-items:center;gap:var(--space-sm);font-weight:500;margin-right:var(--space-md)}
+.menus{display:flex;align-items:center;gap:var(--space-xs)}
+.menus .ui-menu-bar{padding:var(--space-xs) var(--space-sm)}
+.brand svg{color:var(--accent)}
+.switch{position:absolute;left:0;right:0;top:0;height:var(--size-header);display:flex;justify-content:center;align-items:center;gap:var(--space-hair);pointer-events:none}
+.switch .ui-dock-tab{min-height:0;height:var(--size-tab-height);padding:0 var(--size-tab-side);display:flex;align-items:center;background:var(--bg-app)}
+.switch .ui-dock-tab.is-selected{background:var(--bg-raised)}
+.iconbtn{width:var(--size-icon-button);height:var(--size-icon-button);min-height:0;padding:0;display:flex;align-items:center;justify-content:center;border-radius:var(--radius-lg);color:var(--text-muted)}
+.header .iconbtn{margin-left:auto;background:var(--bg-app)}
+.body{position:absolute;top:var(--size-header);left:var(--size-panel-gap);right:var(--size-panel-gap);bottom:var(--size-panel-gap);display:flex;gap:var(--size-panel-gap)}
+.card{overflow:hidden;position:relative}
+.list{width:var(--size-hub-list);flex:none;display:flex;flex-direction:column}
+.head{padding:var(--space-md);border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:var(--space-sm)}
+.search{height:32px;display:flex;align-items:center;gap:var(--space-sm);color:var(--text-tertiary)}
+.search .ph{flex:1}
+.kcs{display:flex;gap:var(--space-hair)}
+.ui-keycap{display:inline-flex;align-items:center}
+.row2{display:flex;align-items:center;gap:var(--space-sm)}
+.btn{height:32px;display:flex;align-items:center}
+.btn.big{height:40px;padding:0 20px}
+.btn.ghost{color:var(--text-muted);padding:0 var(--space-sm);gap:var(--space-hair)}
+.spacer{flex:1}
+.label{height:24px;padding:0 var(--space-md) var(--space-xs);margin-top:var(--space-xs);display:flex;align-items:flex-end;font-weight:500;color:var(--text-tertiary)}
+.rows{padding:0 var(--size-panel-gap)}
+.r{height:var(--size-hub-row);border-radius:var(--radius-lg);padding:0 var(--space-md) 0 var(--size-panel-gap);display:flex;align-items:center;gap:var(--space-md)}
+.r.is-selected{background:var(--bg-selected)}
+.thumb{width:96px;height:54px;border-radius:var(--radius-md);overflow:hidden;flex:none;align-self:center;background:var(--bg-raised);display:flex;align-items:center;justify-content:center;color:var(--text-muted)}
+.cover{background:var(--bg-raised);color:var(--text-disabled);font-weight:600;display:flex;align-items:center;justify-content:center}
+.cover.big{font-size:calc(var(--type-display-size) * 3);line-height:calc(var(--type-display-size) * 3)}
+.thumb svg.scene{width:96px;height:54px;display:block}
+.t{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-hair)}
+.l1,.l2{display:flex;align-items:center;gap:var(--size-panel-gap);min-width:0}
+.name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.time{color:var(--text-tertiary);white-space:nowrap}
+.path{color:var(--text-tertiary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.eng{color:var(--text-tertiary)}
+.st-err{color:var(--danger)} .st-warn{color:var(--warning)} .st-dl{color:var(--focus-ring)}
+.dim .thumb{opacity:.4}
+.right{flex:1;display:flex;flex-direction:column}
+.pic{flex:1;min-height:0;max-height:485px;background:var(--bg-input);border-bottom:1px solid var(--border)}
+.pic svg{width:100%;height:100%;display:block}
+.block{padding:20px;display:flex;flex-direction:column;flex:none}
+.titleline{display:flex;align-items:center;gap:var(--space-xs)}
+.desc{color:var(--text-muted);margin-top:var(--space-xs);margin-bottom:var(--space-md)}
+.facts{display:grid;grid-template-columns:1fr 1fr 1fr}
+.prop.full{grid-column:1 / 4}
+.prop .v .p{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.title{font-weight:600;margin-right:var(--size-panel-gap)}
+.prop{height:32px;display:flex;align-items:center}
+.prop .k{width:96px;color:var(--text-muted);flex:none}
+.prop .v{flex:1;display:flex;align-items:center;gap:var(--space-sm);min-width:0}
+.chev{color:var(--text-tertiary);margin-left:auto}
+.v .iconbtn{color:var(--text-muted)}
+/* Flat scene pictures stand in for the projects' own viewport pictures, in kit colours. */
+.sky1{fill:var(--border-control)} .sky2{fill:var(--text-disabled)} .sky3{fill:var(--bg-keycap)}
+.ground1{fill:var(--bg-raised)} .ground2{fill:var(--border-strong)} .ground3{fill:var(--bg-band)}
+.p-warm{fill:var(--warning)} .p-cool{fill:var(--accent)} .p-red{fill:var(--danger)} .p-green{fill:var(--success)} .p-light{fill:var(--text-muted)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="more" viewBox="0 0 24 24"><circle cx="6" cy="12" r=".6"/><circle cx="12" cy="12" r=".6"/><circle cx="18" cy="12" r=".6"/></symbol>
+    <symbol id="chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></symbol>
+    <symbol id="settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2L18 18M6 18l1.8-1.8M16.2 7.8L18 6"/></symbol>
+    <symbol id="pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3zM12 13.5V20"/></symbol>
+    <symbol id="error" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/></symbol>
+    <symbol id="warning" viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4M12 16.8v.2"/></symbol>
+    <symbol id="download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19.5h14"/></symbol>
+    <symbol id="entity" viewBox="0 0 24 24"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"/><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="logo" viewBox="0 0 24 24"><path d="M12 3.5L20 19.5H4z"/><path d="M8.5 14h7"/></symbol>
+    <symbol id="scA" viewBox="0 0 160 90"><rect class="sky1" width="160" height="90"/><rect class="ground1" y="52" width="160" height="38"/><rect class="p-warm" x="20" y="30" width="26" height="26"/><rect class="p-light" x="62" y="18" width="10" height="36"/><polygon class="ground2" points="96,54 118,22 140,54"/></symbol>
+    <symbol id="scB" viewBox="0 0 160 90"><rect class="sky2" width="160" height="90"/><rect class="ground2" y="58" width="160" height="32"/><circle class="p-light" cx="80" cy="48" r="14"/><rect class="p-warm" x="30" y="44" width="18" height="16"/><rect class="p-green" x="112" y="40" width="16" height="20"/></symbol>
+    <symbol id="scC" viewBox="0 0 160 90"><rect class="sky3" width="160" height="90"/><rect class="ground3" y="60" width="160" height="30"/><rect class="p-cool" x="40" y="40" width="80" height="20"/><rect class="p-red" x="70" y="20" width="20" height="20"/></symbol>
+    <symbol id="scD" viewBox="0 0 160 90"><rect class="sky1" width="160" height="90"/><polygon class="ground2" points="0,90 0,58 40,46 80,56 120,40 160,52 160,90"/><polygon class="ground1" points="0,90 0,70 50,62 100,72 160,64 160,90"/></symbol>
+  </defs>
+</svg>
+
+<div class="header" data-ui="header">
+  <div class="brand" data-ui="header/brand"><svg class="ui-icon bar"><use href="#logo"/></svg>Atlas Studio</div>
+  <div class="menus" data-ui="header/menus"><div class="ui-menu-bar" data-ui="header/menus/menu:file">File</div><div class="ui-menu-bar" data-ui="header/menus/menu:help">Help</div></div>
+  <div class="switch" data-ui="header/switch"><div class="ui-dock-tab is-selected" data-ui="header/switch/tab:projects">Projects</div><div class="ui-dock-tab" data-ui="header/switch/tab:learn">Learn</div><div class="ui-dock-tab" data-ui="header/switch/tab:installs">Installs</div></div>
+  <div class="ui-button-icon iconbtn" title="Settings  Ctrl+," data-ui="header/settings"><svg class="ui-icon bar"><use href="#settings"/></svg></div>
+</div>
+
+<div class="body" data-ui="body">
+  <div class="ui-dock-panel card list" data-ui="list">
+    <div class="head" data-ui="list/head">
+      <div class="ui-search-field search" data-ui="list/head/search"><svg class="ui-icon"><use href="#search"/></svg><span class="ph">Search projects</span><span class="kcs"><span class="ui-keycap">Ctrl</span><span class="ui-keycap">F</span></span></div>
+      <div class="row2">
+        <div class="ui-button-secondary btn" data-ui="list/head/new"><svg class="ui-icon"><use href="#plus"/></svg>New</div>
+        <div class="ui-button-ghost btn ghost" title="Open Folder  Ctrl+O" data-ui="list/head/open"><svg class="ui-icon"><use href="#folder"/></svg><svg class="ui-icon" style="width:12px;height:12px"><use href="#chev"/></svg></div>
+        <div class="spacer"></div>
+        <div class="ui-button-icon iconbtn" data-ui="list/head/more"><svg class="ui-icon"><use href="#more"/></svg></div>
+      </div>
+    </div>
+    <div class="label type-caption" data-ui="list/label:pinned">Pinned</div>
+    <div class="rows">
+      <div class="r" data-ui="list/row:harbor-demo"><div class="thumb" data-ui="list/row:harbor-demo/picture"><svg class="scene"><use href="#scA"/></svg></div>
+        <div class="t"><div class="l1"><span class="name" data-ui="list/row:harbor-demo/name">harbor-demo</span><span class="time type-caption tabular" data-ui="list/row:harbor-demo/time">2 h ago</span></div>
+        <div class="l2"><span class="path type-caption" data-ui="list/row:harbor-demo/path" title="C:\Users\ana\work\harbor-demo">~\work\harbor-demo</span><span class="eng mono type-caption" data-ui="list/row:harbor-demo/engine">0.4</span></div></div></div>
+    </div>
+    <div class="label type-caption" data-ui="list/label:recent">Recent</div>
+    <div class="rows">
+      <div class="r is-selected" data-ui="list/row:sandbox"><div class="thumb" data-ui="list/row:sandbox/picture"><svg class="scene"><use href="#scB"/></svg></div>
+        <div class="t"><div class="l1"><span class="name" data-ui="list/row:sandbox/name">sandbox</span><span class="time type-caption tabular" data-ui="list/row:sandbox/time">Today 14:02</span></div>
+        <div class="l2"><span class="path type-caption" data-ui="list/row:sandbox/path" title="C:\Users\ana\dev\sandbox">~\dev\sandbox</span><span class="eng mono type-caption" data-ui="list/row:sandbox/engine">0.4</span></div></div></div>
+      <div class="r" data-ui="list/row:scratch-lab"><div class="thumb cover type-title" data-ui="list/row:scratch-lab/picture">SL</div>
+        <div class="t"><div class="l1"><span class="name" data-ui="list/row:scratch-lab/name">scratch-lab</span><span class="time type-caption tabular" data-ui="list/row:scratch-lab/time">1 Dec</span></div>
+        <div class="l2"><span class="path type-caption" data-ui="list/row:scratch-lab/path" title="D:\atlas\experiments\2026\physics\scratch-lab">D:\atlas\...\scratch-lab</span><span class="eng mono type-caption" data-ui="list/row:scratch-lab/engine">0.4</span></div></div></div>
+      <div class="r dim" data-ui="list/row:physics-tests"><div class="thumb" data-ui="list/row:physics-tests/picture"><svg class="scene"><use href="#scC"/></svg></div>
+        <div class="t"><div class="l1"><span class="name" data-ui="list/row:physics-tests/name">physics-tests</span><svg class="ui-icon st-err" data-ui="list/row:physics-tests/state"><use href="#error"/></svg><span class="time type-caption tabular" data-ui="list/row:physics-tests/time">2 Dec</span></div>
+        <div class="l2"><span class="path type-caption" data-ui="list/row:physics-tests/path" title="D:\atlas\physics-tests">D:\atlas\physics-tests</span><span class="eng mono type-caption" data-ui="list/row:physics-tests/engine">0.4</span></div></div></div>
+      <div class="r" data-ui="list/row:terrain-lab"><div class="thumb" data-ui="list/row:terrain-lab/picture"><svg class="scene"><use href="#scD"/></svg></div>
+        <div class="t"><div class="l1"><span class="name" data-ui="list/row:terrain-lab/name">terrain-lab</span><svg class="ui-icon st-warn" data-ui="list/row:terrain-lab/state"><use href="#warning"/></svg><span class="time type-caption tabular" data-ui="list/row:terrain-lab/time">1 Dec</span></div>
+        <div class="l2"><span class="path type-caption" data-ui="list/row:terrain-lab/path" title="C:\Users\ana\work\terrain-lab">~\work\terrain-lab</span><span class="eng mono type-caption" data-ui="list/row:terrain-lab/engine">0.3</span></div></div></div>
+      <div class="r" data-ui="list/row:third-person"><div class="thumb" data-ui="list/row:third-person/picture"><svg class="scene"><use href="#scA"/></svg></div>
+        <div class="t"><div class="l1"><span class="name" data-ui="list/row:third-person/name">third-person</span><span class="time type-caption tabular" data-ui="list/row:third-person/time">27 Nov</span></div>
+        <div class="l2"><span class="path type-caption" data-ui="list/row:third-person/path" title="C:\Users\ana\work\atlas-samples\samples\third-person">~\...\samples\third-person</span><span class="eng mono type-caption" data-ui="list/row:third-person/engine">0.4</span></div></div></div>
+      <div class="r" data-ui="list/row:ui-prototype"><div class="thumb cover type-title" data-ui="list/row:ui-prototype/picture">UP</div>
+        <div class="t"><div class="l1"><span class="name" data-ui="list/row:ui-prototype/name">ui-prototype</span><svg class="ui-icon st-dl" data-ui="list/row:ui-prototype/state"><use href="#download"/></svg><span class="time type-caption tabular" data-ui="list/row:ui-prototype/time">28 Nov</span></div>
+        <div class="l2"><span class="path type-caption" data-ui="list/row:ui-prototype/path" title="C:\Users\ana\work\ui-prototype">~\work\ui-prototype</span><span class="eng mono type-caption" data-ui="list/row:ui-prototype/engine">0.5.0</span></div></div></div>
+    </div>
+  </div>
+
+  <div class="ui-dock-panel card right" data-ui="detail">
+    <div class="pic" data-ui="detail/picture"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice"><use href="#scB"/></svg></div>
+    <div class="block" data-ui="detail/block">
+      <div class="titleline">
+        <span class="title type-heading" data-ui="detail/name">sandbox</span>
+        <div class="ui-button-icon iconbtn" title="Pin  Ctrl+P" data-ui="detail/pin"><svg class="ui-icon"><use href="#pin"/></svg></div>
+        <div class="ui-button-icon iconbtn" data-ui="detail/more"><svg class="ui-icon"><use href="#more"/></svg></div>
+        <div class="spacer"></div>
+        <div class="ui-button-primary btn big" data-ui="detail/open">Open</div>
+      </div>
+      <div class="desc" data-ui="detail/description">A small physics sandbox for the jump tests.</div>
+      <div class="facts" data-ui="detail/facts">
+          <div class="prop full" data-ui="detail/fact:folder"><span class="k type-label" data-ui="detail/fact:folder/key">Folder</span><span class="v"><span class="p type-label mono" data-ui="detail/fact:folder/value">~\dev\sandbox</span><span class="ui-button-icon iconbtn" title="Copy Path" data-ui="detail/fact:folder/copy"><svg class="ui-icon"><use href="#copy"/></svg></span><span class="ui-button-icon iconbtn" title="Show Folder" data-ui="detail/fact:folder/show"><svg class="ui-icon"><use href="#folder"/></svg></span></span></div>
+          <div class="prop" data-ui="detail/fact:engine"><span class="k type-label" data-ui="detail/fact:engine/key">Engine</span><span class="v"><span class="p type-label mono" data-ui="detail/fact:engine/value">0.4</span></span></div>
+          <div class="prop" data-ui="detail/fact:template"><span class="k type-label" data-ui="detail/fact:template/key">Template</span><span class="v"><span class="p type-label" data-ui="detail/fact:template/value">Basic 3D</span></span></div>
+          <div class="prop" data-ui="detail/fact:scenes"><span class="k type-label" data-ui="detail/fact:scenes/key">Scenes</span><span class="v"><span class="p type-label" data-ui="detail/fact:scenes/value">3</span></span></div>
+          <div class="prop" data-ui="detail/fact:opened"><span class="k type-label" data-ui="detail/fact:opened/key">Opened</span><span class="v"><span class="p type-label" data-ui="detail/fact:opened/value">Today 14:02</span></span></div>
+          <div class="prop" data-ui="detail/fact:played"><span class="k type-label" data-ui="detail/fact:played/key">Played</span><span class="v"><span class="p type-label" data-ui="detail/fact:played/value">Today 13:40</span></span></div>
+          <div class="prop" data-ui="detail/fact:size"><span class="k type-label" data-ui="detail/fact:size/key">Size</span><span class="v"><span class="p type-label" data-ui="detail/fact:size/value">48.2 MB</span></span></div>
+          <div class="prop full" data-ui="detail/fact:scene"><span class="k type-label" data-ui="detail/fact:scene/key">Scene</span><span class="v"><span class="p type-label mono" data-ui="detail/fact:scene/value">scenes/main.atl</span><svg class="ui-icon chev"><use href="#chev"/></svg></span></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

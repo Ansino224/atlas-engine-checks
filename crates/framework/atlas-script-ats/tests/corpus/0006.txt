@@ -1,0 +1,7 @@
+error[ATL-ATS-0006]: `$` is not part of AtlasScript
+  --> 0006.ats:4:17
+  |
+4 |     let price = $5
+  |                 ^
+   = help: Remove it, or put it inside a text or a comment.
+   = explain: atlas explain ATL-ATS-0006

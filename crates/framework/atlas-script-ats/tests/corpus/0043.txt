@@ -1,0 +1,7 @@
+error[ATL-ATS-0043]: `+` does not work on a `text` and a `text`. Write `"{a}{b}"`
+  --> 0043.ats:4:12
+  |
+4 |     return "hi " + name
+  |            ^^^^^^^^^^^^
+   = help: Write what the message says.
+   = explain: atlas explain ATL-ATS-0043

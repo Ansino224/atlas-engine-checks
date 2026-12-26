@@ -1,0 +1,23 @@
+//! atlas ui 1
+// The HUD: how high the player stands, as a bar (the ground is 0.92 m, the top of the stairs
+// 1.92 m), and the key that pauses. The first screen gives the theme of all of them.
+{
+  name: "hud",
+  reference: [640, 360],
+  safe_area: { left: 16, top: 12, right: 16, bottom: 12 },
+  theme: { base: "dark", colors: { accent: "#40c0e0" } },
+  elements: [
+    {
+      kind: "panel", key: "status", anchor: { left: 0, top: 0 }, width: 180, height: 52,
+      direction: "column", gap: 6, padding: 8,
+      children: [
+        { kind: "label", key: "title", text: "Height" },
+        {
+          kind: "bar", key: "height", width: 164, height: 8,
+          bind: { entity: "ent_player1", component: "LocalTransform", field: "translation.y", max: 3 },
+        },
+      ],
+    },
+    { kind: "label", key: "pause", text: "P / Start: pause", anchor: { right: 0, bottom: 0 } },
+  ],
+}

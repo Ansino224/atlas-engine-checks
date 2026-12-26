@@ -1,0 +1,10 @@
+//! atlas theme 1
+{
+  name: "Amber",
+  base: "dark",
+  colors: {
+    accent: "#e8a33d",
+    bg_app: "#101418",
+    scrim: "#00000080",
+  },
+}

@@ -1,0 +1,8 @@
+#! atlas script 1
+
+# Keeps a count of its own from call to call.
+shared var calls = 0
+
+system counter(var p: Place):
+    calls += 1
+    p.count = calls

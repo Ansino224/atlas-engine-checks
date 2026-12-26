@@ -1,0 +1,5 @@
+#! atlas script 1
+
+func main():
+    if ready and lit:
+        show(1)

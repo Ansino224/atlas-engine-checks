@@ -1,0 +1,8 @@
+//! atlas catalogue 1
+{
+  locale: "en",
+  messages: [
+    { key: "title", text: "Atlas" },
+    { key: "items", one: "{count} item", other: "{count} items" },
+  ],
+}

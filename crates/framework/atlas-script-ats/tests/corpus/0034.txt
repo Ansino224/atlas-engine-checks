@@ -1,0 +1,8 @@
+error[ATL-ATS-0034]: Nothing here is named `spede`. Did you mean `speed`?
+  --> 0034.ats:4:13
+  |
+4 |     m.at += spede * dt
+  |             ^^^^^
+   = help: Declare it first, or check how it is written: `Speed` and `speed` are two names.
+   = fix (maybe): Write `speed`
+   = explain: atlas explain ATL-ATS-0034

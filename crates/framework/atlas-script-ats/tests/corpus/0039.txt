@@ -1,0 +1,8 @@
+error[ATL-ATS-0039]: `hp` was made with `let`, so it does not change. Use `var hp = 100` on line 4
+  --> 0039.ats:5:5
+  |
+5 |     hp -= 5
+  |     ^^^^^^^
+   = help: Only a `var`, a `shared var` and a field of a `var` component change.
+   = fix (maybe): Write `var`
+   = explain: atlas explain ATL-ATS-0039

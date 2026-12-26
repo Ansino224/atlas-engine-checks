@@ -1,0 +1,162 @@
+#! atlas script 1  # one file with every form of the grammar
+## The first text is about the file.
+## Its second line too.
+
+import tools.shapes
+import tools.areas (round_area, AreaError)
+
+# a plain comment
+pub const LIMIT: int = 0xFF
+const HALF = 0.5
+shared var turns: int = 0
+@visual
+shared var level = 1_000
+
+## Adds two numbers.
+@budget(2ms, entities: 10_000) @visual
+pub func add(a: float, b: float = 2.0e-3) -> float:
+    return a + b
+
+func largest[T: Ordered, U, N: int](items: List[T], pick: func(T, int) -> bool) -> T or none:
+    return none
+
+struct Point[T] is Ordered, Printed:
+    ## Across.
+    @range(0, 10)
+    x: T
+    y: float = -1.0
+
+    var func move(by: float):
+        y += by
+
+    func length() -> float:
+        return y
+
+struct Nothing:
+    pass
+
+enum Mood: Calm, Angry(level: int)
+
+pub enum Shape[T]:
+    ## Round.
+    Circle(radius: float)
+    Square
+
+error FileError: Missing
+
+event Started
+pub event Moved(by: Entity or none = none, place: Vec3)
+
+component Lamp:
+    uses var body: RigidBody
+    uses text_line: Label
+
+    @range(0, 20) @unit("m/s")
+    export var speed = 6.0
+    @was("old_name")
+    pub var left: List[Array[int, 4]] or none
+    var plain: tools.shapes.Shape[int] = Shape.Square
+
+    on start: log("ready")
+
+    on tick:
+        speed -= dt.seconds
+
+    on tick every 100ms:
+        pass
+
+    on stop:
+        pass
+
+    restart on Moved(call):
+        wait 2s
+        wait call.time
+
+    queue on any tools.shapes.Changed:
+        pass
+
+    func show():
+        ui.set_text("Name", "{left.count} of {speed:.1} \u{E9} {{x}} {a[1]:+08.3}")
+
+@batch
+system march(var place: Transform, lamp: Lamp, with Fast, without Slow) every 2 * 50ms:
+    place.x += lamp.speed * dt
+
+interface Area: func area() -> float
+
+interface Body:
+    func mass() -> float
+    var func push(by: Vec3)
+
+test "adds":
+    check add(1, b: 2) == 3
+
+@cases(200)
+test "adds many" (@range(0, 1000) a: float, @range(0, 5) b: float):
+    check add(a, b) >= a
+
+bench "add":
+    add(1, 2)
+
+tool "Align to ground" (selection: List[Entity], gap: float = 0.0) -> int:
+    return selection.count
+
+func everything(items: List[int], names: Map[text, int]) -> int or FileError:
+    let first: int = 7 // 2 % 3 * -1
+    var total = (first + 1) * 2 / 3 - 4
+    total += 1
+    total -= 1
+    total *= 2
+    total /= 2
+    total //= 2
+    total %= 2
+    items[first + 1] = names["one"]
+    let word = if total == 1 then "point" else "points"
+    let found = find("Door") else return 0
+    let kept = saved else "none"
+    let level = try load("cave")
+    let other = load("cave") else problem:
+        log.warning("{problem}")
+        fail FileError.Missing
+    let again = load("cave") else:
+        return 0
+    if not total > 1 and total <= 3 or total != 4:
+        stop_all()
+    elif total not in items and "a" in names:
+        pass
+    else:
+        emit Started()
+    if found is Entity and level is not none and mood is Mood.Angry(value): return 1
+    while total < 5:
+        total += 1
+        if total == 3: skip
+        stop
+    for i in range(3):
+        log("{i}")
+    for var item in items:
+        item += 1
+    for key, value in names:
+        log(key)
+    match mood:
+        Calm, Mood.Angry(value):
+            pass
+        1, 0b10, "two", 3s, true, false, none: pass
+        else: fail FileError.Missing
+    match wait for Moved or Started or 3s:
+        Moved(call): start show(call)
+        else: restart show(call)
+    wait until total > 3 and total < 8
+    wait for Moved
+    wait open() and light()
+    let place = wait job build(first, seed: 90deg) in 1s
+    let answer = wait open() else skip_all
+    require total > 0, "it takes something"
+    require true
+    emit Moved(place: Vec3(0, 1, 0)) to found
+    items.sort(by: func(item, next): item.price - next.price)
+    let empty = []
+    let nothing = {}
+    let table = {"a": 1, "b": [1, 2], "c": {"d": 2.5}}
+    let far = not not first == -(-1)
+    spawn(prefab, at: entity.position, if: 1, in: 2, Turn: 3).error.then
+    return first

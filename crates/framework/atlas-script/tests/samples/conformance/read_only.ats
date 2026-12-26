@@ -1,0 +1,6 @@
+#! atlas script 1
+
+# Writes a component it declares only to read.
+system read_only(d: Drift, var p: Place):
+    p.count += 1
+    d.x = 9.0

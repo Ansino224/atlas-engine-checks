@@ -1,0 +1,7 @@
+error[ATL-ATS-0052]: `clamp` is already a name of the engine
+  --> 0052.ats:3:6
+  |
+3 | func clamp(x: float) -> float:
+  |      ^^^^^
+   = help: Choose another name; the short names of the engine mean the same in every file.
+   = explain: atlas explain ATL-ATS-0052
