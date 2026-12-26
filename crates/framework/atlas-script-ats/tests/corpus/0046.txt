@@ -1,0 +1,8 @@
+error[ATL-ATS-0046]: The project has no component `Movr`. Did you mean `Mover`?
+  --> 0046.ats:3:14
+  |
+3 | system drive(var m: Movr):
+  |              ^^^^^^^^^^^
+   = help: Use a component of the engine or of the project, as the inspector names it.
+   = fix (maybe): Write `Mover`
+   = explain: atlas explain ATL-ATS-0046

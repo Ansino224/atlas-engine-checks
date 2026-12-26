@@ -1,0 +1,8 @@
+error[ATL-ATS-0022]: This `##` comment has nothing under it to describe
+  --> 0022.ats:4:5
+  |
+4 |     ## Shows it.
+  |     ^^^^^^^^^^^^
+   = help: Put it right above a declaration, or write `#` for a plain comment.
+   = fix (safe): Make it a plain comment
+   = explain: atlas explain ATL-ATS-0022

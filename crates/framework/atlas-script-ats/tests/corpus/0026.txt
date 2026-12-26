@@ -1,0 +1,7 @@
+error[ATL-ATS-0026]: One `wait` joins calls with `and` or with `or`, not with both
+  --> 0026.ats:4:10
+  |
+4 |     wait open() and light() or close()
+  |          ^^^^^^^^^^^^^^^^^^
+   = help: `and` waits for all of them and `or` for the first; put one of the two groups in a function of its own.
+   = explain: atlas explain ATL-ATS-0026

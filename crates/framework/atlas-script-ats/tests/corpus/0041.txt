@@ -1,0 +1,8 @@
+error[ATL-ATS-0041]: `Mover` has no `sped`. Did you mean `speed`?
+  --> 0041.ats:4:7
+  |
+4 |     m.sped = 2.0
+  |       ^^^^
+   = help: Check the name against the fields the inspector shows.
+   = fix (maybe): Write `speed`
+   = explain: atlas explain ATL-ATS-0041

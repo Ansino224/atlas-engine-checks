@@ -1,0 +1,7 @@
+error[ATL-ATS-0035]: A condition is true or false, and `lives` is an `int`. Write `lives > 0`
+  --> 0035.ats:4:8
+  |
+4 |     if lives:
+  |        ^^^^^
+   = help: Compare the value with another one; no value counts as true by itself.
+   = explain: atlas explain ATL-ATS-0035

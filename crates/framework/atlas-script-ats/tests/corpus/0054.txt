@@ -1,0 +1,7 @@
+error[ATL-ATS-0054]: `f` gives nothing, and this `return` has a value
+  --> 0054.ats:4:5
+  |
+4 |     return x
+  |     ^^^^^^^^
+   = help: Say what a function gives after `->`; a system gives nothing.
+   = explain: atlas explain ATL-ATS-0054
