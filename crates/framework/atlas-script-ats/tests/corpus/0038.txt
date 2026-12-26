@@ -1,0 +1,7 @@
+error[ATL-ATS-0038]: `hp` is an `int` and `2.5` has a fraction. Use `float`, or `round(2.5)`
+  --> 0038.ats:4:19
+  |
+4 |     var hp: int = 2.5
+  |                   ^^^
+   = help: A whole number keeps no fraction, so the program says how to round it.
+   = explain: atlas explain ATL-ATS-0038

@@ -1,0 +1,19 @@
+//! atlas sound_state 1
+{
+  assets: [
+    {
+      sound: "sounds/door.wav",
+      plays: 0,
+      last: -1,
+      order: [],
+      wait: 0,
+    },
+    {
+      sound: "sounds/steps.atl",
+      plays: 4,
+      last: 2,
+      order: [1, 0],
+      wait: 6,
+    },
+  ],
+}

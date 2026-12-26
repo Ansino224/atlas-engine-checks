@@ -1,0 +1,6 @@
+#! atlas script 1
+
+# Divides by the count of the entity, which may be zero.
+system divide(var p: Place):
+    p.x = 7.0
+    p.count = 10 // p.count  # fails here

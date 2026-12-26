@@ -1,0 +1,22 @@
+//! atlas scenario 1
+// Zone sound and HUD: the HUD shows from the start; the player walks left past the sign, jumps
+// and lands, and scripts/sounds.as plays the feet for each stride and the landing (which clips
+// is pinned by a test of `atlas-test` that replays these steps: a scenario reads no sound).
+{
+  name: "sound_and_hud",
+  tags: ["feature-lab", "audio", "ui"],
+  threads: [1, 4],
+  steps: [
+    { id: "hud_shows", check: { entity: "ent_hudscreen", field: "UiScreen.visible", equals: true } },
+    { id: "walk", input: { action: "move", value: [-1.0, 0.0] } },
+    { id: "walk_x", input: { action: "move_x", value: -1.0 } },
+    { id: "strides", wait: { ticks: 90 } },
+    { id: "jump", input: { action: "jump", value: 1.0 } },
+    { id: "jump_held", wait: { ticks: 1 } },
+    { id: "jump_up", input: { action: "jump", value: 0.0 } },
+    { id: "let_go", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "let_go_x", input: { action: "move_x", value: 0.0 } },
+    { id: "land", wait: { ticks: 79 } },
+    { id: "replay", golden: { file: "tests/replays/sound_and_hud.atl", ticks: 30, every: 30 } },
+  ],
+}

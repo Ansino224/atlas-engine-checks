@@ -1,0 +1,8 @@
+error[ATL-ATS-0007]: AtlasScript has no `&&`: write `and`
+  --> 0007.ats:4:14
+  |
+4 |     if ready && lit:
+  |              ^^
+   = help: Apply the fix, or write it as the message says.
+   = fix (maybe): Write `and`
+   = explain: atlas explain ATL-ATS-0007

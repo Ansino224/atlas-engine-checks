@@ -1,0 +1,4 @@
+#! atlas script 1
+
+func f(x: float):
+    return x

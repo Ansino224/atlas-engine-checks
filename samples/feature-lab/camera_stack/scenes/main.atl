@@ -1,0 +1,33 @@
+//! atlas scene 1
+// Zone camera stack (SCP-5): a gauge made of blocks over the world. The main camera draws the
+// world; the camera with a CameraLayer draws the layer `hud` over it. The gauge stands 500 m
+// away, because a main camera draws every layer. A third camera looks down at the world into the
+// view texture `map` (SCP-6), which the image of `ui/map.atl` shows in the corner.
+{
+  entities: [
+    { id: "ent_ground1", name: "Ground", transform: { position: [0.0, -0.5, 0.0] },
+      Look: { r: 0.35, g: 0.42, b: 0.33, sx: 20.0, sy: 1.0, sz: 20.0 } },
+    { id: "ent_column1", name: "Column", transform: { position: [0.0, 1.5, 0.0] },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 1.0, sy: 3.0, sz: 1.0 } },
+    { id: "ent_camera1", name: "Camera", transform: { position: [0.0, 2.0, 8.0] },
+      Camera: { priority: 1, ortho_height: 0.0 } },
+    { id: "ent_environment1", name: "Environment",
+      Environment: { sun_altitude: 60.0, sun_azimuth: 150.0 } },
+
+    { id: "ent_gaugeback", name: "Gauge", transform: { position: [496.0, 4.0, 0.0] },
+      Look: { r: 0.05, g: 0.05, b: 0.06, sx: 6.0, sy: 1.0, sz: 0.2 },
+      RenderLayers: { layers: "hud" } },
+    { id: "ent_gaugefill", name: "Gauge fill", transform: { position: [495.1, 4.0, 1.0] },
+      Look: { r: 0.9, g: 0.55, b: 0.1, sx: 3.8, sy: 0.6, sz: 0.2 },
+      RenderLayers: { layers: "hud" } },
+    { id: "ent_hudcamera", name: "HUD camera", transform: { position: [500.0, 0.0, 10.0] },
+      Camera: { priority: 0, ortho_height: 10.0 },
+      CameraLayer: { order: 1, layers: "hud" } },
+
+    { id: "ent_mapcamera", name: "Map camera",
+      transform: { position: [0.0, 20.0, 0.0], rotation: [-0.70710678, 0.0, 0.0, 0.70710678] },
+      Camera: { priority: 0, ortho_height: 12.0 },
+      CameraLayer: { target: "map", layers: "default", view_width: 256, view_height: 256 } },
+    { id: "ent_mapscreen", name: "Map", UiScreen: { document: "ui/map.atl" } },
+  ],
+}

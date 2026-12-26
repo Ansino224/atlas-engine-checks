@@ -1,0 +1,11 @@
+//! atlas feedback 1
+{
+  id: "f-00000000feedbac1",
+  time: "2026-11-30T09:15:00Z",
+  actor: "agent:mcp-claude-code",
+  kind: "bug",
+  title: "scene.find misses entities under a prefab",
+  body: "Found while editing a level.",
+  sent: true,
+  issue: 42,
+}

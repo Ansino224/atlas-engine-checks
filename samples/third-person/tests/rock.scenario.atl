@@ -1,0 +1,18 @@
+//! atlas scenario 1
+// The rock with a surface written in the project (SH-4): the character turns left, walks to it
+// and the picture shows `shaders/rock.wgsl` with the values of `materials/mossy_rock.material.atl`.
+{
+  name: "rock",
+  tags: ["rendering"],
+  steps: [
+    { id: "ride", wait: { ticks: 60 } },
+    { id: "look_left", input: { action: "look_x", value: -1.0 } },
+    { id: "turning", wait: { ticks: 60 } },
+    { id: "look_still", input: { action: "look_x", value: 0.0 } },
+    { id: "to_the_rock", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "to_the_rock_y", input: { action: "move_y", value: 1.0 } },
+    { id: "walk", wait: { ticks: 150 } },
+    { id: "before_the_rock", check: { entity: "ent_player1", field: "position.x", equals: -10.0, within: 0.1 } },
+    { id: "picture", capture: { name: "rock", tick: 270, size: [320, 180] } },
+  ],
+}
