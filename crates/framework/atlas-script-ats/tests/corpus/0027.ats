@@ -1,0 +1,6 @@
+#! atlas script 1
+
+func main():
+    let door = find("Door") else:
+        log("no door")
+    door.open()

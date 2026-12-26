@@ -1,0 +1,175 @@
+//! Physics step cost of a pile of cubes.
+//!
+//! `awake_*` steps the same pile on the Rapier backend and on our own (feature `own`), at 1, 6
+//! and 12 threads. Rapier has threads only with `rapier-parallel`, so without it only its row of
+//! one thread is there; compare with `--features own,rapier-parallel`. After each row of ours
+//! comes the fastest time of each stage of its step. The other benches are of
+//! the Rapier backend at 1 000 cubes, in a world whose own pool has 1, 2, 4 and 8 threads (PH-9b:
+//! `RapierBackend::with_threads`).
+
+#[path = "../tests/own/pile_scene.rs"]
+mod pile_scene;
+
+#[cfg(feature = "own")]
+use std::time::Duration;
+
+use atlas_core::Result;
+#[cfg(feature = "own")]
+use atlas_physics::own::{OwnBackend, Stage};
+use atlas_physics::rapier::RapierBackend;
+use atlas_physics::{OneWay, PhysicsBackend, PhysicsSettings, PhysicsState};
+
+fn main() {
+    divan::main();
+}
+
+/// The steps a pile makes before it is timed: by then it slumps, in full contact.
+const START: u32 = 30;
+/// The thread counts Rapier is timed at: more than one would say nothing without its `parallel`.
+const RAPIER_THREADS: &[usize] = if cfg!(feature = "rapier-parallel") {
+    &[1, 6, 12]
+} else {
+    &[1]
+};
+
+/// `world` with the pile in it, after [`START`] steps.
+fn started<B: PhysicsBackend>(world: Result<B>, (across, along): (u8, u8)) -> Result<B> {
+    let mut world = world?;
+    for desc in pile_scene::descs(across, along, false) {
+        world.add_body(&desc)?;
+    }
+    for _ in 0..START {
+        world.step()?;
+    }
+    Ok(world)
+}
+
+/// Times steps 31 to 60 of the pile of `CUBES` cubes, none of which may sleep, in one world.
+/// Both backends start from the same bodies and step them themselves: ours saves no state yet.
+/// `after` sees the world after each step.
+fn awake<const CUBES: usize, B: PhysicsBackend>(
+    bencher: divan::Bencher<'_, '_>,
+    world: Result<B>,
+    mut after: impl FnMut(&B),
+) {
+    let columns = match CUBES {
+        1_000 => (10, 10),
+        5_000 => (25, 20),
+        _ => (50, 40),
+    };
+    match started(world, columns) {
+        Ok(mut world) => bencher.bench_local(|| {
+            let pairs = world.step().map(|r| r.contact_pairs).ok();
+            after(&world);
+            pairs
+        }),
+        Err(error) => eprintln!("the pile of {CUBES} did not start: {error}"),
+    }
+}
+
+#[divan::bench(consts = [1_000, 5_000, 20_000], args = RAPIER_THREADS, sample_count = 30, sample_size = 1)]
+fn awake_rapier<const CUBES: usize>(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let world = RapierBackend::with_threads(PhysicsSettings::default(), threads);
+    awake::<CUBES, _>(bencher, world, |_| {});
+}
+
+#[cfg(feature = "own")]
+#[divan::bench(consts = [1_000, 5_000, 20_000], args = [1, 6, 12], sample_count = 30, sample_size = 1)]
+fn awake_own<const CUBES: usize>(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    let world = OwnBackend::with_threads(PhysicsSettings::default(), threads);
+    let mut fastest = [Duration::MAX; Stage::ALL.len()];
+    awake::<CUBES, _>(bencher, world, |world| {
+        for (least, stage) in fastest.iter_mut().zip(Stage::ALL) {
+            *least = world.stage_time(stage).min(*least);
+        }
+    });
+    let [_, contacts, solve, end] = fastest;
+    eprintln!("{CUBES} on {threads}: contacts {contacts:.1?}, solve {solve:.1?}, end {end:.1?}");
+}
+
+/// The pile of 1 000 cubes after 30 ticks: the bench starts from an awake pile in full contact
+/// (by 120 ticks it is asleep and a step costs a tenth). Returns the world and its state.
+fn pile() -> Option<(RapierBackend, PhysicsState)> {
+    pile_of(false, START, None)
+}
+
+/// The pile with every cube asking for contact events (`flagged`, so each step also gives
+/// its contact samples) and a ground held from above only when `one_way`, run for `ticks` ticks.
+fn pile_of(
+    flagged: bool,
+    ticks: u32,
+    one_way: Option<OneWay>,
+) -> Option<(RapierBackend, PhysicsState)> {
+    let mut world = RapierBackend::new(PhysicsSettings::default()).ok()?;
+    let mut descs = pile_scene::descs(10, 10, true);
+    let (ground, cubes) = descs.split_first_mut()?;
+    ground.colliders[0].one_way = one_way;
+    world.add_body(ground).ok()?;
+    for cube in cubes {
+        cube.contact_events = flagged;
+        world.add_body(cube).ok()?;
+    }
+    for _ in 0..ticks {
+        world.step().ok()?;
+    }
+    let saved = world.save_state().ok()?;
+    Some((world, saved))
+}
+
+#[divan::bench(args = [1, 2, 4, 8])]
+fn step_pile_1000(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    step_from(bencher, threads, pile());
+}
+
+/// The awake pile at tick 30 with every cube flagged (GS-3a: the cost of the samples).
+#[divan::bench(args = [1, 4])]
+fn step_flagged_pile_1000(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    step_from(bencher, threads, pile_of(true, 30, None));
+}
+
+/// The awake pile at tick 30 on a one-way ground (PH-14: the cost of the surfaces over
+/// `step_pile_1000`, which asks no contact anything).
+#[divan::bench(args = [1, 4])]
+fn step_one_way_pile_1000(bencher: divan::Bencher<'_, '_>, threads: usize) {
+    step_from(
+        bencher,
+        threads,
+        pile_of(false, 30, Some(OneWay::default())),
+    );
+}
+
+/// The flagged pile at rest (asleep) at tick 240: the samples are most of what a step does.
+#[divan::bench]
+fn step_flagged_resting_1000(bencher: divan::Bencher<'_, '_>) {
+    step_from(bencher, 1, pile_of(true, 240, None));
+}
+
+/// Steps a copy of `pile`'s saved state in a world with a pool of `threads`.
+fn step_from(
+    bencher: divan::Bencher<'_, '_>,
+    threads: usize,
+    pile: Option<(RapierBackend, PhysicsState)>,
+) {
+    let Some((_, saved)) = pile else {
+        return;
+    };
+    // Each sample steps its own copy of the pile at tick 30; making the copy is not timed.
+    bencher
+        .with_inputs(|| {
+            let mut copy = RapierBackend::with_threads(PhysicsSettings::default(), threads).ok()?;
+            copy.restore_state(&saved).ok()?;
+            Some(copy)
+        })
+        .bench_local_refs(|copy| {
+            let world = copy.as_mut()?;
+            world.step().ok().map(|r| r.contact_pairs)
+        });
+}
+
+#[divan::bench]
+fn restore_pile_1000(bencher: divan::Bencher<'_, '_>) {
+    let Some((mut world, saved)) = pile() else {
+        return;
+    };
+    bencher.bench_local(|| world.restore_state(&saved).is_ok());
+}
