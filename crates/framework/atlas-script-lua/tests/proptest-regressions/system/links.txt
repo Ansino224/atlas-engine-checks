@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ffa3dbd0a7ba5124dd31e18c45ac4cdd9efeafb5a2882154032548d2e1bc6e1b # shrinks to from = Kinds { flag: false, small: 0, long: 0, count: 0, wide: 0, single: 0.0, double: -0.0, at: DVec3(0.0, 0.0, 0.0) }, to = Kinds { flag: false, small: -7, long: 1947324159863123096, count: 3072121536, wide: 3022841397766495789, single: -3.0233025e-14, double: 0.0, at: DVec3(1474.0, 192.0, -22827.0) }

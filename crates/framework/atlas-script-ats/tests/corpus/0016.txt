@@ -1,0 +1,8 @@
+error[ATL-ATS-0016]: The `(` opened here is never closed
+  --> 0016.ats:4:9
+  |
+4 |     show(max(1, 2)
+  |         ^
+   = help: Add the closing one where the group ends.
+   = fix (maybe): Close it at the end of the line
+   = explain: atlas explain ATL-ATS-0016

@@ -1,0 +1,8 @@
+error[ATL-ATS-0002]: This is not how an AtlasScript file begins
+  --> 0002.ats:1:1
+  |
+1 | #! atlas-script 1.0
+  | ^^^^^^^^^^^^^^^^^^^
+   = help: The first line is `#! atlas script 1`, and nothing stands before it.
+   = fix (safe): Write the first line
+   = explain: atlas explain ATL-ATS-0002

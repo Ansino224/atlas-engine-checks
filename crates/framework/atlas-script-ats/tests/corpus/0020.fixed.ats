@@ -1,0 +1,8 @@
+#! atlas script 1
+
+component Lamp:
+    on start:
+        pass
+
+    on tick:
+        pass

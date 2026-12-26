@@ -1,0 +1,9 @@
+//! atlas golden 1
+{
+  name: "arena",
+  schedule: "0123456789abcdef",
+  checkpoints: [
+    { tick: 10, hash: "00000000000000ff" },
+    { tick: 20, hash: "ffffffffffffffff" },
+  ],
+}
