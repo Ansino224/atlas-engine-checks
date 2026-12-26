@@ -1,0 +1,61 @@
+//! atlas scene 1
+// Zone one_way (PH-14): shelves held from above only (`one_way`), which a character jumps up
+// through and drops down from, and belts that carry what lies on them (`surface_velocity`).
+{
+  entities: [
+    { id: "ent_ground1", name: "Ground", transform: { position: [0.0, -0.5, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 10.0, y: 0.5, z: 10.0 } },
+      Look: { r: 0.35, g: 0.42, b: 0.33, sx: 20.0, sy: 1.0, sz: 20.0 } },
+
+    // Two shelves over the character.
+    { id: "ent_walker1", name: "Character", transform: { position: [-6.0, 0.92, 0.0] },
+      CharacterController: { radius: 0.3, half_height: 0.6, speed: 4.0, jump_speed: 8.0 },
+      Look: { r: 0.2, g: 0.5, b: 0.8, sx: 0.6, sy: 1.8, sz: 0.6 } },
+    { id: "ent_shelf1", name: "Shelf", transform: { position: [-6.0, 2.0, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.5, y: 0.1, z: 1.5 }, one_way: true },
+      Look: { r: 0.8, g: 0.55, b: 0.3, sx: 3.0, sy: 0.2, sz: 3.0 } },
+    { id: "ent_shelf2", name: "High shelf", transform: { position: [-6.0, 4.0, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.5, y: 0.1, z: 1.5 }, one_way: true },
+      Look: { r: 0.8, g: 0.55, b: 0.3, sx: 3.0, sy: 0.2, sz: 3.0 } },
+
+    // A belt with a stack of crates, which fall off its end.
+    { id: "ent_belt1", name: "Belt", transform: { position: [0.0, 0.4, -2.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 3.0, y: 0.1, z: 0.8 }, surface_velocity: { x: 1.5, y: 0.0, z: 0.0 } },
+      Look: { r: 0.25, g: 0.25, b: 0.28, sx: 6.0, sy: 0.2, sz: 1.6 } },
+    { id: "ent_crate1", name: "Crate 1", transform: { position: [-2.5, 0.75, -2.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 10.0 },
+      Collider: { shape: "box", half_extents: { x: 0.25, y: 0.25, z: 0.25 } },
+      Look: { r: 0.8, g: 0.4, b: 0.2, sx: 0.5, sy: 0.5, sz: 0.5 } },
+    { id: "ent_crate2", name: "Crate 2", transform: { position: [-2.5, 1.25, -2.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 10.0 },
+      Collider: { shape: "box", half_extents: { x: 0.25, y: 0.25, z: 0.25 } },
+      Look: { r: 0.8, g: 0.4, b: 0.2, sx: 0.5, sy: 0.5, sz: 0.5 } },
+
+    // A belt that climbs 15 degrees and leaves its crate on a ledge.
+    { id: "ent_belt2", name: "Climbing belt", transform: { position: [5.0, 0.8, 2.0], rotation: [0.0, 0.0, 0.13052619, 0.99144486] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 2.5, y: 0.1, z: 0.8 }, surface_velocity: { x: 1.0, y: 0.0, z: 0.0 } },
+      Look: { r: 0.25, g: 0.25, b: 0.28, sx: 5.0, sy: 0.2, sz: 1.6 } },
+    { id: "ent_ledge1", name: "Ledge", transform: { position: [8.3, 0.75, 2.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 0.9, y: 0.75, z: 0.8 } },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 1.8, sy: 1.5, sz: 1.6 } },
+    { id: "ent_crate3", name: "Climbing crate", transform: { position: [2.98, 0.63, 2.0], rotation: [0.0, 0.0, 0.13052619, 0.99144486] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 10.0 },
+      Collider: { shape: "box", half_extents: { x: 0.25, y: 0.25, z: 0.25 } },
+      Look: { r: 0.8, g: 0.4, b: 0.2, sx: 0.5, sy: 0.5, sz: 0.5 } },
+
+    { id: "ent_signoneway", name: "Sign: one way", transform: { position: [-0.8, 1.0, -8.5] },
+      Mesh: { path: "models/sign.glb", texture: "", color: [] } },
+    { id: "ent_postoneway", name: "Sign post: one way", transform: { position: [-0.8, 0.5, -8.5] },
+      Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 1.0, sz: 0.08 } },
+    { id: "ent_camera1", name: "Camera", transform: { position: [0.5, 7.0, 11.0], rotation: [-0.25881905, 0.0, 0.0, 0.96592583] },
+      Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 500.0, ortho_height: 0.0 } },
+    { id: "ent_environment1", name: "Environment",
+      Environment: { sun_altitude: 60.0, sun_azimuth: 30.0 } },
+  ],
+}

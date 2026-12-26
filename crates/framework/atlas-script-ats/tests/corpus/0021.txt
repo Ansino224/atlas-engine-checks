@@ -1,0 +1,7 @@
+error[ATL-ATS-0021]: This line never runs: `return` before it leaves
+  --> 0021.ats:6:9
+  |
+6 |         show(1)
+  |         ^^^^^^^
+   = help: Remove it, or check its spaces: it may belong to the block outside.
+   = explain: atlas explain ATL-ATS-0021

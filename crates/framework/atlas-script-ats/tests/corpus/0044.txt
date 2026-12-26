@@ -1,0 +1,8 @@
+error[ATL-ATS-0044]: `f32` only says how a field keeps its number. Here use `float`
+  --> 0044.ats:3:14
+  |
+3 | func half(x: f32) -> float:
+  |              ^^^
+   = help: Calculations are always in `int` and `float`; the short types are for fields and for `shared var`.
+   = fix (maybe): Write `float`
+   = explain: atlas explain ATL-ATS-0044

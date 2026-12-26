@@ -1,0 +1,4 @@
+#! atlas script 1
+
+func step(speed: float) -> float:
+    return speed * dt

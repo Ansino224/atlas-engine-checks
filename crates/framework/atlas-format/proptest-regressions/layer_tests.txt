@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 87aba73eb2df30a4fa5e0a80b2d3ec33b8950881393dba9b6bc817a184b60e5a # shrinks to keys = {"_": Null, "a": Null}
+cc 6fe2e6794a9cf1a310e45d40457485a031d0157adebc856385694cee24984c0a # shrinks to edits = [Edit { path: ["a"], op: Unset, span: Span { file: "p", start: 0, end: 0, pointer: None } }], parents = []

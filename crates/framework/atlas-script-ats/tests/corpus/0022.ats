@@ -1,0 +1,5 @@
+#! atlas script 1
+
+func main():
+    ## Shows it.
+    show(1)

@@ -1,0 +1,20 @@
+# Our copy of `lua-src 551.1.1`, only Lua 5.4.9: what differs and why is in PATCHES.md.
+[package]
+name = "lua-src"
+version = "551.1.1"
+edition = "2024"
+authors = ["Aleksandr Orlenko <zxteam@protonmail.com>"]
+description = "Sources of Lua 5.4.9 and logic to build them (a patched copy)."
+license = "MIT"
+repository = "https://github.com/mlua-rs/lua-src-rs"
+publish = false
+
+# Named by the sources of the crate; nothing here turns it on.
+[features]
+ucid = []
+
+[lib]
+doctest = false
+
+[dependencies]
+cc = "1.2"

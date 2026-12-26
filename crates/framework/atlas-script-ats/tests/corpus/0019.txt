@@ -1,0 +1,8 @@
+error[ATL-ATS-0019]: Two comparisons in a row do not compare three values. Write `0 < score and score < 10`
+  --> 0019.ats:4:18
+  |
+4 |     if 0 < score < 10:
+  |                  ^
+   = help: Compare two values at a time and join the answers with `and`.
+   = fix (maybe): Compare two at a time
+   = explain: atlas explain ATL-ATS-0019

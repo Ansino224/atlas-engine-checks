@@ -1,0 +1,4 @@
+//! atlas physics_material 1
+// Glue: friction 0.6, and `max` wins over the crate's 0.5 `average`, so a crate on its 30 degree
+// ramp holds (0.6 is more than the tangent of 30 degrees, 0.577; the average, 0.55, is less).
+{ friction: 0.6, restitution: 0.0, friction_combine: "max", restitution_combine: "min" }

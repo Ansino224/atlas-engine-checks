@@ -1,0 +1,27 @@
+[package]
+name = "atlas-determinism"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[dependencies]
+atlas-core.workspace = true
+atlas-format.workspace = true
+atlas-jobs.workspace = true
+atlas-reflect.workspace = true
+atlas-replay.workspace = true
+atlas-sim.workspace = true
+
+[dev-dependencies]
+atlas-ecs.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true

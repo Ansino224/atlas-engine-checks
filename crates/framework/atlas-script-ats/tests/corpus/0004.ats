@@ -1,0 +1,7 @@
+#! atlas script 1
+
+component Lamp:
+	var speed = 3
+
+	on tick:
+		speed += 1

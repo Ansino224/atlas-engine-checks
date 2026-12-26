@@ -1,0 +1,57 @@
+[package]
+name = "atlas-test"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-core.workspace = true
+atlas-ecs.workspace = true
+atlas-format.workspace = true
+atlas-history.workspace = true
+atlas-image.workspace = true
+atlas-input.workspace = true
+atlas-project.workspace = true
+atlas-reflect.workspace = true
+atlas-replay.workspace = true
+# Only the project runner and its pictures (`capture`, whose graphics the runtime links anyway): a
+# native project that tests with this crate builds the engine modules it chose itself, not every
+# module of the runtime.
+atlas-runtime = { path = "../../runtime/atlas-runtime", default-features = false, features = ["project", "capture", "saves"] }
+# The engine components a test reads by name.
+atlas-scene.workspace = true
+
+[dev-dependencies]
+# The places and ways the default camera test compares.
+atlas-math.workspace = true
+# The grid and the paths of the sample `samples/rp1-0`, whose crowd is compiled into the tests.
+atlas-nav.workspace = true
+# The keys, buttons and pointer of the sample's walk through its menus (M8).
+atlas-platform.workspace = true
+# One shared GPU device per test binary (L-rhi-07).
+atlas-rhi = { workspace = true, features = ["test-device"] }
+# The view that draws the sample's screens and moves their focus, and the compressed PNG of
+# their pictures (M8).
+atlas-ui.workspace = true
+atlas-ui-runtime.workspace = true
+proptest.workspace = true
+# The animation of a run, for the scenario that reads a pose hash; physics, scripts and the game
+# interface for the sample `samples/third-person` (its character, bodies, `.as` scripts and
+# screens), and saves for its pause menu's Save and Load (without it `cargo test -p atlas-test`
+# alone saved nothing and only a workspace build passed).
+atlas-runtime = { path = "../../runtime/atlas-runtime", default-features = false, features = ["project", "anim", "audio", "physics", "nav", "scripts", "game-ui", "saves"] }
+
+[package.metadata.atlas]
+tier = 5
+family = "tool"
+status = "experimental"
+
+[lints]
+workspace = true
