@@ -1,0 +1,8 @@
+error[ATL-ATS-0024]: `lamp` names a component, so it begins with a capital
+  --> 0024.ats:3:11
+  |
+3 | component lamp:
+  |           ^^^^
+   = help: Types, cases, events and constants begin with a capital; everything else does not.
+   = fix (maybe): Write `Lamp`
+   = explain: atlas explain ATL-ATS-0024

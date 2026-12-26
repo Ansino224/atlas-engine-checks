@@ -1,0 +1,7 @@
+#! atlas script 1
+
+func sign(x: float) -> int:
+    if x > 0.0:
+        return 1
+    elif x < 0.0:
+        return -1

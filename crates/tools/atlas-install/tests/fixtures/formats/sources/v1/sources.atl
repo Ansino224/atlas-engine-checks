@@ -1,0 +1,14 @@
+//! atlas sources 1
+{
+  channel: "beta",
+  sources: [
+    {
+      kind: "github",
+      place: "Owner-1/repo.name_2",
+    },
+    {
+      kind: "folder",
+      place: "C:/atlas/beta",
+    },
+  ],
+}

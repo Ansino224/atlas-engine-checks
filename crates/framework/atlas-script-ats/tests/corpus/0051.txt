@@ -1,0 +1,7 @@
+error[ATL-ATS-0051]: `9223372036854775808` does not fit in an `int`
+  --> 0051.ats:3:15
+  |
+3 | const COUNT = 9_223_372_036_854_775_808
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: An `int` goes from -9_223_372_036_854_775_808 to 9_223_372_036_854_775_807, and a `float` holds every whole number up to 9_007_199_254_740_992.
+   = explain: atlas explain ATL-ATS-0051

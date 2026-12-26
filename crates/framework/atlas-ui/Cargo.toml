@@ -1,0 +1,55 @@
+[package]
+name = "atlas-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-command.workspace = true
+atlas-core.workspace = true
+atlas-reflect.workspace = true
+atlas-ui-style.workspace = true
+taffy.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "tree"
+harness = false
+
+[[bench]]
+name = "layout"
+harness = false
+
+[[bench]]
+name = "containers"
+harness = false
+
+[[bench]]
+name = "input"
+harness = false
+
+[[bench]]
+name = "paint"
+harness = false
+
+[[bench]]
+name = "widgets"
+harness = false
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true

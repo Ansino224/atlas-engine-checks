@@ -1,0 +1,15 @@
+//! atlas material_type 1
+{
+  id: "mt_rock00001", kind: "surface", template: "project::rock",
+  params: [
+    { id: "p_tint", name: "tint", kind: "color", default: [0.5, 0.5, 0.5] },
+    { id: "p_moss", name: "moss", kind: "f32", range: [0, 1], default: 0.25 },
+    { id: "p_layers", name: "layers", kind: "u32", default: 3 },
+    { id: "p_wet", name: "wet", kind: "bool", default: true },
+    { id: "p_wind", name: "wind", kind: "vec3" },
+  ],
+  textures: [
+    { id: "t_base", name: "base_map", role: "base_color" },
+    { id: "t_bumps", name: "bumps", role: "normal" },
+  ],
+}

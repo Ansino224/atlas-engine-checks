@@ -1,0 +1,45 @@
+[package]
+name = "atlas-text"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["default-font"]
+# The bundled default font: Noto Sans Regular cut to Latin and Latin-1 (`fonts/`, 39 644 bytes,
+# SIL Open Font License 1.1 next to it), so a project with no font of its own draws letters.
+default-font = []
+# Enumerates the fonts installed on the machine (fontique). Off by default: a project must be
+# reproducible; the Studio turns it on.
+system-fonts = ["parley/system"]
+# A public builder of tiny valid fonts for the tests of this crate and of the crates that use it.
+test-fonts = []
+
+[dependencies]
+atlas-core.workspace = true
+parley.workspace = true
+skrifa.workspace = true
+
+[dev-dependencies]
+divan.workspace = true
+proptest.workspace = true
+
+[package.metadata.atlas]
+tier = 3
+family = "framework"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "text"
+harness = false
+required-features = ["test-fonts"]

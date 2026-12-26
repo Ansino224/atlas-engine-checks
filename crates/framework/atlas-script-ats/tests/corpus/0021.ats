@@ -1,0 +1,6 @@
+#! atlas script 1
+
+func main():
+    if done:
+        return
+        show(1)

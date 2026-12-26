@@ -1,0 +1,39 @@
+//! atlas scenario 1
+// Zone bounds (EP-6), tried twice: the player walks right, pushes the crate into the pit and
+// falls after it. The crate falls under the ground and scripts/pitcrate.as puts it back by the
+// pit before the kill height would remove it; the player is never removed, and
+// scripts/respawn.as sends it back to the start. Then the same again.
+{
+  name: "world_bounds",
+  tags: ["feature-lab", "physics"],
+  threads: [1, 4],
+  steps: [
+    { id: "to_the_pit_1", input: { action: "move", value: [1.0, 0.0] } },
+    { id: "walk_in_1", wait: { ticks: 60 } },
+    { id: "let_go_1", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "crate_falls_1", wait: { ticks: 30 } },
+    { id: "crate_in_the_pit_1", check: { entity: "ent_cratepit", field: "position.x", equals: 5.0, within: 2.0 } },
+    { id: "crate_under_the_ground_1", check: { entity: "ent_cratepit", field: "position.y", equals: -1.5, within: 1.5 } },
+    { id: "fall_1", wait: { ticks: 90 } },
+    { id: "crate_back_x_1", check: { entity: "ent_cratepit", field: "position.x", equals: 2.0, within: 0.01 } },
+    { id: "crate_back_y_1", check: { entity: "ent_cratepit", field: "position.y", equals: 0.25, within: 0.01 } },
+    { id: "crate_back_z_1", check: { entity: "ent_cratepit", field: "position.z", equals: 0.0, within: 0.01 } },
+    { id: "back_x_1", check: { entity: "ent_player1", field: "position.x", equals: 0.0, within: 0.001 } },
+    { id: "back_z_1", check: { entity: "ent_player1", field: "position.z", equals: 0.0, within: 0.001 } },
+    { id: "back_on_the_ground_1", check: { entity: "ent_player1", field: "position.y", equals: 0.92, within: 0.01 } },
+    { id: "to_the_pit_2", input: { action: "move", value: [1.0, 0.0] } },
+    { id: "walk_in_2", wait: { ticks: 60 } },
+    { id: "let_go_2", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "crate_falls_2", wait: { ticks: 30 } },
+    { id: "crate_in_the_pit_2", check: { entity: "ent_cratepit", field: "position.x", equals: 5.0, within: 2.0 } },
+    { id: "crate_under_the_ground_2", check: { entity: "ent_cratepit", field: "position.y", equals: -1.5, within: 1.5 } },
+    { id: "fall_2", wait: { ticks: 90 } },
+    { id: "crate_back_x_2", check: { entity: "ent_cratepit", field: "position.x", equals: 2.0, within: 0.01 } },
+    { id: "crate_back_y_2", check: { entity: "ent_cratepit", field: "position.y", equals: 0.25, within: 0.01 } },
+    { id: "crate_back_z_2", check: { entity: "ent_cratepit", field: "position.z", equals: 0.0, within: 0.01 } },
+    { id: "back_x_2", check: { entity: "ent_player1", field: "position.x", equals: 0.0, within: 0.001 } },
+    { id: "back_z_2", check: { entity: "ent_player1", field: "position.z", equals: 0.0, within: 0.001 } },
+    { id: "back_on_the_ground_2", check: { entity: "ent_player1", field: "position.y", equals: 0.92, within: 0.01 } },
+    { id: "replay", golden: { file: "tests/replays/world_bounds.atl", ticks: 30, every: 30 } },
+  ],
+}

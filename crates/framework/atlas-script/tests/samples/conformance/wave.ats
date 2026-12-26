@@ -1,0 +1,7 @@
+#! atlas script 1
+
+# The same numbers in every language and with any number of threads.
+system wave(d: Drift, var p: Place):
+    p.x += d.x * dt
+    p.y = sin(p.x) * d.y
+    p.count += 1

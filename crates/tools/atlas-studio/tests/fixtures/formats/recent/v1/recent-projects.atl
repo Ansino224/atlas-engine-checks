@@ -1,0 +1,17 @@
+//! atlas recent 1
+{
+  projects: [
+    {
+      path: "C:/work/harbor",
+      name: "harbor",
+      opened: 1764400000,
+      pinned: true,
+    },
+    {
+      path: "D:/atlas/sandbox",
+      name: "sandbox",
+      opened: 1764410000,
+      pinned: false,
+    },
+  ],
+}
