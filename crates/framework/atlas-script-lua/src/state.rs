@@ -15,8 +15,8 @@ use std::fmt::Write as _;
 use atlas_core::{AtlasError, Result};
 use atlas_math::Pcg32;
 use atlas_script::{
-    StateGlobal as LuaGlobal, StateGlobals as LuaState, StateKey as LuaKey, StateValue as LuaValue,
-    Unsaved,
+    one_nan, StateGlobal as LuaGlobal, StateGlobals as LuaState, StateKey as LuaKey,
+    StateValue as LuaValue, Unsaved,
 };
 use mlua::{Function, Lua, Table, Value};
 
@@ -254,7 +254,7 @@ impl<'a> Walk<'a> {
             Value::Nil => return Ok(None),
             Value::Boolean(b) => LuaValue::Bool(*b),
             Value::Integer(i) => LuaValue::Int(*i),
-            Value::Number(f) => LuaValue::Float(*f),
+            Value::Number(f) => LuaValue::Float(one_nan(*f)),
             Value::String(text) => {
                 let text = text.as_bytes();
                 self.count(0, text.len())?;

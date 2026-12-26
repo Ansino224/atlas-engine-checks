@@ -129,6 +129,7 @@ pub const SAMPLE_GROUPS: &[&[Sample]] = &[
     rows_material::ROWS,
     rows_mcp::ROWS,
     rows_nav::ROWS,
+    rows_net::ROWS,
     rows_pack::ROWS,
     rows_phys::ROWS,
     rows_platform::ROWS,
@@ -184,6 +185,7 @@ mod rows_lua;
 mod rows_material;
 mod rows_mcp;
 mod rows_nav;
+mod rows_net;
 mod rows_pack;
 mod rows_phys;
 mod rows_platform;
@@ -224,6 +226,7 @@ mod programs_level;
 mod programs_lua;
 mod programs_mcp;
 mod programs_nav;
+mod programs_net;
 mod programs_pack;
 mod programs_platform;
 mod programs_save;
@@ -382,6 +385,14 @@ use programs_mcp::*;
     )
 )]
 use programs_nav::*;
+#[cfg_attr(
+    not(test),
+    expect(
+        clippy::wildcard_imports,
+        reason = "the table names every program of the group and a list of names would hide the rows"
+    )
+)]
+use programs_net::*;
 #[cfg_attr(
     not(test),
     expect(

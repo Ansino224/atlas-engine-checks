@@ -29,11 +29,11 @@ pub use controller::{
 };
 pub use fixed_step::{Advance, FixedStep, FrameReport};
 pub use types::{
-    Axes, BodyDesc, BodyId, BodyKind, BodyState, BoxPart, BrokenJoint, Capabilities, ColliderDesc,
-    CombineRule, ContactEvent, ContactImpulse, ContactPhase, ContactSample, JointDesc, JointId,
-    JointImpulse, JointKind, Limits, Mass, MassProperties, Material, Motor, OneWay, OneWayQuery,
-    PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, SolverSettings,
-    StepReport, TeleportVelocity,
+    Axes, BodyDesc, BodyId, BodyKind, BodyLoad, BodyState, BoxPart, BrokenJoint, Capabilities,
+    ColliderDesc, CombineRule, ContactEvent, ContactImpulse, ContactPhase, ContactSample,
+    JointDesc, JointId, JointImpulse, JointKind, Limits, Mass, MassProperties, Material, Motor,
+    OneWay, OneWayQuery, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit,
+    SolverSettings, StepReport, TeleportVelocity,
 };
 
 /// The names `physics.backend` may take in this build, the default one first: a project chooses

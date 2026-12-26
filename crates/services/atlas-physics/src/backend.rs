@@ -4,9 +4,9 @@ use atlas_core::Result;
 use atlas_math::{Quat, Real, Vec3};
 
 use crate::types::{
-    BodyDesc, BodyId, BodyState, Capabilities, ContactEvent, ContactImpulse, ContactSample,
-    JointDesc, JointId, JointImpulse, Motor, PhysicsSettings, PhysicsState, QueryFilter, RayHit,
-    Shape, ShapeHit, StepReport, TeleportVelocity,
+    BodyDesc, BodyId, BodyLoad, BodyState, Capabilities, ContactEvent, ContactImpulse,
+    ContactSample, JointDesc, JointId, JointImpulse, Motor, PhysicsSettings, PhysicsState,
+    QueryFilter, RayHit, Shape, ShapeHit, StepReport, TeleportVelocity,
 };
 
 /// A rigid-body physics world. The caller never sees which backend runs it.
@@ -82,6 +82,20 @@ pub trait PhysicsBackend: Send + Sync {
     /// # Errors
     /// `ATL-PHYS-0001`, or `ATL-PHYS-0002` for a non-finite value.
     fn apply_force(&mut self, body: BodyId, force: Vec3) -> Result<()>;
+
+    /// Adds what acts on bodies during the next step, and only then: it is held over the substeps
+    /// of that step. A body may be here any number of times and in any number of calls; its loads,
+    /// and the forces of [`PhysicsBackend::apply_force`], add up in the order they come. A body
+    /// that is not dynamic takes nothing.
+    ///
+    /// A load that is the same in every step lets the body sleep. A body asleep wakes in the step
+    /// whose load is another, or none. A load given and not yet stepped is not part of a saved
+    /// state.
+    ///
+    /// # Errors
+    /// `ATL-PHYS-0001`, or `ATL-PHYS-0002` for a value that is not finite or a negative drag; then
+    /// no load of the call is added.
+    fn add_loads(&mut self, loads: &[(BodyId, BodyLoad)]) -> Result<()>;
 
     /// Changes the momentum of a body at once, at its centre of mass.
     ///

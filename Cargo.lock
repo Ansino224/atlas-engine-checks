@@ -355,6 +355,7 @@ dependencies = [
  "atlas-math",
  "atlas-mcp",
  "atlas-nav",
+ "atlas-net",
  "atlas-physics",
  "atlas-platform",
  "atlas-profile",
@@ -523,6 +524,15 @@ dependencies = [
  "atlas-jobs",
  "atlas-math",
  "divan",
+ "proptest",
+]
+
+[[package]]
+name = "atlas-net"
+version = "0.1.0"
+dependencies = [
+ "atlas-core",
+ "atlas-math",
  "proptest",
 ]
 

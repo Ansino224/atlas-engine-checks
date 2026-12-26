@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use mlua::Value;
+use mlua::{Lua, Value};
 use proptest::prelude::*;
 
 use super::{slice, Keys};
@@ -154,5 +154,30 @@ proptest! {
             prop_assert!(model.list <= list && model.room <= free);
             prop_assert_eq!(model.count, real.keys.len() as u64);
         }
+    }
+}
+
+/// The collector marks the key of an emptied place, even of a text that is in use; when the key
+/// came back, `next` took the old place for the new, so `pairs` began again and again, and so did
+/// the look for a name that Lua makes for each error (L-script-lua-29).
+#[test]
+fn a_table_whose_keys_went_and_came_back_is_gone_through_once() {
+    // The places follow the seed of the state.
+    for _ in 0..200 {
+        let turns: Vec<i64> = Lua::new()
+            .load(
+                "local t, turns = {}, {}
+                t.a, t.b, t.c, t.d, t.e = 1, 2, 3, 4, 5
+                for back = 1, 2 do -- the two places that are left: a full table is built again
+                    t.c = nil collectgarbage() t.c = back
+                    local n = 0
+                    for _ in next, t do n = n + 1 if n > 100 then break end end
+                    turns[back] = n
+                end
+                return turns",
+            )
+            .eval()
+            .unwrap();
+        assert_eq!(turns, [5; 2]);
     }
 }

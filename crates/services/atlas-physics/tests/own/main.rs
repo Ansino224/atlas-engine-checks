@@ -9,6 +9,7 @@ mod far;
 mod hash;
 #[cfg(any(feature = "rapier", feature = "rapier-f32"))]
 mod load;
+mod loads;
 #[cfg(any(feature = "rapier", feature = "rapier-f32"))]
 mod oracle;
 mod parts;

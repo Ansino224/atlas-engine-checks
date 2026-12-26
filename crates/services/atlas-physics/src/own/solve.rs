@@ -264,6 +264,7 @@ pub(super) fn step(
     let substeps = settings.solver.substeps;
     let h = settings.dt / f64::from(substeps) as Real;
     movers.load(bodies);
+    movers.bear(&bodies.dynamic, settings.gravity, h);
     let index = |slot| movers.index(bodies, slot);
     let pairs = contacts.list.iter();
     let mut solve = Solve {
@@ -276,8 +277,8 @@ pub(super) fn step(
     };
     solve.prepare();
     for _ in 0..substeps {
-        let (drive, force) = (&bodies.dynamic.drive, &bodies.dynamic.force);
-        solve.movers.push(settings.gravity, drive, force, h);
+        let drive = &bodies.dynamic.drive;
+        solve.movers.push(settings.gravity, drive, h);
         solve.warm_start();
         solve.normals(true);
         solve.movers.advance(h);

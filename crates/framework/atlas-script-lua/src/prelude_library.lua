@@ -81,12 +81,17 @@ function string.byte(s, i, j)
 end
 
 function string.pack(fmt, ...)
-    local bytes = size(fmt)
-    for i = 1, select("#", ...) do
-        bytes = bytes + size((select(i, ...)))
+    local bytes, n, values = size(fmt), select("#", ...), nil
+    for i = 1, n do
+        local value = select(i, ...)
+        bytes = bytes + size(value)
+        if value ~= value then
+            values = values or { ... }
+            values[i] = NAN
+        end
     end
     pay(bytes)
-    local out = pack(fmt, ...)
+    local out = values and pack(fmt, unpack(values, 1, n)) or pack(fmt, ...)
     pay(#out) -- "c1000000" makes them of nothing
     return out
 end

@@ -695,6 +695,18 @@ static void luaH_newkey (lua_State *L, Table *t, const TValue *key,
       setempty(gval(mp));
     }
     else {  /* colliding node is in its own main position */
+      /* ATLAS begin L-script-lua-29: a dead key of this list with the address of the new one is not
+      ** the new one: 'next' would go on from its place */
+      if (iscollectable(key)) {
+        Node *n = mp;
+        for (;;) {
+          if (keyisdead(n) && gckey(n) == gcvalue(key))
+            gckey(n) = NULL;
+          if (gnext(n) == 0) break;
+          n += gnext(n);
+        }
+      }
+      /* ATLAS end */
       /* new node will go into free position */
       if (gnext(mp) != 0)
         gnext(f) = cast_int((mp + gnext(mp)) - f);  /* chain new position */

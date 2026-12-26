@@ -72,6 +72,7 @@ atlas-vm = { path = "crates/framework/atlas-vm" }
 atlas-audio = { path = "crates/services/atlas-audio" }
 atlas-anim = { path = "crates/services/atlas-anim" }
 atlas-nav = { path = "crates/services/atlas-nav" }
+atlas-net = { path = "crates/services/atlas-net" }
 atlas-spline = { path = "crates/services/atlas-spline" }
 atlas-shader = { path = "crates/services/atlas-shader" }
 atlas-script-lua = { path = "crates/framework/atlas-script-lua" }

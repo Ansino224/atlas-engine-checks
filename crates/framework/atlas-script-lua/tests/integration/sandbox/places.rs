@@ -4,6 +4,8 @@
 //! asked of our copy of Lua (`tablework`), never of a clock.
 
 use std::fmt::Write as _;
+use std::sync::mpsc;
+use std::time::Duration;
 
 use atlas_script_lua::LuaLimits;
 use mlua::{Function, Lua, Value};
@@ -277,4 +279,113 @@ fn an_emptied_table_is_as_cheap_to_use_as_any() {
     assert_eq!(places.call::<i64>(&table).unwrap(), 8);
     let mut system = load("access = {}\nfunction tick(e) for k in pairs({ 1, 2 }) do end end");
     assert!(run(&mut system, &mut probe_world().0).is_empty());
+}
+
+/// What `work` gives, or a failure when it does not end: `next` that goes back for ever is a loop
+/// in C, which no hook and no budget sees. The thread that goes on ends with the program.
+fn in_time<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, wait) = mpsc::channel();
+    std::thread::spawn(move || done.send(work()));
+    let given = wait.recv_timeout(Duration::from_mins(1));
+    assert!(given.is_ok(), "going through a table does not end");
+    given.unwrap()
+}
+
+/// Keys of `t` that left it, were collected and came back: 33 need 64 places, so 31 come back
+/// before the table is built again. The names stay, as those written in a script do. Such a key
+/// may have two places, and `next` must go on from the later one. In which order they lie follows
+/// the seed of the state, so each test asks several states.
+const CAME_BACK: &str = "
+    local name = {} for i = 1, 33 do name[i] = 'k' .. i end
+    for i = 1, 33 do t[name[i]] = i end
+    for i = 1, 33 do t[name[i]] = nil end
+    collectgarbage()
+    for i = 1, 31 do t[name[i]] = i end";
+
+#[test]
+fn a_key_that_came_back_is_gone_through_once() {
+    let text = format!(
+        "local t, n = {{}}, 0 {CAME_BACK}
+        for _ in next, t do n = n + 1 if n > 31 then break end end
+        return n"
+    );
+    for _ in 0..20 {
+        assert_eq!(Lua::new().load(&text).eval::<i64>().unwrap(), 31);
+    }
+}
+
+#[test]
+fn an_error_is_told_when_globals_came_back() {
+    // The text of an error names the function by going through the globals, in C.
+    let told: Vec<String> = in_time(|| {
+        let text = format!("local t = _G {CAME_BACK} local function f() return 1 < 'a' end f()");
+        let told = |_| Lua::new().load(&text).exec().unwrap_err().to_string();
+        (0..20).map(told).collect()
+    });
+    for told in told {
+        assert!(told.contains("attempt to compare"), "{told}");
+    }
+}
+
+#[test]
+fn pairs_of_a_script_ends_when_keys_came_back() {
+    let told = in_time(|| {
+        let body = "for i = 1, 33 do t[name[i]] = nil end
+            for i = 1, 20 do local s = {} for j = 1, 2000 do s[j] = { j } end end
+            for i = 1, 31 do t[name[i]] = i end
+            local n = 0 for _ in pairs(t) do n = n + 1 end
+            if n ~= 31 then error(n) end";
+        let before = "t, name = {}, {} for i = 1, 33 do name[i] = 'k' .. i t[name[i]] = i end";
+        (0..20)
+            .map(|_| failure(&tick(before, body), LuaLimits::default()))
+            .collect::<String>()
+    });
+    assert_eq!(told, "");
+}
+
+/// Does `steps` to a table and goes through it after each; what is wrong, if anything. A step takes
+/// a key away, collects, goes through the table taking every other key away, or sets a key.
+fn gone_through(steps: &[(u8, u8)]) -> String {
+    let mut list = String::new();
+    for (what, key) in steps {
+        write!(list, "{{{what},{key}}},").unwrap();
+    }
+    let text = format!(
+        "local names, t, held = {{}}, {{}}, {{}}
+        for i = 0, 11 do names[i], held[i] = i % 3 == 0 and {{}} or 'k' .. i, false end
+        local function walk(clear)
+            local n, most, k = 0, 0, next(t)
+            for i = 0, 11 do most = most + (held[i] and 1 or 0) end
+            while k ~= nil do
+                n = n + 1
+                if n > most then return 'more than ' .. most end
+                if clear and n % 2 == 0 then
+                    for i = 0, 11 do if names[i] == k then held[i] = false end end
+                    t[k] = nil collectgarbage()
+                end
+                k = next(t, k)
+            end
+            if n ~= most then return n .. ' of ' .. most end
+        end
+        for at, step in ipairs({{ {list} }}) do
+            local what, i = step[1], step[2]
+            if what == 0 then t[names[i]], held[i] = nil, false
+            elseif what == 1 then collectgarbage()
+            elseif what > 2 then t[names[i]], held[i] = at, true end
+            local wrong = walk(what == 2)
+            if wrong then return at .. ': ' .. wrong end
+        end
+        return ''"
+    );
+    Lua::new().load(text).eval().unwrap()
+}
+
+proptest! {
+    // Each case is a state with a seed of its own.
+    #[test]
+    fn a_table_is_gone_through_once_whatever_left_and_came_back(
+        steps in prop::collection::vec((0_u8..7, 0_u8..12), 1..60)
+    ) {
+        prop_assert_eq!(gone_through(&steps), "");
+    }
 }

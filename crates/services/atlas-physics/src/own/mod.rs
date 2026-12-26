@@ -2,7 +2,7 @@
 //! feature. Rapier stays the default backend and the oracle of its tests.
 //!
 //! What it has: static, kinematic and dynamic bodies with one ball, box or capsule each, in
-//! arrays by kind; gravity, forces, impulses and damping; the contacts of `atlas-collision`;
+//! arrays by kind; gravity, loads, impulses and damping; the contacts of `atlas-collision`;
 //! contact colours in an order that comes from the scene; the Soft Step solver; the state hash.
 //! What it lacks is refused with `ATL-PHYS-0003` (`docs/limitations/atlas-physics.md`), never
 //! ignored. No body sleeps yet, so `BodyState::sleeping` is always false.
@@ -37,9 +37,9 @@ use atlas_math::{Quat, Real, Vec3};
 
 use crate::errors::{INVALID_VALUE, UNSUPPORTED};
 use crate::{
-    Axes, BodyDesc, BodyId, BodyKind, BodyState, Capabilities, ColliderDesc, ContactEvent,
-    ContactImpulse, JointDesc, JointId, Motor, PhysicsBackend, PhysicsSettings, PhysicsState,
-    QueryFilter, RayHit, Shape, ShapeHit, StepReport, TeleportVelocity,
+    Axes, BodyDesc, BodyId, BodyKind, BodyLoad, BodyState, Capabilities, ColliderDesc,
+    ContactEvent, ContactImpulse, JointDesc, JointId, Motor, PhysicsBackend, PhysicsSettings,
+    PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport, TeleportVelocity,
 };
 use bodies::{Bodies, Drive, New, Place, Surface};
 use colours::Colours;
@@ -389,7 +389,23 @@ impl PhysicsBackend for OwnBackend {
 
     fn apply_force(&mut self, body: BodyId, force: Vec3) -> Result<()> {
         finite("force", force)?;
-        self.kick(body, |bodies, index| bodies.dynamic.force[index] += force)
+        self.kick(body, |bodies, index| {
+            bodies.dynamic.load(index).force += force;
+        })
+    }
+
+    fn add_loads(&mut self, loads: &[(BodyId, BodyLoad)]) -> Result<()> {
+        for (body, load) in loads {
+            load.validate()?;
+            self.bodies.place(*body)?;
+        }
+        for (body, load) in loads {
+            let place = self.bodies.place(*body)?;
+            if place.kind == BodyKind::Dynamic {
+                self.bodies.dynamic.load(place.index).add(load);
+            }
+        }
+        Ok(())
     }
 
     fn apply_impulse(&mut self, body: BodyId, impulse: Vec3) -> Result<()> {

@@ -575,3 +575,141 @@ fn radius_queries_keep_points_that_rounding_puts_on_the_boundary() {
     }
     assert!(on_the_edge > 0, "the test must include such points");
 }
+
+/// The cloud after a step: one element in `every` jumps to another place, the rest move a little
+/// inside their cell of size `cell`.
+fn moved(items: &[(u32, [Real; 3])], every: usize, seed: u64, cell: Real) -> Vec<(u32, [Real; 3])> {
+    let jumps = cloud3(items.len(), seed, 100.0);
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, &(id, p))| {
+            if (i * 7).is_multiple_of(every) {
+                return (id, jumps[i].1);
+            }
+            let middle = |x: Real| ((x / cell).floor() + 0.5) * cell;
+            (id, p.map(|x| x + (middle(x) - x) * 0.1))
+        })
+        .collect()
+}
+
+#[test]
+fn an_updated_grid_equals_a_fresh_one() {
+    let jobs = JobSystem::new(4).unwrap();
+    // On both sides of every way to build: few elements, one block, several blocks.
+    for n in [0, 1, 700, 20_000, 150_000] {
+        let mut items = cloud3(n, 41, 100.0);
+        let mut grid = UniformGrid::build_parallel(&jobs, domain3(100.0), 4.0, &items).unwrap();
+        for (step, every) in [100, 10, 1, usize::MAX].into_iter().enumerate() {
+            items = moved(&items, every, step as u64, 4.0);
+            grid.rebuild_parallel(&jobs, domain3(100.0), 4.0, &items)
+                .unwrap();
+            let fresh = UniformGrid::build(domain3(100.0), 4.0, &items).unwrap();
+            assert!(grid == fresh, "{n} elements, one in {every} jumps");
+        }
+    }
+}
+
+#[test]
+fn the_order_is_the_same_at_any_thread_count() {
+    let items = cloud3(150_000, 51, 100.0);
+    let next = moved(&items, 10, 52, 4.0);
+    let after = |threads: usize| {
+        let jobs = JobSystem::new(threads).unwrap();
+        let mut grid = UniformGrid::build_parallel(&jobs, domain3(100.0), 4.0, &items).unwrap();
+        grid.rebuild_parallel(&jobs, domain3(100.0), 4.0, &next)
+            .unwrap();
+        grid
+    };
+    let one = after(1);
+    for threads in [2, 4, 8] {
+        let many = after(threads);
+        assert!(many.ids() == one.ids(), "{threads} threads");
+        assert!(many == one, "{threads} threads");
+    }
+}
+
+#[test]
+fn an_entity_that_leaves_is_not_found() {
+    let jobs = JobSystem::new(4).unwrap();
+    for n in [100, 150_000] {
+        let mut items = cloud3(n, 61, 100.0);
+        let mut grid = UniformGrid::build_parallel(&jobs, domain3(100.0), 4.0, &items).unwrap();
+        let found = |grid: &UniformGrid<3, u32>, at: [Real; 3], id: u32| {
+            let mut out = Vec::new();
+            grid.query_radius(at, 0.0, &mut out);
+            out.contains(&id)
+        };
+        // One goes to the far corner, another one goes out of the world.
+        let (id, from) = items[n / 2];
+        let (gone, last_seen) = items[n / 3];
+        assert!(found(&grid, from, id) && found(&grid, last_seen, gone));
+        let to = from.map(|x| if x < 50.0 { 99.0 } else { 1.0 });
+        items[n / 2].1 = to;
+        items.remove(n / 3);
+        grid.rebuild_parallel(&jobs, domain3(100.0), 4.0, &items)
+            .unwrap();
+        assert!(found(&grid, to, id) && !found(&grid, from, id), "{n}");
+        assert!(!found(&grid, last_seen, gone), "{n}");
+        assert_eq!(grid.len(), n - 1);
+    }
+}
+
+#[test]
+fn a_still_world_moves_nothing() {
+    let jobs = JobSystem::new(4).unwrap();
+    for n in [100, 150_000] {
+        let items = cloud3(n, 71, 100.0);
+        let mut grid = UniformGrid::build_parallel(&jobs, domain3(100.0), 4.0, &items).unwrap();
+        // The same places, then other places in the same cells with other identifiers.
+        let mut inside = moved(&items, usize::MAX, 0, 4.0);
+        inside[0].1 = items[0].1;
+        for (id, _) in &mut inside {
+            *id += 7;
+        }
+        for next in [&items, &inside] {
+            let sorted = grid.refresh(&jobs, domain3(100.0), 4.0, next).unwrap();
+            assert_eq!(sorted, 0, "{n} elements");
+            // Not `assert_eq`, which would print every element.
+            let fresh = UniformGrid::build(domain3(100.0), 4.0, next).unwrap();
+            assert!(grid == fresh, "{n} elements");
+        }
+        // One that changes cell is seen, and so is another geometry with the same elements.
+        inside[0].1 = items[0].1.map(|x| 100.0 - x);
+        assert!(grid.refresh(&jobs, domain3(100.0), 4.0, &inside).unwrap() > 0);
+        assert!(grid.refresh(&jobs, domain3(100.0), 5.0, &inside).unwrap() > 0);
+        let fresh = UniformGrid::build(domain3(100.0), 5.0, &inside).unwrap();
+        assert!(grid == fresh, "{n} elements");
+        // More cells after the last element, and fewer: no element changes cell, the table does.
+        for end in [140.0, 100.0] {
+            let domain = BoxN::new([0.0; 3], [end, 100.0, 100.0]);
+            grid.rebuild_parallel(&jobs, domain, 5.0, &inside).unwrap();
+            let fresh = UniformGrid::build(domain, 5.0, &inside).unwrap();
+            assert!(grid == fresh, "{n} elements, up to {end}");
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    #[test]
+    fn random_moves_leave_the_grid_a_fresh_build_would_give(
+        n in prop_oneof![0_usize..300, 15_000_usize..90_000],
+        steps in proptest::collection::vec((1_usize..200, 0_usize..40, any::<u64>()), 1..5),
+        cell in 2.0..(30.0 as Real),
+        threads in 1_usize..9,
+    ) {
+        let jobs = JobSystem::new(threads).unwrap();
+        let mut items = cloud3(n, 81, 100.0);
+        // Smaller than the cloud, so some elements are outside and belong to the border cells.
+        let domain = BoxN::new([5.0; 3], [90.0; 3]);
+        let mut grid = UniformGrid::build_parallel(&jobs, domain, cell, &items).unwrap();
+        for (every, leave, seed) in steps {
+            items = moved(&items, every, seed, cell);
+            items.truncate(items.len().saturating_sub(leave));
+            grid.rebuild_parallel(&jobs, domain, cell, &items).unwrap();
+            prop_assert!(grid == UniformGrid::build(domain, cell, &items).unwrap());
+        }
+    }
+}

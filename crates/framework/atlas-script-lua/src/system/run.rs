@@ -8,7 +8,9 @@ use atlas_core::{AtlasError, Diagnostic, Result};
 use atlas_ecs::{Entity, Timeline, World};
 use atlas_lang::{Type, Value as Given};
 use atlas_reflect::{Reflect, TypeRegistration, TypeRegistry, Value as Data};
-use atlas_script::{AnimParams, BoundField, EntitySinks, Frame, GamePause, Running, ScriptFailure};
+use atlas_script::{
+    one_nan, AnimParams, BoundField, EntitySinks, Frame, GamePause, Running, ScriptFailure,
+};
 use mlua::{Function, Lua, LuaString, Table, Value};
 
 use super::calls::set_calls;
@@ -65,7 +67,7 @@ fn from_lua(value: &Value, ty: Type) -> Option<Data> {
             .map(Data::UInt),
         Type::F32 | Type::F64 => match value {
             Value::Integer(i) => Some(Data::Float(*i as f64)),
-            Value::Number(f) => Some(Data::Float(*f)),
+            Value::Number(f) => Some(Data::Float(one_nan(*f))),
             _ => None,
         },
         Type::Str => value

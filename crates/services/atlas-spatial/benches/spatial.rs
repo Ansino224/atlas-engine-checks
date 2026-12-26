@@ -400,3 +400,86 @@ fn bvh_query_box_of_every_box(bencher: divan::Bencher<'_, '_>, n: usize) {
         out.len()
     });
 }
+
+/// A crowd of `n` at the density of the other grids, in cells of 8, and the same crowd a tick
+/// later: `percent` of it is in the next cell, the rest moved inside its own.
+type Crowd = Vec<(u32, [Real; 3])>;
+
+fn crowd(n: usize, percent: usize) -> (BoxN<3>, Crowd, Crowd) {
+    let side = 8.0 * (125.0 * (n as Real / 1_000_000.0).cbrt()).round();
+    let before: Crowd = (0..n)
+        .map(|i| {
+            let p = point(i).map(|x| (x * side / 1000.0).min(side - 0.001));
+            (u32::try_from(i).unwrap_or(u32::MAX), p)
+        })
+        .collect();
+    let after = before
+        .iter()
+        .enumerate()
+        .map(|(i, &(id, mut p))| {
+            if i.wrapping_mul(7919) % 100 < percent {
+                p[0] = (p[0] + 8.0) % side;
+            } else {
+                p = p.map(|x| x + (((x / 8.0).floor() + 0.5) * 8.0 - x) * 0.1);
+            }
+            (id, p)
+        })
+        .collect();
+    (BoxN::new([0.0; 3], [side; 3]), before, after)
+}
+
+/// The grid of a crowd that moves, built again in place: elements, percent that changed cell and
+/// threads.
+#[divan::bench(
+    args = [
+        (100_000, 0, 1), (100_000, 0, 6), (100_000, 0, 12),
+        (100_000, 1, 1), (100_000, 1, 6), (100_000, 1, 12),
+        (100_000, 10, 1), (100_000, 10, 6), (100_000, 10, 12),
+        (100_000, 100, 1), (100_000, 100, 6), (100_000, 100, 12),
+        (1_000_000, 0, 1), (1_000_000, 0, 6), (1_000_000, 0, 12),
+        (1_000_000, 1, 1), (1_000_000, 1, 6), (1_000_000, 1, 12),
+        (1_000_000, 10, 1), (1_000_000, 10, 6), (1_000_000, 10, 12),
+        (1_000_000, 100, 1), (1_000_000, 100, 6), (1_000_000, 100, 12),
+        (10_000_000, 0, 1), (10_000_000, 0, 6), (10_000_000, 0, 12),
+        (10_000_000, 1, 1), (10_000_000, 1, 6), (10_000_000, 1, 12),
+        (10_000_000, 10, 1), (10_000_000, 10, 6), (10_000_000, 10, 12),
+        (10_000_000, 100, 1), (10_000_000, 100, 6), (10_000_000, 100, 12),
+    ],
+    sample_count = 10,
+    sample_size = 1
+)]
+fn grid_rebuild_of_a_crowd(
+    bencher: divan::Bencher<'_, '_>,
+    (n, percent, threads): (usize, usize, usize),
+) {
+    let Ok(jobs) = JobSystem::new(threads) else {
+        return;
+    };
+    let (domain, mut now, mut next) = crowd(n, percent);
+    let Ok(mut grid) = UniformGrid::build_parallel(&jobs, domain, 8.0, &now) else {
+        return;
+    };
+    bencher.bench_local(|| {
+        std::mem::swap(&mut now, &mut next);
+        grid.rebuild_parallel(&jobs, domain, 8.0, &now).is_ok()
+    });
+}
+
+/// Few elements, where the split into blocks could cost more than it gives.
+#[divan::bench(
+    args = [(1_000, 1), (1_000, 12), (10_000, 1), (10_000, 12), (30_000, 1), (30_000, 12)],
+    sample_count = 300
+)]
+fn grid_rebuild_small(bencher: divan::Bencher<'_, '_>, (n, threads): (usize, usize)) {
+    let Ok(jobs) = JobSystem::new(threads) else {
+        return;
+    };
+    let (domain, mut now, mut next) = crowd(n, 10);
+    let Ok(mut grid) = UniformGrid::build_parallel(&jobs, domain, 8.0, &now) else {
+        return;
+    };
+    bencher.bench_local(|| {
+        std::mem::swap(&mut now, &mut next);
+        grid.rebuild_parallel(&jobs, domain, 8.0, &now).is_ok()
+    });
+}

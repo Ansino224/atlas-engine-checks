@@ -15,6 +15,11 @@ pub use contacts::{ContactEvent, ContactImpulse, ContactPhase, ContactSample};
 mod joints;
 pub use joints::{BrokenJoint, JointDesc, JointImpulse, JointKind, Motor};
 
+mod load;
+pub use load::BodyLoad;
+#[cfg(any(feature = "own", feature = "rapier", feature = "rapier-f32"))]
+pub(crate) use load::{turning_left, LoadSum};
+
 mod surface;
 pub use surface::{OneWay, OneWayQuery};
 

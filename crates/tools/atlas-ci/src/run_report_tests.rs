@@ -1,5 +1,6 @@
 use crate::run_report::{
-    append_history, count_line, write_report, RunRecord, Status, StepRecord, Units,
+    append_history, count_line, read_cache, write_report, CacheReading, CacheUse, RunRecord,
+    Status, StepRecord, Units,
 };
 use crate::test_support::Fixture;
 
@@ -76,6 +77,7 @@ fn record(steps: Vec<StepRecord>) -> RunRecord {
         slow_steps: Vec::new(),
         partial: false,
         branches: Vec::new(),
+        compile_cache: None,
     }
 }
 
@@ -133,7 +135,7 @@ fn each_step_records_the_load_it_ran_under() {
     assert!(json.contains("\"loaded\": true"), "{json}");
     assert!(json.contains("\"machine_busy\": null"), "{json}");
     assert!(json.contains("\"loaded\": false"), "{json}");
-    assert!(json.contains("\"report_version\": 6"), "{json}");
+    assert!(json.contains("\"report_version\": 7"), "{json}");
     let unmeasured =
         crate::pyjson::dumps(&record(vec![step("old", 1.0, Units::default())]).to_json());
     assert!(!unmeasured.contains("machine_busy"), "{unmeasured}");
@@ -204,7 +206,7 @@ fn history_rows_carry_branches_and_failed_tests() {
             "atlas-ci::lock_processes::waits"
         ]
     );
-    assert_eq!(row.get("report_version"), Some(&atlas_mcp::Json::Int(6)));
+    assert_eq!(row.get("report_version"), Some(&atlas_mcp::Json::Int(7)));
     // The report of the run carries the same fields.
     let report = fixture.root().join("report.json");
     write_report(&report, &run).unwrap();
@@ -224,4 +226,82 @@ fn the_branches_are_the_listed_ones_else_the_checked_out_branch() {
     for plain in ["main", "HEAD", ""] {
         assert!(branches_of(None, plain).is_empty(), "{plain}");
     }
+}
+
+/// What `sccache --show-stats --stats-format=json` (0.19.0) prints, cut to the read fields.
+fn stats(requests: u64, hits: u64, misses: u64, size: u64) -> CacheReading {
+    CacheReading::parse(&format!(
+        r#"{{"stats": {{"compile_requests": {requests},
+            "cache_hits": {{"counts": {{"Rust": {hits}, "C/C++": 1}}, "adv_counts": {{"rust": 9}}}},
+            "cache_misses": {{"counts": {{"Rust": {misses}}}}}}},
+            "cache_size": {size}, "max_cache_size": 1000}}"#
+    ))
+    .unwrap()
+}
+
+#[test]
+fn the_hits_are_the_difference_of_two_readings() {
+    let (before, after) = (stats(100, 40, 20, 300), stats(160, 70, 25, 310));
+    let used = CacheUse::between(Some(before), Some(after)).unwrap();
+    assert_eq!((used.hits, used.misses), (30, 5));
+    assert_eq!((used.size, used.limit), (310, 1000));
+    let mut run = record(Vec::new());
+    run.compile_cache = Some(used);
+    let line = crate::pyjson::dumps(&run.to_json());
+    let row = atlas_mcp::parse(&line).unwrap();
+    let cache = row.get("compile_cache").unwrap();
+    for (key, value) in [
+        ("hits", 30),
+        ("misses", 5),
+        ("size_bytes", 310),
+        ("limit_bytes", 1000),
+    ] {
+        assert_eq!(cache.get(key), Some(&atlas_mcp::Json::Int(value)), "{line}");
+    }
+    // A server that has compiled nothing yet has no language in its counts.
+    let empty = r#"{"stats": {"compile_requests": 0, "cache_hits": {"counts": {}},
+        "cache_misses": {"counts": {}}}, "cache_size": 0, "max_cache_size": 1000}"#;
+    let used = CacheUse::between(CacheReading::parse(empty), Some(stats(5, 2, 1, 10))).unwrap();
+    assert_eq!((used.hits, used.misses), (3, 1));
+}
+
+#[test]
+fn a_restarted_server_gives_no_number() {
+    let before = stats(100, 40, 20, 300);
+    // Its counters start again at zero: one of them that fell is enough to know.
+    for after in [
+        stats(99, 41, 21, 300),
+        stats(101, 39, 21, 300),
+        stats(101, 41, 19, 300),
+    ] {
+        assert_eq!(CacheUse::between(Some(before), Some(after)), None);
+    }
+    let still = CacheUse::between(Some(before), Some(before)).unwrap();
+    assert_eq!((still.hits, still.misses), (0, 0));
+}
+
+#[test]
+fn a_run_without_the_tool_says_none() {
+    let dir = Fixture::new();
+    assert_eq!(read_cache(dir.root()), None);
+    let one = Some(stats(1, 1, 1, 1));
+    assert_eq!(CacheUse::between(None, one), None);
+    assert_eq!(CacheUse::between(one, None), None);
+    for text in ["", "sccache: error", "{}", r#"{"stats": {}}"#] {
+        assert_eq!(CacheReading::parse(text), None, "{text}");
+    }
+    let json = crate::pyjson::dumps(&record(Vec::new()).to_json());
+    assert!(json.contains("\"compile_cache\": null"), "{json}");
+}
+
+#[test]
+fn a_full_cache_is_a_warning() {
+    let at = |size| {
+        let reading = Some(stats(1, 1, 1, size));
+        CacheUse::between(reading, reading).unwrap().warning()
+    };
+    assert_eq!(at(949), None);
+    let said = at(950).expect("95 % of the limit");
+    assert!(said.contains("95 %"), "{said}");
+    assert!(at(1000).unwrap().contains("100 %"));
 }

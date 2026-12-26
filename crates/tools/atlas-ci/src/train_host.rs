@@ -4,11 +4,14 @@
 //! `scripts/res.py` (the machine is the owner's own computer).
 //!
 //! ```text
-//! atlas-ci train [--dry-run] [--base REV] [--notes DIR] [--jobs N] [--skip-t1-check] <branch>...
+//! atlas-ci train [--dry-run] [--hosted] [--base REV] [--notes DIR] [--jobs N] [--skip-t1-check] <branch>...
 //! ```
 //!
 //! - `--dry-run` prints the plan (each branch's change, never-batch reason, T1 evidence and
 //!   notes; the trains) and changes nothing; it runs anywhere.
+//! - `--hosted` puts up to twenty branches in a train instead of four and runs every hosted check
+//!   on it before its T2 (`scripts/hosted.py HEAD --name train`, WF-31). The name is always the
+//!   same, so the next train finds the crates the last one compiled there.
 //! - `--notes DIR` holds, for a branch `agent/x`, the Lead notes `agent-x.toml` (the input of
 //!   `scripts/record.py`) and the merge message `agent-x.txt` (one line).
 //! - A branch is taken only with a green T1 of its head (a passed, complete `t1` row of the
@@ -31,8 +34,8 @@ use crate::report::Report;
 use crate::select::{RootNarrow, Workspace};
 use crate::tier::Tier;
 use crate::train::{
-    handoff_refusal, hosted_refusal, plan_groups, run_group, size_of, taken_hosted, taken_on,
-    tier_of, Candidate, GroupResult, Host, Probe, Verdict, ROOT_CARGO_FILES,
+    batch_limit, handoff_refusal, hosted_refusal, plan_groups, run_group, size_of, taken_hosted,
+    taken_on, tier_of, Candidate, GroupResult, Host, Probe, Verdict, ROOT_CARGO_FILES,
 };
 
 /// Where the tool under test is built (not `target/ci-tool`, which may be the running program).
@@ -41,6 +44,9 @@ const TOOL_DIR: &str = "target/ci-train"; // fixed: the train's own build of atl
 const RECORD: &str = "ci/train.jsonl"; // fixed: next to history.jsonl
 /// The reports of the train's runs, under the target folder.
 const REPORTS: &str = "ci/train"; // fixed: one report per run of a train
+/// The name of the train's hosted runs, and what the last one said, under the main checkout.
+const HOSTED_NAME: &str = "train"; // fixed: the branch check/train of the public copy
+const HOSTED_REPORT: &str = "target/hosted/train/report.json"; // fixed: written by scripts/hosted.py
 /// Build jobs of the train's builds and runs unless `--jobs` says otherwise.
 const DEFAULT_JOBS: &str = "6"; // fixed: half of the 12 threads (owner decision 17)
 
@@ -49,6 +55,8 @@ const DEFAULT_JOBS: &str = "6"; // fixed: half of the 12 threads (owner decision
 pub struct TrainArgs {
     /// `--dry-run`.
     pub dry_run: bool,
+    /// `--hosted`.
+    pub hosted: bool,
     /// `--base REV` (default `main`).
     pub base: String,
     /// `--notes DIR`.
@@ -81,13 +89,14 @@ pub fn parse_args(rest: &[String]) -> Result<TrainArgs, String> {
         };
         match word.as_str() {
             "--dry-run" => args.dry_run = true,
+            "--hosted" => args.hosted = true,
             "--skip-t1-check" => args.skip_t1_check = true,
             "--base" => args.base = value("--base")?,
             "--notes" => args.notes = Some(PathBuf::from(value("--notes")?)),
             "--jobs" => args.jobs = value("--jobs")?,
             other if other.starts_with("--") => {
                 return Err(format!(
-                    "unknown argument '{other}' (use --dry-run, --base, --notes, --jobs or --skip-t1-check)"
+                    "unknown argument '{other}' (use --dry-run, --hosted, --base, --notes, --jobs or --skip-t1-check)"
                 ))
             }
             branch => args.branches.push(branch.to_string()),
@@ -329,7 +338,7 @@ pub fn run(repo: &Repo, rest: &[String]) -> Result<Report, String> {
         .filter(|(_, r)| r.is_none())
         .map(|(e, _)| &e.candidate)
         .collect();
-    let groups = plan_groups(&taken);
+    let groups = plan_groups(&taken, batch_limit(args.hosted));
     for (i, group) in groups.iter().enumerate() {
         let names: Vec<&str> = group.iter().map(|c| c.branch.as_str()).collect();
         let alone = group
@@ -341,6 +350,9 @@ pub fn run(repo: &Repo, rest: &[String]) -> Result<Report, String> {
     let mut report = Report::new();
     if args.dry_run {
         lines.push("each train: merge every branch with scripts/merge.py --train onto train/<stamp>, regenerate, the dry check (T0 and every clippy leg), one T2; green: main fast-forwards to it (no push)".to_string());
+        if args.hosted {
+            lines.push("between the dry check and the T2, every check on the hosted machines; red: no T2, the branches its failed tests name are dropped and the rest checked again".to_string());
+        }
         lines.push("red: suspects from the failing test's package, the failed step probed on the merge commits, the culprit dropped, one T2 for the rest".to_string());
         lines.push("dry run: nothing merged".to_string());
         for line in lines {
@@ -390,6 +402,8 @@ fn preflight(root: &Path) -> Result<(), String> {
 
 /// The real side effects of a train.
 pub struct RealHost {
+    /// `--hosted`.
+    pub(crate) hosted: bool,
     root: PathBuf,
     base: String,
     jobs: String,
@@ -411,6 +425,7 @@ impl RealHost {
             "atlas-ci"
         };
         Self {
+            hosted: args.hosted,
             root: root.to_path_buf(),
             base: args.base.clone(),
             jobs: args.jobs.clone(),
@@ -534,7 +549,6 @@ impl RealHost {
             self.train.replace('/', "-"),
             self.runs
         ));
-        let _ = std::fs::remove_file(&report);
         let mut all: Vec<String> = vec!["run".to_string()];
         all.extend(args.iter().cloned());
         all.extend(["--timings-json".to_string(), report.display().to_string()]);
@@ -543,8 +557,14 @@ impl RealHost {
         command
             .env(crate::run_report::BRANCHES_VAR, branches)
             .env("ATLAS_LOCK_PRIORITY", "high");
+        Self::verdict_of(command, &report)
+    }
+
+    /// Runs `command` and reads the report it leaves; without one, a failure of the tools.
+    fn verdict_of(mut command: Command, report: &Path) -> Verdict {
+        let _ = std::fs::remove_file(report);
         let started = command.status();
-        let text = std::fs::read_to_string(&report).unwrap_or_default();
+        let text = std::fs::read_to_string(report).unwrap_or_default();
         Verdict::from_report(&text).unwrap_or_else(|why| Verdict {
             passed: false,
             step: String::new(),
@@ -581,6 +601,11 @@ impl RealHost {
             ("step".to_string(), text(&|b| b.step.clone())),
             ("test".to_string(), text(&|b| b.test.clone())),
             ("cause".to_string(), text(&|b| b.cause.word().to_string())),
+            ("dropped".to_string(), strings(result.dropped.clone())),
+            (
+                "hosted".to_string(),
+                Json::Int(i64::try_from(result.hosted).unwrap_or(0)),
+            ),
             (
                 "dry_checks".to_string(),
                 Json::Int(i64::try_from(result.dry_checks).unwrap_or(0)),
@@ -671,6 +696,18 @@ impl Host for RealHost {
             ],
             &branches.join(","),
         ))
+    }
+
+    fn hosted(&mut self, _branches: &[String]) -> Result<Option<Verdict>, String> {
+        if !self.hosted {
+            return Ok(None);
+        }
+        let mut command = crate::quiet::command(crate::steps::PYTHON);
+        command
+            .args(["-I", "scripts/hosted.py", "HEAD", "--name", HOSTED_NAME])
+            .current_dir(&self.root);
+        let report = self.root.join(HOSTED_REPORT);
+        Ok(Some(Self::verdict_of(command, &report)))
     }
 
     fn gate(&mut self, branches: &[String], first: &[String]) -> Result<Verdict, String> {

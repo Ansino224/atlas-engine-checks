@@ -12,6 +12,7 @@ mod controller;
 mod depenetrate;
 mod dynamics;
 mod joints;
+mod loads;
 mod materials;
 mod parallel;
 mod pitfalls;

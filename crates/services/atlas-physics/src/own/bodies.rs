@@ -8,6 +8,7 @@ use atlas_math::{det, Mat3, Quat, Real, Vec3};
 use super::grid;
 use super::mass::Inertia;
 use crate::errors::UNKNOWN_BODY;
+use crate::types::LoadSum;
 use crate::{BodyId, BodyKind, BodyState, CombineRule, Material};
 
 /// Friction and restitution of a body, with their combine rules.
@@ -85,10 +86,37 @@ pub(super) struct Dynamic {
     /// The inverse inertia in the body frame.
     pub(super) inverse_inertia: Vec<Mat3>,
     pub(super) drive: Vec<Drive>,
-    /// The force of the next step.
-    pub(super) force: Vec<Vec3>,
+    /// What acts on each body in the next step: empty while no body has a load.
+    pub(super) loads: Vec<LoadSum>,
     /// What each body has moved and the grid of places has not shown yet ([`grid`]).
     pub(super) rest: Vec<Vec3>,
+}
+
+impl Dynamic {
+    /// What acts on a body in the next step, to add to.
+    pub(super) fn load(&mut self, index: usize) -> &mut LoadSum {
+        if self.loads.is_empty() {
+            self.loads.resize(self.linear.len(), LoadSum::default());
+        }
+        &mut self.loads[index]
+    }
+
+    /// Whether the load of a body gives it speeds that are finite when squared.
+    fn bearable(&self, index: usize) -> bool {
+        let Some(load) = self.loads.get(index) else {
+            return true;
+        };
+        let (light, turns) = (self.common.mass[index].recip(), self.inverse_inertia[index]);
+        // The turn of the body changes no length, so the body frame will do for the world.
+        let most = turns.x_axis.abs() + turns.y_axis.abs() + turns.z_axis.abs();
+        let most = most.max_element();
+        let pull = load.acceleration + light * load.force + light * load.drag_push;
+        let twist = most * load.torque + most * load.angular_push;
+        let rates = Vec3::new(light * load.drag, most * load.angular_drag, 0.0);
+        [pull, twist, rates]
+            .iter()
+            .all(|x| x.length_squared().is_finite())
+    }
 }
 
 /// The bodies the caller moves.
@@ -257,7 +285,9 @@ impl Bodies {
         self.dynamic.angular.push(angular);
         self.dynamic.inverse_inertia.push(inertia.inverse);
         self.dynamic.drive.push(drive);
-        self.dynamic.force.push(Vec3::ZERO);
+        if !self.dynamic.loads.is_empty() {
+            self.dynamic.loads.push(LoadSum::default());
+        }
         self.dynamic.rest.push(Vec3::ZERO);
         self.added(slot)
     }
@@ -286,7 +316,9 @@ impl Bodies {
                 self.dynamic.angular.swap_remove(index);
                 self.dynamic.inverse_inertia.swap_remove(index);
                 self.dynamic.drive.swap_remove(index);
-                self.dynamic.force.swap_remove(index);
+                if !self.dynamic.loads.is_empty() {
+                    self.dynamic.loads.swap_remove(index);
+                }
                 self.dynamic.rest.swap_remove(index);
             }
         }
@@ -354,7 +386,7 @@ impl Bodies {
         }
     }
 
-    /// Whether a body can be calculated with: finite, and its speeds too when squared. One that
+    /// Whether a body can be calculated with: finite, and its speeds and its load too when squared. One that
     /// cannot touches nothing, or a contact would hand its overflow to the other body.
     pub(super) fn finite(&self, place: Place) -> bool {
         let state = self.state_at(place);
@@ -362,6 +394,7 @@ impl Bodies {
             && state.rotation.is_finite()
             && state.linear_velocity.length_squared().is_finite()
             && state.angular_velocity.length_squared().is_finite()
+            && (place.kind != BodyKind::Dynamic || self.dynamic.bearable(place.index))
     }
 
     /// Gives the kinematic bodies the velocities that take them to their targets in `dt`, and
@@ -384,7 +417,7 @@ impl Bodies {
         }
     }
 
-    /// Ends a step: the kinematic bodies are at their targets and the forces are spent.
+    /// Ends a step: the kinematic bodies are at their targets and the loads are spent.
     pub(super) fn arrive(&mut self) {
         let here = &mut self.kinematic.common;
         for (index, target) in self.kinematic.target.iter_mut().enumerate() {
@@ -393,7 +426,7 @@ impl Bodies {
                 here.rotation[index] = rotation;
             }
         }
-        self.dynamic.force.fill(Vec3::ZERO);
+        self.dynamic.loads.clear();
     }
 
     /// The id and the state of every body, in the order of their slots.

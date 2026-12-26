@@ -87,11 +87,7 @@ const NUMBERS: [f64; 26] = [
 
 /// The bits of a result: the same as those of the function, and one `NaN` for all.
 fn bits(x: f64) -> u64 {
-    if x.is_nan() {
-        0x7ff8_0000_0000_0000
-    } else {
-        x.to_bits()
-    }
+    atlas_math::one_nan_bits(x)
 }
 
 /// What `text` gives in `m.offset.z` for the pairs of [`NUMBERS`] in `m.offset.x` and `.y`.

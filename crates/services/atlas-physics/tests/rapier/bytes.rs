@@ -176,3 +176,29 @@ fn changed_payloads_with_a_matching_hash_never_panic_the_reader() {
         let _ = world.decode_state(&damaged);
     }
 }
+
+/// A velocity past the range of the solver leaves `NaN`s in the contacts for a step; the processor
+/// chose their sign, so the same save had other bytes on aarch64 (L-physics-47).
+#[cfg(not(feature = "precision-f32"))]
+#[test]
+fn a_save_with_a_nan_in_it_has_the_same_bytes_on_every_machine() {
+    const NAN: [u8; 8] = [0, 0, 0, 0, 0, 0, 0xf8, 0x7f];
+    const NEGATIVE: [u8; 8] = [0, 0, 0, 0, 0, 0, 0xf8, 0xff];
+    let mut world = world();
+    let bodies = pyramid(&mut world, 3);
+    run(&mut world, 60);
+    let fast = Vec3::new(1e200, 1e200, -1e200);
+    world.set_velocity(bodies[1], fast, fast).unwrap();
+    world.step().unwrap();
+    let bytes = world.encode_state(&world.save_state().unwrap()).unwrap();
+    let count = |bits: [u8; 8]| bytes.windows(8).filter(|w| **w == bits).count();
+    assert!(count(NAN) > 0, "no NaN is in the state: it proves nothing");
+    assert_eq!(count(NEGATIVE), 0);
+    // What the bytes hold is written alike, and steps on alike.
+    let mut loaded = from_bytes(&bytes);
+    let again = loaded.encode_state(&loaded.save_state().unwrap()).unwrap();
+    assert!(again == bytes, "the second save has other bytes");
+    run(&mut world, 5);
+    run(&mut loaded, 5);
+    assert_eq!(loaded.state_hash(), world.state_hash());
+}

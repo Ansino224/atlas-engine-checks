@@ -12,7 +12,7 @@ use std::sync::Arc;
 use atlas_core::{AtlasError, Diagnostic};
 use atlas_lang::{Type, Value as Given};
 use atlas_script::errors::refused;
-use atlas_script::{script_category, Arg, Ask, Call, Does, Param, Permissions, Running};
+use atlas_script::{one_nan, script_category, Arg, Ask, Call, Does, Param, Permissions, Running};
 use mlua::{FromLua, IntoLua, Lua, LuaString, MultiValue, Table, Value, Variadic};
 
 use super::run::{expected, found, integral};
@@ -108,7 +108,7 @@ fn given(value: &Value, ty: Type) -> Option<Given> {
 /// A number, and nothing that would only convert to one.
 fn number(value: &Value) -> Option<f64> {
     match value {
-        Value::Number(f) => Some(*f),
+        Value::Number(f) => Some(one_nan(*f)),
         Value::Integer(i) => Some(*i as f64),
         _ => None,
     }
@@ -190,7 +190,7 @@ impl Args<'_> {
                     Type::U32 => Given::U32(self.converted(at)?),
                     Type::U64 => Given::U64(self.converted(at)?),
                     Type::F32 => Given::F32(self.converted(at)?),
-                    Type::F64 => Given::F64(self.converted(at)?),
+                    Type::F64 => Given::F64(one_nan(self.converted(at)?)),
                     Type::Str => Given::Str(self.converted::<String>(at)?.into()),
                 }),
                 Param::Value(ty) => {

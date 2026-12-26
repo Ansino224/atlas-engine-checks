@@ -32,7 +32,7 @@
 //! step (almost always `cargo`) with the console of the caller, so its output appears live. The T0
 //! steps run before the machine lock is taken, so they never queue behind another agent's build.
 
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -49,7 +49,10 @@ use crate::plan::{decide, Action, Ctx, Decision, Mode, Plan, Rule, Scope, Step};
 use crate::repo::Repo;
 use crate::report::Report;
 use crate::run_lock::{attach_loads, share, RunState};
-use crate::run_report::{append_history, now_unix, write_report, RunRecord, Status, StepRecord};
+use crate::run_report::{
+    append_history, now_unix, read_cache, write_report, CacheReading, CacheUse,
+};
+use crate::run_report::{RunRecord, Status, StepRecord};
 use crate::select::Selection;
 use crate::steps::STEPS;
 use crate::tier::Tier;
@@ -307,12 +310,21 @@ struct Pass<'a> {
     windows: bool,
     keep_going: bool,
     explain_built: Cell<bool>,
+    /// The counts of the compile cache at the first step that may build, after the wait for the
+    /// lock: what other builds did meanwhile is not of this run.
+    cache: OnceCell<Option<CacheReading>>,
     first: Vec<String>,
     handoff: bool,
     features: Vec<String>,
 }
 
 impl Pass<'_> {
+    /// What the compile cache did since the first step that may build; `None` when none ran.
+    fn cache_use(&self) -> Option<CacheUse> {
+        let before = (*self.cache.get()?)?;
+        CacheUse::between(Some(before), read_cache(self.repo.root()))
+    }
+
     fn execute(&self, step: &Step, scope: Scope, out: &mut dyn Write) -> StepOutcome {
         let runner = match watched(Runner::new(self.repo)).with_own_temp() {
             Ok(runner) => runner,
@@ -530,6 +542,9 @@ fn save_record(
     path: Option<&str>,
     out: &mut dyn Write,
 ) {
+    if let Some(line) = record.compile_cache.and_then(|c| c.warning()) {
+        say(out, &line);
+    }
     let ci = target.join("ci");
     let report = path.map_or_else(|| ci.join("report.json"), PathBuf::from);
     let saved = write_report(&report, record)
@@ -571,6 +586,7 @@ impl Setup {
             windows: args.windows,
             keep_going: args.keep_going,
             explain_built: Cell::new(false),
+            cache: OnceCell::new(),
             first: args.first.clone(),
             handoff: args.handoff,
             features: self.features.clone(),
@@ -812,6 +828,7 @@ pub fn run(repo: &Repo, rest: &[String]) -> Result<Report, String> {
         slow_steps: Vec::new(),
         partial: args.partial(),
         branches: crate::run_report::branches_now(repo.root()),
+        compile_cache: pass.cache_use(),
     };
     crate::step_budget::note(&setup.target_dir, &mut record, &mut out);
     save_record(
@@ -890,11 +907,13 @@ fn run_pass(
         pass.keep_going,
         &mut |step| {
             lock.look();
-            if step.needs_lock() && !pass.handoff {
-                lock.ensure()
-            } else {
-                Ok(())
+            if step.needs_lock() {
+                if !pass.handoff {
+                    lock.ensure()?;
+                }
+                pass.cache.get_or_init(|| read_cache(pass.repo.root()));
             }
+            Ok(())
         },
         &mut |step, out| {
             let scope = scopes.get(step.name).cloned().unwrap_or(Scope::Full);

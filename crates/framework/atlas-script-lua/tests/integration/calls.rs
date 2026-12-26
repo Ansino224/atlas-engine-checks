@@ -245,8 +245,7 @@ fn number(language: &Language, expression: &str, x: f64) -> u64 {
 #[test]
 fn the_maths_calls_give_the_same_bits_in_every_language() {
     use atlas_math::det;
-    let nan = 0x7ff8_0000_0000_0000_u64;
-    let bits = |x: f64| if x.is_nan() { nan } else { x.to_bits() };
+    let bits = atlas_math::one_nan_bits;
     let rows: [(&str, Of); 21] = [
         ("sin(m.speed)", det::sin),
         ("cos(m.speed)", det::cos),
@@ -307,6 +306,32 @@ fn the_maths_calls_give_the_same_bits_in_every_language() {
         ] {
             let found = number(LANGUAGES[1], expression, x);
             assert_eq!(found, bits(of(x)), "{expression} of {x}");
+        }
+    }
+}
+
+/// What a game reads of a component: the sign and the payload of a `NaN` that the processor makes, or
+/// that the field had, are not in what a script writes.
+#[test]
+fn a_nan_a_script_writes_has_the_same_bits_in_every_language() {
+    let payload = f64::from_bits(0xfff8_0000_0000_0007);
+    for (expression, x) in [
+        ("m.speed - m.speed", f64::INFINITY),
+        ("-(m.speed - m.speed)", f64::INFINITY),
+        ("m.speed / m.speed", 0.0),
+        ("-(m.speed / m.speed)", 0.0),
+        ("m.speed * 0.0", f64::NEG_INFINITY),
+        ("m.speed", payload),
+        ("-m.speed", payload),
+        ("m.speed + 1.0", payload),
+    ] {
+        for language in LANGUAGES {
+            let found = number(language, expression, x);
+            let name = language.name;
+            assert_eq!(
+                found, 0x7ff8_0000_0000_0000,
+                "{name} {expression}: {found:x}"
+            );
         }
     }
 }

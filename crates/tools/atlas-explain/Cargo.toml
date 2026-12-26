@@ -42,6 +42,7 @@ atlas-lang.workspace = true
 atlas-math.workspace = true
 atlas-mcp.workspace = true
 atlas-nav.workspace = true
+atlas-net.workspace = true
 atlas-physics.workspace = true
 atlas-platform.workspace = true
 atlas-profile.workspace = true

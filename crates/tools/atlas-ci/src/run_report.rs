@@ -22,9 +22,9 @@ use crate::step_load::StepLoad;
 /// The report format: 2 added `dirty`; 3 added `shared_lock`, `slow_steps` and the `compiled`
 /// names of every step; 4 added the load of every step (`machine_busy`, `others_holding`,
 /// `loaded`); 5 added `partial` (the run had `--only` or `--skip`) and the `retried` tests of a
-/// step; 6 added `branches` and `failed_tests` (of the run and of each step, WF-1). Readers treat
-/// a missing field as absent, never as an error.
-pub const REPORT_VERSION: i64 = 6; // fixed: the format version of target/ci/report.json
+/// step; 6 added `branches` and `failed_tests` (of the run and of each step, WF-1); 7 added
+/// `compile_cache` (WF-34). Readers treat a missing field as absent, never as an error.
+pub const REPORT_VERSION: i64 = 7; // fixed: the format version of target/ci/report.json
 
 /// Units cargo reported as not fresh during a step.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -89,6 +89,103 @@ pub fn count_line(line: &str, units: &mut Units) {
     }
     if let Some(name) = rest.split_whitespace().next() {
         units.crates.push(name.to_string());
+    }
+}
+
+/// What the server of the compile cache (`sccache`) has counted since it started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheReading {
+    requests: i64,
+    hits: i64,
+    misses: i64,
+    size: i64,
+    limit: i64,
+}
+
+impl CacheReading {
+    /// Reads `sccache --show-stats --stats-format=json`; `None` when a field is missing.
+    pub fn parse(text: &str) -> Option<Self> {
+        let json = atlas_mcp::parse(text).ok()?;
+        let whole = |value: Option<&Json>| match value {
+            Some(Json::Int(n)) => Some(*n),
+            _ => None,
+        };
+        let stats = json.get("stats")?;
+        let of_every_language = |key: &str| match stats.get(key)?.get("counts")? {
+            Json::Object(counts) => counts.iter().map(|(_, n)| whole(Some(n))).sum(),
+            _ => None,
+        };
+        Some(Self {
+            requests: whole(stats.get("compile_requests"))?,
+            hits: of_every_language("cache_hits")?,
+            misses: of_every_language("cache_misses")?,
+            size: whole(json.get("cache_size"))?,
+            limit: whole(json.get("max_cache_size"))?,
+        })
+    }
+}
+
+/// Asks the compile cache of the checkout `root` for its counts; `None` without the tool. The
+/// question starts the server when none runs, with the settings a build would give it.
+pub fn read_cache(root: &Path) -> Option<CacheReading> {
+    let settings = crate::exec::compile_cache(root);
+    let (_, program) = settings.iter().find(|(name, _)| *name == "RUSTC_WRAPPER")?;
+    let out = crate::quiet::command(program)
+        .args(["--show-stats", "--stats-format=json"])
+        .envs(settings.iter().cloned())
+        .output()
+        .ok()?;
+    CacheReading::parse(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// What the compile cache did during a run. One server works for every checkout, so a build
+/// beside the run (`shared_lock`) is counted too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheUse {
+    /// Compilations it answered.
+    pub hits: i64,
+    /// Compilations it had to run.
+    pub misses: i64,
+    /// Bytes it holds at the end of the run.
+    pub size: i64,
+    /// Bytes it may hold.
+    pub limit: i64,
+}
+
+/// The share of its limit from which the cache is called full: it then drops old entries for new.
+const CACHE_FULL_PERCENT: i64 = 95; // fixed: WF-34
+
+impl CacheUse {
+    /// The difference of two readings; `None` when one is missing or a count fell (the server
+    /// started again in between).
+    pub fn between(before: Option<CacheReading>, after: Option<CacheReading>) -> Option<Self> {
+        let (before, after) = (before?, after?);
+        let used = Self {
+            hits: after.hits - before.hits,
+            misses: after.misses - before.misses,
+            size: after.size,
+            limit: after.limit,
+        };
+        (after.requests >= before.requests && used.hits >= 0 && used.misses >= 0).then_some(used)
+    }
+
+    /// A line when the cache holds [`CACHE_FULL_PERCENT`] of its limit or more.
+    pub fn warning(&self) -> Option<String> {
+        let percent = self.size.saturating_mul(100) / self.limit.max(1);
+        (percent >= CACHE_FULL_PERCENT).then(|| {
+            format!("warning: the compile cache holds {percent} % of its limit and drops old entries for new ones")
+        })
+    }
+
+    /// The object of the report.
+    fn to_json(self) -> Json {
+        let fields = [
+            ("hits", self.hits),
+            ("misses", self.misses),
+            ("size_bytes", self.size),
+            ("limit_bytes", self.limit),
+        ];
+        Json::Object(fields.map(|(k, n)| (k.to_string(), Json::Int(n))).into())
     }
 }
 
@@ -179,6 +276,9 @@ pub struct RunRecord {
     pub partial: bool,
     /// The branches the tested tree merged (`ATLAS_CI_BRANCHES`, else the checked-out branch).
     pub branches: Vec<String>,
+    /// What the compile cache did; `None` for a run that builds nothing, without the tool, or when
+    /// its server started again during the run.
+    pub compile_cache: Option<CacheUse>,
 }
 
 impl RunRecord {
@@ -272,6 +372,10 @@ impl RunRecord {
                 Json::Array(self.slow_steps.iter().cloned().map(Json::Str).collect()),
             ),
             ("branches".to_string(), strings(&self.branches)),
+            (
+                "compile_cache".to_string(),
+                self.compile_cache.map_or(Json::Null, CacheUse::to_json),
+            ),
             ("failed_tests".to_string(), strings(&self.failed_tests())),
             ("report_version".to_string(), Json::Int(REPORT_VERSION)),
             ("steps".to_string(), Json::Array(steps)),

@@ -1,9 +1,10 @@
 //! The motion of the bodies within a step: the state the solver works on, velocities from
 //! forces, positions from velocities.
 
-use super::bodies::{Bodies, Drive};
+use super::bodies::{Bodies, Drive, Dynamic};
 use super::grid;
 use super::inner::{Mat3, Quat, Real, Vec3};
+use crate::types::{turning_left, LoadSum};
 use crate::BodyKind;
 
 /// What the solver knows of a body: how fast it is and how far it has gone in this step. Far
@@ -29,6 +30,34 @@ const HELD: Weight = Weight {
     inverse_inertia: Mat3::ZERO,
 }; // fixed: a body no impulse moves
 
+/// What a substep makes of the velocities of a body: `(linear + gain) / slow`, and
+/// `hold * ((angular + spin) / slow_spin)`. The drags are in the divisors, by the speed the body
+/// ends with, so a great one stops at the speed of the medium.
+#[derive(Clone, Copy, Debug)]
+struct Drift {
+    gain: Vec3,
+    slow: Real,
+    spin: Vec3,
+    slow_spin: Real,
+    hold: Mat3,
+}
+
+impl Drift {
+    fn new(load: &LoadSum, weight: &Weight, drive: &Drive, gravity: Vec3, h: Real) -> Self {
+        let (light, turns) = (weight.inverse_mass, weight.inverse_inertia);
+        let force = load.force + load.drag_push;
+        let pull = drive.gravity_scale * gravity + light * force + load.acceleration;
+        let slow_spin = 1.0 + h * drive.angular_damping;
+        Self {
+            gain: h * pull,
+            slow: 1.0 + h * (drive.linear_damping + light * load.drag),
+            spin: h * (turns * (load.torque + load.angular_push)),
+            slow_spin,
+            hold: turning_left(h * load.angular_drag / slow_spin, turns),
+        }
+    }
+}
+
 /// The bodies of a step: the dynamic ones, the kinematic ones, and one that stands for every
 /// static body.
 #[derive(Default)]
@@ -36,6 +65,8 @@ pub(super) struct Movers {
     pub(super) motion: Vec<Motion>,
     pub(super) weight: Vec<Weight>,
     dynamic: usize,
+    /// For each dynamic body; empty while no body has a load.
+    drift: Vec<Drift>,
 }
 
 /// The rotation `turn` followed by `angular` for `h` seconds.
@@ -91,13 +122,27 @@ impl Movers {
         }
     }
 
-    /// Velocities after `h` seconds of gravity, forces and damping.
-    pub(super) fn push(&mut self, gravity: Vec3, drive: &[Drive], force: &[Vec3], h: Real) {
-        let bodies = self.motion.iter_mut().zip(&self.weight);
-        for ((motion, weight), (drive, force)) in bodies.zip(drive.iter().zip(force)) {
-            let pull = drive.gravity_scale * gravity + weight.inverse_mass * *force;
-            motion.linear = (motion.linear + h * pull) / (1.0 + h * drive.linear_damping);
-            motion.angular /= 1.0 + h * drive.angular_damping;
+    /// Works out what the loads do in each substep of `h` seconds. A step holds its loads.
+    pub(super) fn bear(&mut self, dynamic: &Dynamic, gravity: Vec3, h: Real) {
+        let bodies = dynamic.loads.iter().zip(&self.weight).zip(&dynamic.drive);
+        let drift =
+            bodies.map(|((load, weight), drive)| Drift::new(load, weight, drive, gravity, h));
+        self.drift.clear();
+        self.drift.extend(drift);
+    }
+
+    /// Velocities after `h` seconds of gravity, loads and damping.
+    pub(super) fn push(&mut self, gravity: Vec3, drive: &[Drive], h: Real) {
+        if self.drift.is_empty() {
+            for (motion, drive) in self.motion.iter_mut().zip(drive) {
+                let pull = drive.gravity_scale * gravity;
+                motion.linear = (motion.linear + h * pull) / (1.0 + h * drive.linear_damping);
+                motion.angular /= 1.0 + h * drive.angular_damping;
+            }
+        }
+        for (motion, drift) in self.motion.iter_mut().zip(&self.drift) {
+            motion.linear = (motion.linear + drift.gain) / drift.slow;
+            motion.angular = drift.hold * ((motion.angular + drift.spin) / drift.slow_spin);
         }
     }
 

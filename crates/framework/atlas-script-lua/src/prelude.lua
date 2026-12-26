@@ -416,8 +416,14 @@ local function safe_tostring(v)
 end
 tostring = safe_tostring
 
+-- The one NaN: the processor chooses the sign of another, and texts and bytes would show it.
+local NAN = math.sqrt(-1)
+
 -- What `string.format` may be given for `v`.
 local function shown(v)
+    if v ~= v then
+        return NAN
+    end
     local kind = type(v)
     if opaque[kind] then
         v = safe_tostring(v)

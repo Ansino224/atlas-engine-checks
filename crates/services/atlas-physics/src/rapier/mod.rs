@@ -16,6 +16,7 @@ mod hooks;
 mod joints;
 mod knocks;
 mod layers;
+mod loads;
 mod moved;
 mod queries;
 mod report;
@@ -39,10 +40,10 @@ use atlas_math::{Quat, Real, Vec3};
 
 use crate::errors::{BAD_STATE, FOREIGN_STATE, INVALID_VALUE, UNKNOWN_BODY, UNSUPPORTED};
 use crate::{
-    BodyDesc, BodyId, BodyKind, BodyState, Capabilities, ContactEvent, ContactImpulse,
-    ContactPhase, ContactSample, JointDesc, JointId, JointImpulse, Mass, Motor, PhysicsBackend,
-    PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport,
-    TeleportVelocity,
+    Axes, BodyDesc, BodyId, BodyKind, BodyLoad, BodyState, Capabilities, ContactEvent,
+    ContactImpulse, ContactPhase, ContactSample, JointDesc, JointId, JointImpulse, Mass, Motor,
+    PhysicsBackend, PhysicsSettings, PhysicsState, QueryFilter, RayHit, Shape, ShapeHit,
+    StepReport, TeleportVelocity,
 };
 use convert::{body_handle, body_id, pose, quat, rotation, vec3, vector};
 use events::{CollisionEvents, ForceEvents, Samples, StepEvents};
@@ -67,7 +68,8 @@ pub struct RapierBackend {
     tick: u64,
     impulses: Vec<ContactImpulse>,
     contacts: Vec<ContactEvent>,
-    forced: Vec<BodyId>,
+    /// What acts on the bodies in the next step.
+    loads: loads::Loads,
     /// The colliders of the bodies removed since the last step: Rapier reports their stopped
     /// contacts during the next step, when the colliders are gone and name no body.
     removed: Vec<(ColliderHandle, BodyId, Tag)>,
@@ -195,7 +197,7 @@ impl RapierBackend {
             tick: 0,
             impulses: Vec::new(),
             contacts: Vec::new(),
-            forced: Vec::new(),
+            loads: loads::Loads::default(),
             removed: Vec::new(),
             changes: Vec::new(),
             collide_rows: layers::collide_rows(&settings.response),
@@ -429,7 +431,9 @@ impl PhysicsBackend for RapierBackend {
         .angular_damping(desc.angular_damping)
         .can_sleep(desc.can_sleep)
         .sleeping(desc.sleeping)
-        .locked_axes(locked_axes(desc));
+        .locked_axes(locked_axes(desc))
+        // Rapier's gyroscopic turn knows no locks: it would turn the locked axes of a body that spins.
+        .gyroscopic_forces_enabled(desc.lock_rotation == Axes::default());
         let scale = density_scale(desc)?;
         let mut events = ActiveEvents::empty();
         if desc.impulse_events.is_some() {
@@ -590,8 +594,25 @@ impl PhysicsBackend for RapierBackend {
 
     fn apply_force(&mut self, body: BodyId, force: Vec3) -> Result<()> {
         finite("force", force)?;
-        self.rigid_mut(body)?.add_force(vector(force), true);
-        self.forced.push(body);
+        let rigid = self.rigid_mut(body)?;
+        if rigid.is_dynamic() && force != Vec3::ZERO {
+            rigid.wake_up(true);
+            let load = BodyLoad::default().with_force(force);
+            self.loads.add(body_handle(body), &load);
+        }
+        Ok(())
+    }
+
+    fn add_loads(&mut self, loads: &[(BodyId, BodyLoad)]) -> Result<()> {
+        for (body, load) in loads {
+            load.validate()?;
+            self.rigid(*body)?;
+        }
+        for (body, load) in loads {
+            if self.rigid(*body)?.is_dynamic() {
+                self.loads.add(body_handle(*body), load);
+            }
+        }
         Ok(())
     }
 
@@ -642,6 +663,9 @@ impl PhysicsBackend for RapierBackend {
             surfaces: &self.surfaces,
             dt: self.settings.dt,
         };
+        let (gravity, dt) = (self.settings.gravity, self.settings.dt);
+        self.loads
+            .begin(&mut self.world.bodies, &mut self.moved, gravity, dt);
         self.knocks.collect(&self.world);
         self.moved.mark_awake(&self.world);
         self.world.step_with_events(&hooks, &events);
@@ -649,11 +673,7 @@ impl PhysicsBackend for RapierBackend {
         let stirred = self.moved.stirred() || !self.removed.is_empty();
         surfaces::keep_awake(&mut self.world, &self.surfaces);
         self.tick += 1;
-        for body in std::mem::take(&mut self.forced) {
-            if let Some(rigid) = self.world.bodies.get_mut(body_handle(body)) {
-                rigid.reset_forces(false);
-            }
-        }
+        self.loads.end(&mut self.world.bodies, gravity, dt);
         self.collect_impulses();
         self.collect_contacts();
         Ok(self.report(stirred))
@@ -760,7 +780,7 @@ impl PhysicsBackend for RapierBackend {
         self.contacts.clear();
         self.samples.clear();
         self.knocks.clear();
-        self.forced.clear();
+        self.loads.restore(&self.world.bodies);
         self.removed.clear();
         Ok(())
     }

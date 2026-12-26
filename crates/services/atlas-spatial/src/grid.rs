@@ -24,6 +24,26 @@ const MAX_CELLS: usize = 1 << 26;
 // fixed: measured best of 1, 8, 16, 32 and 128 (35.8, 33.1, 32.5, 34.0, 36.6 ms)
 const PHASE_GROUP: usize = 16;
 
+/// Elements whose cells one task finds.
+// fixed: a unit of work of some microseconds; it changes no answer
+const CELL_GRAIN: usize = 4096;
+
+/// Fewer elements than this are sorted on one thread.
+// fixed: at 10 000 the two ways cost about the same, at 30 000 twelve threads take 0.7 of the time
+const SPLIT_FROM: usize = 16_384;
+
+/// Elements of a block of the parallel build.
+// fixed: a quarter and a half of it were slower for 100 000 elements, four times it alike for a million
+const BLOCK: usize = 1 << 16;
+
+/// Elements for each bucket, until there are [`BUCKETS`].
+// fixed: 256, 512 and 2 048 were no faster for 100 000 elements
+const BUCKET_ELEMENTS: usize = 1024;
+
+/// Most buckets of consecutive cells in the parallel build.
+// fixed: 4 096 was slower for a million elements and alike for ten million, 256 alike for a million
+const BUCKETS: usize = 1024;
+
 /// A run of stored positions a query has to look at; it is not empty.
 #[derive(Clone, Copy)]
 struct Run {
@@ -33,19 +53,59 @@ struct Run {
     first_hit: bool,
 }
 
-/// Temporary lists of a build, kept by the grid so the next build reuses them. They are not
-/// part of the grid's value: two grids are equal whatever their scratch holds.
+/// Lists kept by the grid so the next build reuses them. They are not part of the grid's value:
+/// two grids are equal whatever their scratch holds.
 #[derive(Clone, Debug, Default)]
 struct Scratch {
-    cell_of: Vec<usize>,
-    next: Vec<u32>,
-    perm: Vec<u32>,
+    /// The cell of each element given to the last [`UniformGrid::rebuild_parallel`].
+    cell_of: Vec<u32>,
+    /// The cell and the place among the elements given of each one, by block and bucket.
+    by_bucket: Vec<(u32, u32)>,
+    /// For each block, where each of its buckets starts.
+    offsets: Vec<u32>,
 }
 
 impl PartialEq for Scratch {
     fn eq(&self, _other: &Self) -> bool {
         true
     }
+}
+
+/// The part of the grid that one bucket fills: a run of cells and the elements in them.
+struct Bucket<'a, const D: usize, T> {
+    index: usize,
+    /// Stored position of its first element.
+    base: u32,
+    starts: &'a mut [u32],
+    pos: &'a mut [[Real; D]],
+    ids: &'a mut [T],
+    order: &'a mut [u32],
+}
+
+/// Turns the count of each cell into the end of its run; `base` is the start of the first one.
+fn ends_from_counts(counts: &mut [u32], base: u32) {
+    let mut end = base;
+    for count in counts {
+        end += *count;
+        *count = end;
+    }
+}
+
+fn union<const D: usize>(a: Option<BoxN<D>>, b: Option<BoxN<D>>) -> Option<BoxN<D>> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.union(&b)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn bounds_of<const D: usize, T>(items: &[(T, [Real; D])]) -> Option<BoxN<D>> {
+    items.iter().fold(None, |bounds, (_, p)| {
+        union(bounds, Some(BoxN::from_point(*p)))
+    })
+}
+
+fn index32(i: usize) -> u32 {
+    u32::try_from(i).unwrap_or(u32::MAX)
 }
 
 /// Dense uniform grid in `D` dimensions over a bounded domain.
@@ -89,18 +149,14 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
     /// the grid would need too many cells.
     pub fn build(domain: BoxN<D>, cell_size: Real, items: &[(T, [Real; D])]) -> Result<Self> {
         let mut grid = Self::empty(domain, cell_size)?;
-        let cell_of: Vec<usize> = items
-            .iter()
-            .map(|(_, p)| grid.cell_index(grid.coords(*p)))
-            .collect();
+        let cell_of: Vec<u32> = items.iter().map(|(_, p)| grid.cell_of(*p)).collect();
+        grid.bounds = bounds_of(items);
         grid.fill(items, &cell_of);
         Ok(grid)
     }
 
-    /// Same as [`UniformGrid::build`], but computes the cells in parallel using the threads of
-    /// `jobs`; the result is identical. The counting sort itself stays sequential: it is memory
-    /// bound, and a parallel general-purpose sort measured slower (3.7 ms against 2.8 ms for
-    /// 100 000 items).
+    /// Same as [`UniformGrid::build`], using the threads of `jobs`; the result is identical with
+    /// any number of them.
     ///
     /// # Errors
     /// The same as [`UniformGrid::build`].
@@ -122,7 +178,7 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
     /// [`UniformGrid::build_parallel`] would, **reusing every buffer** the grid already owns:
     /// for elements that move every tick this avoids allocating, and page-faulting, several
     /// megabytes per rebuild (a fresh 30 MB buffer costs about 6 ms, a reused one almost
-    /// nothing). If the arguments are rejected the grid is left exactly as it was.
+    /// nothing). When no element left its cell since the last call, nothing is sorted. If the arguments are rejected the grid is left exactly as it was.
     ///
     /// # Errors
     /// The same as [`UniformGrid::build`].
@@ -136,17 +192,186 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
     where
         T: Send + Sync,
     {
+        self.refresh(jobs, domain, cell_size, items).map(|_| ())
+    }
+
+    /// Does the work of [`UniformGrid::rebuild_parallel`] and returns how many elements were put
+    /// into place again.
+    fn refresh(
+        &mut self,
+        jobs: &JobSystem,
+        domain: BoxN<D>,
+        cell_size: Real,
+        items: &[(T, [Real; D])],
+    ) -> Result<usize>
+    where
+        T: Send + Sync,
+    {
+        let cells = self.starts.len();
         self.reset(domain, cell_size)?;
         let mut cell_of = std::mem::take(&mut self.scratch.cell_of);
-        cell_of.clear();
+        // With as many cells and each element in the cell of the same index, the order holds even
+        // if the cells are other ones.
+        let known = self.starts.len() == cells && cell_of.len() == items.len();
         cell_of.resize(items.len(), 0);
-        let grid = &*self;
-        jobs.parallel_map_into(items, &mut cell_of, 4096, |_, (_, p)| {
-            grid.cell_index(grid.coords(*p))
-        });
-        self.fill(items, &cell_of);
+        let moved = self.find_cells(jobs, items, &mut cell_of);
+        let still = known && !moved;
+        if still {
+            self.refill(jobs, items);
+        } else if items.len() < SPLIT_FROM {
+            self.fill(items, &cell_of);
+        } else {
+            self.fill_parallel(jobs, items, &cell_of);
+        }
         self.scratch.cell_of = cell_of;
-        Ok(())
+        Ok(if still { 0 } else { items.len() })
+    }
+
+    /// Writes the cell of each element and the bounds of all; returns whether any cell differs
+    /// from the one that was there.
+    fn find_cells(
+        &mut self,
+        jobs: &JobSystem,
+        items: &[(T, [Real; D])],
+        cell_of: &mut [u32],
+    ) -> bool
+    where
+        T: Send + Sync,
+    {
+        let grid = &*self;
+        let mut parts: Vec<_> = items
+            .chunks(CELL_GRAIN)
+            .zip(cell_of.chunks_mut(CELL_GRAIN))
+            .map(|(items, cells)| (items, cells, false, None))
+            .collect();
+        jobs.parallel_for_each_mut(&mut parts, |(items, cells, moved, bounds)| {
+            for ((_, p), cell) in items.iter().zip(cells.iter_mut()) {
+                let now = grid.cell_of(*p);
+                *moved |= now != *cell;
+                *cell = now;
+            }
+            *bounds = bounds_of(items);
+        });
+        let (moved, bounds) = parts
+            .into_iter()
+            .fold((false, None), |(moved, bounds), part| {
+                (moved | part.2, union(bounds, part.3))
+            });
+        self.bounds = bounds;
+        moved
+    }
+
+    /// Every element is still in its cell: only the positions and the identifiers are read again.
+    fn refill(&mut self, jobs: &JobSystem, items: &[(T, [Real; D])])
+    where
+        T: Send + Sync,
+    {
+        let mut parts: Vec<_> = self
+            .order
+            .chunks(CELL_GRAIN)
+            .zip(self.pos.chunks_mut(CELL_GRAIN))
+            .zip(self.ids.chunks_mut(CELL_GRAIN))
+            .collect();
+        jobs.parallel_for_each_mut(&mut parts, |((order, pos), ids)| {
+            for ((&i, pos), id) in order.iter().zip(pos.iter_mut()).zip(ids.iter_mut()) {
+                (*id, *pos) = items[i as usize];
+            }
+        });
+    }
+
+    /// The same result as [`UniformGrid::fill`] in two passes over memory that is close together.
+    /// The cells are cut into buckets of consecutive cells. Each block of elements is sorted by
+    /// bucket on its own; then each bucket takes its elements from the blocks, in the order of
+    /// the blocks, and sorts them by cell into its part of the grid. Blocks and buckets do not
+    /// depend on the number of threads, and no two of them write the same place.
+    fn fill_parallel(&mut self, jobs: &JobSystem, items: &[(T, [Real; D])], cell_of: &[u32])
+    where
+        T: Send + Sync,
+    {
+        let Some(&(some_id, _)) = items.first() else {
+            return self.fill(items, cell_of);
+        };
+        let (n, cells) = (items.len(), self.starts.len() - 1);
+        let most = (n / BUCKET_ELEMENTS).clamp(1, BUCKETS);
+        let mut shift = 0;
+        while (cells - 1) >> shift >= most {
+            shift += 1;
+        }
+        let buckets = ((cells - 1) >> shift) + 1;
+        let row = buckets + 1;
+
+        let Scratch {
+            by_bucket, offsets, ..
+        } = &mut self.scratch;
+        by_bucket.resize(n, (0, 0));
+        offsets.resize(n.div_ceil(BLOCK) * row, 0);
+        let mut blocks: Vec<_> = by_bucket
+            .chunks_mut(BLOCK)
+            .zip(offsets.chunks_mut(row))
+            .zip(cell_of.chunks(BLOCK))
+            .enumerate()
+            .collect();
+        jobs.parallel_for_each_mut(&mut blocks, |(b, ((by_bucket, offsets), cells))| {
+            offsets.fill(0);
+            for &cell in *cells {
+                offsets[(cell >> shift) as usize] += 1;
+            }
+            ends_from_counts(offsets, 0);
+            let first = *b * BLOCK;
+            for (i, &cell) in cells.iter().enumerate().rev() {
+                let slot = &mut offsets[(cell >> shift) as usize];
+                *slot -= 1;
+                by_bucket[*slot as usize] = (cell, index32(first + i));
+            }
+        });
+
+        self.pos.resize(n, [0.0; D]);
+        self.ids.resize(n, some_id);
+        self.order.resize(n, 0);
+        self.starts[cells] = index32(n);
+        let mut parts = Vec::with_capacity(buckets);
+        let (mut pos, mut ids) = (&mut self.pos[..], &mut self.ids[..]);
+        let (mut order, mut base) = (&mut self.order[..], 0);
+        for (index, starts) in self.starts[..cells].chunks_mut(1 << shift).enumerate() {
+            let len: u32 = offsets
+                .chunks(row)
+                .map(|block| block[index + 1] - block[index])
+                .sum();
+            let part = Bucket {
+                index,
+                base,
+                starts,
+                pos: pos.split_off_mut(..len as usize).unwrap_or_default(),
+                ids: ids.split_off_mut(..len as usize).unwrap_or_default(),
+                order: order.split_off_mut(..len as usize).unwrap_or_default(),
+            };
+            base += len;
+            parts.push(part);
+        }
+        let (by_bucket, offsets) = (&by_bucket[..], &offsets[..]);
+        jobs.parallel_for_each_mut(&mut parts, |part| {
+            let first = part.index << shift;
+            let runs = by_bucket
+                .chunks(BLOCK)
+                .zip(offsets.chunks(row))
+                .map(|(block, at)| &block[at[part.index] as usize..at[part.index + 1] as usize]);
+            part.starts.fill(0);
+            for run in runs.clone() {
+                for &(cell, _) in run {
+                    part.starts[cell as usize - first] += 1;
+                }
+            }
+            ends_from_counts(part.starts, part.base);
+            for run in runs.rev() {
+                for &(cell, i) in run.iter().rev() {
+                    let slot = &mut part.starts[cell as usize - first];
+                    *slot -= 1;
+                    let at = (*slot - part.base) as usize;
+                    (part.ids[at], part.pos[at]) = items[i as usize];
+                    part.order[at] = i;
+                }
+            }
+        });
     }
 
     fn empty(domain: BoxN<D>, cell_size: Real) -> Result<Self> {
@@ -156,7 +381,7 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
             inv: 1.0,
             dims: [1; D],
             strides: [1; D],
-            starts: Vec::new(),
+            starts: vec![0; 2],
             pos: Vec::new(),
             ids: Vec::new(),
             order: Vec::new(),
@@ -167,8 +392,8 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
         Ok(grid)
     }
 
-    /// Sets the geometry for a new domain and cell size and empties the cell table and the
-    /// element lists, keeping their allocations. Nothing changes if the arguments are rejected.
+    /// Sets the geometry for a new domain and cell size; the elements stay as they are. Nothing
+    /// changes if the arguments are rejected.
     fn reset(&mut self, domain: BoxN<D>, cell_size: Real) -> Result<()> {
         if !cell_size.is_finite() || cell_size <= 0.0 {
             return Err(err!(INVALID_CELL_SIZE, size = cell_size));
@@ -197,51 +422,30 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
         self.inv = inv;
         self.dims = dims;
         self.strides = strides;
-        self.starts.clear();
         self.starts.resize(cells + 1, 0);
-        self.pos.clear();
-        self.ids.clear();
-        self.order.clear();
-        self.bounds = None;
         Ok(())
     }
 
-    /// Stable counting sort: count, prefix sum and scatter. The temporary lists live in the
-    /// grid and are reused by the next build.
-    fn fill(&mut self, items: &[(T, [Real; D])], cell_of: &[usize]) {
-        let cells = self.starts.len() - 1;
+    /// Stable counting sort: count, ends of the runs, and placing from the last element to the
+    /// first, which leaves the start of each run in the table.
+    fn fill(&mut self, items: &[(T, [Real; D])], cell_of: &[u32]) {
+        self.starts.fill(0);
         for &c in cell_of {
-            self.starts[c + 1] += 1;
+            self.starts[c as usize] += 1;
         }
-        for c in 0..cells {
-            self.starts[c + 1] += self.starts[c];
+        ends_from_counts(&mut self.starts, 0);
+        self.order.resize(items.len(), 0);
+        for (i, &c) in cell_of.iter().enumerate().rev() {
+            let slot = &mut self.starts[c as usize];
+            *slot -= 1;
+            self.order[*slot as usize] = index32(i);
         }
-        let mut next = std::mem::take(&mut self.scratch.next);
-        next.clear();
-        next.extend_from_slice(&self.starts[..cells]);
-        let mut perm = std::mem::take(&mut self.scratch.perm);
-        perm.clear();
-        perm.resize(items.len(), 0);
-        for (i, &c) in cell_of.iter().enumerate() {
-            perm[next[c] as usize] = u32::try_from(i).unwrap_or(u32::MAX);
-            next[c] += 1;
-        }
-        self.gather(items, &perm);
-        self.scratch.next = next;
-        self.scratch.perm = perm;
-    }
-
-    fn gather(&mut self, items: &[(T, [Real; D])], perm: &[u32]) {
         self.ids.clear();
-        self.ids.extend(perm.iter().map(|&i| items[i as usize].0));
         self.pos.clear();
-        self.pos.extend(perm.iter().map(|&i| items[i as usize].1));
-        self.bounds = items.iter().fold(None, |acc: Option<BoxN<D>>, (_, p)| {
-            let point = BoxN::from_point(*p);
-            Some(acc.map_or(point, |b| b.union(&point)))
-        });
-        self.order.clear();
-        self.order.extend_from_slice(perm);
+        self.ids
+            .extend(self.order.iter().map(|&i| items[i as usize].0));
+        self.pos
+            .extend(self.order.iter().map(|&i| items[i as usize].1));
     }
 
     /// Returns the identifiers in storage order (by cell): position `i` of
@@ -287,6 +491,13 @@ impl<const D: usize, T: Copy> UniformGrid<D, T> {
             c[i] = (raw.max(0) as usize).min(self.dims[i] - 1);
         }
         c
+    }
+
+    /// Returns the index of the cell of a point.
+    #[inline]
+    fn cell_of(&self, p: [Real; D]) -> u32 {
+        // Below `MAX_CELLS`, so it fits.
+        self.cell_index(self.coords(p)) as u32
     }
 
     #[inline]

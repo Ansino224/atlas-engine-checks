@@ -7,6 +7,7 @@
 use crate::common;
 
 mod keys;
+mod nan;
 mod places;
 mod steps;
 mod work;

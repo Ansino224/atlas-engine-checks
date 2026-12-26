@@ -117,6 +117,54 @@ fn host_calls_pass_arguments_and_results_in_order() {
     assert_eq!(outcome.steps, u64::from(3 * HOST_COST + 3));
 }
 
+/// The host writes them to a component, and the caller keeps the result.
+#[test]
+fn a_nan_given_to_the_host_or_the_caller_has_one_pattern() {
+    let program = Program::from_module(&scaled()).unwrap();
+    for made in [f64::INFINITY * 0.0, f64::from_bits(0xfff8_0000_0000_0007)] {
+        let mut machine = Machine::new(&program, Limits::default()).unwrap();
+        let mut host = Field {
+            value: made,
+            ..Field::default()
+        };
+        let outcome = machine
+            .call_with("scale", &[], Limits::default(), &mut host)
+            .unwrap();
+        assert_eq!(host.value.to_bits(), 0x7ff8_0000_0000_0000);
+        let bits = outcome.value.map(|v| v.to_bits());
+        assert_eq!(bits, Some(0x7ff8_0000_0000_0000));
+    }
+}
+
+#[test]
+fn a_narrow_nan_and_a_number_near_it_leave_the_machine_as_they_should() {
+    use Type::F32;
+    let give = func(
+        "give",
+        1,
+        Some(F32),
+        &[F32],
+        vec![block(vec![], Terminator::Return(Some(l(0))))],
+    );
+    let program = Program::from_module(&module(vec![give])).unwrap();
+    let mut machine = Machine::new(&program, Limits::default()).unwrap();
+    for (given, wanted) in [
+        (0xffc0_0007, 0x7fc0_0000),
+        (0x7f80_0001, 0x7fc0_0000),
+        (0xff80_0000, 0xff80_0000),
+        (0x8000_0000, 0x8000_0000),
+        (0x3f80_0000, 0x3f80_0000),
+    ] {
+        let args = [Value::F32(f32::from_bits(given))];
+        let outcome = machine.call("give", &args, Limits::default()).unwrap();
+        assert_eq!(
+            outcome.value.map(|v| v.to_bits()),
+            Some(wanted),
+            "{given:x}"
+        );
+    }
+}
+
 #[test]
 fn a_call_without_a_host_is_refused_naming_the_import() {
     let program = Program::from_module(&scaled()).unwrap();

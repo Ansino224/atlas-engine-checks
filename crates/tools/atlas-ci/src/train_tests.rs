@@ -3,12 +3,11 @@ use crate::select::Workspace;
 use crate::test_support::{git, Fixture};
 use crate::tier::Tier;
 use crate::train::{
-    blame_line, find_culprit, handoff_refusal, hosted_refusal, never_batch_reason, plan_groups,
-    run_group, size_of, taken_hosted, taken_on, Candidate, Cause, FailedTest, Host, Probe, Verdict,
-    CRITICAL_CRATES,
+    blame_line, find_culprit, handoff_refusal, never_batch_reason, plan_groups, run_group, size_of,
+    taken_on, Candidate, Cause, FailedTest, Host, Probe, Verdict, CRITICAL_CRATES, MAX_BATCH,
 };
 
-fn pkg(name: &str, dir: &str, deps: &[&str]) -> Package {
+pub(crate) fn pkg(name: &str, dir: &str, deps: &[&str]) -> Package {
     Package {
         name: name.to_string(),
         manifest: format!("{dir}/Cargo.toml"),
@@ -34,7 +33,7 @@ fn ws() -> Workspace {
     ])
 }
 
-fn cand(branch: &str, changed: &[&str]) -> Candidate {
+pub(crate) fn cand(branch: &str, changed: &[&str]) -> Candidate {
     let changed: Vec<String> = changed.iter().map(|p| (*p).to_string()).collect();
     Candidate::new(branch, changed, &ws(), &[])
 }
@@ -46,7 +45,7 @@ fn green() -> Verdict {
     }
 }
 
-fn red_in(package: &str, test: &str) -> Verdict {
+pub(crate) fn red_in(package: &str, test: &str) -> Verdict {
     Verdict {
         passed: false,
         step: "tests (f64)".to_string(),
@@ -61,13 +60,15 @@ fn red_in(package: &str, test: &str) -> Verdict {
 
 /// A host that merges in memory: the tree is red from the moment every branch of `bad` is
 /// merged. The dry check sees the fault when `dry` is set, else only the T2 does.
-struct Fake {
+pub(crate) struct Fake {
+    /// The hosted machines: the branch whose merge breaks each test; `None` without `--hosted`.
+    pub(crate) hosted: Option<Vec<(String, FailedTest)>>,
     bad: Vec<String>,
     dry: bool,
     /// The branches `main` holds: only `land` moves it.
     main: Vec<String>,
     merged: Vec<String>,
-    calls: Vec<String>,
+    pub(crate) calls: Vec<String>,
     probes: Vec<(String, Probe)>,
     red: Verdict,
     flaky_gates: usize,
@@ -76,8 +77,9 @@ struct Fake {
 }
 
 impl Fake {
-    fn new(bad: Option<&str>) -> Self {
+    pub(crate) fn new(bad: Option<&str>) -> Self {
         Self {
+            hosted: None,
             bad: bad.map(str::to_string).into_iter().collect(),
             dry: false,
             main: Vec::new(),
@@ -91,7 +93,7 @@ impl Fake {
     }
 
     /// A host whose dry check fails `step` once every branch of `bad` is merged.
-    fn dry(bad: &[&str], step: &str) -> Self {
+    pub(crate) fn dry(bad: &[&str], step: &str) -> Self {
         Self {
             bad: bad.iter().map(|b| (*b).to_string()).collect(),
             dry: true,
@@ -109,7 +111,7 @@ impl Fake {
         !self.bad.is_empty() && self.bad.iter().all(|bad| merged.contains(bad))
     }
 
-    fn count(&self, word: &str) -> usize {
+    pub(crate) fn count(&self, word: &str) -> usize {
         self.calls.iter().filter(|c| c.starts_with(word)).count()
     }
 }
@@ -139,6 +141,23 @@ impl Host for Fake {
         } else {
             green()
         })
+    }
+
+    fn hosted(&mut self, branches: &[String]) -> Result<Option<Verdict>, String> {
+        let Some(faults) = &self.hosted else {
+            return Ok(None);
+        };
+        self.calls.push(format!("hosted {}", branches.join(",")));
+        let here = |(branch, _): &&(String, FailedTest)| self.merged.contains(branch);
+        let tests: Vec<FailedTest> = faults.iter().filter(here).map(|(_, t)| t.clone()).collect();
+        Ok(Some(if tests.is_empty() {
+            green()
+        } else {
+            Verdict {
+                tests,
+                ..red_in("", "")
+            }
+        }))
     }
 
     fn gate(&mut self, branches: &[String], first: &[String]) -> Result<Verdict, String> {
@@ -287,7 +306,7 @@ fn a_never_batch_branch_runs_alone() {
     let cd = cand("agent/d", &["docs/a.md"]);
     let ce = cand("agent/e", &["docs/b.md"]);
     let cf = cand("agent/f", &["docs/c.md"]);
-    let groups = plan_groups(&[&ca, &cb, &cc, &cd, &ce, &cf]);
+    let groups = plan_groups(&[&ca, &cb, &cc, &cd, &ce, &cf], MAX_BATCH);
     let names: Vec<Vec<&str>> = groups
         .iter()
         .map(|g| g.iter().map(|c| c.branch.as_str()).collect())
@@ -559,7 +578,7 @@ fn a_root_change_placed_on_packages_shares_a_train() {
     assert_eq!(shares.never_batch, None);
     assert!(shares.suspect_for(Some("y-user")) && !shares.suspect_for(Some("x")));
     let a = cand("agent/a", &["crates/framework/x/src/lib.rs"]);
-    assert_eq!(plan_groups(&[&a, &shares]).len(), 1);
+    assert_eq!(plan_groups(&[&a, &shares], MAX_BATCH).len(), 1);
     // A profile, a lint table or an unread lock reaches every build: alone, as before.
     let unplaced = Err("[profile.dev] changed".to_string());
     for root in [Some(&unplaced), None] {
@@ -604,7 +623,7 @@ fn the_crates_two_branches_changed_are_tested_first() {
     assert_eq!(host.first, [Vec::<String>::new()]);
 }
 
-fn paths(changed: &[&str]) -> Vec<String> {
+pub(crate) fn paths(changed: &[&str]) -> Vec<String> {
     changed.iter().map(|p| (*p).to_string()).collect()
 }
 
@@ -740,51 +759,4 @@ fn a_handoff_branch_is_blamed_like_any_other() {
         "what the handoff did not run (the tests of y-user) the T2 did"
     );
     assert_eq!(result.landed, ["agent/a"]);
-}
-
-#[test]
-fn a_hosted_check_without_a_green_t0_is_refused() {
-    let none = || Err("no green T1 or handoff of its head".to_string());
-    let take = |t0, refusal| taken_hosted(none(), Some("abc1234"), t0, refusal);
-    let why = take(None, None).unwrap_err();
-    assert!(why.contains("T0") && why.contains("abc1234"), "{why}");
-    assert!(take(Some("abc1234"), None)
-        .unwrap()
-        .contains("hosted check passed"));
-    let why = take(Some("abc1234"), Some("size M")).unwrap_err();
-    assert!(why.contains("size M"), "{why}");
-    // Without a hosted check, or with a T1 of its own, nothing changes.
-    assert_eq!(taken_hosted(none(), None, Some("abc1234"), None), none());
-    let own = Ok("T1 passed at abc1234".to_string());
-    assert_eq!(taken_hosted(own.clone(), Some("abc1234"), None, None), own);
-    // The tests of the CI tool do not run there.
-    let ws = Workspace::from_packages(&[
-        pkg("x", "crates/framework/x", &[]),
-        pkg("atlas-ci", "crates/tools/atlas-ci", &[]),
-    ]);
-    assert_eq!(
-        hosted_refusal(&paths(&["crates/framework/x/src/lib.rs"]), &ws),
-        None
-    );
-    let own = paths(&["crates/tools/atlas-ci/src/run.rs"]);
-    assert!(hosted_refusal(&own, &ws).unwrap().contains("atlas-ci"));
-}
-
-/// The rows `scripts/hosted.py` writes are read by the rules of the history.
-#[test]
-fn a_hosted_green_of_another_commit_is_refused() {
-    use crate::train_host::evidence;
-    let head = "0123456789abcdef0123456789abcdef01234567";
-    let row = |commit: &str| {
-        format!(
-            r#"{{"tier": "t1", "commit": "{commit}", "tree": "aa", "passed": true, "run": "7"}}"#
-        )
-    };
-    assert_eq!(
-        evidence(&row(head), "t1", head, "bb").as_deref(),
-        Some(head)
-    );
-    assert_eq!(evidence(&row(head), "handoff", head, "bb"), None);
-    let other = row(&head.replace('0', "9"));
-    assert_eq!(evidence(&other, "t1", head, "bb"), None);
 }

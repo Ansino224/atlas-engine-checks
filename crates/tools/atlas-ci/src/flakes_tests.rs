@@ -34,6 +34,7 @@ fn run(commit: &str, steps: Vec<StepRecord>) -> RunRecord {
         slow_steps: Vec::new(),
         partial: false,
         branches: vec!["agent/a".to_string()],
+        compile_cache: None,
     }
 }
 

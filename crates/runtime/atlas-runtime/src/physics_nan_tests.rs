@@ -90,6 +90,9 @@ impl PhysicsBackend for Poisoned {
     fn apply_force(&mut self, body: BodyId, force: Vec3) -> Result<()> {
         self.inner.apply_force(body, force)
     }
+    fn add_loads(&mut self, loads: &[(BodyId, atlas_physics::BodyLoad)]) -> Result<()> {
+        self.inner.add_loads(loads)
+    }
     fn apply_impulse(&mut self, body: BodyId, impulse: Vec3) -> Result<()> {
         self.inner.apply_impulse(body, impulse)
     }

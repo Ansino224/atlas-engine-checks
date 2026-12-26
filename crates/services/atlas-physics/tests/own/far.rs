@@ -4,7 +4,9 @@
 
 use atlas_math::{Quat, Real, Vec3};
 use atlas_physics::own::OwnBackend;
-use atlas_physics::{BodyDesc, BodyId, BodyKind, PhysicsBackend, Shape, TeleportVelocity};
+use atlas_physics::{
+    BodyDesc, BodyId, BodyKind, BodyLoad, PhysicsBackend, Shape, TeleportVelocity,
+};
 
 use crate::common::{self, add, ball, boxed, dynamic, place, weightless, world};
 
@@ -133,6 +135,43 @@ fn thrown_boxes_far_away_have_the_same_bits() {
                 .apply_impulse_at_point(bodies[3], push, point)
                 .unwrap();
         }
+    });
+}
+
+/// A planet that pulls each body to its middle, and a wind that turns with the height: what a load
+/// is made of is asked from the difference of two places, so it too has the same bits.
+#[test]
+fn loads_far_away_have_the_same_bits() {
+    let heap = |world: &mut OwnBackend, origin: Vec3| {
+        floor(world, origin);
+        (0..12_u8)
+            .map(|i| {
+                let at = Vec3::new(Real::from(i % 3), 1.0 + Real::from(i), Real::from(i % 2));
+                let shape = if i % 2 == 0 {
+                    boxed(0.4, 0.3, 0.5)
+                } else {
+                    ball(0.35)
+                };
+                dynamic(world, shape, origin + at)
+            })
+            .collect()
+    };
+    same_everywhere(200, heap, |world, origin, bodies, _| {
+        let middle = origin - 32.0 * Vec3::Y;
+        let loads: Vec<_> = bodies
+            .iter()
+            .map(|&body| {
+                let up = place(world, body) - middle;
+                let wind = 0.125 * up.y * Vec3::X;
+                let load = BodyLoad::default()
+                    .with_acceleration(-0.25 * up)
+                    .with_torque(0.5 * up.cross(Vec3::X))
+                    .with_drag(40.0, wind)
+                    .with_angular_drag(0.5, Vec3::Y);
+                (body, load)
+            })
+            .collect();
+        world.add_loads(&loads).unwrap();
     });
 }
 

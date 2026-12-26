@@ -1,6 +1,7 @@
 //! The own binary encoder of a backend's saved state (SV-4): a `serde` data format that writes
 //! what a type's `Serialize` gives, in order, with nothing but the values, so the bytes of a
-//! state are as small as its numbers and read back bit for bit.
+//! state are as small as its numbers and read back bit for bit; only a `NaN` is written as the one
+//! of every machine, because the processor chooses the bits of the one it makes.
 //!
 //! Layout: integers little endian at their width (`i128` and `u128` too), a float as its bits,
 //! a `bool` one byte (0 or 1), a text or byte string and every list and map a `u64` count then
@@ -11,6 +12,7 @@
 
 use std::fmt::Display;
 
+use atlas_math::{one_nan_bits, one_nan_bits_f32};
 use serde::de::{self, DeserializeSeed, IntoDeserializer, Visitor};
 use serde::ser::{self, Serialize};
 
@@ -182,11 +184,12 @@ impl<'a> ser::Serializer for &'a mut Writer {
         Ok(())
     }
     fn serialize_f32(self, v: f32) -> Result<(), Error> {
-        self.out.extend_from_slice(&v.to_bits().to_le_bytes());
+        self.out
+            .extend_from_slice(&one_nan_bits_f32(v).to_le_bytes());
         Ok(())
     }
     fn serialize_f64(self, v: f64) -> Result<(), Error> {
-        self.out.extend_from_slice(&v.to_bits().to_le_bytes());
+        self.out.extend_from_slice(&one_nan_bits(v).to_le_bytes());
         Ok(())
     }
     fn serialize_char(self, v: char) -> Result<(), Error> {

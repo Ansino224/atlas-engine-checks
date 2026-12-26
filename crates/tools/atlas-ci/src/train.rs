@@ -14,6 +14,9 @@
 //! 2. **Dry check** (WF-16, 2026-12-19): the train merges each branch (one merge commit each,
 //!    first parent the train), regenerates the generated files, and runs the T0 checks and every
 //!    clippy leg on its head. A red dry check starts no T2 and is blamed like a red T2.
+//!    With `--hosted` (WF-31) a train takes up to [`MAX_HOSTED_BATCH`] branches and its head then runs
+//!    every check on GitHub's machines. A red one starts no T2: the branches its failed tests name
+//!    ([`drop_named`]) are dropped and the rest is checked again from the start.
 //! 3. **Gate**: one T2 on the same head. Green lands it: `main` moves to the train by a
 //!    fast-forward. Nothing is pushed.
 //! 4. **Blame** ([`run_group`]): on red, the failed step's verdict gives the cause class
@@ -33,6 +36,19 @@ use crate::tier::Tier;
 /// The most branches in one train (the research's estimate: four saves most of the T2 time, eight
 /// little more while a package waits for seven others).
 pub const MAX_BATCH: usize = 4; // fixed: research section 2.3
+
+/// The most branches in one train that a full hosted run checks before its T2: what is red there
+/// costs this machine nothing, so one T2 can carry many more.
+pub const MAX_HOSTED_BATCH: usize = 20; // fixed: docs/plans/workflow-100-2026-12-24.md, WF-31
+
+/// The most branches in one train, with or without `--hosted`.
+pub fn batch_limit(hosted: bool) -> usize {
+    if hosted {
+        MAX_HOSTED_BATCH
+    } else {
+        MAX_BATCH
+    }
+}
 
 /// Crates most of the workspace depends on: a change to one of them never shares a train.
 pub const BASE_CRATES: [&str; 4] = ["atlas-core", "atlas-ecs", "atlas-format", "atlas-scene"]; // fixed: the base crates of the merge rule (.claude/commands/merge.md)
@@ -266,14 +282,14 @@ pub fn size_of(branch: &str, notes: Option<&str>, packages: &str) -> Option<Stri
 }
 
 /// The trains of the candidates, in order: the batchable ones in groups of at most
-/// [`MAX_BATCH`], then each never-batch one alone.
-pub fn plan_groups<'a>(candidates: &[&'a Candidate]) -> Vec<Vec<&'a Candidate>> {
+/// `limit` ([`batch_limit`]), then each never-batch one alone.
+pub fn plan_groups<'a>(candidates: &[&'a Candidate], limit: usize) -> Vec<Vec<&'a Candidate>> {
     let batchable: Vec<&Candidate> = candidates
         .iter()
         .copied()
         .filter(|c| c.never_batch.is_none())
         .collect();
-    let mut groups: Vec<Vec<&Candidate>> = batchable.chunks(MAX_BATCH).map(<[_]>::to_vec).collect();
+    let mut groups: Vec<Vec<&Candidate>> = batchable.chunks(limit).map(<[_]>::to_vec).collect();
     groups.extend(
         candidates
             .iter()
@@ -487,6 +503,10 @@ pub struct GroupResult {
     pub suspects: Vec<String>,
     /// What happened, line by line.
     pub lines: Vec<String>,
+    /// The branches a red hosted run dropped, in the order it did.
+    pub dropped: Vec<String>,
+    /// Full hosted runs.
+    pub hosted: usize,
     /// Dry checks (T0 and the clippy legs on the merged batch).
     pub dry_checks: usize,
     /// Full T2 runs.
@@ -517,6 +537,11 @@ pub trait Host {
     /// # Errors
     /// The run could not start or left no report.
     fn dry_check(&mut self, branches: &[String]) -> Result<Verdict, String>;
+    /// Every check of the hosted machines on the train's head; `None` without `--hosted`.
+    ///
+    /// # Errors
+    /// The run could not start.
+    fn hosted(&mut self, branches: &[String]) -> Result<Option<Verdict>, String>;
     /// One T2 on the train's head, naming `branches` in its history row and testing the crates
     /// `first` before the others.
     ///
@@ -580,15 +605,18 @@ pub fn find_culprit(
     Ok((hi, probes))
 }
 
-/// Merges `group` into a fresh train, dry-checks it and gates it once; on red (of either), names
-/// the culprit, drops it and does the same once more for the rest. Lands every green train; never pushes.
+/// Merges `group` into a fresh train, checks it and gates it once; on red, names the culprit, drops
+/// it and does the same once more for the rest. Lands every green train; never pushes.
 ///
 /// # Errors
 /// A host failure (a merge conflict, a run that could not start).
 pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResult, String> {
     let mut result = GroupResult::default();
-    let names: Vec<String> = group.iter().map(|c| c.branch.clone()).collect();
-    let (commits, verdict) = merge_and_gate(host, group, &mut result)?;
+    let mut group = group.to_vec();
+    let Some((commits, verdict)) = merge_and_gate(host, &mut group, &mut result)? else {
+        return Ok(result);
+    };
+    let names = branches(&group);
     if verdict.passed {
         host.land()?;
         result.landed = names;
@@ -598,49 +626,33 @@ pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResul
         return Ok(result);
     }
     let mut cause = verdict.cause();
-    let first_test = verdict
-        .tests
-        .first()
-        .map(FailedTest::full_name)
-        .unwrap_or_default();
     if verdict.tests.len() > 1 {
         let all: Vec<String> = verdict.tests.iter().map(FailedTest::full_name).collect();
         result
             .lines
             .push(format!("failed tests: {}", all.join(", ")));
     }
-    let probe = Probe {
-        step: verdict.step.clone(),
-        tier: tier_of(&verdict.step),
-        base: BASE.to_string(),
-    };
+    let probe = probe_of(&verdict);
     if cause == Cause::Unstable {
         result.probes += 1;
         let head = commits.last().cloned().unwrap_or_default();
         let again = host.probe(&head, &probe)?;
         if again.passed {
-            return finish_without_culprit(host, result, &verdict, first_test, Cause::Unstable);
+            finish_without_culprit(host, &mut result, &verdict, Cause::Unstable)?;
+            return Ok(result);
         }
         cause = Cause::Real;
     }
     if cause != Cause::Real {
-        return finish_without_culprit(host, result, &verdict, first_test, cause);
+        finish_without_culprit(host, &mut result, &verdict, cause)?;
+        return Ok(result);
     }
-    let packages: Vec<Option<&str>> = if verdict.tests.is_empty() {
-        vec![None]
-    } else {
-        verdict
-            .tests
-            .iter()
-            .map(|t| (!t.package.is_empty()).then_some(t.package.as_str()))
-            .collect()
-    };
-    let suspects: Vec<usize> = group
+    let mut suspects: Vec<usize> = failed_packages(&verdict)
         .iter()
-        .enumerate()
-        .filter(|(_, c)| packages.iter().any(|p| c.suspect_for(*p)))
-        .map(|(i, _)| i + 1)
+        .flat_map(|package| suspects_of(&group, *package))
         .collect();
+    suspects.sort_unstable();
+    suspects.dedup();
     result.suspects = suspects.iter().map(|k| names[k - 1].clone()).collect();
     result
         .lines
@@ -652,25 +664,22 @@ pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResul
     let blame = Blame {
         branch: Some(names[culprit - 1].clone()),
         step: verdict.step.clone(),
-        test: first_test,
+        test: first_test(&verdict),
         cause: Cause::Real,
     };
     result.lines.push(blame_line(&blame));
     result.blame = Some(blame);
-    let rest: Vec<&Candidate> = group
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| i + 1 != culprit)
-        .map(|(_, c)| *c)
-        .collect();
-    if rest.is_empty() {
+    group.remove(culprit - 1);
+    if group.is_empty() {
         host.stop()?;
         return Ok(result);
     }
-    let (_, again) = merge_and_gate(host, &rest, &mut result)?;
+    let Some((_, again)) = merge_and_gate(host, &mut group, &mut result)? else {
+        return Ok(result);
+    };
     if again.passed {
         host.land()?;
-        result.landed = rest.iter().map(|c| c.branch.clone()).collect();
+        result.landed = branches(&group);
         result
             .lines
             .push(format!("landed: {}", result.landed.join(", ")));
@@ -683,6 +692,110 @@ pub fn run_group(host: &mut dyn Host, group: &[&Candidate]) -> Result<GroupResul
         ));
     }
     Ok(result)
+}
+
+/// The names of the branches of a group.
+fn branches(group: &[&Candidate]) -> Vec<String> {
+    group.iter().map(|c| c.branch.clone()).collect()
+}
+
+/// The full name of the first failed test, empty when the step named none.
+fn first_test(verdict: &Verdict) -> String {
+    verdict
+        .tests
+        .first()
+        .map(FailedTest::full_name)
+        .unwrap_or_default()
+}
+
+/// The failed step alone, to run it again at a merge of the train.
+fn probe_of(verdict: &Verdict) -> Probe {
+    Probe {
+        step: verdict.step.clone(),
+        tier: tier_of(&verdict.step),
+        base: BASE.to_string(),
+    }
+}
+
+/// The package of each failed test; one unknown package for a step that named no test.
+fn failed_packages(verdict: &Verdict) -> Vec<Option<&str>> {
+    if verdict.tests.is_empty() {
+        return vec![None];
+    }
+    let packages = verdict.tests.iter().map(|t| t.package.as_str());
+    packages.map(|p| (!p.is_empty()).then_some(p)).collect()
+}
+
+/// The branches of `group` (1-based) whose change can explain a failure of `package`.
+fn suspects_of(group: &[&Candidate], package: Option<&str>) -> Vec<usize> {
+    let explains = |(_, c): &(usize, &&Candidate)| c.suspect_for(package);
+    let found = group.iter().enumerate().filter(explains);
+    found.map(|(i, _)| i + 1).collect()
+}
+
+/// Drops from `group` the branches a red hosted run names; false when it names none and the train
+/// stops. A test only one branch reaches names it, with no work here. When no test does, the failed
+/// step runs here at the head: red, it is bisected as after a red T2; green, it fails only there.
+fn drop_named(
+    host: &mut dyn Host,
+    group: &mut Vec<&Candidate>,
+    commits: &[String],
+    red: &Verdict,
+    result: &mut GroupResult,
+) -> Result<bool, String> {
+    let mut cause = red.cause();
+    let mut named = std::collections::BTreeMap::<usize, String>::new();
+    if cause == Cause::Real {
+        let packages = failed_packages(red);
+        for (i, package) in packages.iter().enumerate() {
+            if let [only] = suspects_of(group, *package).as_slice() {
+                let test = red.tests.get(i).map(FailedTest::full_name);
+                named.entry(*only).or_insert(test.unwrap_or_default());
+            }
+        }
+        let runs_here = crate::steps::STEPS.iter().any(|s| s.name == red.step);
+        if named.is_empty() && runs_here {
+            let (probe, head) = (probe_of(red), commits.len());
+            result.probes += 1;
+            if host.probe(&commits[head - 1], &probe)?.passed {
+                cause = Cause::Unstable;
+            } else {
+                let suspects: Vec<usize> = packages
+                    .iter()
+                    .flat_map(|package| suspects_of(group, *package))
+                    .collect();
+                let (culprit, probes) = find_culprit(head, &suspects, &mut |k| {
+                    Ok(host.probe(&commits[k - 1], &probe)?.passed)
+                })?;
+                result.probes += probes;
+                named.insert(culprit, first_test(red));
+            }
+        }
+    }
+    if named.is_empty() {
+        finish_without_culprit(host, result, red, cause)?;
+        return Ok(false);
+    }
+    for (at, test) in &named {
+        let blame = Blame {
+            branch: Some(group[at - 1].branch.clone()),
+            step: red.step.clone(),
+            test: test.clone(),
+            cause: Cause::Real,
+        };
+        result.lines.push(blame_line(&blame));
+        result.dropped.extend(blame.branch.clone());
+        result.blame = Some(blame);
+    }
+    let mut at = 0;
+    group.retain(|_| {
+        at += 1;
+        !named.contains_key(&at)
+    });
+    if group.is_empty() {
+        host.stop()?;
+    }
+    Ok(!group.is_empty())
 }
 
 /// `<check> passed: <branches>` or `<check> failed: <branches> (step <step>: <note>)`.
@@ -710,49 +823,66 @@ pub fn shared_crates(group: &[&Candidate]) -> Vec<String> {
         .collect()
 }
 
-/// Starts a train, merges `names` in order, regenerates, runs the dry check and, when that is
-/// green, one T2. The verdict is the one of the last check that ran.
+/// Starts a train, merges `group` in order, regenerates, runs the dry check, then with `--hosted`
+/// every check on the hosted machines and, when all is green, one T2. A red hosted run drops the
+/// branches it names from `group` and starts over. The merge commits and the verdict of the last
+/// check that ran here; `None` when a red hosted run left nothing to test.
 fn merge_and_gate(
     host: &mut dyn Host,
-    group: &[&Candidate],
+    group: &mut Vec<&Candidate>,
     result: &mut GroupResult,
-) -> Result<(Vec<String>, Verdict), String> {
-    let names: Vec<String> = group.iter().map(|c| c.branch.clone()).collect();
-    let names = names.as_slice();
-    host.start()?;
-    let mut commits = Vec::new();
-    for name in names {
-        commits.push(host.merge(name)?);
+) -> Result<Option<(Vec<String>, Verdict)>, String> {
+    loop {
+        let names = branches(group);
+        host.start()?;
+        let mut commits = Vec::new();
+        for name in &names {
+            commits.push(host.merge(name)?);
+        }
+        host.regenerate()?;
+        result.dry_checks += 1;
+        let dry = host.dry_check(&names)?;
+        result.lines.push(verdict_line("dry check", &names, &dry));
+        if !dry.passed {
+            return Ok(Some((commits, dry)));
+        }
+        // A batch that reaches no package (pages, scripts) has nothing to run there.
+        if group.iter().any(|c| c.suspect_for(None)) {
+            if let Some(there) = host.hosted(&names)? {
+                result.hosted += 1;
+                result
+                    .lines
+                    .push(verdict_line("hosted check", &names, &there));
+                if !there.passed {
+                    if drop_named(host, group, &commits, &there, result)? {
+                        continue;
+                    }
+                    return Ok(None);
+                }
+            }
+        }
+        result.gates += 1;
+        let verdict = host.gate(&names, &shared_crates(group))?;
+        result.lines.push(verdict_line("T2", &names, &verdict));
+        return Ok(Some((commits, verdict)));
     }
-    host.regenerate()?;
-    result.dry_checks += 1;
-    let dry = host.dry_check(names)?;
-    result.lines.push(verdict_line("dry check", names, &dry));
-    if !dry.passed {
-        return Ok((commits, dry));
-    }
-    result.gates += 1;
-    let verdict = host.gate(names, &shared_crates(group))?;
-    result.lines.push(verdict_line("T2", names, &verdict));
-    Ok((commits, verdict))
 }
 
 /// A red train with no culprit to name: recorded, kept, nothing lands.
 fn finish_without_culprit(
     host: &mut dyn Host,
-    mut result: GroupResult,
+    result: &mut GroupResult,
     verdict: &Verdict,
-    test: String,
     cause: Cause,
-) -> Result<GroupResult, String> {
+) -> Result<(), String> {
     host.stop()?;
     let blame = Blame {
         branch: None,
         step: verdict.step.clone(),
-        test,
+        test: first_test(verdict),
         cause,
     };
     result.lines.push(blame_line(&blame));
     result.blame = Some(blame);
-    Ok(result)
+    Ok(())
 }

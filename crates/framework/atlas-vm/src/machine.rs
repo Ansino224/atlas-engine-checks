@@ -347,13 +347,14 @@ impl<'p> Machine<'p> {
     }
 }
 
-/// The value a slot of type `ty` stands for in a machine of `program` with `heap`.
+/// The value a slot of type `ty` stands for in a machine of `program` with `heap`, as the host and
+/// the caller get it: they may keep its bits, so a `NaN` is the one of every machine.
 #[inline]
 fn value(heap: &Heap, program: &Program, ty: Type, bits: u64) -> Option<Value> {
     if ty == Type::Str {
         return heap.get(&program.texts, bits).cloned().map(Value::Str);
     }
-    Some(Value::from_bits(ty, bits))
+    Some(arith::settled(Value::from_bits(ty, bits)))
 }
 
 /// The refusal of a call that names no function taking `args`.

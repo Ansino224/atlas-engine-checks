@@ -357,6 +357,12 @@ static int tostringbuff (TValue *obj, char *buff) {
   lua_assert(ttisnumber(obj));
   if (ttisinteger(obj))
     len = lua_integer2str(buff, MAXNUMBER2STR, ivalue(obj));
+  /* ATLAS begin L-script-lua-27: a NaN has one text; the C library writes the sign of the processor */
+  else if (luai_numisnan(fltvalue(obj))) {
+    memcpy(buff, "nan", 3);
+    len = 3;
+  }
+  /* ATLAS end */
   else {
     len = lua_number2str(buff, MAXNUMBER2STR, fltvalue(obj));
     if (buff[strspn(buff, "-0123456789")] == '\0') {  /* looks like an int? */

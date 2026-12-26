@@ -1,4 +1,5 @@
-//! The own encoder: every kind of value comes back as it was written, bit for bit, and damaged
+//! The own encoder: every kind of value comes back as it was written, bit for bit but for the one
+//! `NaN`, and damaged
 //! bytes are refused with a reason.
 
 use std::collections::BTreeMap;
@@ -25,8 +26,8 @@ fn mixed() -> Mixed {
         (-8, -1600, -320_000, i64::MIN, i128::MIN + 7),
         (200, 60_000, u32::MAX - 1, u64::MAX, u128::MAX - 3),
         (
-            f32::from_bits(0x7fc0_1234),
-            f64::from_bits(0x7ff8_0000_dead_beef),
+            f32::from_bits(0x3fc0_1234),
+            f64::from_bits(0x3ff8_0000_dead_beef),
             '\u{e9}',
         ),
         ("pile".to_owned(), None, Some(42)),
@@ -44,8 +45,8 @@ fn every_kind_of_value_comes_back_bit_for_bit() {
     assert_eq!(back.0, value.0);
     assert_eq!(back.1, value.1);
     assert_eq!(back.2, value.2);
-    assert_eq!(back.3 .0.to_bits(), 0x7fc0_1234);
-    assert_eq!(back.3 .1.to_bits(), 0x7ff8_0000_dead_beef);
+    assert_eq!(back.3 .0.to_bits(), 0x3fc0_1234);
+    assert_eq!(back.3 .1.to_bits(), 0x3ff8_0000_dead_beef);
     assert_eq!(back.3 .2, value.3 .2);
     assert_eq!(back.4, value.4);
     assert_eq!(back.5, value.5);
@@ -54,6 +55,28 @@ fn every_kind_of_value_comes_back_bit_for_bit() {
     assert_eq!(back.7, value.7);
     // Writing the copy gives the same bytes.
     assert_eq!(to_bytes(&back).unwrap(), bytes);
+}
+
+#[test]
+fn every_nan_is_written_alike_and_no_other_number_changes() {
+    for bits in [
+        0xfff8_0000_0000_0000,
+        0x7ff8_0000_dead_beef,
+        0x7ff0_0000_0000_0001,
+    ] {
+        let bytes = to_bytes(&f64::from_bits(bits)).unwrap();
+        assert_eq!(bytes, 0x7ff8_0000_0000_0000_u64.to_le_bytes(), "{bits:x}");
+    }
+    for bits in [0xffc0_0000, 0x7fc0_1234, 0xff80_0001] {
+        let bytes = to_bytes(&f32::from_bits(bits)).unwrap();
+        assert_eq!(bytes, 0x7fc0_0000_u32.to_le_bytes(), "{bits:x}");
+    }
+    for x in [-0.0, f64::INFINITY, f64::NEG_INFINITY, f64::MAX, -5.0e-324] {
+        assert_eq!(to_bytes(&x).unwrap(), x.to_bits().to_le_bytes(), "{x}");
+    }
+    for x in [-0.0, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
+        assert_eq!(to_bytes(&x).unwrap(), x.to_bits().to_le_bytes(), "{x}");
+    }
 }
 
 #[test]

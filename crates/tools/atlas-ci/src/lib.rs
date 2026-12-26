@@ -118,6 +118,8 @@ mod step_budget_tests;
 #[cfg(test)]
 mod step_load_tests;
 #[cfg(test)]
+mod train_hosted_tests;
+#[cfg(test)]
 mod train_tests;
 #[cfg(test)]
 mod watch_tests;

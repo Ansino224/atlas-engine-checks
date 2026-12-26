@@ -46,6 +46,7 @@ fn run(commit: &str, steps: Vec<StepRecord>) -> RunRecord {
         slow_steps: Vec::new(),
         partial: false,
         branches: Vec::new(),
+        compile_cache: None,
     }
 }
 

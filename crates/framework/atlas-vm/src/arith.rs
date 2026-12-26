@@ -14,13 +14,23 @@
 
 use atlas_lang::ir::CheckedOp;
 use atlas_lang::{BinOp, CmpOp, Type, UnOp, Value};
-use atlas_math::{det, one_nan_bits};
+use atlas_math::{det, one_nan_bits, one_nan_bits_f32};
 
 /// `x`, and for any `NaN` the one with the same bits on every machine and in every build: the sign
 /// and the payload the processor gives differ between machines.
 #[must_use]
 pub fn one_nan(x: f64) -> f64 {
     f64::from_bits(one_nan_bits(x))
+}
+
+/// `value` as it leaves a machine, with the one `NaN` of its type.
+#[inline]
+pub(crate) fn settled(value: Value) -> Value {
+    match value {
+        Value::F64(x) => Value::F64(one_nan(x)),
+        Value::F32(x) => Value::F32(f32::from_bits(one_nan_bits_f32(x))),
+        other => other,
+    }
 }
 
 /// Why an operation has no result.

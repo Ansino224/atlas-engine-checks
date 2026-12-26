@@ -169,7 +169,7 @@ impl ScriptLog for ScriptLines<'_> {
 }
 
 /// The lines whose text a run's scripts copied so far.
-#[cfg(test)]
+#[cfg(all(test, feature = "scripts", feature = "lua"))]
 pub(crate) fn formatted(run: &crate::project::ProjectRun) -> u64 {
     run.host()
         .sim()
@@ -179,6 +179,6 @@ pub(crate) fn formatted(run: &crate::project::ProjectRun) -> u64 {
 }
 
 #[cfg(test)]
-#[cfg(all(feature = "ats", feature = "lua"))]
+#[cfg(all(feature = "scripts", feature = "lua"))]
 #[path = "script_log_tests.rs"]
 mod tests;

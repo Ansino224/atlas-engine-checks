@@ -39,6 +39,7 @@ fn record(commit: &str, tier: &str, failed: &[&str], dirty: bool) -> RunRecord {
         slow_steps: Vec::new(),
         partial: false,
         branches: Vec::new(),
+        compile_cache: None,
     }
 }
 
@@ -165,6 +166,22 @@ fn last_head_treats_a_dirty_report_as_stale() {
     );
 }
 
+/// Version 7 added the compile cache; the reports and history rows of version 6 stay readable.
+#[test]
+fn a_report_of_version_6_is_still_a_verdict() {
+    let new = text("aaaaaaa", "t2", &["clippy"], false);
+    let old: String = new
+        .replace("\"report_version\": 7", "\"report_version\": 6")
+        .lines()
+        .filter(|line| !line.contains("\"compile_cache\""))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_ne!(old.lines().count(), new.lines().count());
+    let read = |text: &str| verdict(text, &plain(), &head).lines().to_vec();
+    assert_eq!(read(&old), ["aaaaaaa t2 FAILED 42s", "failed: clippy"]);
+    assert_eq!(read(&old), read(&new));
+}
+
 #[test]
 fn the_report_still_reads_without_the_new_field() {
     let old = "{\"commit\": \"bbbbbbb\", \"passed\": true, \"tier\": \"t2\", \"wall_seconds\": 7.0, \"steps\": []}";
@@ -176,7 +193,7 @@ fn the_report_still_reads_without_the_new_field() {
 fn a_new_report_carries_the_dirty_flag_and_a_format_version() {
     let json = text("bbbbbbb", "t2", &[], true);
     assert!(json.contains("\"dirty\": true"), "{json}");
-    assert!(json.contains("\"report_version\": 6"), "{json}");
+    assert!(json.contains("\"report_version\": 7"), "{json}");
 }
 
 #[test]

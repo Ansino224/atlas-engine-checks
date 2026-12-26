@@ -190,6 +190,7 @@ fn a_report_written_by_a_run_is_read_back_by_the_gate() {
         slow_steps: Vec::new(),
         partial: false,
         branches: Vec::new(),
+        compile_cache: None,
     };
     let line = crate::pyjson::dumps(&record.to_json());
     let runs = parse_history(&line);
