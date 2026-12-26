@@ -1,0 +1,3547 @@
+//! atlas golden_replay 1
+{
+  scenario: "save_load",
+  engine: "0.1.0",
+  reason: "TP-5: the course saved in the pause menu while the platform carries the player, and loaded",
+  every: 15,
+  checkpoints: [
+    {
+      tick: 15,
+      hash: "cda9784e054150a581839504933b2a3c19e2f4379478c98ba025ab8266ff2a06",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597488046,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723912795171,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969929796366,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6495450263063210417,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.75,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.9999999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999994,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.766666666666667,
+        },
+      ],
+    },
+    {
+      tick: 30,
+      hash: "ad12f6f7e2b9dd66f55eb8b716ebc7e11bfc53e5a87a7d525535a50cc4e2d8bf",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413435,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899997994,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925275884,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 538034842245671959,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.5,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 1.9999999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999996,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 45,
+      hash: "db45d4b05a141ebc4711a5ce1411bcb2f74a06ac569182f6a7db4b2b2eda1797",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 5385768850752431180,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.249999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 3.0000000000000027,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 60,
+      hash: "e6d97526363e3c823e9ca180bef828a06407519947db6cc5605ec7369e3abfdf",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 5389746708379324596,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.999999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 4.000000000000005,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 75,
+      hash: "1275ceee26d6a3615d00f0118343a3f3a1e159e48c5a916cc86c779234bbdde4",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 14256019639645018380,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.75,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 5.000000000000002,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 90,
+      hash: "3cdd3738439dd414b11a627c6ec4d69c0a308c8d792881ec18ca6fc9c4e65e95",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 10320126467629519075,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.5,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 5.999999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999979793875,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 105,
+      hash: "f5837f33e8f7f7e14c1e4a91e88ffaa5679355fdd994f2b0bc740305b44c10aa",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11500118302552276857,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.250000000000002,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 6.999999999999995,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 120,
+      hash: "4156569d82ed2c3b0e8c282e718a5a5edbfa4090f4ccec1ee2d82cf9c841f57d",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 9991237730630456847,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.000000000000002,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 7.999999999999991,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 135,
+      hash: "be2743d239b2e242ddfa7838107b22eebfd820ebdc08d7780f581c9faf3ac6ee",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 13127131234260826773,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.750000000000003,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 8.999999999999988,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 150,
+      hash: "2029faf3e32b5cfb8297d42d476e7ccba9531a216097fd538314bb8b72d4374d",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 10864792323760946019,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.500000000000004,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 9.999999999999984,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 165,
+      hash: "e7f14dcd4662557a6407a1bc9b08ee506ea20856122e22b9b57df50fc47580fb",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 17625436967389493964,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.250000000000005,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 10.99999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 180,
+      hash: "c7683b5bded1c33c49dd061e700eb04df65e16031f42b63ee3f0c3ac43ed04ba",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6767639901817690880,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.0000000000000058,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.92,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 5.683333333333334,
+        },
+      ],
+    },
+    {
+      tick: 195,
+      hash: "997cd7b66cbb8ccad4b1a54531f4822155afb66d6a97ade3247c5c980883975c",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 335513100081911884,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.7500000000000067,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 4.683333333333337,
+        },
+      ],
+    },
+    {
+      tick: 210,
+      hash: "48e338a326549601e07412360124943f17ef30d3c3e664e649a9e572801ff54d",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 2838122037694935063,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.5000000000000075,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 3.6833333333333385,
+        },
+      ],
+    },
+    {
+      tick: 225,
+      hash: "c0fd7192699949741b254bc56fc0d906992e924799bb9adba706f0d50efa7628",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 10877311968474559649,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.2500000000000084,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.6833333333333353,
+        },
+      ],
+    },
+    {
+      tick: 240,
+      hash: "b413f132754696b2be2fc34b04689b511b2a5ab655a4df06edd82a8f6fdd4d44",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15051619243788004123,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.0000000000000093,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 1.6833333333333333,
+        },
+      ],
+    },
+    {
+      tick: 255,
+      hash: "5b1da63af00cdec5f6769adb03f196dbb9e2f2abb8c3bf8d3aeec50a5b76ea3e",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11477731808581550525,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.2499999999999902,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 0.6833333333333336,
+        },
+      ],
+    },
+    {
+      tick: 270,
+      hash: "6e4b496d825309a2c269cc52f68a0fa0469a290e1aeb21f9530ae785bb6cb932",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6229096147118898591,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.4999999999999893,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -0.31666666666666626,
+        },
+      ],
+    },
+    {
+      tick: 285,
+      hash: "bae7122183e0b7800f08c8b5003bd936b380c2d4657f3e55d09c90ac9fb6aeba",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11589568405130186088,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.7499999999999885,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -1.3166666666666662,
+        },
+      ],
+    },
+    {
+      tick: 300,
+      hash: "03b3ccb45e9623d9e561b1b7aaa0f1e0a3132aa29822cc9fbaee8c5c22fc9eb5",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 12.000001597413124,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723899944956,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -2.9999969925257153,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 18097693276808864496,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.9999999999999876,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.999999999999977,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999996,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -2.316666666666667,
+        },
+      ],
+    },
+    {
+      tick: 315,
+      hash: "e247c1340f17d3731b0a2253e881e49b6cbce0a741c797d60d49805efcd1f766",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.999603583377253,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.269906614259673,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -3.4540588680134117,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 17925640906165401816,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.2499999999999867,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000233073191,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -2.886327133074103,
+        },
+      ],
+    },
+    {
+      tick: 330,
+      hash: "516a38cf92120599578881eb49c4c8ed36dd6e9ebc4120d940ea321bac011cc9",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.99901254790991,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2507057140745975,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -4.37623816369547,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 1822958667343170574,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.499999999999986,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000279640151,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999996,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -3.8136339686901906,
+        },
+      ],
+    },
+    {
+      tick: 345,
+      hash: "43877b6fcfce2511fad46eae26b0cac534fec59f72467042d080932ca4b89439",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.998174506953719,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499946147553524,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -5.30179977267164,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 3259858167245528966,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.749999999999985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000229825007,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -4.742120374068686,
+        },
+      ],
+    },
+    {
+      tick: 360,
+      hash: "09c6bc1ac7dfc6085ee94fc8f546bdbd06fc4dc902b51f87da843b2608f03384",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.997396118329506,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723972054333,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.153097435812383,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 10184096265462807122,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.999999999999984,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -4.384802606887129,
+        },
+      ],
+    },
+    {
+      tick: 375,
+      hash: "07744dea854d0066d2bf399c8c39f269ee948827f55d2dde89154a9aa363d35b",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.99688236575548,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723901203622,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.711207796882895,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 7999361628463042572,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.249999999999983,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -3.3848026068871278,
+        },
+      ],
+    },
+    {
+      tick: 390,
+      hash: "cde2ccecd0dfb25301ead23528097cfa83a1afbc5eeb9fff0e2a628d5e07f000",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.99665081039985,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972389998641,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.962755786402368,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 12118634308586965228,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.499999999999982,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -2.3848026068871246,
+        },
+      ],
+    },
+    {
+      tick: 405,
+      hash: "e7d399d2f8c690aad73d5ac08e21d82340ec0c04e2f8fbbac1b6e708870419d2",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263564977,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723984527544,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471073258485,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 1233577383310098693,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.749999999999981,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -1.3848026068871238,
+        },
+      ],
+    },
+    {
+      tick: 420,
+      hash: "3158dc88bd7403a8a8f15ba77158d06af9c20333248aa8857d7743ce048b0dd2",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263113544,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.24999723901297713,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.9784710705775,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 859297442146707903,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.9999999999999805,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -0.384802606887124,
+        },
+      ],
+    },
+    {
+      tick: 435,
+      hash: "43499975ec349e4cbb5018250198b09cf3c226d2c3dd7cceaa42953e4750cee5",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 1166759836565596347,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.249999999999981,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 0.6151973931128759,
+        },
+      ],
+    },
+    {
+      tick: 450,
+      hash: "5feac526a644679dc3a32a85ab3d1410a20c5e525cef5d9fbd6e47bd730fd42e",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 8439091117594754818,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.499999999999982,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999996,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 1.6151973931128758,
+        },
+      ],
+    },
+    {
+      tick: 465,
+      hash: "2982f72be32925aaf6efa8219cc0d0f62cfc95f0a93ba60568308256e0fd30a1",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 14559757245570671998,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.749999999999982,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 12.000000217889985,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.6151973931128776,
+        },
+      ],
+    },
+    {
+      tick: 480,
+      hash: "054bc323bacdcfd3c99eec09ea2073eb80aeb721547a931bcad3640d47ac851c",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 5293460226689192231,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.999999999999982,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 11.33333355122332,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 495,
+      hash: "ddb74e9aa1652229658e5fb06bbd0518f5b9cabe10f7bcf1d97f860abc2e6614",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11565479775948908692,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.750000000000018,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 10.333333551223324,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 510,
+      hash: "edeb18352830cf7fc438fca8aa364d97990d75c204451f1ed2c01d1b3b4972b9",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11746365013744079612,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.500000000000018,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 9.333333551223328,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 525,
+      hash: "9343de7fc461325d5349aff7734ec05b0971bfc27369e3f3a96838e9d79b5d9b",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 7140814709803650552,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.250000000000018,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 8.333333551223332,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 540,
+      hash: "5b42f7487d161b58476b088c3a278036f8c31c360d7641f701fc27318cbadf14",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 1092947533574694583,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 5.000000000000017,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 7.333333551223335,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.92,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 555,
+      hash: "d2b3eb38f29f4629f59b6717ca9e35cc44d9333f09d524b429b4e179264cfa9f",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6059512772735625349,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.750000000000018,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 6.333333551223339,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 570,
+      hash: "009e9148bacd9e9bbb5c3f94cd0cc7596a0ebddc41c7e8a8fda121843942d1af",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6094215368213812170,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.500000000000019,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 5.333333551223342,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 585,
+      hash: "97e6c59e7a08d680b2b8c0a6a44e24b307cc2ff1186ea48870ff4ca0a940fd34",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 1761256931465923043,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.2500000000000195,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 4.333333551223346,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 600,
+      hash: "05caffa5e937d971bbada5c64d54586afb49f208151ad213aec608a029b7d189",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 8762299167518586844,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 4.00000000000002,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 3.333333551223345,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 615,
+      hash: "0105b42b24dd74b3c665357ce2520b24ecf62dab5452f178db121c8a261824ba",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 13554347691116779005,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.750000000000021,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 2.3333335512233417,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.92,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 630,
+      hash: "9fddbbd5d1ec657a02741a49c233fe0e79a5a93c4236303815c71db5a6da6a0e",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15129985812711081800,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.5000000000000218,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 1.3333335512233409,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.948530726446212,
+        },
+      ],
+    },
+    {
+      tick: 645,
+      hash: "203eb9809753f9ea37292bab107c5efdecf3841746ec52757fd65af24b2be8ab",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 4288716644108652227,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.2500000000000226,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.33589252468567543,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.12,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.7151973931128794,
+        },
+      ],
+    },
+    {
+      tick: 660,
+      hash: "115383598e7ba7006a70f595263c945c4a5f91ad0b1cfc830ab46557652805c1",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 16389859429621373963,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.0000000000000235,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.4651973931128803,
+        },
+      ],
+    },
+    {
+      tick: 675,
+      hash: "0c4185ff371e849059bc32878d653391beeb4f0b4736386cce14e3989f6a2182",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11064582060068729857,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.7500000000000244,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.215197393112881,
+        },
+      ],
+    },
+    {
+      tick: 690,
+      hash: "daa669fd7e88848e74e385e9e3e9694184a43c1d8f0484df5ae2ce51a2cf3980",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 14614097495248570919,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.5000000000000253,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199963999401703,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 1.4985307264462155,
+        },
+      ],
+    },
+    {
+      tick: 705,
+      hash: "beb85211d33e3858e7fcd3fc3616851243c3d7672e88874f27e7bfee49be5325",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 3385529039847299061,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.250000000000026,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 0.41519739311288273,
+        },
+      ],
+    },
+    {
+      tick: 720,
+      hash: "f0f375370861d202db3da55b11f33910ce28e36d2748606d87537d8f7613ffb0",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15529018780781834567,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.000000000000027,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999999,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -0.5848026068871172,
+        },
+      ],
+    },
+    {
+      tick: 735,
+      hash: "0163acf64d2b27d1ae7d171ef27bd4493fa63b4bb47afc31a03cc069174a1ef8",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 3681612532971036035,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.2499999999999725,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 0.9199999999999998,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: -1.1181359402204505,
+        },
+      ],
+    },
+    {
+      tick: 750,
+      hash: "a7b06303aa506e2f41004021b6246afb17f99fe7a20d6ab2a3014ecdbefe9ea1",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 6700606835080691828,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.550000000000025,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.015197393112882,
+        },
+      ],
+    },
+    {
+      tick: 765,
+      hash: "2500a3a0cd9fc81cbd87bcccce191e368f6dd5cbf8ce7b56a3f06d207840ecfe",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11711487467801719500,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.300000000000026,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 1.7651973931128828,
+        },
+      ],
+    },
+    {
+      tick: 780,
+      hash: "a72cb737abc36aefcc850f7b6bbe6bff95b6b43eb01d3e87dca2ba8cc8a98a73",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 4588665887691601801,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.050000000000027,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 1.5151973931128837,
+        },
+      ],
+    },
+    {
+      tick: 795,
+      hash: "c76b8fe0f18862befea258f51439e09fb9d741a09247ec3f785ff4f227b3b0d3",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 753462406206363663,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.1999999999999726,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 1.6651973931128294,
+        },
+      ],
+    },
+    {
+      tick: 810,
+      hash: "bc5dac9933c66e1bbe6f0acdef57041f70685493997fd39cc7a6d7b41740def2",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 7659892221424994845,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.4499999999999718,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 1.9151973931128285,
+        },
+      ],
+    },
+    {
+      tick: 825,
+      hash: "f892e1a7a32a892ff843817109bcf7eac1f6953591d1f2bcf43bbb823570ad0e",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 13484174410264399317,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.699999999999971,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.1651973931128277,
+        },
+      ],
+    },
+    {
+      tick: 840,
+      hash: "8bd2d4c904b4f43c0b2104779331137f1ce59a524dd0b7a4d6cddda12365cb1a",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 12942183517720046561,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 2.94999999999997,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.4151973931128268,
+        },
+      ],
+    },
+    {
+      tick: 855,
+      hash: "0e3104c91e714bb5a2fcd46e69fab6698c9d2bf419c14a193723e647364927fc",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 15066211299522106408,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.199999999999969,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.665197393112826,
+        },
+      ],
+    },
+    {
+      tick: 866,
+      hash: "5ba1349dcd74b28fdb28c073757c903ddde9e3324b4d809ac7bd3cdc7ca50441",
+      state: [
+        {
+          entity: "ent_camera1",
+          field: "position.0",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.1",
+          value: 4.12,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.2",
+          value: 12.0,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.0",
+          value: 11.996636263107693,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.1",
+          value: 0.2499972390021965,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.2",
+          value: -6.978471070542768,
+        },
+        {
+          entity: "ent_mannequin1",
+          field: "Animator.pose_hash",
+          value: 11970167033537463041,
+        },
+        {
+          entity: "ent_platform1",
+          field: "position.z",
+          value: 3.3833333333333018,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.0",
+          value: 0.002559191352342144,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.1",
+          value: 1.1199999999999992,
+        },
+        {
+          entity: "ent_player1",
+          field: "position.2",
+          value: 2.8485307264461586,
+        },
+      ],
+    },
+  ],
+}

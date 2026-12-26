@@ -1,0 +1,7 @@
+error[ATL-ATS-0047]: `START` is worked out before the game runs, and the answer of `random.real` is known only while it runs
+  --> 0047.ats:3:26
+  |
+3 | const START = random.real()
+  |                          ^^
+   = help: Use numbers, texts, other constants and the calls of `math`.
+   = explain: atlas explain ATL-ATS-0047

@@ -1,0 +1,8 @@
+#! atlas script 1
+
+# A version of the counter that does not compile.
+shared var calls = 0
+
+system counter(var p: Place):
+    calls += 1
+    p.count = = calls  # fails here

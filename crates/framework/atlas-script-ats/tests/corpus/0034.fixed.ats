@@ -1,0 +1,7 @@
+#! atlas script 1
+
+system drive(var m: Mover):
+    m.at += speed * dt
+
+
+shared var speed = 3.0

@@ -1,0 +1,8 @@
+error[ATL-ATS-0009]: `.5` is not a number
+  --> 0009.ats:3:14
+  |
+3 | const HALF = .5
+  |              ^^
+   = help: Write 12, 1_000, 0xFF, 0b1010, 1.5, 2.0e-3, 1.5s or 90deg: digits on both sides of a point, and no exponent in a time.
+   = fix (safe): Write `0.5`
+   = explain: atlas explain ATL-ATS-0009

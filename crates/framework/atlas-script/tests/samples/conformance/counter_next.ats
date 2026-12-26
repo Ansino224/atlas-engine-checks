@@ -1,0 +1,8 @@
+#! atlas script 1
+
+# The next version of the counter: the same field, shown a hundred times larger.
+shared var calls = 0
+
+system counter(var p: Place):
+    calls += 1
+    p.count = calls * 100
