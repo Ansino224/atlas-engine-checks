@@ -1,0 +1,5 @@
+#! atlas script 1
+
+func main():
+    if 0 < score < 10:
+        log("low")
