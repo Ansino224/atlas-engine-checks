@@ -1,0 +1,11 @@
+//! atlas input 1
+{
+  contexts: [
+    { name: "gameplay", active: true, blocks_lower: false, actions: [
+      { name: "jump", bindings: ["key:Space", "pad:South"] },
+      { name: "move_x", bindings: ["keys:A/D", "pad_axis:LeftX"], deadzone: 0.15 },
+      { name: "move_y", bindings: ["keys:S/W", "pad_axis:LeftY"], deadzone: 0.15 },
+    ] },
+  ],
+  vectors: [ { name: "move", x: "move_x", y: "move_y" } ],
+}

@@ -1,0 +1,8 @@
+error[ATL-ATS-0005]: This line starts with 2 spaces, and here a line starts with 4
+  --> 0005.ats:4:1
+  |
+4 |   let a = 1
+  | ^^
+   = help: A block is four spaces deeper than the line that opens it, and a line that opens nothing has no deeper line under it.
+   = fix (safe): Write four spaces for each level
+   = explain: atlas explain ATL-ATS-0005

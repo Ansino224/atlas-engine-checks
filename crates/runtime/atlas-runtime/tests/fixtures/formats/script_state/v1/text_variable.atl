@@ -1,0 +1,12 @@
+//! atlas script_state 1
+{
+  scripts: [
+    {
+      file: "scripts/sign.as",
+      variables: [
+        ["name", "text", "café\n\"x\""],
+        ["none", "text", ""],
+      ],
+    },
+  ],
+}

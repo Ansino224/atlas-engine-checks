@@ -1,0 +1,7 @@
+error[ATL-ATS-0029]: A value cannot stand on its own in a file
+  --> 0029.ats:3:1
+  |
+3 | let speed = 3
+  | ^^^
+   = help: Put it in a function or in a component; a value for the whole file is a `const` or a `shared var`.
+   = explain: atlas explain ATL-ATS-0029

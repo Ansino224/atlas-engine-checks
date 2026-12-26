@@ -1,0 +1,4 @@
+#! atlas script 1
+
+func clamp(x: float) -> float:
+    return x

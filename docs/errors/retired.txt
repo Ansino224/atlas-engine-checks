@@ -1,0 +1,3 @@
+# Codes that were removed. A retired number is never reused.
+# One code per line, for example: ATL-RENDER-0099
+ATL-CFG-0009  # invalid RON parameter file; parameter files are now .atl documents (ATL-FORMAT-0009)

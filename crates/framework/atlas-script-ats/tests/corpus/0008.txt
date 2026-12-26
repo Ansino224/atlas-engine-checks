@@ -1,0 +1,8 @@
+error[ATL-ATS-0008]: A letter of this name is written as two characters
+  --> 0008.ats:3:7
+  |
+3 | const ÁREA = 4
+  |       ^^^^^
+   = help: Write it as one letter, so two names that look the same are the same.
+   = fix (safe): Write each letter as one character
+   = explain: atlas explain ATL-ATS-0008

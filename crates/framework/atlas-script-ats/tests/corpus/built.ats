@@ -1,0 +1,61 @@
+#! atlas script 1
+## A file with every form that runs.
+
+const LIMIT: int = 0x10 + 2 * TWO
+const TWO = 2
+const NAME = "jump"
+const HALF: float = 1 / TWO
+
+## A count in few bits.
+shared var ticks: i16 = -3
+shared var total = HALF * 3
+shared var seen: u64 = 9
+shared var last = ""
+shared var going = true
+
+
+func grow(n: int, by: float) -> float:
+    if n <= 0 or not going:
+        return by
+    elif n % 2 == 0:
+        return grow(n // 2, by * by)
+    else:
+        return by * grow(n - 1, by)
+
+
+func note(what: text):
+    if what != last:
+        last = what
+        log("now {what}: {ticks}, {total} {{{going}}}")
+
+
+## Moves what is not stunned.
+system drive(var m: Mover, without Stunned):
+    let far = m.at + m.speed * dt
+    var steps = 0
+    for i in range(1, LIMIT):
+        if i == 3:
+            skip
+        if far > 9.0 and i > 5:
+            stop
+        steps += i.bit_and(3) - abs(-i) // 2
+    while steps < 0:
+        steps += 7
+    m.at = if m.on then far else clamp(far, -1, 1.5)
+    m.count = steps + round(m.at) - floor(m.speed) * ceil(HALF)
+    m.small = min(m.count, 100)
+    m.short = float("{m.at}") + pow(m.speed, 2)
+    m.id = m.id.wrapping_mul(31).shift_right(1)
+    m.on = input.pressed(NAME) or m.id != 0
+    m.never_negative = int(m.id % 1_000)
+
+
+system tally(m: Mover, s: Stunned, with Goal):
+    ticks += 1
+    total = grow(5, total / 2.0) + s.left
+    seen = seen.wrapping_add(m.id)
+    going = not going
+    note("{ticks + 1}")
+    if m.on:
+        return
+    log.info("game", "stopped")

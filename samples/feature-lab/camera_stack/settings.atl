@@ -1,0 +1,7 @@
+//! atlas settings 1
+{
+  // A sample never sends agent notes as GitHub issues.
+  feedback: { upload: false },
+  // Layer 1 is `hud`; layer 0 is always `default`.
+  render: { layer_names: "hud" },
+}

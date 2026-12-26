@@ -1,0 +1,7 @@
+error[ATL-ATS-0049]: `dt` is the length of a step, and only a `system` has one
+  --> 0049.ats:4:20
+  |
+4 |     return speed * dt
+  |                    ^^
+   = help: Give the function the time it needs as an argument, for example `dt.seconds`.
+   = explain: atlas explain ATL-ATS-0049

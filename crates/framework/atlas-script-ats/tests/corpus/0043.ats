@@ -1,0 +1,4 @@
+#! atlas script 1
+
+func greet(name: text) -> text:
+    return "hi " + name

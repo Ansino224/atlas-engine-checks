@@ -1,0 +1,8 @@
+warning[ATL-ATS-0001]: The first line does not say which AtlasScript this is
+  --> 0001.ats:1:1
+  |
+1 | const HALF = 0.5
+  | ^
+   = help: Write `#! atlas script 1` on the first line; until then the file is read as the newest edition.
+   = fix (safe): Write the first line
+   = explain: atlas explain ATL-ATS-0001

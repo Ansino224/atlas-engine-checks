@@ -1,0 +1,6 @@
+#! atlas script 1
+
+func hurt() -> int:
+    let hp = 100
+    hp -= 5
+    return hp

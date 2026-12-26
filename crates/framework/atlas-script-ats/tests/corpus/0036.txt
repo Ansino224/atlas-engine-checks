@@ -1,0 +1,7 @@
+error[ATL-ATS-0036]: Line 4 names `hp` again, and line 3 already did
+  --> 0036.ats:4:9
+  |
+4 |     let hp = 100
+  |         ^^
+   = help: Give one of the two another name, so a line never means another value than it seems.
+   = explain: atlas explain ATL-ATS-0036
