@@ -1,0 +1,7 @@
+error[ATL-ATS-0045]: `sign` gives an `int`, and one way through it ends without `return`
+  --> 0045.ats:3:6
+  |
+3 | func sign(x: float) -> int:
+  |      ^^^^
+   = help: End every way through the function with `return` and a value.
+   = explain: atlas explain ATL-ATS-0045

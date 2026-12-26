@@ -1,0 +1,7 @@
+#! atlas script 1
+
+const SPEED = 3.0
+
+
+func f() -> float:
+    return SPEED(2.0)

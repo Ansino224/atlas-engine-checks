@@ -1,0 +1,4 @@
+#! atlas script 1
+
+system drive(m: Mover):
+    m.at += m.speed * dt

@@ -1,0 +1,7 @@
+error[ATL-ATS-0056]: `SPEED` is a `float`, so it cannot be called
+  --> 0056.ats:7:12
+  |
+7 |     return SPEED(2.0)
+  |            ^^^^^^^^^^
+   = help: Only a function of the file and a call of the engine take arguments.
+   = explain: atlas explain ATL-ATS-0056
