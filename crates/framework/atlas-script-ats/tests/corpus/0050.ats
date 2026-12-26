@@ -1,0 +1,8 @@
+#! atlas script 1
+
+func warn():
+    log("low")
+
+
+func f():
+    let said = warn()

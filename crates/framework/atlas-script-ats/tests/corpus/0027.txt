@@ -1,0 +1,7 @@
+error[ATL-ATS-0027]: The value of `door` is missing here, so these lines must leave
+  --> 0027.ats:4:29
+  |
+4 |     let door = find("Door") else:
+  |                             ^^^^
+   = help: End them with `return`, `fail`, `stop` or `skip`.
+   = explain: atlas explain ATL-ATS-0027
