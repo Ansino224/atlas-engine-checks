@@ -1,0 +1,7 @@
+error[ATL-ATS-0055]: This system asks for `Mover` twice
+  --> 0055.ats:3:28
+  |
+3 | system drive(var m: Mover, other: Mover):
+  |                            ^^^^^^^^^^^^
+   = help: Name each component once; `var` both reads and changes it.
+   = explain: atlas explain ATL-ATS-0055

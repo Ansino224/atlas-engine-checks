@@ -1,0 +1,6 @@
+#! atlas script 1
+
+func ready(lives: int) -> bool:
+    if lives:
+        return true
+    return false

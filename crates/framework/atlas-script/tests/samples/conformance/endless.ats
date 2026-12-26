@@ -1,0 +1,8 @@
+#! atlas script 1
+
+# Never ends for an entity that drifts back.
+system endless(d: Drift, var p: Place):
+    p.count += 1
+    var turns = 0
+    while d.x < 0.0:
+        turns += 1

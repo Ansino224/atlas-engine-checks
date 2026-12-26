@@ -1,0 +1,6 @@
+//! atlas material 1
+// The engine's own type: no shader of the project.
+{
+  id: "mat_goldrock", type: "standard",
+  params: { p_base_color: [1.0, 0.84, 0.45], p_metallic: 1, p_roughness: 0.3 },
+}
