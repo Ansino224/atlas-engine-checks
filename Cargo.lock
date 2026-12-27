@@ -953,6 +953,7 @@ dependencies = [
  "atlas-input",
  "atlas-math",
  "atlas-nav",
+ "atlas-physics",
  "atlas-platform",
  "atlas-project",
  "atlas-reflect",

@@ -642,3 +642,57 @@ fn a_column_of_a_derived_type_has_the_bits_of_each_row() {
     check::<Derived>();
     check::<Hand>();
 }
+
+/// Components with the names the generated code itself needs (a game may call its card `Copy`).
+mod shadows {
+    use atlas_reflect::{reflect, Reflect};
+
+    macro_rules! by_macro {
+        ($($name:ident),+) => { $(
+            #[derive(Debug, Default, PartialEq)]
+            pub struct $name { pub height: f64 }
+            reflect!($name { height: f64 });
+        )+ };
+    }
+    by_macro!(Copy, Option, Fn, Some, None, Ok, Err, Result, String, Vec);
+
+    #[derive(Debug, Default, PartialEq, Reflect)]
+    pub struct Derived {
+        pub height: f64,
+    }
+
+    #[derive(Debug, Default, PartialEq, Reflect)]
+    pub enum Chosen {
+        #[default]
+        Empty,
+        Pair(u8, u8),
+        Named {
+            height: f64,
+        },
+    }
+}
+
+#[test]
+fn a_component_may_have_a_name_of_the_standard_library() {
+    fn twice<T: Reflect + Default + PartialEq + std::fmt::Debug>(from: &T) {
+        let mut copy = T::default();
+        copy.apply(&from.to_value()).unwrap();
+        assert_eq!(copy, *from);
+    }
+    twice(&shadows::Copy { height: 2.0 });
+    twice(&shadows::Option { height: 3.0 });
+    twice(&shadows::Derived { height: 4.0 });
+    twice(&shadows::Chosen::Pair(1, 2));
+    twice(&shadows::Chosen::Named { height: 5.0 });
+    twice(&shadows::Some { height: 1.0 });
+    twice(&shadows::None { height: 1.0 });
+    twice(&shadows::Ok { height: 1.0 });
+    twice(&shadows::Err { height: 1.0 });
+    twice(&shadows::Result { height: 1.0 });
+    twice(&shadows::String { height: 1.0 });
+    twice(&shadows::Vec { height: 1.0 });
+    assert_eq!(
+        shadows::Fn { height: 1.0 }.bits(&[0]),
+        Some(1.0_f64.to_bits())
+    );
+}

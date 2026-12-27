@@ -132,12 +132,12 @@ pub(crate) fn expand(name: &Ident, doc: &Tokens, data: &DataEnum) -> syn::Result
                 value: &::atlas_reflect::Value,
             ) -> ::atlas_reflect::private::Result<()> {
                 let (__variant, __payload) = match value {
-                    ::atlas_reflect::Value::Str(variant) => (variant.as_str(), None),
+                    ::atlas_reflect::Value::Str(variant) => (variant.as_str(), ::core::option::Option::None),
                     ::atlas_reflect::Value::Struct(fields) if fields.len() == 1 => {
-                        (fields[0].0.as_str(), Some(&fields[0].1))
+                        (fields[0].0.as_str(), ::core::option::Option::Some(&fields[0].1))
                     }
                     other => {
-                        return Err(::atlas_reflect::private::AtlasError::InvalidArgument(format!(
+                        return ::core::result::Result::Err(::atlas_reflect::private::AtlasError::InvalidArgument(format!(
                             "expected a variant of {}, got {other:?}",
                             #text
                         )));
@@ -145,7 +145,7 @@ pub(crate) fn expand(name: &Ident, doc: &Tokens, data: &DataEnum) -> syn::Result
                 };
                 match __variant {
                     #(#apply)*
-                    other => Err(::atlas_reflect::private::AtlasError::NotFound(format!(
+                    other => ::core::result::Result::Err(::atlas_reflect::private::AtlasError::NotFound(format!(
                         "{} has no variant `{other}`",
                         #text
                     ))),
@@ -193,19 +193,19 @@ fn apply_arm(type_name: &str, variant: &Variant) -> Tokens {
     let pattern = variant.pattern();
     let mismatch = |expected: &str| {
         let text = format!("expected {expected} for {full}, got {{:?}}");
-        quote!(Err(::atlas_reflect::private::AtlasError::InvalidArgument(
-            format!(#text, value)
-        )))
+        quote!(::core::result::Result::Err(
+            ::atlas_reflect::private::AtlasError::InvalidArgument(format!(#text, value))
+        ))
     };
     match variant.shape {
         Shape::Unit => {
             let refuse = mismatch("the variant name alone");
             quote!(#name => match __payload {
-                None => {
+                ::core::option::Option::None => {
                     *self = Self::#ident;
-                    Ok(())
+                    ::core::result::Result::Ok(())
                 }
-                Some(_) => #refuse,
+                ::core::option::Option::Some(_) => #refuse,
             },)
         }
         Shape::Tuple => {
@@ -213,7 +213,7 @@ fn apply_arm(type_name: &str, variant: &Variant) -> Tokens {
             let refuse = mismatch(&format!("a list of {count}"));
             let indices = 0..count;
             quote!(#name => {
-                let Some(::atlas_reflect::Value::List(__items)) = __payload else {
+                let ::core::option::Option::Some(::atlas_reflect::Value::List(__items)) = __payload else {
                     return #refuse;
                 };
                 if __items.len() != #count {
@@ -224,20 +224,20 @@ fn apply_arm(type_name: &str, variant: &Variant) -> Tokens {
                     ::atlas_reflect::Reflect::apply(&mut #bindings, &__items[#indices])?;
                 )*
                 *self = #pattern;
-                Ok(())
+                ::core::result::Result::Ok(())
             },)
         }
         Shape::Struct => {
             let refuse = mismatch("a struct");
             let names: Vec<&str> = variant.fields.iter().map(|f| f.name.as_str()).collect();
             quote!(#name => {
-                let Some(::atlas_reflect::Value::Struct(__fields)) = __payload else {
+                let ::core::option::Option::Some(::atlas_reflect::Value::Struct(__fields)) = __payload else {
                     return #refuse;
                 };
                 let known: &[&str] = &[#(#names),*];
                 for (field, _) in __fields {
                     if !known.contains(&field.as_str()) {
-                        return Err(::atlas_reflect::private::AtlasError::NotFound(format!(
+                        return ::core::result::Result::Err(::atlas_reflect::private::AtlasError::NotFound(format!(
                             "{} has no field `{field}`",
                             #full
                         )));
@@ -250,7 +250,7 @@ fn apply_arm(type_name: &str, variant: &Variant) -> Tokens {
                             _ => {}
                         }
                     }
-                    return Ok(());
+                    return ::core::result::Result::Ok(());
                 }
                 #(let mut #bindings: #types = ::core::default::Default::default();)*
                 for (field, field_value) in __fields {
@@ -260,7 +260,7 @@ fn apply_arm(type_name: &str, variant: &Variant) -> Tokens {
                     }
                 }
                 *self = #pattern;
-                Ok(())
+                ::core::result::Result::Ok(())
             },)
         }
     }
@@ -283,8 +283,8 @@ fn lookup_fns(variants: &[Variant]) -> Tokens {
                 Shape::Unit => continue,
             };
             let arms = (
-                quote!((#pattern, #key) => Some(__r as &dyn ::atlas_reflect::Reflect),),
-                quote!((#pattern, #key) => Some(__r as &mut dyn ::atlas_reflect::Reflect),),
+                quote!((#pattern, #key) => ::core::option::Option::Some(__r as &dyn ::atlas_reflect::Reflect),),
+                quote!((#pattern, #key) => ::core::option::Option::Some(__r as &mut dyn ::atlas_reflect::Reflect),),
             );
             if matches!(variant.shape, Shape::Struct) {
                 by_name.push(arms);
@@ -298,34 +298,34 @@ fn lookup_fns(variants: &[Variant]) -> Tokens {
     let mut out = Tokens::new();
     if !name_ref.is_empty() {
         out.extend(quote! {
-            fn field(&self, name: &str) -> Option<&dyn ::atlas_reflect::Reflect> {
+            fn field(&self, name: &str) -> ::core::option::Option<&dyn ::atlas_reflect::Reflect> {
                 match (self, name) {
                     #(#name_ref)*
-                    _ => None,
+                    _ => ::core::option::Option::None,
                 }
             }
 
-            fn field_mut(&mut self, name: &str) -> Option<&mut dyn ::atlas_reflect::Reflect> {
+            fn field_mut(&mut self, name: &str) -> ::core::option::Option<&mut dyn ::atlas_reflect::Reflect> {
                 match (self, name) {
                     #(#name_mut)*
-                    _ => None,
+                    _ => ::core::option::Option::None,
                 }
             }
         });
     }
     if !index_ref.is_empty() {
         out.extend(quote! {
-            fn index(&self, index: usize) -> Option<&dyn ::atlas_reflect::Reflect> {
+            fn index(&self, index: usize) -> ::core::option::Option<&dyn ::atlas_reflect::Reflect> {
                 match (self, index) {
                     #(#index_ref)*
-                    _ => None,
+                    _ => ::core::option::Option::None,
                 }
             }
 
-            fn index_mut(&mut self, index: usize) -> Option<&mut dyn ::atlas_reflect::Reflect> {
+            fn index_mut(&mut self, index: usize) -> ::core::option::Option<&mut dyn ::atlas_reflect::Reflect> {
                 match (self, index) {
                     #(#index_mut)*
-                    _ => None,
+                    _ => ::core::option::Option::None,
                 }
             }
         });

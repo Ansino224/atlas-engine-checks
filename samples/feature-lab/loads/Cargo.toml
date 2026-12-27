@@ -1,0 +1,21 @@
+# The project's own crate: `atlas run` builds and starts it with `cargo run --release -- <folder>`.
+[package]
+name = "feature-lab-loads"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# The project is its own workspace, so cargo never joins it to a workspace in a folder above.
+[workspace]
+
+[dependencies]
+# The engine crates of this repository, three folders up. `project` runs the project folder,
+# `physics` its bodies and `window` shows the scene with `--window`; `atlas-physics` has the loads.
+atlas-core = { path = "../../../crates/core/atlas-core" }
+atlas-math = { path = "../../../crates/core/atlas-math" }
+atlas-physics = { path = "../../../crates/services/atlas-physics" }
+atlas-runtime = { path = "../../../crates/runtime/atlas-runtime", default-features = false, features = ["project", "physics", "window"] }
+
+[dev-dependencies]
+# The scenario runner of the engine (`atlas test` runs `cargo test`).
+atlas-test = { path = "../../../crates/tools/atlas-test" }

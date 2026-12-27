@@ -1,26 +1,25 @@
 // The bounds zone (EP-6): the crate pushed into the pit comes back to its place by the pit, so
-// the zone can be tried again and again. It runs for every entity with a RigidBody and acts only
-// on one that has fallen into the pit, under the ground: it sends it back with `teleport`, which
-// clears its speed. It catches the crate 3 m down, before the kill height of settings.atl
-// (-6 m), because a body under the kill height is removed and a script cannot make a new one.
+// the zone can be tried again and again. The crate carries this script, which sends it back with
+// `teleport`, which clears its speed. It catches the crate before the kill height of settings.atl
+// (-6 m), because a body under the kill height is removed.
 
-// The pit, along x and z, and how far under the ground a body is caught.
-const double PIT_LOW_X = 3.0;
-const double PIT_HIGH_X = 7.0;
-const double PIT_LOW_Z = -2.0;
-const double PIT_HIGH_Z = 2.0;
-const double CATCH_Y = -3.0;
-// Where the crate stands by the pit (ent_cratepit in scenes/lab.atl).
-const double HOME_X = 2.0;
-const double HOME_Y = 0.25;
-const double HOME_Z = 0.0;
+/// The height under which it is sent back.
+[export, unit("m")]
+double catch_height = -3.0;
 
-void tick(const LocalTransform& transform, const RigidBody& body) {
-    double x = transform.translation.x;
-    double y = transform.translation.y;
-    double z = transform.translation.z;
-    bool in_pit = x > PIT_LOW_X && x < PIT_HIGH_X && z > PIT_LOW_Z && z < PIT_HIGH_Z;
-    if (in_pit && y < CATCH_Y) {
-        teleport(HOME_X, HOME_Y, HOME_Z);
+/// Where it comes back.
+[export, unit("m"), group("Home")]
+double home_x = 0.0;
+/// Its height there.
+[export, unit("m")]
+double home_y = 0.25;
+/// Its place along z.
+[export, unit("m")]
+double home_z = 0.0;
+
+[behaviour]
+void tick(const LocalTransform& transform) {
+    if (transform.translation.y < catch_height) {
+        teleport(home_x, home_y, home_z);
     }
 }

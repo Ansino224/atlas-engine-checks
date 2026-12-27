@@ -16,9 +16,12 @@ use crate::pictures;
 use crate::third_person::{copy, has_the_five_sections, repeated_sibling_names, scene_rows, Row};
 
 use atlas_ecs::Entity;
-use atlas_runtime::project::{run_project, ProjectRun};
-use atlas_runtime::{SceneId, SoundCommands};
-use atlas_test::{Options, Scenario, Status};
+use atlas_runtime::project::{run_project, LocalTransform, ProjectRun};
+use atlas_runtime::{Physics, SceneId, SoundCommands};
+use atlas_test::{Harness, Options, Scenario, Status};
+
+#[path = "../../../../../samples/feature-lab/loads/src/loads.rs"]
+mod loads;
 
 /// The zones of the lab: the scenario of each, and the codes its log may hold (a zone that
 /// shows a warning on purpose names it).
@@ -65,6 +68,11 @@ fn zone_passes(name: &str) {
 
 /// The scenario `name` of the project in `scratch` passes as [`zone_passes`] says.
 fn scenario_passes(scratch: &Scratch, name: &str, allowed: &[&str]) {
+    scenario_passes_with(&pictures::harness(), scratch, name, allowed);
+}
+
+/// The same, on a harness of the test (a native project has a setup).
+fn scenario_passes_with(harness: &Harness, scratch: &Scratch, name: &str, allowed: &[&str]) {
     let file = format!("tests/{name}.scenario.atl");
     let scenario = Scenario::from_atl(&file, &scratch.read(&file)).unwrap();
     assert_eq!(scenario.threads, [1, 4], "{name} compares 1 and N threads");
@@ -72,7 +80,7 @@ fn scenario_passes(scratch: &Scratch, name: &str, allowed: &[&str]) {
         filter: Some(name.to_owned()),
         ..Options::default()
     };
-    let report = pictures::harness().run_folder(scratch.path(), &options);
+    let report = harness.run_folder(scratch.path(), &options);
     assert_eq!(report.cases.len(), 1, "{:?}", report.cases);
     let case = &report.cases[0];
     assert_eq!(
@@ -395,4 +403,127 @@ fn feature_lab_camera_stack_draws_the_gauge_over_the_world() {
     run.step().unwrap();
     let lines = run.diagnostic_lines().unwrap();
     assert!(lines.is_empty(), "{lines:?}");
+}
+
+/// Steps `run` once; nothing may have been reported.
+fn quiet_step(run: &mut ProjectRun) {
+    run.step().unwrap();
+    let lines = run.diagnostic_lines().unwrap();
+    assert!(lines.is_empty(), "{lines:?}");
+}
+
+/// The zone of the behaviour scripts (`behaviours/`). The scenario reads the entities of the scene;
+/// the ones of the prefab are here, by their place: the instance has the speed of its override and
+/// the spawner made three copies.
+#[test]
+fn feature_lab_behaviours_give_each_entity_its_own_values() {
+    let scratch = own_project("behaviours");
+    scenario_passes(&scratch, "behaviours", &[]);
+    let mut run = run_project(scratch.path(), |_| {}).unwrap();
+    let at_z = |run: &mut ProjectRun, z: f64| -> Vec<f64> {
+        let places = run.places().unwrap().into_iter();
+        places
+            .filter(|(_, at)| (at[2] - z).abs() < 1e-9)
+            .map(|(_, at)| at[0])
+            .collect()
+    };
+    for _ in 0..30 {
+        quiet_step(&mut run);
+    }
+    // Half a second at 6 m/s, where the prefab says 1.5.
+    let instance = at_z(&mut run, 1.0);
+    assert!(
+        instance.len() == 1 && (instance[0] - 3.0).abs() < 1e-9,
+        "{instance:?}"
+    );
+    for _ in 30..240 {
+        quiet_step(&mut run);
+    }
+    for z in [3.2, 4.4, 5.6] {
+        assert_eq!(at_z(&mut run, z).len(), 1, "a copy at {z}");
+    }
+    assert!(at_z(&mut run, 6.8).is_empty(), "three copies and no more");
+}
+
+/// The zone of the engine's own language (`atlasscript/`). Its two rows are as high at every tick,
+/// and the crates are taken away by a script in a project without prefabs.
+#[test]
+fn feature_lab_atlasscript_moves_as_the_other_language_and_empties_its_bin() {
+    let scratch = own_project("atlasscript");
+    scenario_passes(&scratch, "atlasscript", &[]);
+    let mut run = run_project(scratch.path(), |_| {}).unwrap();
+    let height = |run: &ProjectRun, id: &str| {
+        let world = &run.host().sim().world;
+        let entity = find(run, id).unwrap();
+        world.get::<LocalTransform>(entity).unwrap().0.translation.y
+    };
+    assert!(find(&run, "ent_crate5").is_some());
+    for tick in 0..600 {
+        quiet_step(&mut run);
+        for column in 1..=7 {
+            let ats = height(&run, &format!("ent_atscol{column}"));
+            let other = height(&run, &format!("ent_ascol{column}"));
+            assert!((ats - other).abs() < 1e-9, "tick {tick}: {ats} and {other}");
+        }
+    }
+    let left: Vec<u32> = (1..=5)
+        .filter(|i| find(&run, &format!("ent_crate{i}")).is_some())
+        .collect();
+    assert!(left.is_empty(), "crates {left:?} are still there");
+}
+
+/// The zone of the loads (`loads/`, OWN-22), a native project: its source is compiled here, as the
+/// crowd of `samples/rp1-0` is. In 20 seconds no body is ever faster than the stream that takes it.
+#[test]
+fn feature_lab_loads_take_a_body_to_the_speed_of_its_medium_and_no_further() {
+    let scratch = own_project("loads");
+    let harness = Harness::new(loads::setup);
+    scenario_passes_with(&harness, &scratch, "loads", &[]);
+    let mut run = run_project(scratch.path(), loads::setup).unwrap();
+    let mut fastest = [0.0_f64; 2];
+    let mut turning = [0.0_f64; 2];
+    for _ in 0..1200 {
+        quiet_step(&mut run);
+        let state = |id: &str| {
+            let physics = run.host().sim().resources.get::<Physics>().unwrap();
+            let body = physics.body_of(find(&run, id).unwrap()).unwrap();
+            physics.backend().body(body).unwrap()
+        };
+        for (most, id) in fastest
+            .iter_mut()
+            .zip(["ent_streamlight", "ent_streamheavy"])
+        {
+            *most = most.max(state(id).linear_velocity.length());
+        }
+        turning = ["ent_spinner1", "ent_whirl1"].map(|id| state(id).angular_velocity.y);
+    }
+    assert!(
+        fastest.iter().all(|v| (1.5..=2.0 + 1e-6).contains(v)),
+        "{fastest:?}"
+    );
+    // 2 N m against a drag of 1 N m s, and the speed of the whirl.
+    assert!((turning[0] - 2.0).abs() < 1e-3, "{turning:?}");
+    assert!((turning[1] + 4.0).abs() < 1e-3, "{turning:?}");
+}
+
+/// The zone of the still things (`many_still/`, SCL-2 and MV-9): all of them are drawn, and only
+/// the camera moves.
+#[test]
+fn feature_lab_many_still_draws_every_column_under_a_moving_camera() {
+    let scratch = own_project("many_still");
+    scenario_passes(&scratch, "many_still", &[]);
+    let mut run = run_project(scratch.path(), |_| {}).unwrap();
+    quiet_step(&mut run);
+    let before = run.places().unwrap();
+    quiet_step(&mut run);
+    let after = run.places().unwrap();
+    let moved: Vec<&str> = before
+        .iter()
+        .zip(&after)
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| a.0.as_str())
+        .collect();
+    assert_eq!(moved, ["ent_camera1"]);
+    let drawn = run.extract().items().len();
+    assert!(drawn > 40_000, "{drawn} items drawn");
 }

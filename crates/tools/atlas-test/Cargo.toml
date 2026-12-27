@@ -33,6 +33,8 @@ atlas-scene.workspace = true
 atlas-math.workspace = true
 # The grid and the paths of the sample `samples/rp1-0`, whose crowd is compiled into the tests.
 atlas-nav.workspace = true
+# The loads of the zone `samples/feature-lab/loads`, whose source is compiled into the tests.
+atlas-physics.workspace = true
 # The keys, buttons and pointer of the sample's walk through its menus (M8).
 atlas-platform.workspace = true
 # One shared GPU device per test binary (L-rhi-07).
@@ -43,10 +45,10 @@ atlas-ui.workspace = true
 atlas-ui-runtime.workspace = true
 proptest.workspace = true
 # The animation of a run, for the scenario that reads a pose hash; physics, scripts and the game
-# interface for the sample `samples/third-person` (its character, bodies, `.as` scripts and
-# screens), and saves for its pause menu's Save and Load (without it `cargo test -p atlas-test`
+# interface for the sample `samples/third-person` (its character, bodies, scripts and
+# screens), Lua for the behaviours of the lab, and saves for its pause menu's Save and Load (without it `cargo test -p atlas-test`
 # alone saved nothing and only a workspace build passed).
-atlas-runtime = { path = "../../runtime/atlas-runtime", default-features = false, features = ["project", "anim", "audio", "physics", "nav", "scripts", "game-ui", "saves"] }
+atlas-runtime = { path = "../../runtime/atlas-runtime", default-features = false, features = ["project", "anim", "audio", "physics", "nav", "scripts", "lua", "game-ui", "saves"] }
 
 [package.metadata.atlas]
 tier = 5

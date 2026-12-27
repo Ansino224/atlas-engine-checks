@@ -311,16 +311,16 @@ fn expand_leaves(idents: &[Ident]) -> Tokens {
     let count = idents.len();
     let (places, places_mut, places_leaf) = (0..count, 0..count, 0..count);
     quote! {
-        fn bits(&self, path: &[usize]) -> Option<u64> {
+        fn bits(&self, path: &[usize]) -> ::core::option::Option<u64> {
             let (place, rest) = path.split_first()?;
             match *place {
                 #(#places => ::atlas_reflect::Reflect::bits(&self.#idents, rest),)*
-                _ => None,
+                _ => ::core::option::Option::None,
             }
         }
 
         fn set_bits(&mut self, path: &[usize], bits: u64) -> bool {
-            let Some((place, rest)) = path.split_first() else {
+            let ::core::option::Option::Some((place, rest)) = path.split_first() else {
                 return false;
             };
             match *place {
@@ -332,13 +332,13 @@ fn expand_leaves(idents: &[Ident]) -> Tokens {
         #[inline]
         fn at_leaf<C, L: ::atlas_reflect::private::LeafLoop<C>>(
             path: &[usize],
-            get: impl Fn(&C) -> &Self + Copy,
-            get_mut: impl Fn(&mut C) -> &mut Self + Copy,
+            get: impl ::core::ops::Fn(&C) -> &Self + ::core::marker::Copy,
+            get_mut: impl ::core::ops::Fn(&mut C) -> &mut Self + ::core::marker::Copy,
             run: L,
         ) -> L::Out {
             let (place, rest) = match path.split_first() {
-                Some((place, rest)) => (*place, rest),
-                None => (usize::MAX, path),
+                ::core::option::Option::Some((place, rest)) => (*place, rest),
+                ::core::option::Option::None => (usize::MAX, path),
             };
             match place {
                 #(#places_leaf => ::atlas_reflect::private::at_leaf_of(
@@ -347,7 +347,7 @@ fn expand_leaves(idents: &[Ident]) -> Tokens {
                     move |row| &mut get_mut(row).#idents,
                     run,
                 ),)*
-                _ => run.run(|_| None, |_, _| None),
+                _ => run.run(|_| ::core::option::Option::None, |_, _| ::core::option::Option::None),
             }
         }
     }
@@ -386,7 +386,7 @@ fn expand_struct(name: &Ident, doc: &Tokens, fields: &[Field]) -> Tokens {
                 value: &::atlas_reflect::Value,
             ) -> ::atlas_reflect::private::Result<()> {
                 let ::atlas_reflect::Value::Struct(fields) = value else {
-                    return Err(::atlas_reflect::private::AtlasError::InvalidArgument(format!(
+                    return ::core::result::Result::Err(::atlas_reflect::private::AtlasError::InvalidArgument(format!(
                         "expected a struct for {}, got {value:?}",
                         #text
                     )));
@@ -394,7 +394,7 @@ fn expand_struct(name: &Ident, doc: &Tokens, fields: &[Field]) -> Tokens {
                 let known: &[&str] = &[#(#names),*];
                 for (name, _) in fields {
                     if !known.contains(&name.as_str()) {
-                        return Err(::atlas_reflect::private::AtlasError::NotFound(format!(
+                        return ::core::result::Result::Err(::atlas_reflect::private::AtlasError::NotFound(format!(
                             "{} has no field `{name}`",
                             #text
                         )));
@@ -406,24 +406,24 @@ fn expand_struct(name: &Ident, doc: &Tokens, fields: &[Field]) -> Tokens {
                         _ => {}
                     }
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
 
-            fn field(&self, name: &str) -> Option<&dyn ::atlas_reflect::Reflect> {
+            fn field(&self, name: &str) -> ::core::option::Option<&dyn ::atlas_reflect::Reflect> {
                 match name {
-                    #(#names => Some(&self.#idents),)*
-                    _ => None,
+                    #(#names => ::core::option::Option::Some(&self.#idents),)*
+                    _ => ::core::option::Option::None,
                 }
             }
 
-            fn field_mut(&mut self, name: &str) -> Option<&mut dyn ::atlas_reflect::Reflect> {
+            fn field_mut(&mut self, name: &str) -> ::core::option::Option<&mut dyn ::atlas_reflect::Reflect> {
                 match name {
-                    #(#names => Some(&mut self.#idents),)*
-                    _ => None,
+                    #(#names => ::core::option::Option::Some(&mut self.#idents),)*
+                    _ => ::core::option::Option::None,
                 }
             }
 
-            fn place(&self, name: &str) -> Option<usize> {
+            fn place(&self, name: &str) -> ::core::option::Option<usize> {
                 let names: &[&str] = &[#(#names),*];
                 names.iter().position(|field| *field == name)
             }

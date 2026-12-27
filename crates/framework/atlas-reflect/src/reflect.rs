@@ -442,14 +442,14 @@ macro_rules! reflect {
 
             fn apply(&mut self, value: &$crate::Value) -> $crate::private::Result<()> {
                 let $crate::Value::Struct(fields) = value else {
-                    return Err($crate::private::AtlasError::InvalidArgument(format!(
+                    return ::core::result::Result::Err($crate::private::AtlasError::InvalidArgument(format!(
                         "expected a struct for {}, got {value:?}",
                         stringify!($name)
                     )));
                 };
                 for (name, _) in fields {
                     if !matches!(name.as_str(), $(stringify!($field))|+) {
-                        return Err($crate::private::AtlasError::NotFound(format!(
+                        return ::core::result::Result::Err($crate::private::AtlasError::NotFound(format!(
                             "{} has no field `{name}`",
                             stringify!($name)
                         )));
@@ -461,29 +461,29 @@ macro_rules! reflect {
                         _ => {}
                     }
                 }
-                Ok(())
+                ::core::result::Result::Ok(())
             }
 
-            fn field(&self, name: &str) -> Option<&dyn $crate::Reflect> {
+            fn field(&self, name: &str) -> ::core::option::Option<&dyn $crate::Reflect> {
                 match name {
-                    $(stringify!($field) => Some(&self.$field),)+
-                    _ => None,
+                    $(stringify!($field) => ::core::option::Option::Some(&self.$field),)+
+                    _ => ::core::option::Option::None,
                 }
             }
 
-            fn field_mut(&mut self, name: &str) -> Option<&mut dyn $crate::Reflect> {
+            fn field_mut(&mut self, name: &str) -> ::core::option::Option<&mut dyn $crate::Reflect> {
                 match name {
-                    $(stringify!($field) => Some(&mut self.$field),)+
-                    _ => None,
+                    $(stringify!($field) => ::core::option::Option::Some(&mut self.$field),)+
+                    _ => ::core::option::Option::None,
                 }
             }
 
-            fn place(&self, name: &str) -> Option<usize> {
+            fn place(&self, name: &str) -> ::core::option::Option<usize> {
                 [$(stringify!($field)),+].iter().position(|field| *field == name)
             }
 
             #[inline]
-            fn bits(&self, path: &[usize]) -> Option<u64> {
+            fn bits(&self, path: &[usize]) -> ::core::option::Option<u64> {
                 let (&place, rest) = path.split_first()?;
                 let mut left = place;
                 $(
@@ -493,12 +493,12 @@ macro_rules! reflect {
                     left -= 1;
                 )+
                 let _ = left;
-                None
+                ::core::option::Option::None
             }
 
             #[inline]
             fn set_bits(&mut self, path: &[usize], bits: u64) -> bool {
-                let Some((&place, rest)) = path.split_first() else {
+                let ::core::option::Option::Some((&place, rest)) = path.split_first() else {
                     return false;
                 };
                 let mut left = place;
@@ -515,11 +515,11 @@ macro_rules! reflect {
             #[inline]
             fn at_leaf<C, L: $crate::private::LeafLoop<C>>(
                 path: &[usize],
-                get: impl Fn(&C) -> &Self + Copy,
-                get_mut: impl Fn(&mut C) -> &mut Self + Copy,
+                get: impl ::core::ops::Fn(&C) -> &Self + ::core::marker::Copy,
+                get_mut: impl ::core::ops::Fn(&mut C) -> &mut Self + ::core::marker::Copy,
                 run: L,
             ) -> L::Out {
-                if let Some((&place, rest)) = path.split_first() {
+                if let ::core::option::Option::Some((&place, rest)) = path.split_first() {
                     let mut left = place;
                     $(
                         if left == 0 {
@@ -534,7 +534,7 @@ macro_rules! reflect {
                     )+
                     let _ = left;
                 }
-                run.run(|_| None, |_, _| None)
+                run.run(|_| ::core::option::Option::None, |_, _| ::core::option::Option::None)
             }
 
             fn as_any(&self) -> &dyn ::std::any::Any {

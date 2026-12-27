@@ -1,0 +1,65 @@
+//! atlas scene 1
+// Zone loads (OWN-22): bodies under a force, in a stream that turns round, under a torque and in
+// an updraft. Each carries a `Load` (src/loads.rs), which the engine's drag, torque and force are
+// given from. The light body is the yellow one, the heavy one the dark one. The three rows on the
+// ground float over it (no gravity), so nothing but their load moves them.
+{
+  entities: [
+    { id: "ent_ground1", name: "Ground", transform: { position: [0.0, -0.5, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 12.0, y: 0.5, z: 12.0 } },
+      Look: { r: 0.35, g: 0.42, b: 0.33, sx: 24.0, sy: 1.0, sz: 24.0 } },
+    // One force on two masses.
+    { id: "ent_pushlight", name: "Pushed, 1 kg", transform: { position: [-7.0, 0.4, -6.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 1.0, gravity_scale: 0.0 },
+      Collider: { shape: "box", half_extents: { x: 0.4, y: 0.2, z: 0.4 } },
+      Load: { force_x: 1.5, turns_every: 4.0 },
+      Look: { r: 0.9, g: 0.75, b: 0.35, sx: 0.8, sy: 0.4, sz: 0.8 } },
+    { id: "ent_pushheavy", name: "Pushed, 4 kg", transform: { position: [-7.0, 0.4, -4.5] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 4.0, gravity_scale: 0.0 },
+      Collider: { shape: "box", half_extents: { x: 0.4, y: 0.2, z: 0.4 } },
+      Load: { force_x: 1.5, turns_every: 4.0 },
+      Look: { r: 0.35, g: 0.37, b: 0.45, sx: 0.8, sy: 0.4, sz: 0.8 } },
+    // A stream of 2 m/s that turns round: a drag takes both to its speed, the light one at once.
+    { id: "ent_streamlight", name: "In the stream, 1 kg", transform: { position: [0.0, 0.4, -2.5] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 1.0, gravity_scale: 0.0 },
+      Collider: { shape: "box", half_extents: { x: 0.4, y: 0.2, z: 0.4 } },
+      Load: { drag: 5.0, medium_x: 2.0, turns_every: 4.0 },
+      Look: { r: 0.9, g: 0.75, b: 0.35, sx: 0.8, sy: 0.4, sz: 0.8 } },
+    { id: "ent_streamheavy", name: "In the stream, 10 kg", transform: { position: [0.0, 0.4, -1.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 10.0, gravity_scale: 0.0 },
+      Collider: { shape: "box", half_extents: { x: 0.4, y: 0.2, z: 0.4 } },
+      Load: { drag: 5.0, medium_x: 2.0, turns_every: 4.0 },
+      Look: { r: 0.35, g: 0.37, b: 0.45, sx: 0.8, sy: 0.4, sz: 0.8 } },
+    // A torque against a still medium, and a medium that turns.
+    { id: "ent_spinner1", name: "Turned by a torque", transform: { position: [-3.0, 0.4, 2.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 1.0, gravity_scale: 0.0 },
+      Collider: { shape: "box", half_extents: { x: 1.0, y: 0.15, z: 0.2 } },
+      Load: { torque_y: 2.0, angular_drag: 1.0 },
+      Look: { r: 0.9, g: 0.75, b: 0.35, sx: 2.0, sy: 0.3, sz: 0.4 } },
+    { id: "ent_whirl1", name: "Turned by a whirl", transform: { position: [3.0, 0.4, 2.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 1.0, gravity_scale: 0.0 },
+      Collider: { shape: "box", half_extents: { x: 1.0, y: 0.15, z: 0.2 } },
+      Load: { angular_drag: 0.2, spin_y: -4.0 },
+      Look: { r: 0.9, g: 0.75, b: 0.35, sx: 2.0, sy: 0.3, sz: 0.4 } },
+    // An updraft of 1.5 m/s: the light one sinks slowly, the heavy one falls through it.
+    { id: "ent_leaflight", name: "In the updraft, 1 kg", transform: { position: [6.5, 6.0, -3.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 1.0, gravity_scale: 1.0 },
+      Collider: { shape: "box", half_extents: { x: 0.5, y: 0.25, z: 0.5 } },
+      Load: { drag: 5.0, medium_y: 1.5 },
+      Look: { r: 0.9, g: 0.75, b: 0.35, sx: 1.0, sy: 0.5, sz: 1.0 } },
+    { id: "ent_leafheavy", name: "In the updraft, 20 kg", transform: { position: [8.5, 6.0, -3.0] },
+      RigidBody: { kind: "dynamic", ccd: false, mass: 20.0, gravity_scale: 1.0 },
+      Collider: { shape: "box", half_extents: { x: 0.5, y: 0.25, z: 0.5 } },
+      Load: { drag: 5.0, medium_y: 1.5 },
+      Look: { r: 0.35, g: 0.37, b: 0.45, sx: 1.0, sy: 0.5, sz: 1.0 } },
+    { id: "ent_signloads", name: "Sign: loads", transform: { position: [-0.8, 1.0, -8.5] },
+      Mesh: { path: "models/sign.glb", texture: "", color: [] } },
+    { id: "ent_postloads", name: "Sign post: loads", transform: { position: [-0.8, 0.5, -8.5] },
+      Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 1.0, sz: 0.08 } },
+    { id: "ent_camera1", name: "Camera", transform: { position: [0.0, 6.0, 10.0], rotation: [-0.25881905, 0.0, 0.0, 0.96592583] },
+      Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 500.0, ortho_height: 0.0 } },
+    { id: "ent_environment1", name: "Environment",
+      Environment: { sun_altitude: 60.0, sun_azimuth: 30.0 } },
+  ],
+}

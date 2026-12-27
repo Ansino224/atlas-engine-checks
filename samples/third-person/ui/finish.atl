@@ -1,5 +1,5 @@
 //! atlas ui 1
-// The banner `scripts/course.as` shows when the player reaches the finish zone.
+// The banner `scripts/course.ats` shows when the player reaches the finish zone.
 {
   name: "finish",
   reference: [640, 360],
