@@ -1,0 +1,50 @@
+//! atlas scene 1
+// Zone path follow (NAV-3): two characters that walk by themselves. Each has a PathFollower; the
+// grid they plan on is baked from the static colliders inside the NavArea.
+{
+  entities: [
+    { id: "ent_ground1", name: "Ground", transform: { position: [0.0, -0.5, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 10.0, y: 0.5, z: 10.0 } },
+      Look: { r: 0.35, g: 0.42, b: 0.33, sx: 20.0, sy: 1.0, sz: 20.0 } },
+    { id: "ent_area1", name: "Navigation area", transform: { position: [0.0, 2.0, 0.0] },
+      NavArea: { size: { x: 20.0, y: 6.0, z: 20.0 }, cell_size: 0.25 } },
+
+    // Goes round the wall and up two steps, and back (scripts/patrol.as).
+    { id: "ent_patrol1", name: "Patrol", transform: { position: [-5.0, 0.92, 0.0] },
+      CharacterController: { radius: 0.3, half_height: 0.6 },
+      PathFollower: { goal: { x: 5.0, y: 0.0, z: 0.0 } },
+      Look: { r: 0.2, g: 0.5, b: 0.8, sx: 0.6, sy: 1.8, sz: 0.6 } },
+    { id: "ent_wall1", name: "Wall", transform: { position: [0.0, 0.6, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 0.25, y: 0.6, z: 3.0 } },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 0.5, sy: 1.2, sz: 6.0 } },
+    { id: "ent_step1", name: "Low step", transform: { position: [5.0, 0.1, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 2.0, y: 0.1, z: 2.0 } },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 4.0, sy: 0.2, sz: 4.0 } },
+    { id: "ent_step2", name: "High step", transform: { position: [5.0, 0.2, 0.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.5, y: 0.2, z: 1.5 } },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 3.0, sy: 0.4, sz: 3.0 } },
+
+    // Its goal is on a block too high to climb, so it stays where it is and says `blocked`.
+    { id: "ent_stuck1", name: "Stuck", transform: { position: [-3.0, 0.92, -6.0] },
+      CharacterController: { radius: 0.3, half_height: 0.6 },
+      PathFollower: { goal: { x: 3.0, y: 0.0, z: -6.0 } },
+      Look: { r: 0.8, g: 0.4, b: 0.2, sx: 0.6, sy: 1.8, sz: 0.6 } },
+    { id: "ent_block1", name: "High block", transform: { position: [3.0, 0.75, -6.0] },
+      RigidBody: { kind: "static", ccd: false },
+      Collider: { shape: "box", half_extents: { x: 1.5, y: 0.75, z: 1.5 } },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 3.0, sy: 1.5, sz: 3.0 } },
+
+    { id: "ent_signpath", name: "Sign: path follow", transform: { position: [-0.8, 1.0, -8.5] },
+      Mesh: { path: "models/sign.glb", texture: "", color: [] } },
+    { id: "ent_postpath", name: "Sign post: path follow", transform: { position: [-0.8, 0.5, -8.5] },
+      Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 1.0, sz: 0.08 } },
+    { id: "ent_camera1", name: "Camera", transform: { position: [0.0, 7.0, 13.0], rotation: [-0.25881905, 0.0, 0.0, 0.96592583] },
+      Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 500.0, ortho_height: 0.0 } },
+    { id: "ent_environment1", name: "Environment",
+      Environment: { sun_altitude: 60.0, sun_azimuth: 30.0 } },
+  ],
+}

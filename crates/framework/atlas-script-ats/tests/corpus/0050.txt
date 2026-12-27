@@ -1,0 +1,7 @@
+error[ATL-ATS-0050]: `warn()` gives no value
+  --> 0050.ats:8:16
+  |
+8 |     let said = warn()
+  |                ^^^^^^
+   = help: Write it on a line of its own.
+   = explain: atlas explain ATL-ATS-0050

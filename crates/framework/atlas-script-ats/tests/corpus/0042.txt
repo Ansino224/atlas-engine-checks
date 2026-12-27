@@ -1,0 +1,7 @@
+error[ATL-ATS-0042]: `sum_of` takes 2 values, and here it gets 3
+  --> 0042.ats:8:18
+  |
+8 |     return sum_of(1, 2, 3)
+  |                  ^^^^^^^^^
+   = help: Give one value for each argument.
+   = explain: atlas explain ATL-ATS-0042

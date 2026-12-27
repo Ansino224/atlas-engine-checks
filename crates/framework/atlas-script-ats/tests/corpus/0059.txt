@@ -1,0 +1,7 @@
+error[ATL-ATS-0059]: `@range` does nothing here: it is for a field the inspector shows, an `export var`
+  --> 0059.ats:4:5
+  |
+4 |     @range(0, 20)
+  |     ^^^^^^^^^^^^^
+   = help: Put it above an `export var` of a component, or remove it; `@was` goes above any field.
+   = explain: atlas explain ATL-ATS-0059

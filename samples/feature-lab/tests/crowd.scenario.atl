@@ -1,0 +1,13 @@
+//! atlas scenario 1
+// Zone crowd: the scene holds 144 pillars drawn only; the run of a scene with many entities is
+// the same at one and at four threads. The draw counts are checked by a test of `atlas-test`.
+{
+  name: "crowd",
+  tags: ["feature-lab", "stats"],
+  threads: [1, 4],
+  steps: [
+    { id: "settle", wait: { ticks: 1 } },
+    { id: "pillar_stands", check: { entity: "ent_crowd143", field: "position.x", equals: -19.2, within: 0.001 } },
+    { id: "replay", golden: { file: "tests/replays/crowd.atl", ticks: 30, every: 30 } },
+  ],
+}

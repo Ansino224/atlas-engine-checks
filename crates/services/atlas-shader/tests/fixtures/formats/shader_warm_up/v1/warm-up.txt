@@ -1,0 +1,4 @@
+//! atlas shader_warm_up 1
+o_moss=true,o_quality=low materials/rock.material-type.atl
+- materials/old wall.material-type.atl
+o_moss=false,o_quality=low materials/rock.material-type.atl

@@ -1,0 +1,7 @@
+error[ATL-ATS-0064]: `entity.position.y` is known only in a component or a system
+  --> 0064.ats:4:12
+  |
+4 |     return entity.position.y
+  |            ^^^^^^^^^^^^^^^^^
+   = help: A function of the file belongs to no entity: give it the value as an argument, or move it into the component.
+   = explain: atlas explain ATL-ATS-0064

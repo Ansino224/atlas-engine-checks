@@ -1,0 +1,18 @@
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+
+# The Studio and its runner are built together, so the `atlas` next to `atlas-studio` is never
+# older than the Studio that runs it (ATL-RUN-0005). Extra arguments pass through
+# (`cargo studio --release`).
+[alias]
+studio = "build -p atlas-cli -p atlas-studio"
+
+# The machine is also the owner's own computer (owner, 2026-11-28: builds and tests saturated the
+# CPU and GPU). Builds use half of the 12 logical threads and test binaries run 6 tests at a time;
+# start long runs at below-normal priority (`cmd //c start "" //belownormal //b //wait ...` from
+# Git Bash) so the owner's programs always come first. Raise these only on a dedicated machine.
+[build]
+jobs = 6
+
+[env]
+RUST_TEST_THREADS = "6"

@@ -1,0 +1,8 @@
+#! atlas script 1
+
+# Builds a text out of numbers and reads it back, by letters.
+shared var seen = "é"  # lang-ignore
+
+system words(var p: Place):
+    seen = "{seen}{p.count};"
+    p.count = seen.length * 100

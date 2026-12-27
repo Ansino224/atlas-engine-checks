@@ -1,0 +1,8 @@
+error[ATL-ATS-0010]: This text has no closing quote
+  --> 0010.ats:4:16
+  |
+4 |     let word = "ready
+  |                ^
+   = help: Close it on the same line; `\n` inside a text starts a new line.
+   = fix (maybe): Close it at the end of the line
+   = explain: atlas explain ATL-ATS-0010

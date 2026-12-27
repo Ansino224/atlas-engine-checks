@@ -1,0 +1,3 @@
+atlas-fonts 1
+font 00000000000000ff 400 100 normal OFL-1.1 Example Sans
+font 0123456789abcdef 700 75 italic Apache-2.0 Example Serif

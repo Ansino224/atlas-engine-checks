@@ -1,0 +1,7 @@
+error[ATL-ATS-0048]: `EACH` has no value: integer division by zero
+  --> 0048.ats:3:14
+  |
+3 | const EACH = 10 // (5 - 5)
+  |              ^^^^^^^^^^^^^
+   = help: Correct the calculation; it is the one the game would do.
+   = explain: atlas explain ATL-ATS-0048
