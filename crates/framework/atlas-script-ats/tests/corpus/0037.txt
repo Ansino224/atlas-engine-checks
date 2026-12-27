@@ -1,0 +1,7 @@
+error[ATL-ATS-0037]: `x / 2` is a `float`, and here goes an `int`. Write `round(x / 2)`, `floor(x / 2)` or `ceil(x / 2)`
+  --> 0037.ats:4:12
+  |
+4 |     return x / 2
+  |            ^^^^^
+   = help: Give a value of that type; only an `int` turns into a `float` by itself.
+   = explain: atlas explain ATL-ATS-0037

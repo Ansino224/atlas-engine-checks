@@ -1,0 +1,8 @@
+[behaviour]
+class Lamp {
+    double speed = 3.0;
+
+    void tick() {
+        speed += 1.0;
+    }
+}

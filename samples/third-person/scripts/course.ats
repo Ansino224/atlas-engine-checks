@@ -1,0 +1,20 @@
+#! atlas script 1
+# The course: when the capsule of the player reaches the finish zone before the wall (the box of
+# `ent_finish1`, 4 m wide and 1 m deep at z = -9), the finish banner shows, once. It runs for the
+# one entity with a CharacterController and reads its place.
+
+## The middle of the finish zone, and half its width and depth.
+const ZONE_X = 0.0
+const ZONE_Z = -9.0
+const HALF_WIDTH = 2.0
+const HALF_DEPTH = 0.5
+
+shared var finished = false
+
+system finish(place: LocalTransform, body: CharacterController):
+    if finished:
+        return
+    let across = abs(place.translation.x - ZONE_X) <= HALF_WIDTH + body.radius
+    let along = abs(place.translation.z - ZONE_Z) <= HALF_DEPTH + body.radius
+    if across and along:
+        finished = ui.show("finish")

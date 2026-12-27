@@ -1,0 +1,18 @@
+//! atlas scenario 1
+// Zone behaviours: nothing is pressed. After two seconds each shuttle is where its own speed and
+// reach put it, whatever language its script is in; the instance goes at the speed its override
+// gives, and the spawner has made its copies of the prefab.
+{
+  name: "behaviours",
+  tags: ["feature-lab", "scripts"],
+  threads: [1, 4],
+  steps: [
+    { id: "two_seconds", wait: { ticks: 120 } },
+    { id: "as_slow", check: { entity: "ent_asslow", field: "position.x", equals: 2.0, within: 0.001 } },
+    { id: "as_fast", check: { entity: "ent_asfast", field: "position.x", equals: 0.0, within: 0.001 } },
+    { id: "lua_slow", check: { entity: "ent_luaslow", field: "position.x", equals: 2.0, within: 0.001 } },
+    { id: "lua_fast", check: { entity: "ent_luafast", field: "position.x", equals: 0.0, within: 0.001 } },
+    { id: "lua_up", check: { entity: "ent_luaup1", field: "position.y", equals: 4.5, within: 0.001 } },
+    { id: "replay", golden: { file: "tests/replays/behaviours.atl", ticks: 300, every: 60 } },
+  ],
+}

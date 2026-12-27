@@ -1,0 +1,20 @@
+//! atlas scenario 1
+// Zone loads: nothing is pressed. After a second the light puck in the stream goes almost as fast
+// as the stream and the heavy one is still being taken along; the same force moves the light
+// puck four times as far; the light leaf still sinks in the updraft and the heavy one is down.
+{
+  name: "loads",
+  tags: ["feature-lab", "physics"],
+  threads: [1, 4],
+  steps: [
+    { id: "a_second", wait: { ticks: 60 } },
+    { id: "stream_light", check: { entity: "ent_streamlight", field: "position.x", equals: 1.57, within: 0.05 } },
+    { id: "stream_heavy", check: { entity: "ent_streamheavy", field: "position.x", equals: 0.42, within: 0.05 } },
+    { id: "push_light", check: { entity: "ent_pushlight", field: "position.x", equals: -6.25, within: 0.05 } },
+    { id: "push_heavy", check: { entity: "ent_pushheavy", field: "position.x", equals: -6.81, within: 0.05 } },
+    { id: "a_second_more", wait: { ticks: 60 } },
+    { id: "leaf_light", check: { entity: "ent_leaflight", field: "position.y", equals: 5.12, within: 0.1 } },
+    { id: "leaf_heavy", check: { entity: "ent_leafheavy", field: "position.y", equals: 0.25, within: 0.05 } },
+    { id: "replay", golden: { file: "tests/replays/loads.atl", ticks: 480, every: 60 } },
+  ],
+}

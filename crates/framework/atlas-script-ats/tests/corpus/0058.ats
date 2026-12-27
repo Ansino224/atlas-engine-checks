@@ -1,0 +1,5 @@
+#! atlas script 1
+
+component Lamp:
+    @rnage(0, 20)
+    export var speed = 6.0

@@ -1,0 +1,7 @@
+error[ATL-ATS-0015]: `else` does not belong at the start of a line here
+  --> 0015.ats:5:5
+  |
+5 |     else: show(a)
+  |     ^^^^
+   = help: Move it, or complete the line it is part of.
+   = explain: atlas explain ATL-ATS-0015

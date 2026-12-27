@@ -1,0 +1,4 @@
+//! atlas scene_state 1
+{
+  scene: "scenes/level.atl",
+}

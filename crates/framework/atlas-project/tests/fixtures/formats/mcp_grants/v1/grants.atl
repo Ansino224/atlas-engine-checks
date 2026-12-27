@@ -1,0 +1,8 @@
+//! atlas mcp_grants 1
+{
+  default: ["read", "edit"],
+  actors: [
+    { id: "mcp-claude-code", tiers: ["read", "edit", "run"] },
+    { id: "mcp-reviewer", tiers: ["read"] },
+  ],
+}

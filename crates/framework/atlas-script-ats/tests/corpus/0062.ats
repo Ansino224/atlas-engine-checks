@@ -1,0 +1,5 @@
+#! atlas script 1
+
+component Lamp:
+    var left = maximum
+    var maximum = 100.0

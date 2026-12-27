@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 82d5a251b8cff92e6908c06ab2c31e82210fa8b24ca2326714aeb258542e1bd2 # shrinks to settings = SunShadow { resolution: 2048, distance: 20.0, depth_bias: 1.0, normal_offset: 1.5, pcf_radius: 1.0, slope_bias: 2.0, cascades: 2, first_far: 1.0, overlap: 0.045098476, lambda: 0.0 }, near = 0.05

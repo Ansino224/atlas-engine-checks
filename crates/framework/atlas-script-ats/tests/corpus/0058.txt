@@ -1,0 +1,8 @@
+error[ATL-ATS-0058]: There is no `@rnage`. Did you mean `range`?
+  --> 0058.ats:4:5
+  |
+4 |     @rnage(0, 20)
+  |     ^^^^^^^^^^^^^
+   = help: A field takes `@range(0, 20)`, `@step(0.5)`, `@unit("m/s")`, `@group("Movement")`, `@hidden`, `@advanced` and `@was("old_name")`.
+   = fix (maybe): Write `range`
+   = explain: atlas explain ATL-ATS-0058

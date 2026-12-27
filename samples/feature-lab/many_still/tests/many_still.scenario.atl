@@ -1,0 +1,11 @@
+//! atlas scenario 1
+// Zone many still: 40 000 columns that never move and a camera that goes round over them.
+{
+  name: "many_still",
+  tags: ["feature-lab", "render"],
+  threads: [1, 4],
+  steps: [
+    { id: "a_quarter_of_the_way", wait: { ticks: 30 } },
+    { id: "from_above", capture: { name: "many_still", tick: 30, size: [320, 180] } },
+  ],
+}

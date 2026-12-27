@@ -1,0 +1,15 @@
+//! atlas export 1
+{
+  presets: [
+    {
+      name: "Windows x64",
+      target: "windows-x64",
+      profile: "release",
+      out: "dist/windows",
+      include: ["extra/**"],
+      exclude: ["extra/drafts/*"],
+      symbols: false,
+    },
+    { name: "Debug", target: "windows-x64", profile: "debug", symbols: true },
+  ],
+}

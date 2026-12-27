@@ -1,0 +1,21 @@
+//! atlas scenario 1
+// Zone path follow: nothing is pressed. The patrol is round the wall and on the high step after
+// 3 seconds and back at its start after 6; the other one never leaves its place.
+{
+  name: "path_follow",
+  tags: ["feature-lab", "navigation"],
+  threads: [1, 4],
+  steps: [
+    { id: "round_the_wall", wait: { ticks: 90 } },
+    { id: "beside_its_end", check: { entity: "ent_patrol1", field: "position.z", equals: 3.35, within: 0.05 } },
+    { id: "up_the_steps", wait: { ticks: 90 } },
+    { id: "at_the_goal", check: { entity: "ent_patrol1", field: "position.x", equals: 4.74, within: 0.05 } },
+    { id: "on_the_high_step", check: { entity: "ent_patrol1", field: "position.y", equals: 1.32, within: 0.02 } },
+    { id: "no_way_up", check: { entity: "ent_stuck1", field: "PathFollower.blocked", equals: true } },
+    { id: "it_stays", check: { entity: "ent_stuck1", field: "position.x", equals: -3.0, within: 0.01 } },
+    { id: "the_way_back", wait: { ticks: 180 } },
+    { id: "back", check: { entity: "ent_patrol1", field: "position.x", equals: -4.81, within: 0.05 } },
+    { id: "it_says_so", check: { entity: "ent_patrol1", field: "PathFollower.arrived", equals: true } },
+    { id: "replay", golden: { file: "tests/replays/path_follow.atl", ticks: 30, every: 30 } },
+  ],
+}

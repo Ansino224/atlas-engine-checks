@@ -1,0 +1,27 @@
+//! atlas input 1
+// The actions of the sample. The character controller walks on the vector `move` and jumps on
+// `jump`. The camera leads: `scripts/camera.as` and `scripts/player.as` orbit it by the mouse
+// (`mouse_x`, `mouse_y`: radians, so a motion binding's scale is the sensitivity) while the
+// pointer is held (shift lock on, or `orbit`, the right mouse button, down) and by the right
+// stick (`look_x`, `look_y`: a rate), and the character turns to where it looks while it walks. Q and E are left to the game. Bindings are remapped at run time without changing a
+// script or a test (the tests give actions, not keys).
+{
+  contexts: [
+    { name: "gameplay", active: true, blocks_lower: false, actions: [
+      { name: "move_x", bindings: ["keys:A/D", "pad_axis:LeftX"], deadzone: 0.15 },
+      { name: "move_y", bindings: ["keys:S/W", "pad_axis:LeftY"], deadzone: 0.15 },
+      { name: "look_x", bindings: ["pad_axis:RightX"], deadzone: 0.15 },
+      { name: "look_y", bindings: ["pad_axis:RightY"], deadzone: 0.15 },
+      { name: "mouse_x", bindings: ["motion:x*0.0025"] },
+      { name: "mouse_y", bindings: ["motion:y*-0.0025"] },
+      { name: "orbit", bindings: ["mouse:Right"] },
+      { name: "shift_lock", bindings: ["key:Shift", "pad:RightStick"] },
+      { name: "jump", bindings: ["key:Space", "pad:South"] },
+      { name: "pause", bindings: ["key:P", "pad:Start"] },
+    ] },
+  ],
+  vectors: [
+    { name: "move", x: "move_x", y: "move_y" },
+    { name: "look", x: "look_x", y: "look_y" },
+  ],
+}

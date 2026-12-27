@@ -1,0 +1,7 @@
+error[ATL-ATS-0057]: A script cannot read `Tagged.label`: `String` has no script type yet
+  --> 0057.ats:4:11
+  |
+4 |     log("{t.label}")
+  |           ^^^^^^^
+   = help: Keep the value in a field of a type a script has: numbers, `bool`, vectors, `Quat` and `Color`.
+   = explain: atlas explain ATL-ATS-0057

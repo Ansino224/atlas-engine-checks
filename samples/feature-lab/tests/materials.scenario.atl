@@ -1,0 +1,22 @@
+//! atlas scenario 1
+// Zone materials (PX-1, PX-2): nothing is pressed. The crate on the ice ramp slides off it
+// (ice's `min` wins over the crate's `average`), the crate on the glue ramp holds (`max` wins),
+// and the ball over the rubber pad bounces back up while the one over the plain pad stays down.
+{
+  name: "materials",
+  tags: ["feature-lab", "physics"],
+  threads: [1, 4],
+  steps: [
+    { id: "fall", wait: { ticks: 60 } },
+    { id: "ice_place", query: { entity: "ent_crateice", field: "position", name: "ice" } },
+    { id: "glue_place", query: { entity: "ent_crateglue", field: "position", name: "glue" } },
+    { id: "rubber_ball", query: { entity: "ent_ballrubber", field: "position.y", name: "rubber_y" } },
+    { id: "plain_ball", query: { entity: "ent_ballplain", field: "position.y", name: "plain_y" } },
+    { id: "slide", wait: { ticks: 60 } },
+    { id: "glue_holds", check: { entity: "ent_crateglue", field: "position.z", equals: -7.205, within: 0.01 } },
+    { id: "ice_slid_off", check: { entity: "ent_crateice", field: "position.z", equals: -1.54, within: 0.25 } },
+    { id: "rubber_ball_up", check: { entity: "ent_ballrubber", field: "position.y", equals: 1.23, within: 0.05 } },
+    { id: "plain_ball_rests", check: { entity: "ent_ballplain", field: "position.y", equals: 0.45, within: 0.01 } },
+    { id: "replay", golden: { file: "tests/replays/materials.atl", ticks: 30, every: 30 } },
+  ],
+}

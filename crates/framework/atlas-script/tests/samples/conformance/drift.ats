@@ -1,0 +1,7 @@
+#! atlas script 1
+
+# Moves an entity by its drift and counts the calls.
+system drift(d: Drift, var p: Place):
+    p.x += d.x * dt
+    p.y += d.y * dt
+    p.count += 1

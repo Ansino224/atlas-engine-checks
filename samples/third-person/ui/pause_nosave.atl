@@ -1,0 +1,15 @@
+//! atlas ui 1
+// Under the pause menu: `scripts/menu.as` shows it when Load is pressed and the slot `pause`
+// has no save yet, and hides it with the menu.
+{
+  name: "nosave",
+  reference: [640, 360],
+  safe_area: { left: 16, top: 12, right: 16, bottom: 12 },
+  theme: { base: "dark", colors: { accent: "#40c0e0" } },
+  elements: [
+    {
+      kind: "panel", key: "note", anchor: { left: 224, top: 272 }, width: 160, height: 28, padding: 6,
+      children: [ { kind: "label", key: "text", text: "No save yet" } ],
+    },
+  ],
+}
