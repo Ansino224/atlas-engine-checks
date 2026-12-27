@@ -105,7 +105,7 @@ pub fn run(system: &mut LuaSystem, world: &mut World) -> Vec<(Option<Entity>, St
 pub fn run_with(
     system: &mut LuaSystem,
     world: &mut World,
-    actions: &dyn Fn(&str) -> ActionState,
+    actions: &(dyn Fn(&str) -> ActionState + Sync),
 ) -> Vec<(Option<Entity>, String)> {
     let frame = Frame {
         dt: 0.5,

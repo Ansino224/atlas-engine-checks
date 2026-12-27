@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use atlas_core::{err, Result};
 
 use crate::errors::{NOT_A_MODULE, NOT_OPENED};
+use crate::floats::module_runs;
 use crate::module::{AtlasModuleEntry, NativeModule};
 use crate::table::copy;
 
@@ -43,7 +44,8 @@ pub fn open(path: &Path) -> Result<Arc<NativeModule>> {
     if let Some(known) = open.get(&whole) {
         return known.as_ref().map(Arc::clone).map_err(copy);
     }
-    let entry = system::entry(&whole).map_err(refused)?;
+    // The code a library runs as it loads may change how the thread computes too.
+    let entry = module_runs(|| system::entry(&whole)).map_err(refused)?;
     let entry = entry.ok_or_else(|| err!(NOT_A_MODULE, library = library, entry = ENTRY))?;
     let module = from_symbol(&library, entry).map(Arc::new);
     let given = module.as_ref().map(Arc::clone).map_err(copy);
