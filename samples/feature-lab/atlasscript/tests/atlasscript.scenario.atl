@@ -1,0 +1,17 @@
+//! atlas scenario 1
+// Zone AtlasScript: nothing is pressed. The columns moved by scripts/columns.ats stand as high as
+// the ones scripts/Wave.as moves beside them, and the crates that sink into the bin are taken away.
+{
+  name: "atlasscript",
+  tags: ["feature-lab", "scripts"],
+  threads: [1, 4],
+  steps: [
+    { id: "half_a_beat", wait: { ticks: 60 } },
+    { id: "ats_first_is_up", check: { entity: "ent_atscol1", field: "position.y", equals: 2.0, within: 0.001 } },
+    { id: "as_first_is_up", check: { entity: "ent_ascol1", field: "position.y", equals: 2.0, within: 0.001 } },
+    { id: "more_than_a_beat", wait: { ticks: 75 } },
+    { id: "ats_last_goes_down", check: { entity: "ent_atscol7", field: "position.y", equals: 1.84375, within: 0.001 } },
+    { id: "as_last_goes_down", check: { entity: "ent_ascol7", field: "position.y", equals: 1.84375, within: 0.001 } },
+    { id: "replay", golden: { file: "tests/replays/atlasscript.atl", ticks: 480, every: 60 } },
+  ],
+}

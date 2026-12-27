@@ -1,0 +1,7 @@
+error[ATL-ATS-0060]: `@range` takes two numbers, the smaller one first
+  --> 0060.ats:4:5
+  |
+4 |     @range(20, 0)
+  |     ^^^^^^^^^^^^^
+   = help: Write it as in `@range(0, 20)`, `@step(0.5)`, `@unit("m/s")` or `@was("old_name")`.
+   = explain: atlas explain ATL-ATS-0060

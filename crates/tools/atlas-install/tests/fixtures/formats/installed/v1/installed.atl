@@ -1,0 +1,10 @@
+//! atlas installed 1
+{
+  releases: [
+    { version: "0.1.0-beta.1", folder: "engines/0.1.0-beta.1", date: "2026-12-06" },
+    { version: "0.1.0-beta.2", folder: "engines/0.1.0-beta.2", date: "2026-12-20" },
+  ],
+  default: "0.1.0-beta.2",
+  hub: "0.1.0-beta.2",
+  sources: ["folder D:\\Atlas releases", "github Ansino224/Atlas-Engine"],
+}

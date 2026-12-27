@@ -1,0 +1,4 @@
+# The build goes into the `target/` of the repository, never beside the scene: the folder of the
+# feature lab, which is a project too, would take gigabytes of it with every copy.
+[build]
+target-dir = "../../../target/feature-lab-loads"

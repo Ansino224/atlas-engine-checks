@@ -1,0 +1,44 @@
+//! atlas scene 1
+// Zone behaviours (IN-3, IN-4, IN-2): one behaviour written in AngelScript (Shuttle, blue) and in
+// Lua (Glide, orange), carried by several entities, each with its own values. Select one and
+// change them in the Inspector. The green ones are the prefab `shuttle`: an instance whose
+// override gives it another speed, and the copies the spawner makes while the scene plays.
+{
+  entities: [
+    { id: "ent_ground1", name: "Ground", transform: { position: [0.0, -0.5, 0.0] },
+      Look: { r: 0.35, g: 0.42, b: 0.33, sx: 24.0, sy: 1.0, sz: 24.0 } },
+    { id: "ent_asslow", name: "AngelScript, slow", transform: { position: [0.0, 0.5, -6.0] },
+      Shuttle: { speed: 1.0, turns: true },
+      Look: { r: 0.2, g: 0.5, b: 0.8, sx: 0.8, sy: 0.8, sz: 0.8 } },
+    { id: "ent_asfast", name: "AngelScript, fast", transform: { position: [0.0, 0.5, -4.5] },
+      Shuttle: { speed: 4.0 },
+      Look: { r: 0.2, g: 0.5, b: 0.8, sx: 0.8, sy: 0.8, sz: 0.8 } },
+    { id: "ent_luaslow", name: "Lua, slow", transform: { position: [0.0, 0.5, -2.5] },
+      Glide: { speed: 1.0, turns: true },
+      Look: { r: 0.85, g: 0.5, b: 0.2, sx: 0.8, sy: 0.8, sz: 0.8 } },
+    { id: "ent_luafast", name: "Lua, fast", transform: { position: [0.0, 0.5, -1.0] },
+      Glide: { speed: 4.0 },
+      Look: { r: 0.85, g: 0.5, b: 0.2, sx: 0.8, sy: 0.8, sz: 0.8 } },
+    { id: "ent_luaup1", name: "Lua, up and down", transform: { position: [7.0, 2.5, -3.0] },
+      Glide: { speed: 1.0, reach: 2.0, axis: "y" },
+      Look: { r: 0.85, g: 0.5, b: 0.2, sx: 0.8, sy: 0.8, sz: 0.8 } },
+    { id: "ent_spawner1", name: "Spawner", transform: { position: [0.0, 0.5, 2.0] },
+      Spawner: { pause: 1.0, most: 3 },
+      Look: { r: 0.72, g: 0.72, b: 0.68, sx: 0.4, sy: 0.4, sz: 0.4 } },
+    { id: "ent_signbehaviours", name: "Sign: behaviours", transform: { position: [-0.8, 1.0, -8.5] },
+      Mesh: { path: "models/sign.glb", texture: "", color: [] } },
+    { id: "ent_postbehaviours", name: "Sign post: behaviours", transform: { position: [-0.8, 0.5, -8.5] },
+      Look: { r: 0.3, g: 0.25, b: 0.2, sx: 0.08, sy: 1.0, sz: 0.08 } },
+    { id: "ent_camera1", name: "Camera", transform: { position: [0.0, 6.0, 10.0], rotation: [-0.25881905, 0.0, 0.0, 0.96592583] },
+      Camera: { priority: 1, fov_y: 60.0, near: 0.1, far: 500.0, ortho_height: 0.0 } },
+    { id: "ent_environment1", name: "Environment",
+      Environment: { sun_altitude: 60.0, sun_azimuth: 30.0 } },
+  ],
+  instances: [
+    { id: "ins_shuttle1", prefab: "shuttle", overrides: [
+      { target: "ent_shuttle1", op: "set", path: "transform", value: { position: [0.0, 0.5, 1.0] } },
+      { target: "ent_shuttle1", op: "set", path: "Shuttle.speed", value: 6.0 },
+      { target: "ent_shuttle1", op: "set", path: "Shuttle.reach", value: 6.0 },
+    ] },
+  ],
+}

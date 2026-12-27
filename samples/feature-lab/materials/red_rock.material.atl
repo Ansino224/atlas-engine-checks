@@ -1,0 +1,5 @@
+//! atlas material 1
+{
+  id: "mat_redrock", type: "materials/rock.material-type.atl",
+  params: { p_stone: [0.78, 0.42, 0.3], p_mosscolor: [0.85, 0.75, 0.5], p_moss: 0.35, p_grain: 1.5 },
+}

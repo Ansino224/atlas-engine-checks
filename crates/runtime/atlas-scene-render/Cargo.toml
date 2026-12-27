@@ -1,0 +1,38 @@
+[package]
+name = "atlas-scene-render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[dependencies]
+atlas-anim.workspace = true
+atlas-assets = { workspace = true, features = ["materials"] }
+atlas-core.workspace = true
+atlas-history.workspace = true
+atlas-import.workspace = true
+atlas-jobs.workspace = true
+atlas-math.workspace = true
+atlas-reflect.workspace = true
+atlas-render.workspace = true
+atlas-scene.workspace = true
+atlas-shader.workspace = true
+
+[dev-dependencies]
+atlas-image.workspace = true
+# One shared GPU device per test binary (L-rhi-07).
+atlas-rhi = { workspace = true, features = ["test-device"] }
+
+[package.metadata.atlas]
+tier = 4
+family = "runtime"
+status = "experimental"
+
+[lints]
+workspace = true

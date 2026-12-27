@@ -1,0 +1,7 @@
+error[ATL-ATS-0053]: There is no type `flot`. Did you mean `float`?
+  --> 0053.ats:3:11
+  |
+3 | func f(x: flot):
+  |           ^^^^
+   = help: The types are `int`, `float`, `bool`, `text` and `u64`.
+   = explain: atlas explain ATL-ATS-0053

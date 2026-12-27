@@ -1,0 +1,67 @@
+[package]
+name = "atlas-physics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[lib]
+# No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
+doctest = false
+
+[features]
+default = ["rapier"]
+# The Rapier backend in the default f64 precision (ADR 0043).
+rapier = ["dep:rapier3d-f64", "dep:serde"]
+# The Rapier backend in f32, for engine builds with `precision-f32`; always with `parallel`,
+# asked for here because `rapier3d?/parallel` in `rapier-parallel` makes `cargo metadata` (and so
+# the licence notices) list the f32 crate in every build that turns that feature on.
+rapier-f32 = ["dep:rapier3d", "rapier3d/parallel", "rapier-parallel", "dep:serde", "precision-f32"]
+# Rapier's `parallel` (PH-9): each world steps in a rayon pool of its own
+# (`RapierBackend::with_threads`), never the caller's or the global one, so worlds stepped at
+# once never hang (L-physics-33). The same state hash as the serial build at 1, 2, 4 and 8
+# threads. Off by default only for size: it takes the debug runner over the export budget
+# (L-physics-01).
+rapier-parallel = ["rapier3d-f64?/parallel"]
+# Our own backend (ADR 0015, milestone 4c-1): the first slice, off by default; Rapier is the
+# default and the oracle.
+own = []
+# `Real` is f32 (ADR 0002); the Rapier backend then needs `rapier-f32`.
+precision-f32 = ["atlas-math/precision-f32"]
+
+[dependencies]
+atlas-collision.workspace = true
+atlas-core.workspace = true
+# The pool of a run, lent to a step; already in the tree through `atlas-collision`.
+atlas-jobs.workspace = true
+atlas-math.workspace = true
+rapier3d = { workspace = true, optional = true }
+rapier3d-f64 = { workspace = true, optional = true }
+# The traits of Rapier's state, for the own encoder of a saved state (SV-4).
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The crate itself with `own`, so every plain test run (f64 and f32) covers that backend too.
+atlas-physics = { path = ".", default-features = false, features = ["own"] }
+divan.workspace = true
+
+[package.metadata.atlas]
+tier = 2
+family = "service"
+status = "experimental"
+
+[lints]
+workspace = true
+
+[[bench]]
+name = "pile"
+harness = false
+# The pile runs on the Rapier backend: without it `--all-targets --no-default-features` failed.
+required-features = ["rapier"]
+
+[[example]]
+name = "precision_spike"
+# Its tests hold the spike to the backend, so a plain test run has them too.
+test = true

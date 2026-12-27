@@ -1,0 +1,3 @@
+//! atlas shader_variants 1
+00c1a0b2c3d4e5f6 o_moss=false,o_quality=low materials/rock.material-type.atl
+ffffffffffffffff - materials/old wall.material-type.atl

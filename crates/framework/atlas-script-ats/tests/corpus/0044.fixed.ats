@@ -1,0 +1,4 @@
+#! atlas script 1
+
+func half(x: float) -> float:
+    return x * 0.5

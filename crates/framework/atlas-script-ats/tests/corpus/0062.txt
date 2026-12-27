@@ -1,0 +1,7 @@
+error[ATL-ATS-0062]: The first value of `left` uses `maximum`, which has none yet
+  --> 0062.ats:4:16
+  |
+4 |     var left = maximum
+  |                ^^^^^^^
+   = help: Fields get their first values from the first line to the last: move the line down, or give the value in `on start`.
+   = explain: atlas explain ATL-ATS-0062

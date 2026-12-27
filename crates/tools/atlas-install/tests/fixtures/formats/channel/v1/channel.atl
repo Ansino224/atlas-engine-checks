@@ -1,0 +1,13 @@
+//! atlas channel 1
+{
+  channels: [
+    {
+      channel: "beta",
+      version: "0.1.0-beta.1",
+      payload: "atlas-0.1.0-beta.1.zip",
+      size: 3,
+      sha256: "4a70fe9aa6436e02c2dea340fbd1e352e4ef2d8ce6ca52ad25d4b95471fc8bf2",
+      release_sha256: "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829",
+    },
+  ],
+}

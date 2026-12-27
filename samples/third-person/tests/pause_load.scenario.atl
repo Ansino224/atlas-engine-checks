@@ -1,0 +1,45 @@
+//! atlas scenario 1
+// The pause menu's Load before any Save: the run goes on, the menu stays open and the note
+// `nosave` shows; Save closes the menu, and Load after it loads the slot and closes the menu.
+{
+  name: "pause_load",
+  tags: ["gameplay", "saves"],
+  threads: [1, 4],
+  steps: [
+    { id: "ride", wait: { ticks: 10 } },
+
+    { id: "pause", input: { action: "pause", value: 1.0 } },
+    { id: "pause_held", wait: { ticks: 1 } },
+    { id: "pause_up", input: { action: "pause", value: 0.0 } },
+    { id: "pausing", wait: { ticks: 1 } },
+    { id: "menu_shows", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: true } },
+
+    { id: "load_first", input: { action: "ui:load", value: 1.0 } },
+    { id: "load_first_held", wait: { ticks: 1 } },
+    { id: "load_first_up", input: { action: "ui:load", value: 0.0 } },
+    { id: "loading_nothing", wait: { ticks: 30 } },
+    { id: "menu_stays", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: true } },
+    { id: "note_shows", check: { entity: "ent_nosavescreen", field: "UiScreen.visible", equals: true } },
+
+    { id: "save", input: { action: "ui:save", value: 1.0 } },
+    { id: "save_held", wait: { ticks: 1 } },
+    { id: "save_up", input: { action: "ui:save", value: 0.0 } },
+    { id: "saving", wait: { ticks: 1 } },
+    { id: "saved_closes", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: false } },
+    { id: "note_closes", check: { entity: "ent_nosavescreen", field: "UiScreen.visible", equals: false } },
+
+    { id: "pause_again", input: { action: "pause", value: 1.0 } },
+    { id: "pause_again_held", wait: { ticks: 1 } },
+    { id: "pause_again_up", input: { action: "pause", value: 0.0 } },
+    { id: "pausing_again", wait: { ticks: 1 } },
+    { id: "load", input: { action: "ui:load", value: 1.0 } },
+    { id: "load_held", wait: { ticks: 1 } },
+    { id: "load_up", input: { action: "ui:load", value: 0.0 } },
+    { id: "loading", wait: { ticks: 1 } },
+    { id: "loaded_closes", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: false } },
+    { id: "no_note", check: { entity: "ent_nosavescreen", field: "UiScreen.visible", equals: false } },
+    { id: "walks_on", wait: { ticks: 30 } },
+
+    { id: "replay", golden: { file: "tests/replays/pause_load.atl", ticks: 30, every: 30 } },
+  ],
+}

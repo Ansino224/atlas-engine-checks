@@ -1,0 +1,7 @@
+error[ATL-ATS-0061]: `steps` has no first value
+  --> 0061.ats:4:5
+  |
+4 |     var steps: int
+  |     ^^^^^^^^^^^^^^
+   = help: Give it one after `=`; only an `export var` may have none, because the scene gives it.
+   = explain: atlas explain ATL-ATS-0061

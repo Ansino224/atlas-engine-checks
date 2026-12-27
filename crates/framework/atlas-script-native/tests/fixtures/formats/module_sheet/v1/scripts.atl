@@ -1,0 +1,25 @@
+//! atlas module_sheet 1
+{
+  library: "build/scripts.dll",
+  abi: 1,
+  scripts: [
+    {
+      file: "scripts/mover.cpp",
+      parallel: true,
+      tick: true,
+      tick_paused: false,
+      components: [
+        {
+          name: "LocalTransform",
+          write: true,
+          leaves: [
+            { path: "translation.x", of: "f64", write: true },
+            { path: "translation.y", of: "f32", write: false },
+          ],
+        },
+        { name: "Mover", write: false, leaves: [{ path: "speed", of: "f64", write: false }] },
+      ],
+    },
+    { file: "scripts/clock.cpp", parallel: false, tick: false, tick_paused: true, components: [] },
+  ],
+}

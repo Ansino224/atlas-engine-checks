@@ -1,0 +1,8 @@
+error[ATL-ATS-0018]: `=` stores a value. To compare, write `score == 10`
+  --> 0018.ats:4:14
+  |
+4 |     if score = 10:
+  |              ^
+   = help: One `=` stores, two compare.
+   = fix (safe): Compare with `==`
+   = explain: atlas explain ATL-ATS-0018

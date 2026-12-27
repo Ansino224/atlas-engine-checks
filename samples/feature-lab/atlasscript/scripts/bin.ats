@@ -1,0 +1,8 @@
+#! atlas script 1
+# The bin: takes away each body that comes into it. The bin is the one entity with
+# CollisionLayers; its collider is a sensor, so it hears of every body and stops none.
+
+system empty_bin(with CollisionLayers):
+    for i in range(contacts.count()):
+        if contacts.began(i):
+            scene.despawn(contacts.other(i))
