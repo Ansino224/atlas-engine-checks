@@ -38,7 +38,7 @@ impl Changes {
     /// is another scene than that of the call before. `None` for a picture of the scene before the
     /// changes, which is still drawn with the objects it was made for.
     #[cfg_attr(
-        not(any(test, feature = "window", feature = "capture")),
+        not(any(feature = "window", feature = "capture")),
         expect(dead_code, reason = "the presenters take them")
     )]
     pub(crate) fn take_for(&self, turn: u32) -> Option<(Uploads, Option<NewLight>)> {

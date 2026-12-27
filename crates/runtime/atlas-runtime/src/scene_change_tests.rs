@@ -175,7 +175,7 @@ pub(crate) fn until(run: &mut ProjectRun, scene: &str) -> u64 {
 pub(crate) fn held(run: &mut ProjectRun) -> Arc<AtomicBool> {
     let go = Arc::new(AtomicBool::new(false));
     let gate = Arc::clone(&go);
-    run.scenes.set_gate(Arc::new(move || {
+    run.scenes.gate = Some(Arc::new(move || {
         let begun = Instant::now();
         while !gate.load(Ordering::Acquire) {
             assert!(begun.elapsed() < HANG, "nobody let the load go");
@@ -360,7 +360,10 @@ fn the_last_scene_asked_for_wins() {
     run.step().unwrap();
     assert_eq!(run.scene(), MAIN);
     assert_eq!(
-        run.scenes.loading(),
+        run.scenes
+            .building
+            .as_ref()
+            .map(|(scene, _)| scene.as_str()),
         Some("scenes/other.atl"),
         "one at a time"
     );

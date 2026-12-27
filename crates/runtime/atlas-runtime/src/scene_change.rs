@@ -35,8 +35,10 @@ const NAME_SHOWN: usize = 128; // fixed: a path of a project fits; a script may 
 /// The scenes of a run, for its systems (`ctx.resources.get_mut::<SceneChanges>()`).
 pub struct SceneChanges {
     source: Arc<dyn ContentSource>,
-    /// The entry scene of the project, and the one the run plays.
+    /// The entry scene of the project: a save made elsewhere says its scene.
+    #[cfg(feature = "saves")]
     entry: String,
+    /// The scene the run plays.
     playing: String,
     wish: Option<String>,
 }
@@ -52,8 +54,11 @@ impl std::fmt::Debug for SceneChanges {
 
 impl SceneChanges {
     pub(crate) fn new(source: &Arc<dyn ContentSource>, entry: &str, playing: &str) -> Self {
+        #[cfg(not(feature = "saves"))]
+        let _ = entry;
         Self {
             source: Arc::clone(source),
+            #[cfg(feature = "saves")]
             entry: entry.to_owned(),
             playing: playing.to_owned(),
             wish: None,
@@ -139,7 +144,7 @@ pub(crate) fn recorded(value: &Value) -> Option<(String, Option<String>)> {
 
 /// What a test does before each load of a scene, on its thread.
 #[cfg(test)]
-type Gate = Arc<dyn Fn() + Send + Sync>;
+pub(crate) type Gate = Arc<dyn Fn() + Send + Sync>;
 
 /// What a run needs to make the run of another scene, and the change on its way.
 pub(crate) struct Scenes {
@@ -150,11 +155,12 @@ pub(crate) struct Scenes {
     /// Whether the next scene is loaded on a thread of its own.
     behind: bool,
     pub(crate) wanted: Option<Wanted>,
-    building: Option<(String, JoinHandle<Result<Box<ProjectRun>>>)>,
+    /// The scene on its thread.
+    pub(crate) building: Option<(String, JoinHandle<Result<Box<ProjectRun>>>)>,
     /// The changes of the recording a replay follows, by tick.
     recorded: Option<BTreeMap<u64, (String, Option<String>)>>,
     #[cfg(test)]
-    gate: Option<Gate>,
+    pub(crate) gate: Option<Gate>,
 }
 
 impl Scenes {
@@ -185,17 +191,6 @@ impl Scenes {
     /// Changes when the recording did, by tick, and at no other time.
     pub(crate) fn replay(&mut self, changes: BTreeMap<u64, (String, Option<String>)>) {
         self.recorded = Some(changes);
-    }
-
-    /// The scene on its thread.
-    #[cfg(test)]
-    pub(crate) fn loading(&self) -> Option<&str> {
-        self.building.as_ref().map(|(scene, _)| scene.as_str())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn set_gate(&mut self, gate: Gate) {
-        self.gate = Some(gate);
     }
 
     /// What makes the run of `scene` as `values` say.
