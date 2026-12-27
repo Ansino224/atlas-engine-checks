@@ -1,0 +1,7 @@
+error[ATL-ATS-0023]: `component` is a word of the language, so it cannot name a value
+  --> 0023.ats:4:9
+  |
+4 |     let component = 3
+  |         ^^^^^^^^^
+   = help: Choose another name.
+   = explain: atlas explain ATL-ATS-0023

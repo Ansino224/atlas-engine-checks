@@ -1,0 +1,19 @@
+//! atlas golden_replay 1
+{
+  scenario: "walk",
+  engine: "0.1.0",
+  reason: "first recording",
+  every: 10,
+  checkpoints: [
+    {
+      tick: 10,
+      hash: "0000000000000000000000000000000000000000000000000000000000000000",
+      state: [
+        { entity: "ent_walker1", field: "Walker.speed", value: 2.0 },
+        { entity: "ent_walker1", field: "position.x", value: 0.3333333333333333 },
+        { entity: "ent_walker1", field: "position.y", value: 0.0 },
+        { entity: "ent_walker1", field: "position.z", value: 0.0 },
+      ],
+    },
+  ],
+}

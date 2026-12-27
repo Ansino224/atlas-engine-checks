@@ -1,0 +1,8 @@
+error[ATL-ATS-0014]: Expected `:`, found the end of the line
+  --> 0014.ats:4:20
+  |
+4 |     while score < 5
+  |                    ^
+   = help: Write what is expected, or remove what stands in its place.
+   = fix (maybe): Write `:`
+   = explain: atlas explain ATL-ATS-0014

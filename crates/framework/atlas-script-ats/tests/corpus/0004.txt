@@ -1,0 +1,8 @@
+error[ATL-ATS-0004]: This line starts with a tab; blocks use four spaces
+  --> 0004.ats:4:1
+  |
+4 | 	var speed = 3
+  | ^
+   = help: Apply the fix, and set the editor to write four spaces for the tab key.
+   = fix (safe): Write four spaces for each level
+   = explain: atlas explain ATL-ATS-0004

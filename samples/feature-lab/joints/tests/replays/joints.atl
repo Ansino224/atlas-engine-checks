@@ -1,0 +1,299 @@
+//! atlas golden_replay 1
+{
+  scenario: "joints",
+  engine: "0.1.0",
+  every: 30,
+  checkpoints: [
+    {
+      tick: 630,
+      hash: "185fa95dc55e2e229dc4fdd3026083c28f2e986649e64d30a551a442f6ce9dc1",
+      state: [
+        {
+          entity: "ent_bead1",
+          field: "position.x",
+          value: 0.9929350629161129,
+        },
+        {
+          entity: "ent_bead1",
+          field: "position.y",
+          value: 3.500049915521837,
+        },
+        {
+          entity: "ent_bead1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_bead2",
+          field: "position.x",
+          value: 0.9848296261189114,
+        },
+        {
+          entity: "ent_bead2",
+          field: "position.y",
+          value: 2.999952080187268,
+        },
+        {
+          entity: "ent_bead2",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_bead3",
+          field: "position.x",
+          value: 0.9755563293854281,
+        },
+        {
+          entity: "ent_bead3",
+          field: "position.y",
+          value: 2.500038081540427,
+        },
+        {
+          entity: "ent_bead3",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_bead4",
+          field: "position.x",
+          value: 0.969421224150628,
+        },
+        {
+          entity: "ent_bead4",
+          field: "position.y",
+          value: 2.0000212135027233,
+        },
+        {
+          entity: "ent_bead4",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 7.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 11.0,
+        },
+        {
+          entity: "ent_cargo1",
+          field: "position.x",
+          value: -1.9999419673951846,
+        },
+        {
+          entity: "ent_cargo1",
+          field: "position.y",
+          value: 2.2519294212135597,
+        },
+        {
+          entity: "ent_cargo1",
+          field: "position.z",
+          value: 0.0001024858960794703,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.x",
+          value: 8.555225478994464,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.y",
+          value: 0.2999972390004266,
+        },
+        {
+          entity: "ent_crate1",
+          field: "position.z",
+          value: 0.48550654788286285,
+        },
+        {
+          entity: "ent_door1",
+          field: "position.x",
+          value: -4.89898180038454,
+        },
+        {
+          entity: "ent_door1",
+          field: "position.y",
+          value: 0.9999999999997515,
+        },
+        {
+          entity: "ent_door1",
+          field: "position.z",
+          value: -0.5914349706903756,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hook1",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_hook1",
+          field: "position.y",
+          value: 4.0,
+        },
+        {
+          entity: "ent_hook1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_hook2",
+          field: "position.x",
+          value: 4.0,
+        },
+        {
+          entity: "ent_hook2",
+          field: "position.y",
+          value: 4.0,
+        },
+        {
+          entity: "ent_hook2",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_lift1",
+          field: "position.x",
+          value: -1.9999999999999998,
+        },
+        {
+          entity: "ent_lift1",
+          field: "position.y",
+          value: 1.7519420774155243,
+        },
+        {
+          entity: "ent_lift1",
+          field: "position.z",
+          value: 1.0269546318557465e-21,
+        },
+        {
+          entity: "ent_post1",
+          field: "position.x",
+          value: -5.0,
+        },
+        {
+          entity: "ent_post1",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_post1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_post2",
+          field: "position.x",
+          value: 6.0,
+        },
+        {
+          entity: "ent_post2",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_post2",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postjoints",
+          field: "position.x",
+          value: -0.8,
+        },
+        {
+          entity: "ent_postjoints",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postjoints",
+          field: "position.z",
+          value: -8.5,
+        },
+        {
+          entity: "ent_shelf1",
+          field: "position.x",
+          value: 6.799589044626499,
+        },
+        {
+          entity: "ent_shelf1",
+          field: "position.y",
+          value: 0.04999519680787644,
+        },
+        {
+          entity: "ent_shelf1",
+          field: "position.z",
+          value: 6.230561357683505e-5,
+        },
+        {
+          entity: "ent_signjoints",
+          field: "position.x",
+          value: -0.8,
+        },
+        {
+          entity: "ent_signjoints",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signjoints",
+          field: "position.z",
+          value: -8.5,
+        },
+        {
+          entity: "ent_weight1",
+          field: "position.x",
+          value: 4.0,
+        },
+        {
+          entity: "ent_weight1",
+          field: "position.y",
+          value: 2.8299537705573363,
+        },
+        {
+          entity: "ent_weight1",
+          field: "position.z",
+          value: 0.0,
+        },
+      ],
+    },
+  ],
+}

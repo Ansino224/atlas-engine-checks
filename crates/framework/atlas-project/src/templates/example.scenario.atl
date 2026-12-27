@@ -1,0 +1,11 @@
+//! atlas scenario 1
+// An example test: `atlas test` runs every tests/*.scenario.atl file of the project.
+{
+  name: "example",
+  steps: [
+    { id: "settle", wait: { ticks: 60 } },
+    { id: "place", query: { entity: "ent_environment1", field: "position", name: "place" } },
+    { id: "still", check: { query: "place", equals: [0.0, 0.0, 0.0] } },
+    { id: "done", log: { text: "the scene ran for one second" } },
+  ],
+}

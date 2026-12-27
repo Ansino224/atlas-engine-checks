@@ -1,0 +1,46 @@
+//! atlas clock_state 1
+{
+  tick: 300,
+  events: [
+    {
+      tick: 300,
+      kind: 2,
+      data: 0,
+    },
+    {
+      tick: 340,
+      kind: 1,
+      data: 7,
+      entity: {
+        index: 3,
+        generation: 2,
+      },
+    },
+    {
+      tick: 340,
+      kind: 1,
+      data: 9,
+      entity: {
+        index: 3,
+        generation: 1,
+      },
+    },
+  ],
+  systems: [
+    {
+      name: "anim.play",
+      runs: 300,
+      last_run: 299,
+    },
+    {
+      name: "costly",
+      runs: 120,
+      last_run: 297,
+      deferred_since: 298,
+    },
+    {
+      name: "menu",
+      runs: 0,
+    },
+  ],
+}

@@ -1,0 +1,4 @@
+//! atlas physics_material 1
+// Ice: almost no friction, and `min` wins over the default `average`, so whatever touches it
+// slides.
+{ friction: 0.02, restitution: 0.05, density: 917.0, friction_combine: "min", restitution_combine: "average" }

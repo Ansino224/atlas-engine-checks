@@ -1,0 +1,10 @@
+//! atlas feedback 1
+{
+  id: "f-0123456789abcdef",
+  time: "2026-11-29T10:00:00Z",
+  actor: "agent:mcp-claude-code",
+  kind: "missing",
+  title: "No command lists the prefabs of a project",
+  body: "I had to read the folder with `project.files`.\n\n- cost: two calls",
+  sent: false,
+}

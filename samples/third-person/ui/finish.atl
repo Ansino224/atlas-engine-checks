@@ -1,0 +1,14 @@
+//! atlas ui 1
+// The banner `scripts/course.as` shows when the player reaches the finish zone.
+{
+  name: "finish",
+  reference: [640, 360],
+  safe_area: { left: 16, top: 12, right: 16, bottom: 12 },
+  theme: { base: "dark", colors: { accent: "#40c0e0" } },
+  elements: [
+    {
+      kind: "panel", key: "banner", anchor: { left: 244, top: 24 }, width: 120, height: 36, padding: 8,
+      children: [ { kind: "label", key: "title", text: "Finished" } ],
+    },
+  ],
+}

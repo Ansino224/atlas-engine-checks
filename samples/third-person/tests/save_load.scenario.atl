@@ -1,0 +1,75 @@
+//! atlas scenario 1
+// Milestone M9 (proof step 4 of Gate B): the player pushes a crate, walks back onto the moving
+// platform and, while it rides, saves in the pause menu; it walks off, the platform turns round,
+// and Load brings everything back: the player and the platform where they were at the save, the
+// platform still on its way to z = 2, the crate where it was pushed to. The trace keeps the whole
+// case, the same at one and at four threads. That the hash after the load is the one of the save
+// is a test of atlas-test (a scenario reads no hash).
+// `move` is what the controller walks on; `move_x` and `move_y` are the stick it is made of,
+// which the scripts read for the legs and the steps heard.
+{
+  name: "save_load",
+  tags: ["gameplay", "saves", "m9"],
+  threads: [1, 4],
+  trace: { file: "tests/replays/save_load.atl", every: 15, fields: [
+    { entity: "ent_player1", field: "position" },
+    { entity: "ent_platform1", field: "position.z" },
+    { entity: "ent_crate1", field: "position" },
+    { entity: "ent_camera1", field: "position" },
+    { entity: "ent_mannequin1", field: "Animator.pose_hash" },
+  ] },
+  steps: [
+    { id: "to_crate_lane", input: { action: "move", value: [1.0, 0.0] } },
+    { id: "strafe", wait: { ticks: 180 } },
+    { id: "push", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "pushing", wait: { ticks: 170 } },
+    { id: "crate_pushed", check: { entity: "ent_crate1", field: "position.z", equals: -5.6, within: 0.75 } },
+    { id: "back", input: { action: "move", value: [0.0, -1.0] } },
+    { id: "walk_back", wait: { ticks: 120 } },
+    { id: "to_platform", input: { action: "move", value: [-1.0, 0.0] } },
+    { id: "to_platform_x", input: { action: "move_x", value: -1.0 } },
+    { id: "walk_to_platform", wait: { ticks: 180 } },
+    { id: "let_go", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "let_go_x", input: { action: "move_x", value: 0.0 } },
+    { id: "ride", wait: { ticks: 30 } },
+
+    { id: "pause", input: { action: "pause", value: 1.0 } },
+    { id: "pause_held", wait: { ticks: 1 } },
+    { id: "pause_up", input: { action: "pause", value: 0.0 } },
+    { id: "pausing", wait: { ticks: 1 } },
+    { id: "save", input: { action: "ui:save", value: 1.0 } },
+    { id: "saving", wait: { ticks: 1 } },
+    { id: "save_up", input: { action: "ui:save", value: 0.0 } },
+    { id: "saved_closes", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: false } },
+    { id: "rider_at_save", check: { entity: "ent_player1", field: "position", equals: [0.0026, 1.12, 2.0819], within: 0.001 } },
+    { id: "platform_at_save", check: { entity: "ent_platform1", field: "position.z", equals: 2.6167, within: 0.001 } },
+    { id: "crate_at_save", check: { entity: "ent_crate1", field: "position", equals: [11.9966, 0.25, -6.9785], within: 0.001 } },
+
+    { id: "walk_off", input: { action: "move", value: [0.0, 1.0] } },
+    { id: "walk_off_y", input: { action: "move_y", value: 1.0 } },
+    { id: "walking_off", wait: { ticks: 45 } },
+    { id: "stand", input: { action: "move", value: [0.0, 0.0] } },
+    { id: "stand_y", input: { action: "move_y", value: 0.0 } },
+    { id: "standing", wait: { ticks: 15 } },
+    { id: "left_platform", check: { entity: "ent_player1", field: "position.y", equals: 0.92, within: 0.001 } },
+    { id: "platform_came_back", check: { entity: "ent_platform1", field: "position.z", equals: 2.3833, within: 0.001 } },
+
+    { id: "pause_again", input: { action: "pause", value: 1.0 } },
+    { id: "pause_again_held", wait: { ticks: 1 } },
+    { id: "pause_again_up", input: { action: "pause", value: 0.0 } },
+    { id: "pausing_again", wait: { ticks: 1 } },
+    { id: "load", input: { action: "ui:load", value: 1.0 } },
+    { id: "loading", wait: { ticks: 1 } },
+    { id: "load_up", input: { action: "ui:load", value: 0.0 } },
+    { id: "loaded_closes", check: { entity: "ent_pausescreen", field: "UiScreen.visible", equals: false } },
+    { id: "rider_after_load", check: { entity: "ent_player1", field: "position", equals: [0.0026, 1.12, 2.0819], within: 0.001 } },
+    { id: "platform_after_load", check: { entity: "ent_platform1", field: "position.z", equals: 2.6167, within: 0.001 } },
+    { id: "crate_after_load", check: { entity: "ent_crate1", field: "position", equals: [11.9966, 0.25, -6.9785], within: 0.001 } },
+
+    // The clock of the platform went back too: 37 ticks more to z = 2, then 83 of the way back.
+    { id: "ride_on", wait: { ticks: 120 } },
+    { id: "platform_goes_on", check: { entity: "ent_platform1", field: "position.z", equals: 3.3833, within: 0.001 } },
+    { id: "rides_it_again", check: { entity: "ent_player1", field: "position", equals: [0.0026, 1.12, 2.8485], within: 0.01 } },
+    { id: "crate_rests", check: { entity: "ent_crate1", field: "position", equals: [11.9966, 0.25, -6.9785], within: 0.001 } },
+  ],
+}

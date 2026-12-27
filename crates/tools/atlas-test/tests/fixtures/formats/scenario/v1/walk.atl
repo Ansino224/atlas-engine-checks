@@ -1,0 +1,17 @@
+//! atlas scenario 1
+{
+  name: "walk",
+  seed: 1,
+  rate_hz: 60,
+  tags: ["fast"],
+  steps: [
+    { id: "right", input: { action: "move", value: [1.0, 0.0] } },
+    { id: "jump", input: { action: "jump", value: 1.0 } },
+    { id: "half", wait: { ticks: 30 } },
+    { id: "x", query: { entity: "ent_walker1", field: "position.x", name: "x" } },
+    { id: "moved", check: { query: "x", equals: 1.0, within: 0.001 } },
+    { id: "speed", check: { entity: "ent_walker1", field: "Walker.speed", equals: 2.0 } },
+    { id: "note", log: { text: "walked one metre" } },
+    { id: "replay", golden: { file: "tests/replays/walk.atl", ticks: 20, every: 10 } },
+  ],
+}

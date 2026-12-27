@@ -1,0 +1,4 @@
+#! atlas script 1
+
+system drive(var m: Mover):
+    pass
