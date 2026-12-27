@@ -32,6 +32,17 @@ SIGNS = {
     "surfaces": "SURFACES",
 }
 
+# The zones that are a project of their own inside the lab, whose sign is their `models/sign.glb`.
+OWN_PROJECTS = {
+    "path_follow": "PATH FOLLOW",
+    "joints": "JOINTS",
+    "one_way": "ONE WAY",
+    "behaviours": "BEHAVIOURS",
+    "atlasscript": "ATLASSCRIPT",
+    "loads": "LOADS",
+    "many_still": "MANY STILL",
+}
+
 # A 5 by 7 font, top row first; "#" is a raised block.
 FONT = {
     "A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
@@ -184,8 +195,7 @@ def main():
     for name, word in SIGNS.items():
         with open(os.path.join(folder, name + ".glb"), "wb") as file:
             file.write(gltf(word))
-    # The signs of the zones that are a project of their own inside the lab.
-    for zone, word in (("path_follow", "PATH FOLLOW"), ("joints", "JOINTS"), ("one_way", "ONE WAY")):
+    for zone, word in OWN_PROJECTS.items():
         own = os.path.join(folder, "..", "..", zone, "models", "sign.glb")
         with open(own, "wb") as file:
             file.write(gltf(word))

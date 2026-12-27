@@ -2,7 +2,7 @@
 //! code and the log, over the fake dialogs, and the log file of a run in a temporary user folder.
 //! No window is opened and the real user folder is never touched.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use atlas_core::{err, AtlasError, LogLine, Result};
 use atlas_platform::{DialogKind, DialogRequest, Dialogs, FakeDialogs};
@@ -468,6 +468,7 @@ fn no_user_folder_shows_a_message_without_a_log() {
     );
 }
 
+#[cfg(feature = "scripts")]
 #[test]
 fn the_log_has_no_builder_path() {
     let game = Game::new("private");
@@ -487,7 +488,10 @@ fn the_log_has_no_builder_path() {
     game.started(|_| {}, no_window);
     let log = game.log().replace('\\', "/");
     assert!(log.contains("scripts/wrong.as byte 10"), "{log}");
-    for place in [game.builder.path(), Path::new(env!("CARGO_MANIFEST_DIR"))] {
+    for place in [
+        game.builder.path(),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")),
+    ] {
         let place = place.display().to_string().replace('\\', "/");
         assert!(!log.contains(&place), "{place} is in {log}");
     }

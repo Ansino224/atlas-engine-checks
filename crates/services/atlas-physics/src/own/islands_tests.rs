@@ -3,7 +3,7 @@
 use atlas_jobs::JobSystem;
 use atlas_math::{Quat, Real, StateHasher, Vec3};
 
-use super::bodies::{steady, Bodies};
+use super::bodies::{slot_of, steady};
 use super::contacts::{between, touching, Contact};
 use super::islands::{reach, Groups};
 use super::{OwnBackend, ORIGIN};
@@ -37,7 +37,7 @@ fn a_long_chain_is_one_group() {
 fn a_body_reaches_as_far_as_its_farthest_part() {
     let box_ = atlas_collision::Shape::cuboid([2.0, 3.0, 6.0]);
     assert!((reach(&box_, &[ORIGIN]) - 7.0).abs() < 1e-6);
-    let capsule = atlas_collision::Shape::capsule(1.5, 0.5);
+    let capsule = atlas_collision::Shape::<3>::capsule(1.5, 0.5);
     let places = [ORIGIN, (4.0 * Vec3::Z, Quat::IDENTITY)];
     assert!((reach(&capsule, &places) - 6.0).abs() < 1e-6);
 }
@@ -295,7 +295,7 @@ fn every_contact_that_wakes_keeps_its_push() {
     // They fell asleep in one step, and each has its own contacts.
     check(&world);
     for i in [3, 0, 4, 1, 2] {
-        world.wake(Bodies::slot(cubes[i])).unwrap();
+        world.wake(slot_of(cubes[i])).unwrap();
     }
     world.find_contacts().unwrap();
     assert_eq!(world.contacts.list.len(), 10);
@@ -323,7 +323,7 @@ fn bodies_change_arrays_and_keep_what_is_theirs() {
         bodies.iter().map(of).collect()
     };
     let before = states(&world);
-    let slots: Vec<u32> = bodies.iter().map(|body| Bodies::slot(*body)).collect();
+    let slots: Vec<u32> = bodies.iter().map(|body| slot_of(*body)).collect();
     world
         .lay_down(vec![slots[0], slots[2]], Vec::new())
         .unwrap();

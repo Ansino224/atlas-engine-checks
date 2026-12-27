@@ -5,6 +5,8 @@
 //! What was read of a chunk is kept, and a chunk no one wrote since is not read again: its block
 //! is shared by the pictures. The chunks that were written are read on every worker, each into a
 //! block of its own.
+//!
+//! What has a turn once in several steps is drawn on its way to its pose (`slow_pose.rs`).
 
 use std::any::TypeId;
 use std::sync::{Arc, Mutex};
@@ -15,6 +17,7 @@ use atlas_render::{Camera, DrawItem, Light};
 use atlas_scene::{Links, LocalTransform, Parent, WorldMatrix};
 use atlas_scene_render::Part;
 
+use crate::slow_pose::{Left, Next, Rates, Slow};
 use crate::snapshot::{decompose, root_pose};
 use crate::snapshot_list::{Block, List, Order};
 use crate::{Snapshot, SnapshotItem};
@@ -43,7 +46,7 @@ pub struct Drawable(pub Vec<Part>);
 pub struct InterpolationCut(pub u64);
 
 /// The longest parent chain followed.
-const MAX_DEPTH: usize = 1024; // fixed: far deeper than any scene; a guard against cycles
+pub(crate) const MAX_DEPTH: usize = 1024; // fixed: far deeper than any scene; a guard against cycles
 
 /// Whether `entity`, or a parent in `links` (those of `world`) that carries it, is moved by a cut
 /// in the picture of `tick`.
@@ -83,6 +86,9 @@ pub fn entity_key(entity: Entity) -> u64 {
 /// when it has both), sorted by key then part (so
 /// the result is the same whatever the storage order or the number of threads that built the
 /// world).
+///
+/// An entity whose level gives it a turn once in several steps goes to its new pose over that
+/// period, from the pose of the last picture, and so does what it carries.
 ///
 /// It keeps what it read, so the next picture of the same world reads only the chunks written
 /// since; a clone starts with nothing kept.
@@ -164,6 +170,9 @@ impl std::fmt::Debug for Kept {
 struct Reading {
     timeline: Option<Timeline>,
     at: u64,
+    /// The tick and the step of the world ([`World::step`]) of the last picture.
+    tick: u64,
+    step: u64,
     /// By the place of the chunk in the world.
     chunks: Vec<KeptChunk>,
     /// The chunks that have items, by their first key: the blocks of a picture.
@@ -175,7 +184,10 @@ struct Reading {
 
 struct KeptChunk {
     key: ChunkKey,
+    /// What the last picture has of it.
     block: Arc<Block>,
+    /// What is on its way in it, or was late.
+    slow: Option<Slow>,
     /// Blocks of earlier pictures, whose buffers are filled again when no picture has them.
     spare: Vec<Arc<Block>>,
 }
@@ -186,6 +198,32 @@ impl KeptChunk {
         let free = self.spare.iter().position(|b| Arc::strong_count(b) == 1);
         let free = free.map(|at| self.spare.swap_remove(at));
         free.and_then(Arc::into_inner).unwrap_or_default()
+    }
+
+    /// Ends every way in it: the pictures have it as the world does.
+    fn arrive(&mut self) {
+        if let Some(slow) = self.slow.take() {
+            self.block = Arc::clone(slow.truth());
+        }
+    }
+
+    /// Keeps `block`, which no later picture has, to be filled again.
+    fn retire(&mut self, block: Arc<Block>) {
+        let is = |other: &Arc<Block>| Arc::ptr_eq(other, &block);
+        let truth = self.slow.as_ref().map(Slow::truth);
+        if block.items.capacity() == 0
+            || is(&self.block)
+            || truth.is_some_and(is)
+            || self.spare.iter().any(is)
+        {
+            return;
+        }
+        self.spare.push(block);
+        // One with things on their way has two blocks.
+        let most = SPARE + if self.slow.is_some() { 2 } else { 0 };
+        if self.spare.len() > most {
+            self.spare.remove(0);
+        }
     }
 }
 
@@ -201,8 +239,8 @@ struct Work<'w> {
 }
 
 impl Reading {
-    /// Brings what is kept up to date with `world` and gives the items.
-    fn update(&mut self, world: &World, jobs: &JobSystem) -> List {
+    /// Brings what is kept up to date with `world` and gives the items of the picture of `tick`.
+    fn update(&mut self, tick: u64, world: &World, jobs: &JobSystem) -> List {
         let timeline = world.timeline();
         if self.timeline.as_ref() != Some(&timeline) {
             *self = Self {
@@ -216,6 +254,19 @@ impl Reading {
             TypeId::of::<WorldMatrix>(),
             TypeId::of::<LocalTransform>(),
         ];
+        let step = world.step();
+        let steps = (std::mem::replace(&mut self.step, step), step);
+        if steps.1 < steps.0 {
+            // The world went back: the picture starts at the poses it has.
+            self.chunks.iter_mut().for_each(KeptChunk::arrive);
+        }
+        let rates = Rates::new(world, (std::mem::replace(&mut self.tick, tick), tick));
+        let (mut next, mut left) = (Vec::new(), Left::new());
+        let mut gone = |old: &KeptChunk| {
+            if let Some(slow) = &old.slow {
+                slow.leavers(&old.block, &Block::default(), &mut left);
+            }
+        };
         let mut work = Vec::new();
         let mut old = std::mem::take(&mut self.chunks).into_iter().peekable();
         let mut same_layout = true;
@@ -225,7 +276,8 @@ impl Reading {
             }
             let key = chunk.key();
             // The chunks come by their place too: one that is passed over is gone.
-            while old.next_if(|o| o.key < key).is_some() {
+            while let Some(old) = old.next_if(|o| o.key < key) {
+                gone(&old);
                 same_layout = false;
             }
             let known = old.next_if(|o| o.key == key);
@@ -235,6 +287,7 @@ impl Reading {
                 KeptChunk {
                     key,
                     block: Arc::default(),
+                    slow: None,
                     spare: Vec::new(),
                 }
             });
@@ -246,35 +299,103 @@ impl Reading {
                     block: kept.buffer(),
                     same_keys: false,
                 });
+            } else if let Some(slow) = kept
+                .slow
+                .take_if(|slow| steps.0 < steps.1 && slow.moves(steps.0))
+            {
+                next.push(Next {
+                    chunk: None,
+                    at: self.chunks.len(),
+                    shown: Arc::clone(&kept.block),
+                    truth: Arc::clone(slow.truth()),
+                    slow: Some(slow),
+                    same_keys: true,
+                    out: kept.buffer(),
+                    old: None,
+                });
             } else {
                 kept.spare.clear();
             }
             self.chunks.push(kept);
         }
-        same_layout &= old.next().is_none();
+        for old in old {
+            gone(&old);
+            same_layout = false;
+        }
         self.at = world.tick();
         self.read = work.len();
         match work.as_mut_slice() {
             [one] => one.read(),
             all => jobs.parallel_for_each_mut(all, Work::read),
         }
-        for done in work {
-            same_layout &= done.same_keys;
-            drop(done.before);
-            if let Some(kept) = self.chunks.get_mut(done.at) {
-                let before = std::mem::replace(&mut kept.block, Arc::new(done.block));
-                kept.spare.push(before);
-                if kept.spare.len() > SPARE {
-                    kept.spare.remove(0);
-                }
-            }
+        same_layout &= work.iter().all(|done| done.same_keys);
+        self.take_read(work, &rates, (&mut next, &mut left));
+        match next.as_mut_slice() {
+            [] => {}
+            [one] => one.run(&rates, &left, steps),
+            all => jobs.parallel_for_each_mut(all, |n| n.run(&rates, &left, steps)),
         }
+        self.take_next(next);
         if !same_layout {
             self.lay_out();
         }
         let blocks = self.places.iter().filter_map(|at| self.chunks.get(*at));
         let blocks = blocks.map(|kept| Arc::clone(&kept.block)).collect();
         List::extracted(blocks, Arc::clone(&self.order))
+    }
+
+    /// Takes the chunks that were read. Those in which something may go slowly are added to `next`,
+    /// and what left its chunk on its way to `left`.
+    fn take_read<'w>(
+        &mut self,
+        work: Vec<Work<'w>>,
+        rates: &Rates<'_>,
+        (next, left): (&mut Vec<Next<'w>>, &mut Left),
+    ) {
+        for done in work.iter().filter(|done| !done.same_keys) {
+            let slow = self.chunks.get(done.at).and_then(|k| k.slow.as_ref());
+            if let Some(slow) = slow {
+                slow.leavers(&done.before, &done.block, left);
+            }
+        }
+        for done in work {
+            let Some(kept) = self.chunks.get_mut(done.at) else {
+                continue;
+            };
+            let slowly = kept.slow.is_some()
+                || rates.reaches(&done.chunk)
+                || !done.same_keys && !left.is_empty();
+            if slowly {
+                next.push(Next {
+                    chunk: Some(done.chunk),
+                    at: done.at,
+                    shown: done.before,
+                    truth: Arc::new(done.block),
+                    slow: kept.slow.take(),
+                    same_keys: done.same_keys,
+                    out: kept.buffer(),
+                    old: None,
+                });
+                continue;
+            }
+            drop(done.before);
+            let before = std::mem::replace(&mut kept.block, Arc::new(done.block));
+            kept.retire(before);
+        }
+    }
+
+    /// Takes the pictures of the chunks in which something may go slowly.
+    fn take_next(&mut self, next: Vec<Next<'_>>) {
+        for done in next {
+            if let Some(kept) = self.chunks.get_mut(done.at) {
+                let before = std::mem::replace(&mut kept.block, done.shown);
+                kept.slow = done.slow;
+                let unused = Arc::new(done.out);
+                for block in [Some(before), done.old, Some(unused)].into_iter().flatten() {
+                    kept.retire(block);
+                }
+            }
+        }
     }
 
     /// Finds the order of the items again: some key came, went or moved.
@@ -411,7 +532,7 @@ impl Extract for WorldExtract {
                 *reading = Reading::default();
                 reading
             });
-            reading.update(world, jobs)
+            reading.update(tick, world, jobs)
         };
         snapshot.set_list(list);
         for key in cuts(world, tick) {

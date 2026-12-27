@@ -86,22 +86,30 @@ pub enum Event {
 }
 
 /// The numbers that arrived: each in the place of its number modulo the window.
-struct Arrived {
-    newest: u64,
+pub(crate) struct Arrived {
+    pub newest: u64,
     numbers: [u64; WINDOW],
 }
 
 impl Arrived {
+    /// None yet.
+    pub(crate) fn new() -> Self {
+        Self {
+            newest: 0,
+            numbers: [0; WINDOW],
+        }
+    }
+
     fn holds(&self, number: u64) -> bool {
         number > 0 && self.numbers[(number % WINDOW as u64) as usize] == number
     }
 
     /// Whether a datagram with this number is neither a repeat nor too old to tell.
-    fn is_new(&self, number: u64) -> bool {
+    pub(crate) fn is_new(&self, number: u64) -> bool {
         self.newest.saturating_sub(number) < WINDOW as u64 && !self.holds(number)
     }
 
-    fn add(&mut self, number: u64) {
+    pub(crate) fn add(&mut self, number: u64) {
         self.newest = self.newest.max(number);
         self.numbers[(number % WINDOW as u64) as usize] = number;
     }
@@ -194,10 +202,7 @@ impl Connection {
             input_due: false,
             loose: VecDeque::new(),
             loose_bytes: 0,
-            arrived: Arrived {
-                newest: 0,
-                numbers: [0; WINDOW],
-            },
+            arrived: Arrived::new(),
             answer_due: false,
             incoming: Incoming::default(),
             newest_input: None,
@@ -253,10 +258,12 @@ impl Connection {
         result
     }
 
-    /// Lets go of everything it keeps.
+    /// Lets go of everything it keeps, except the number of the last datagram: the numbers of a
+    /// connection are the nonces of its seal, and the goodbye after the end needs a new one.
     fn end(&mut self) {
         *self = Self {
             ended: true,
+            last: self.last,
             ..Self::new(self.id, 0)
         };
     }
@@ -391,6 +398,18 @@ impl Connection {
             });
         }
         Ok(Some(number))
+    }
+
+    /// Writes a datagram that only says what arrived, whatever the budget is and also after the
+    /// end, and answers its number. It is not followed.
+    #[cfg(all(feature = "seal", not(target_arch = "wasm32")))]
+    pub(crate) fn write_empty(&mut self, into: &mut Vec<u8>) -> u64 {
+        into.clear();
+        self.last += 1;
+        Packet::write_head(into, self.id, self.last, self.arrived.acknowledged());
+        self.answer_due = false;
+        self.budget.spend(into.len() + SEAL + OUTSIDE);
+        self.last
     }
 
     /// Takes a datagram that came and adds what it says to `events`. A repeat, and one older than

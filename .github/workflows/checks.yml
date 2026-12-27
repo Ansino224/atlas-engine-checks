@@ -4,7 +4,8 @@
 # the software adapter or skip with a message, and the two that draw 300 frames against a clock stay local. Measurements are never taken here.
 #
 # A push to main runs every check. scripts/hosted.py starts a run on a branch check/<name>: every check, or
-# the one command it gives; what that command changes in the tree comes back as the artifact `changes`.
+# the one command it gives; what that command changes in the tree comes back as the artifact `changes`; or a beta of the
+# engine (`release`), whose files it takes from the artifact `release` and then deletes.
 #
 # The compiled third-party crates of a job are kept for the next run with the same Cargo.lock and toolchain. A branch
 # reads its own and those of main, so a push to main after a change of Cargo.lock is what makes every branch start warm.
@@ -21,6 +22,9 @@ on:
         default: ""
       command:
         description: One bash command instead of every check
+        default: ""
+      release:
+        description: The version of a beta to build instead of every check
         default: ""
 
 # Nothing here writes to the repository; the actions are pinned by commit, so a moved tag changes nothing.
@@ -40,12 +44,12 @@ env:
     target/wasm32-unknown-unknown/debug/.fingerprint
 
 concurrency:
-  group: checks-${{ github.ref }}-${{ inputs.command && github.run_id }}
+  group: checks-${{ github.ref }}-${{ (inputs.command || inputs.release) && github.run_id }}
   cancel-in-progress: true
 
 jobs:
   check:
-    if: ${{ !inputs.command }}
+    if: ${{ !inputs.command && !inputs.release }}
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 180
@@ -174,3 +178,37 @@ jobs:
         with:
           name: changes
           path: ${{ runner.temp }}/changes.patch
+
+  # The beta step of the repository on a clean machine. No crate of an earlier run is taken: only the snapshot and what
+  # Cargo.lock names go into the files. The manifest in the log is what scripts/hosted.py compares its download with.
+  release:
+    if: ${{ inputs.release }}
+    runs-on: windows-latest
+    timeout-minutes: 350
+    env:
+      CARGO_INCREMENTAL: 0
+      VERSION: ${{ inputs.release }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup show
+      - name: The beta
+        shell: bash
+        run: cargo run --locked -q -p atlas-ci -- beta --version "$VERSION"
+      - name: The manifest
+        shell: bash
+        run: |
+          git diff --exit-code HEAD
+          echo "== built: $VERSION $(git rev-parse HEAD)"
+          cd "dist/beta/$VERSION"
+          for file in *; do
+            echo "== file: $(sha256sum < "$file" | cut -d' ' -f1) $(stat -c %s "$file") $file"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: dist/beta/${{ inputs.release }}
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error

@@ -1,14 +1,15 @@
 //! The bodies, in arrays by kind: no heap object for a body, and the arrays of a kind hold only
 //! what that kind needs. A body is named by a slot that says where it is now.
 
-use atlas_collision::Shape as Round;
 use atlas_core::{err, Result};
-use atlas_math::{det, Mat3, Quat, Real, Vec3};
+use atlas_math::Real;
 
+use super::contacts::Pose;
 use super::grid;
+use super::solid::Solid;
+use super::space::{Load, Numbers, Space, Vector};
 use crate::errors::UNKNOWN_BODY;
-use crate::types::LoadSum;
-use crate::{BodyId, BodyKind, BodyState, CombineRule, Material};
+use crate::{BodyId, BodyKind, CombineRule, Material};
 
 /// Friction and restitution of a body, with their combine rules.
 #[derive(Clone, Copy, Debug)]
@@ -37,19 +38,20 @@ impl Surface {
     }
 }
 
-/// What a body of any kind has: one array for each part.
+/// What a body of any kind has: one array for each part. (`<S as Space>::Shape` and not `S::Shape`,
+/// or the derive would ask for a default shape.)
 #[derive(Default)]
-pub(super) struct Common {
+pub(super) struct Common<S: Space> {
     pub(super) slot: Vec<u32>,
-    pub(super) position: Vec<Vec3>,
-    pub(super) rotation: Vec<Quat>,
-    pub(super) shape: Vec<Round<3>>,
+    pub(super) position: Vec<S::Place>,
+    pub(super) rotation: Vec<S::Turn>,
+    pub(super) shape: Vec<<S as Space>::Shape>,
     pub(super) surface: Vec<Surface>,
     pub(super) mass: Vec<Real>,
 }
 
-impl Common {
-    fn push(&mut self, slot: u32, new: &New) {
+impl<S: Space> Common<S> {
+    fn push(&mut self, slot: u32, new: &New<S>) {
         self.slot.push(slot);
         self.position.push(new.position);
         self.rotation.push(new.rotation);
@@ -58,7 +60,7 @@ impl Common {
         self.mass.push(new.mass);
     }
 
-    fn take(&mut self, index: usize) -> New {
+    fn take(&mut self, index: usize) -> New<S> {
         self.slot.swap_remove(index);
         New {
             position: self.position.swap_remove(index),
@@ -79,33 +81,33 @@ pub(super) struct Drive {
 }
 
 /// What a dynamic body has besides what every body has.
-pub(super) struct Motion {
-    pub(super) linear: Vec3,
-    pub(super) angular: Vec3,
-    pub(super) inverse_inertia: Mat3,
+pub(super) struct Motion<S: Space> {
+    pub(super) linear: S::Place,
+    pub(super) angular: S::Spin,
+    pub(super) inverse_inertia: S::Inertia,
     pub(super) drive: Drive,
-    pub(super) load: LoadSum,
-    pub(super) held: LoadSum,
-    pub(super) rest: Vec3,
+    pub(super) load: S::Load,
+    pub(super) held: S::Load,
+    pub(super) rest: S::Place,
     pub(super) reach: Real,
     pub(super) still: Option<u32>,
 }
 
 /// The dynamic bodies that are awake, or those that sleep.
 #[derive(Default)]
-pub(super) struct Dynamic {
-    pub(super) common: Common,
-    pub(super) linear: Vec<Vec3>,
-    pub(super) angular: Vec<Vec3>,
+pub(super) struct Dynamic<S: Space> {
+    pub(super) common: Common<S>,
+    pub(super) linear: Vec<S::Place>,
+    pub(super) angular: Vec<S::Spin>,
     /// The inverse inertia in the body frame.
-    pub(super) inverse_inertia: Vec<Mat3>,
+    pub(super) inverse_inertia: Vec<<S as Space>::Inertia>,
     pub(super) drive: Vec<Drive>,
     /// What acts on each body in the next step: empty while no body has a load.
-    pub(super) loads: Vec<LoadSum>,
+    pub(super) loads: Vec<S::Load>,
     /// What each body has moved and the grid of places has not shown yet ([`grid`]).
-    pub(super) rest: Vec<Vec3>,
+    pub(super) rest: Vec<S::Place>,
     /// What acted on each body in the last step; empty while that was nothing.
-    pub(super) held: Vec<LoadSum>,
+    pub(super) held: Vec<S::Load>,
     /// How far from its centre a body reaches (m).
     pub(super) reach: Vec<Real>,
     /// For how many steps each body has been still; `None` when it may not sleep.
@@ -117,44 +119,48 @@ pub(super) struct Dynamic {
 const STEADY: Real = 1.0 / 1_024.0; // fixed: far under what friction or a scale would show
 
 /// Whether a load is the one it was.
-pub(super) fn steady(was: &LoadSum, now: &LoadSum) -> bool {
-    let near = |was: Vec3, now: Vec3| {
-        let change = was.distance_squared(now);
-        change <= STEADY * STEADY * was.length_squared()
+pub(super) fn steady<L: Load>(was: &L, now: &L) -> bool {
+    fn near<V: Vector>(was: V, now: V) -> bool {
+        (was - now).length_squared() <= STEADY * STEADY * was.length_squared()
+    }
+    // A drag without a limit is never the one it was.
+    let same = |was: Real, now: Real| {
+        let change = was - now;
+        was.is_finite() && change * change <= STEADY * STEADY * (was * was)
     };
-    let drags = |load: &LoadSum| (load.drag * Vec3::X, load.angular_drag * Vec3::X);
+    let (was, now) = (was.acting(), now.acting());
     near(was.acceleration, now.acceleration)
         && near(was.force, now.force)
         && near(was.torque, now.torque)
         && near(was.drag_push, now.drag_push)
         && near(was.angular_push, now.angular_push)
-        && near(drags(was).0, drags(now).0)
-        && near(drags(was).1, drags(now).1)
+        && same(was.drag, now.drag)
+        && same(was.angular_drag, now.angular_drag)
 }
 
 /// Adds the load of the body after `count` others to a list that is empty while all are nothing.
-fn push_load(loads: &mut Vec<LoadSum>, count: usize, load: LoadSum) {
-    if !(loads.is_empty() && steady(&LoadSum::default(), &load)) {
-        loads.resize(count, LoadSum::default());
+fn push_load<L: Load>(loads: &mut Vec<L>, count: usize, load: L) {
+    if !(loads.is_empty() && steady(&L::default(), &load)) {
+        loads.resize(count, L::default());
         loads.push(load);
     }
 }
 
 /// Takes the load of a body out of such a list.
-fn take_load(loads: &mut Vec<LoadSum>, index: usize) -> LoadSum {
+fn take_load<L: Load>(loads: &mut Vec<L>, index: usize) -> L {
     if loads.is_empty() {
-        LoadSum::default()
+        L::default()
     } else {
         loads.swap_remove(index)
     }
 }
 
-impl Dynamic {
+impl<S: Space> Dynamic<S> {
     pub(super) fn len(&self) -> usize {
         self.linear.len()
     }
 
-    fn push(&mut self, slot: u32, new: &New, motion: &Motion) {
+    fn push(&mut self, slot: u32, new: &New<S>, motion: &Motion<S>) {
         let count = self.len();
         self.common.push(slot, new);
         self.linear.push(motion.linear);
@@ -169,7 +175,7 @@ impl Dynamic {
     }
 
     /// Takes a body out: the last one takes its place.
-    fn take(&mut self, index: usize) -> (New, Motion) {
+    fn take(&mut self, index: usize) -> (New<S>, Motion<S>) {
         let motion = Motion {
             linear: self.linear.swap_remove(index),
             angular: self.angular.swap_remove(index),
@@ -191,9 +197,9 @@ impl Dynamic {
     }
 
     /// What acts on a body in the next step, to add to.
-    pub(super) fn load(&mut self, index: usize) -> &mut LoadSum {
+    pub(super) fn load(&mut self, index: usize) -> &mut S::Load {
         if self.loads.is_empty() {
-            self.loads.resize(self.linear.len(), LoadSum::default());
+            self.loads.resize(self.linear.len(), S::Load::default());
         }
         &mut self.loads[index]
     }
@@ -203,37 +209,47 @@ impl Dynamic {
         let Some(load) = self.loads.get(index) else {
             return true;
         };
-        let (light, turns) = (self.common.mass[index].recip(), self.inverse_inertia[index]);
-        // The turn of the body changes no length, so the body frame will do for the world.
-        let most = turns.x_axis.abs() + turns.y_axis.abs() + turns.z_axis.abs();
-        let most = most.max_element();
-        let pull = load.acceleration + light * load.force + light * load.drag_push;
-        let twist = most * load.torque + most * load.angular_push;
-        let rates = Vec3::new(light * load.drag, most * load.angular_drag, 0.0);
-        [pull, twist, rates]
-            .iter()
-            .all(|x| x.length_squared().is_finite())
+        let load = load.acting();
+        let light = self.common.mass[index].recip();
+        let most = S::most(self.inverse_inertia[index]);
+        let pull = load.acceleration + load.force * light + load.drag_push * light;
+        let twist = load.torque * most + load.angular_push * most;
+        let (slows, stills) = (light * load.drag, most * load.angular_drag);
+        pull.length_squared().is_finite()
+            && twist.length_squared().is_finite()
+            && (slows * slows + stills * stills).is_finite()
     }
 }
 
 /// The bodies the caller moves.
 #[derive(Default)]
-pub(super) struct Kinematic {
-    pub(super) common: Common,
+pub(super) struct Kinematic<S: Space> {
+    pub(super) common: Common<S>,
     /// The velocities of the last step, from the pose it started at and its target.
-    pub(super) linear: Vec<Vec3>,
-    pub(super) angular: Vec<Vec3>,
+    pub(super) linear: Vec<S::Place>,
+    pub(super) angular: Vec<S::Spin>,
     /// The pose of the end of the next step.
-    pub(super) target: Vec<Option<(Vec3, Quat)>>,
+    pub(super) target: Vec<Option<Pose<S>>>,
 }
 
 /// A body to add: what every kind has.
-pub(super) struct New {
+pub(super) struct New<S: Space> {
     /// On the grid of places.
-    pub(super) position: Vec3,
-    pub(super) rotation: Quat,
-    pub(super) shape: Round<3>,
+    pub(super) position: S::Place,
+    pub(super) rotation: S::Turn,
+    pub(super) shape: S::Shape,
     pub(super) surface: Surface,
+    pub(super) mass: Real,
+}
+
+/// How a body is and moves.
+pub(super) struct State<S: Space> {
+    pub(super) position: S::Place,
+    pub(super) rotation: S::Turn,
+    pub(super) linear_velocity: S::Place,
+    pub(super) angular_velocity: S::Spin,
+    pub(super) sleeping: bool,
+    pub(super) kind: BodyKind,
     pub(super) mass: Real,
 }
 
@@ -256,45 +272,29 @@ struct Slot {
 
 /// Every body of a world.
 #[derive(Default)]
-pub(super) struct Bodies {
+pub(super) struct Bodies<S: Space = Solid> {
     slots: Vec<Slot>,
     free: Vec<u32>,
-    pub(super) fixed: Common,
-    pub(super) kinematic: Kinematic,
+    pub(super) fixed: Common<S>,
+    pub(super) kinematic: Kinematic<S>,
     /// The dynamic bodies that are awake: all that a step moves.
-    pub(super) dynamic: Dynamic,
+    pub(super) dynamic: Dynamic<S>,
     /// Those that sleep, out of the way of a step.
-    pub(super) asleep: Dynamic,
+    pub(super) asleep: Dynamic<S>,
     /// The bodies to tell, in the order they were touched ([`crate::PhysicsBackend::take_moved`]).
     moved: Vec<BodyId>,
-}
-
-/// A `Real` of either precision as an `f64` (widening `f32` is exact).
-fn wide(x: impl Into<f64>) -> f64 {
-    x.into()
-}
-
-/// The shortest turn from one rotation to another: its axis times its angle.
-fn turn(from: Quat, to: Quat) -> Vec3 {
-    let change = to * from.conjugate();
-    let (axis, w) = if change.w < 0.0 {
-        (-change.xyz(), -change.w)
-    } else {
-        (change.xyz(), change.w)
-    };
-    let sine = axis.length();
-    if sine == 0.0 {
-        return Vec3::ZERO;
-    }
-    let angle = 2.0 * det::atan2(wide(sine), wide(w));
-    axis * (angle as Real / sine)
 }
 
 fn id(slot: u32, generation: u32) -> BodyId {
     BodyId::from_raw(u64::from(generation) << 32 | u64::from(slot))
 }
 
-impl Bodies {
+/// The slot of a body: its identifier among the colliders and the contacts.
+pub(super) fn slot_of(body: BodyId) -> u32 {
+    (body.raw() & u64::from(u32::MAX)) as u32
+}
+
+impl<S: Space> Bodies<S> {
     pub(super) fn len(&self) -> usize {
         self.slots.len() - self.free.len()
     }
@@ -302,11 +302,6 @@ impl Bodies {
     /// One more than the highest slot in use.
     pub(super) fn slots(&self) -> usize {
         self.slots.len()
-    }
-
-    /// The slot of a body: its identifier among the colliders and the contacts.
-    pub(super) fn slot(body: BodyId) -> u32 {
-        (body.raw() & u64::from(u32::MAX)) as u32
     }
 
     /// The body that has a slot now.
@@ -320,7 +315,7 @@ impl Bodies {
     /// `ATL-PHYS-0001` for an unknown body.
     pub(super) fn place(&self, body: BodyId) -> Result<Place> {
         self.slots
-            .get(Self::slot(body) as usize)
+            .get(slot_of(body) as usize)
             .filter(|slot| u64::from(slot.generation) == body.raw() >> 32)
             .and_then(|slot| slot.place)
             .ok_or_else(|| err!(UNKNOWN_BODY, id = body.raw()))
@@ -332,7 +327,7 @@ impl Bodies {
     }
 
     /// The arrays of the bodies of a kind; of the dynamic ones, those that are awake.
-    pub(super) fn common(&self, kind: BodyKind) -> &Common {
+    pub(super) fn common(&self, kind: BodyKind) -> &Common<S> {
         match kind {
             BodyKind::Static => &self.fixed,
             BodyKind::Kinematic => &self.kinematic.common,
@@ -341,7 +336,7 @@ impl Bodies {
     }
 
     /// The arrays a body is in.
-    pub(super) fn around(&self, place: Place) -> &Common {
+    pub(super) fn around(&self, place: Place) -> &Common<S> {
         if place.asleep {
             &self.asleep.common
         } else {
@@ -349,7 +344,7 @@ impl Bodies {
         }
     }
 
-    fn around_mut(&mut self, place: Place) -> &mut Common {
+    fn around_mut(&mut self, place: Place) -> &mut Common<S> {
         match place.kind {
             BodyKind::Static => &mut self.fixed,
             BodyKind::Kinematic => &mut self.kinematic.common,
@@ -358,7 +353,7 @@ impl Bodies {
     }
 
     /// The arrays a dynamic body is in.
-    fn moving(&self, place: Place) -> &Dynamic {
+    fn moving(&self, place: Place) -> &Dynamic<S> {
         if place.asleep {
             &self.asleep
         } else {
@@ -367,7 +362,7 @@ impl Bodies {
     }
 
     /// The arrays a dynamic body is in.
-    pub(super) fn moving_mut(&mut self, place: Place) -> &mut Dynamic {
+    pub(super) fn moving_mut(&mut self, place: Place) -> &mut Dynamic<S> {
         if place.asleep {
             &mut self.asleep
         } else {
@@ -395,23 +390,23 @@ impl Bodies {
         slot
     }
 
-    pub(super) fn add_static(&mut self, new: &New) -> BodyId {
+    pub(super) fn add_static(&mut self, new: &New<S>) -> BodyId {
         let slot = self.take_slot(BodyKind::Static);
         self.fixed.push(slot, new);
         self.added(slot)
     }
 
-    pub(super) fn add_kinematic(&mut self, new: &New) -> BodyId {
+    pub(super) fn add_kinematic(&mut self, new: &New<S>) -> BodyId {
         let slot = self.take_slot(BodyKind::Kinematic);
         self.kinematic.common.push(slot, new);
-        self.kinematic.linear.push(Vec3::ZERO);
-        self.kinematic.angular.push(Vec3::ZERO);
+        self.kinematic.linear.push(S::Place::ZERO);
+        self.kinematic.angular.push(S::Spin::ZERO);
         self.kinematic.target.push(None);
         self.added(slot)
     }
 
     /// Adds a dynamic body, awake.
-    pub(super) fn add_dynamic(&mut self, new: &New, motion: &Motion) -> BodyId {
+    pub(super) fn add_dynamic(&mut self, new: &New<S>, motion: &Motion<S>) -> BodyId {
         let slot = self.take_slot(BodyKind::Dynamic);
         self.dynamic.push(slot, new, motion);
         self.added(slot)
@@ -425,7 +420,7 @@ impl Bodies {
         let (new, mut motion) = self.moving_mut(place).take(place.index);
         self.moved_to(place);
         motion.still = motion.still.map(|_| 0);
-        (motion.linear, motion.angular) = (Vec3::ZERO, Vec3::ZERO);
+        (motion.linear, motion.angular) = (S::Place::ZERO, S::Spin::ZERO);
         let place = Place { asleep, ..place };
         let index = self.moving(place).len();
         self.moving_mut(place).push(slot, &new, &motion);
@@ -466,7 +461,7 @@ impl Bodies {
             }
         }
         self.moved_to(place);
-        let slot = Self::slot(body);
+        let slot = slot_of(body);
         let left = &mut self.slots[slot as usize];
         left.place = None;
         left.told = false;
@@ -479,22 +474,22 @@ impl Bodies {
     ///
     /// # Errors
     /// `ATL-PHYS-0001` for an unknown body.
-    pub(super) fn state(&self, body: BodyId) -> Result<BodyState> {
+    pub(super) fn state(&self, body: BodyId) -> Result<State<S>> {
         Ok(self.state_at(self.place(body)?))
     }
 
-    fn state_at(&self, place: Place) -> BodyState {
+    fn state_at(&self, place: Place) -> State<S> {
         let (kind, index) = (place.kind, place.index);
         let common = self.around(place);
         let (linear_velocity, angular_velocity) = match kind {
-            BodyKind::Static => (Vec3::ZERO, Vec3::ZERO),
+            BodyKind::Static => (S::Place::ZERO, S::Spin::ZERO),
             BodyKind::Kinematic => (self.kinematic.linear[index], self.kinematic.angular[index]),
             BodyKind::Dynamic => {
                 let moving = self.moving(place);
                 (moving.linear[index], moving.angular[index])
             }
         };
-        BodyState {
+        State {
             position: common.position[index],
             rotation: common.rotation[index],
             linear_velocity,
@@ -506,21 +501,21 @@ impl Bodies {
     }
 
     /// What a body has moved and its place does not show yet.
-    pub(super) fn rest(&self, place: Place) -> Vec3 {
+    pub(super) fn rest(&self, place: Place) -> S::Place {
         match place.kind {
             BodyKind::Dynamic => self.moving(place).rest[place.index],
-            BodyKind::Static | BodyKind::Kinematic => Vec3::ZERO,
+            BodyKind::Static | BodyKind::Kinematic => S::Place::ZERO,
         }
     }
 
     /// From the centre of one body to that of another, with what the grid holds back.
-    pub(super) fn between(&self, a: Place, b: Place) -> Vec3 {
+    pub(super) fn between(&self, a: Place, b: Place) -> S::Place {
         let at = |place: Place| self.around(place).position[place.index];
         (at(b) - at(a)) + (self.rest(b) - self.rest(a))
     }
 
     /// Puts a body at the point of the grid nearest to `position`.
-    pub(super) fn put(&mut self, place: Place, position: Vec3, rotation: Quat) {
+    pub(super) fn put(&mut self, place: Place, position: S::Place, rotation: S::Turn) {
         let index = place.index;
         let common = self.around_mut(place);
         common.position[index] = grid::nearest(position);
@@ -528,7 +523,7 @@ impl Bodies {
         match place.kind {
             BodyKind::Static => {}
             BodyKind::Kinematic => self.kinematic.target[index] = None,
-            BodyKind::Dynamic => self.moving_mut(place).rest[index] = Vec3::ZERO,
+            BodyKind::Dynamic => self.moving_mut(place).rest[index] = S::Place::ZERO,
         }
     }
 
@@ -536,8 +531,8 @@ impl Bodies {
     /// cannot touches nothing, or a contact would hand its overflow to the other body.
     pub(super) fn finite(&self, place: Place) -> bool {
         let state = self.state_at(place);
-        state.position.is_finite()
-            && state.rotation.is_finite()
+        state.position.all_finite()
+            && state.rotation.all_finite()
             && state.linear_velocity.length_squared().is_finite()
             && state.angular_velocity.length_squared().is_finite()
             && (place.kind != BodyKind::Dynamic || self.moving(place).bearable(place.index))
@@ -547,7 +542,8 @@ impl Bodies {
     pub(super) fn drives(&self, place: Place) -> bool {
         let (kinematic, index) = (&self.kinematic, place.index);
         place.kind == BodyKind::Kinematic
-            && (kinematic.linear[index] != Vec3::ZERO || kinematic.angular[index] != Vec3::ZERO)
+            && (kinematic.linear[index] != S::Place::ZERO
+                || kinematic.angular[index] != S::Spin::ZERO)
     }
 
     /// The kinematic bodies in motion, by slot.
@@ -566,7 +562,7 @@ impl Bodies {
             let (position, rotation) =
                 target.unwrap_or((here.position[index], here.rotation[index]));
             kinematic.linear[index] = (position - here.position[index]) / dt;
-            kinematic.angular[index] = turn(here.rotation[index], rotation) / dt;
+            kinematic.angular[index] = S::way(here.rotation[index], rotation) / dt;
             if target.is_some() {
                 moving.push(here.slot[index]);
             }
@@ -588,14 +584,14 @@ impl Bodies {
     }
 
     /// The id and the state of every body, in the order of their slots.
-    pub(super) fn states(&self) -> impl Iterator<Item = (BodyId, BodyState)> + '_ {
+    pub(super) fn states(&self) -> impl Iterator<Item = (BodyId, State<S>)> + '_ {
         (0..).zip(&self.slots).filter_map(|(number, slot)| {
             Some((id(number, slot.generation), self.state_at(slot.place?)))
         })
     }
 
     /// What the grid holds back of every dynamic body, in the order of their slots.
-    pub(super) fn rests(&self) -> impl Iterator<Item = Vec3> + '_ {
+    pub(super) fn rests(&self) -> impl Iterator<Item = S::Place> + '_ {
         let places = self.slots.iter().filter_map(|slot| slot.place);
         let dynamic = places.filter(|place| place.kind == BodyKind::Dynamic);
         dynamic.map(|place| self.rest(place))
@@ -621,7 +617,7 @@ impl Bodies {
     pub(super) fn take_moved(&mut self, out: &mut Vec<BodyId>) {
         for body in std::mem::take(&mut self.moved) {
             if self.place(body).is_ok() {
-                self.slots[Self::slot(body) as usize].told = false;
+                self.slots[slot_of(body) as usize].told = false;
                 out.push(body);
             }
         }

@@ -22,7 +22,7 @@ use atlas_collision::{sweep, BoxN, Bvh, Ray, Rotation, Shape as Round, Swept};
 use atlas_core::Result;
 use atlas_math::{Quat, Real, Vec3};
 
-use super::bodies::Bodies;
+use super::bodies::slot_of;
 use super::{invalid, turned, OwnBackend, SPARE};
 use crate::{BodyId, BodyKind, QueryFilter, RayHit, Shape, ShapeHit};
 
@@ -149,7 +149,19 @@ impl Picture {
     }
 }
 
-/// What the queries keep.
+/// What a world tells its queries as it changes. A space without queries keeps nothing.
+pub(super) trait Asked: Default + Send + Sync {
+    /// Notes the layers of a part of a body.
+    fn on_layers(&mut self, part: u32, layers: u32);
+
+    /// A call added, moved or removed a body.
+    fn changed(&mut self, body: u32, kind: BodyKind);
+
+    /// The bodies that are awake have moved.
+    fn stepped(&mut self);
+}
+
+/// What the queries of three dimensions keep.
 #[derive(Default)]
 pub(super) struct Queries {
     picture: OnceLock<Picture>,
@@ -161,16 +173,14 @@ pub(super) struct Queries {
     layers: Vec<u32>,
 }
 
-impl Queries {
-    /// Notes the layers of a part of a body.
-    pub(super) fn on_layers(&mut self, part: u32, layers: u32) {
+impl Asked for Queries {
+    fn on_layers(&mut self, part: u32, layers: u32) {
         let count = self.layers.len().max(part as usize + 1);
         self.layers.resize(count, 0);
         self.layers[part as usize] = layers;
     }
 
-    /// A call added, moved or removed a body.
-    pub(super) fn changed(&mut self, body: u32, kind: BodyKind) {
+    fn changed(&mut self, body: u32, kind: BodyKind) {
         let fixed = kind == BodyKind::Static;
         if let Some(picture) = self.picture.get_mut() {
             picture.fixed_changed |= fixed;
@@ -184,8 +194,7 @@ impl Queries {
         }
     }
 
-    /// The bodies that are awake have moved.
-    pub(super) fn stepped(&mut self) {
+    fn stepped(&mut self) {
         if let Some(picture) = self.picture.take() {
             self.old = Mutex::new(picture);
         }
@@ -344,7 +353,7 @@ impl OwnBackend {
             .filter(|body| self.bodies.place(*body).is_ok());
         Seen {
             mask: filter.mask,
-            but: known.map(Bodies::slot),
+            but: known.map(slot_of),
         }
     }
 

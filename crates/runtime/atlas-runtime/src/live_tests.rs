@@ -3,7 +3,10 @@
 //! tick boundary; a file that does not load leaves the old version running with a coded line.
 
 #![expect(clippy::unwrap_used, reason = "a test may unwrap")]
-#![expect(clippy::float_cmp, reason = "the positions are exact sums")]
+#![cfg_attr(
+    any(feature = "ats", feature = "lua"),
+    expect(clippy::float_cmp, reason = "the positions are exact sums")
+)]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -83,10 +86,12 @@ pub(crate) fn settle(run: &mut ProjectRun, from: u64) -> usize {
 
 pub(crate) const ONE_BODY: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_body1\", transform: { position: [0.0, 0.0, 0.0] } } ] }\n";
 
+#[cfg(any(feature = "ats", feature = "lua"))]
 fn x_of(run: &mut ProjectRun) -> f64 {
     run.places().unwrap()[0].1[0]
 }
 
+#[cfg(feature = "scripts")]
 #[test]
 fn script_reload_swaps_at_a_tick_boundary_and_keeps_module_variables() {
     let p = Folder::new(
@@ -116,6 +121,7 @@ fn script_reload_swaps_at_a_tick_boundary_and_keeps_module_variables() {
     );
 }
 
+#[cfg(feature = "scripts")]
 #[test]
 fn script_compile_error_keeps_the_old_program_and_names_the_line() {
     let p = Folder::new(
@@ -152,6 +158,7 @@ fn script_compile_error_keeps_the_old_program_and_names_the_line() {
     );
 }
 
+#[cfg(feature = "ats")]
 #[test]
 fn an_ats_file_reloads_keeps_its_shared_values_and_names_a_wrong_line() {
     let step = |by: &str| {
@@ -183,6 +190,7 @@ fn an_ats_file_reloads_keeps_its_shared_values_and_names_a_wrong_line() {
     assert_eq!(x_of(&mut run), 14.0, "the new code on the kept `n`");
 }
 
+#[cfg(feature = "lua")]
 #[test]
 fn lua_reload_keeps_the_old_chunk_on_error() {
     let p = Folder::new(
@@ -222,8 +230,10 @@ fn lua_reload_keeps_the_old_chunk_on_error() {
     assert!(lines.iter().any(|l| l == said), "{lines:?}");
 }
 
+#[cfg(feature = "game-ui")]
 pub(crate) const HUD_SCENE: &str = "//! atlas scene 1\n{ entities: [ { id: \"ent_body1\", transform: { position: [0.0, 0.0, 0.0] } }, { id: \"ent_hudscreen\", UiScreen: { document: \"ui/hud.atl\", visible: true } } ] }\n";
 
+#[cfg(feature = "game-ui")]
 pub(crate) fn hud(format: &str) -> Vec<u8> {
     format!(
         "//! atlas ui 1\n{{ name: \"hud\", reference: [320, 180], safe_area: {{ left: 0, top: 0, right: 0, bottom: 0 }}, \
@@ -233,6 +243,7 @@ pub(crate) fn hud(format: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+#[cfg(feature = "game-ui")]
 #[test]
 fn ui_screen_reloads() {
     let p = Folder::new(HUD_SCENE, &[("ui/hud.atl", &hud("x {}"))]);
@@ -400,6 +411,7 @@ fn surface_code_reloads_and_a_fault_keeps_the_old_surface() {
     assert!(lines.iter().any(told), "{lines:?}");
 }
 
+#[cfg(feature = "scripts")]
 #[test]
 fn reload_is_recorded_in_a_replay() {
     let v1: &[u8] = b"int n = 0;\nvoid tick(LocalTransform& t) { n++; t.translation.x = n; }\n";
@@ -452,6 +464,7 @@ fn reload_is_recorded_in_a_replay() {
     );
 }
 
+#[cfg(feature = "scripts")]
 #[test]
 fn a_run_that_never_watches_starts_nothing() {
     let p = Folder::new(

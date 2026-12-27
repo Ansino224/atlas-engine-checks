@@ -11,11 +11,24 @@ authors.workspace = true
 # No documentation example: rustdoc would start for nothing in `cargo test` (atlas-ci doctests).
 doctest = false
 
+[features]
+# Off, the crate opens no socket and links no crate of others. Neither is built for wasm32: a page
+# has no UDP.
+# The socket of the operating system: `UdpTransport`.
+udp = []
+# Sessions: the handshake and the seal over `snow`, `Server` and `Client`.
+seal = ["dep:snow"]
+
 [dependencies]
 atlas-core.workspace = true
 atlas-math.workspace = true
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+snow = { workspace = true, optional = true }
+
 [dev-dependencies]
+# The crate itself with both features, so every plain test run covers them.
+atlas-net = { path = ".", features = ["seal", "udp"] }
 proptest.workspace = true
 
 [package.metadata.atlas]

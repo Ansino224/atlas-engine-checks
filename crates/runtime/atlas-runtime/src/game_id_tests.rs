@@ -240,6 +240,7 @@ fn a_chosen_save_says_that_the_id_is_missing_too() {
 
 /// Only the run a person makes says it: a replay repeats that run, and a test keeps its saves in a
 /// folder of its own.
+#[cfg(feature = "scripts")]
 #[test]
 fn a_replay_and_a_test_do_not_say_that_the_id_is_missing() {
     let folder = Folder::project("ids-replay", TWO);

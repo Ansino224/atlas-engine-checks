@@ -10,6 +10,7 @@ use std::any::{Any, TypeId};
 use crate::component::Column;
 use crate::enable::Disabled;
 use crate::entity::Entity;
+use crate::lod::SimLod;
 use crate::world::World;
 
 /// The place of a chunk in its world: the number of its archetype and of the chunk in it. Both
@@ -28,6 +29,7 @@ pub struct ChunkKey {
 #[derive(Clone, Copy)]
 pub struct ChunkView<'w> {
     key: ChunkKey,
+    lod: SimLod,
     changed: &'w [u64],
     entities: &'w [Entity],
     types: &'w [TypeId],
@@ -40,6 +42,12 @@ impl<'w> ChunkView<'w> {
     #[must_use]
     pub fn key(&self) -> ChunkKey {
         self.key
+    }
+
+    /// The level of detail of every entity of the chunk ([`World::lod_of`]).
+    #[must_use]
+    pub fn lod(&self) -> SimLod {
+        self.lod
     }
 
     /// The change tick of each column, aligned with [`type_ids`](Self::type_ids): the tick of the
@@ -131,6 +139,7 @@ impl World {
                         archetype: a,
                         chunk: c,
                     },
+                    lod: chunk.lod,
                     changed: &chunk.changed,
                     entities: &chunk.entities,
                     types: &archetype.types,
@@ -145,7 +154,7 @@ impl World {
 mod tests {
     use std::any::TypeId;
 
-    use crate::{ChunkKey, World, CHUNK_CAPACITY};
+    use crate::{ChunkKey, LevelWriter, SimLod, World, CHUNK_CAPACITY};
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct Pos(f64);
@@ -283,6 +292,24 @@ mod tests {
         }
         let keys: Vec<ChunkKey> = read(&world).iter().map(|(key, _)| *key).collect();
         assert_eq!(keys, [key(0, 1), key(1, 0)]);
+    }
+
+    #[test]
+    fn a_chunk_says_the_level_of_its_entities() {
+        let mut world = World::new();
+        for level in SimLod::ALL {
+            let entity = world.spawn((Pos(0.0),)).unwrap();
+            world.set_lod(&LevelWriter::claim(), entity, level);
+        }
+        let mut seen = Vec::new();
+        for view in world.chunk_views() {
+            for entity in view.entities() {
+                assert_eq!(world.lod_of(*entity), Some(view.lod()));
+                seen.push(view.lod().index());
+            }
+        }
+        seen.sort_unstable();
+        assert_eq!(seen, [0, 1, 2, 3, 4]);
     }
 
     #[test]

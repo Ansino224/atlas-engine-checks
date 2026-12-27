@@ -7,7 +7,9 @@
 //! coarser than the grid. There the equality is lost, not the motion: what a place cannot show
 //! is still carried.
 
-use atlas_math::{Real, Vec3};
+use atlas_math::Real;
+
+use super::space::Vector;
 
 /// The steps of the grid in a metre.
 const PER_METRE: Real = 4_194_304.0; // fixed: 2^22; a finer grid would end before 1 million km
@@ -24,12 +26,12 @@ fn snap(x: Real) -> Real {
 }
 
 /// The point of the grid nearest to a place.
-pub(super) fn nearest(place: Vec3) -> Vec3 {
-    Vec3::from_array(place.to_array().map(snap))
+pub(super) fn nearest<V: Vector>(place: V) -> V {
+    place.map(snap)
 }
 
 /// Moves a place on the grid, with what it has carried (`rest`) and what it will.
-pub(super) fn advance(place: &mut Vec3, rest: &mut Vec3, moved: Vec3) {
+pub(super) fn advance<V: Vector>(place: &mut V, rest: &mut V, moved: V) {
     let whole = moved + *rest;
     let step = nearest(whole);
     let before = *place;

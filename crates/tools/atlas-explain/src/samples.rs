@@ -668,6 +668,7 @@ pub const NO_SAMPLE: &[(&str, &str)] = &[
     ("ATL-MCP-0008", "the message names a folder path"),
     ("ATL-MCP-0009", "the message names a folder path"),
     ("ATL-NAV-0005", "it is a warning of the path follower of atlas-runtime, the runner above this crate, when a follower has no controller or stands in no area; the example is the runtime test a_follower_that_cannot_walk_is_named_once"),
+    ("ATL-NET-0010", "it needs an operating system that refuses a socket, and a sample opens none; the example is the test a_used_port_is_a_coded_error of atlas-net"),
     ("ATL-PHYS-0003", CAPABLE),
     ("ATL-PHYS-0006", RUNNER),
     ("ATL-PHYS-0007", QUARANTINE),

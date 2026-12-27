@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 use atlas_core::Result;
 use atlas_jobs::JobSystem;
 
+use super::solid::Solid;
+use super::space::Space;
 use super::{hash, OwnBackend};
 use crate::{BodyId, BodyLoad, PhysicsBackend, StepReport};
 
@@ -29,16 +31,16 @@ impl Stage {
 
 /// A step that runs one stage at a time ([`OwnBackend::stages`]). It holds the world, so nobody
 /// adds, moves or removes a body half way. One that is dropped runs the stages that are left.
-pub struct Stages<'a> {
-    world: &'a mut OwnBackend,
+pub struct Stages<'a, S: Space = Solid> {
+    world: &'a mut OwnBackend<S>,
     /// The pool lent for the step.
     jobs: Option<&'a JobSystem>,
     done: usize,
     report: StepReport,
 }
 
-impl<'a> Stages<'a> {
-    pub(super) fn new(world: &'a mut OwnBackend, jobs: Option<&'a JobSystem>) -> Self {
+impl<'a, S: Space> Stages<'a, S> {
+    pub(super) fn new(world: &'a mut OwnBackend<S>, jobs: Option<&'a JobSystem>) -> Self {
         Self {
             world,
             jobs,
@@ -76,26 +78,8 @@ impl<'a> Stages<'a> {
     /// The world as the last stage left it. Its contacts are those of the step before until
     /// [`Stage::Contacts`] has run.
     #[must_use]
-    pub fn world(&self) -> &OwnBackend {
+    pub fn world(&self) -> &OwnBackend<S> {
         self.world
-    }
-
-    /// As [`PhysicsBackend::add_loads`]. The next [`Stage::Solve`] feels them: that of this step
-    /// until it has run, then that of the next.
-    ///
-    /// # Errors
-    /// Those of [`PhysicsBackend::add_loads`]; then none of the call counts.
-    pub fn add_loads(&mut self, loads: &[(BodyId, BodyLoad)]) -> Result<()> {
-        let world = &mut *self.world;
-        world.add_loads(loads)?;
-        // A body that cannot be calculated with touches nothing, also when its contacts are
-        // found already.
-        for (body, _) in loads {
-            if !world.bodies.finite(world.bodies.place(*body)?) {
-                world.contacts.forget(super::Bodies::slot(*body));
-            }
-        }
-        Ok(())
     }
 
     /// The hash of all that the next stages start from: the state of the bodies, their loads and
@@ -117,20 +101,40 @@ impl<'a> Stages<'a> {
     }
 }
 
-impl Drop for Stages<'_> {
+impl Stages<'_> {
+    /// As [`PhysicsBackend::add_loads`]. The next [`Stage::Solve`] feels them: that of this step
+    /// until it has run, then that of the next.
+    ///
+    /// # Errors
+    /// Those of [`PhysicsBackend::add_loads`]; then none of the call counts.
+    pub fn add_loads(&mut self, loads: &[(BodyId, BodyLoad)]) -> Result<()> {
+        let world = &mut *self.world;
+        world.add_loads(loads)?;
+        // A body that cannot be calculated with touches nothing, also when its contacts are
+        // found already.
+        for (body, _) in loads {
+            if !world.bodies.finite(world.bodies.place(*body)?) {
+                world.contacts.forget(super::slot_of(*body));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<S: Space> Drop for Stages<'_, S> {
     fn drop(&mut self) {
         while let Ok(Some(_)) = self.run() {}
     }
 }
 
-impl OwnBackend {
+impl<S: Space> OwnBackend<S> {
     /// Starts a step that runs stage by stage; the result is that of [`PhysicsBackend::step`].
-    pub fn stages(&mut self) -> Stages<'_> {
+    pub fn stages(&mut self) -> Stages<'_, S> {
         Stages::new(self, None)
     }
 
     /// [`Self::stages`] of a step that uses the threads of `jobs`, as [`PhysicsBackend::step_on`].
-    pub fn stages_on<'a>(&'a mut self, jobs: &'a JobSystem) -> Stages<'a> {
+    pub fn stages_on<'a>(&'a mut self, jobs: &'a JobSystem) -> Stages<'a, S> {
         Stages::new(self, Some(jobs))
     }
 

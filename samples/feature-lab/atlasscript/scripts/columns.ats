@@ -1,0 +1,31 @@
+#! atlas script 1
+# A row of columns that rise and fall one after the other: every entity with RenderLayers, which
+# only the columns of this row carry. scripts/Wave.as moves the other row.
+
+## Metres a column rises.
+const HEIGHT = 1.0
+## Seconds from one rise to the next.
+const BEAT = 2.0
+## Seconds later for each metre further along x, and where the row begins.
+const DELAY = 1.0 / 12.0
+const FIRST = -3.0
+## Where the middle of a column is when it is down.
+const DOWN = 1.0
+
+## The seconds since the last beat, one value for every column.
+shared var time = 0.0
+
+## From 0 to 1 and back in a beat, slow at both ends.
+func swing(seconds: float) -> float:
+    let part = (seconds / BEAT - floor(seconds / BEAT)) * 2.0
+    let up = if part > 1.0 then 2.0 - part else part
+    return up * up * (3.0 - 2.0 * up)
+
+system clock(with Camera):
+    time += dt.seconds
+    while time >= BEAT:
+        time -= BEAT
+
+system rise(var place: LocalTransform, with RenderLayers):
+    let up = swing(time - (place.translation.x - FIRST) * DELAY)
+    place.translation.y = DOWN + HEIGHT * up

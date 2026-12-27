@@ -1,0 +1,3 @@
+# Seeds for failure cases proptest has generated in the past. It is automatically read and these particular cases re-run
+# before any novel cases are generated. Check this file in to source control.
+cc 93bd49807e8ecd23b51aee58995dbdb84e1031543a05fe25b5593916d4c347a2 # a NaN of other bits, deep in a table (hosted run 52007864582)

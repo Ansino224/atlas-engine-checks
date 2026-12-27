@@ -1,0 +1,30 @@
+[package]
+name = "example-physics-pile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license-file.workspace = true
+authors.workspace = true
+
+[features]
+# Rapier steps on as many threads as ours; without it Rapier has one. Off by default: a build of
+# the whole workspace would give it to every program (L-physics-01).
+rapier-parallel = ["atlas-physics/rapier-parallel"]
+
+[dependencies]
+atlas-core.workspace = true
+atlas-jobs.workspace = true
+atlas-math.workspace = true
+atlas-physics = { workspace = true, features = ["own"] }
+atlas-platform = { workspace = true, features = ["window"] }
+atlas-render.workspace = true
+atlas-rhi.workspace = true
+
+[package.metadata.atlas]
+tier = 9
+family = "example"
+status = "experimental"
+
+[lints]
+workspace = true

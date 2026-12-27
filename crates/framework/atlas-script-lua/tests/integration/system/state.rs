@@ -268,11 +268,12 @@ fn any_value() -> impl Strategy<Value = LuaValue> {
     })
 }
 
-/// A state as text with the bits of its numbers, since NaN is not equal to itself.
+/// A state as text with the bits of its numbers, since NaN is not equal to itself. Every NaN is the one of the engine: a
+/// script never gives back the bits of another (L-script-lua-27).
 fn bits(value: &LuaValue, out: &mut String) {
     use std::fmt::Write as _;
     match value {
-        LuaValue::Float(f) => write!(out, "f{:x} ", f.to_bits()).unwrap(),
+        LuaValue::Float(f) => write!(out, "f{:x} ", atlas_math::one_nan_bits(*f)).unwrap(),
         LuaValue::Table(entries) => {
             for (key, value) in entries {
                 write!(out, "{key:?} ").unwrap();

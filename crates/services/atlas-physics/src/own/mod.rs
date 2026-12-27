@@ -12,6 +12,15 @@
 //! small), the pairs become contacts, the contacts get colours, and
 //! the solver runs them colour after colour, each on those threads. As in the Rapier backend, a velocity, a force or an
 //! impulse given to a body that is not dynamic does nothing.
+//!
+//! All of it but the rows of the contacts, the turns and the shapes is written over a [`Space`],
+//! and compiled apart for each: [`Solid`] is the one of three dimensions.
+
+#![expect(
+    private_bounds,
+    private_interfaces,
+    reason = "a space is written in this module alone; its public side is PLN-3"
+)]
 
 mod bodies;
 mod colours;
@@ -22,7 +31,9 @@ mod integrate;
 mod islands;
 mod mass;
 mod queries;
+mod solid;
 mod solve;
+mod space;
 mod stages;
 
 #[cfg(test)]
@@ -33,12 +44,12 @@ mod contacts_tests;
 mod islands_tests;
 #[cfg(test)]
 mod parts_tests;
+#[cfg(test)]
+mod space_tests;
 
 use std::time::Duration;
 
-use atlas_collision::{
-    Broadphase, Collider, CollisionSettings, CollisionWorld, ContactPair, Response, Rotation,
-};
+use atlas_collision::{Response, Rotation};
 use atlas_core::{err, Result};
 use atlas_jobs::JobSystem;
 use atlas_math::{Quat, Real, Vec3};
@@ -50,12 +61,14 @@ use crate::{
     ContactEvent, ContactImpulse, JointDesc, JointId, Motor, PhysicsBackend, PhysicsSettings,
     PhysicsState, QueryFilter, RayHit, Shape, ShapeHit, StepReport, TeleportVelocity,
 };
-use bodies::{Bodies, Drive, Motion, New, Surface};
+use bodies::{slot_of, Bodies, Drive, Motion, New, Surface};
 use colours::Colours;
 use contacts::{Contact, Contacts, Parts, Pose};
 use islands::Islands;
-use queries::Queries;
+use queries::Asked;
+use solid::Solid;
 use solve::Solver;
+use space::{Space, World};
 
 pub use contacts::{Area, AreaPoint};
 pub use stages::{Stage, Stages};
@@ -85,7 +98,7 @@ const SPARE: Real = 1.0 / 1_048_576.0; // fixed: 2^-20, four steps of the grid
 const SMALL: usize = 32; // fixed: changes the time of a step and never its result
 
 /// A part that is where its body is.
-const ORIGIN: Pose = (Vec3::ZERO, Quat::IDENTITY); // fixed: the neutral pose
+const ORIGIN: Pose<Solid> = (Vec3::ZERO, Quat::IDENTITY); // fixed: the neutral pose
 
 /// Does `work` on each part, on the threads of `jobs` or on the calling one. Parts share nothing
 /// they write, so the result is one.
@@ -184,26 +197,26 @@ pub struct SleepReport {
     pub islands: usize,
 }
 
-/// A physics world run by our own solver.
-pub struct OwnBackend {
+/// A physics world run by our own solver: one of three dimensions, unless another space is named.
+pub struct OwnBackend<S: Space = Solid> {
     settings: PhysicsSettings,
     tick: u64,
     /// The pool of a world that was made with one, or is large and was lent none.
     jobs: Option<JobSystem>,
-    bodies: Bodies,
+    bodies: Bodies<S>,
     /// Every part's shape, larger by half the margin, by the number of the part.
-    collision: CollisionWorld<3>,
+    collision: S::World,
     /// The pairs of a small world, kept to reuse the memory.
-    near: Vec<ContactPair<3>>,
-    parts: Parts,
-    contacts: Contacts,
+    near: Vec<<S::World as World>::Pair>,
+    parts: Parts<S>,
+    contacts: Contacts<S>,
     colours: Colours,
     /// The bodies that sleep, group by group.
-    islands: Islands,
+    islands: Islands<S>,
     /// What the queries read.
-    queries: Queries,
+    queries: S::Queries,
     /// The state of the solver, kept to reuse its memory.
-    solver: Solver,
+    solver: Solver<S>,
     /// How long each stage of the last step took.
     times: [Duration; Stage::ALL.len()],
 }
@@ -218,32 +231,7 @@ impl OwnBackend {
     /// `ATL-PHYS-0002` for bad settings; `ATL-PHYS-0003` for collision layers that only sense
     /// each other.
     pub fn new(settings: PhysicsSettings) -> Result<Self> {
-        settings.validate()?;
-        let layers = || 0..u32::BITS;
-        let senses = |a| layers().any(|b| settings.response.get(a, b) == Response::Sense);
-        if layers().any(senses) {
-            return unsupported("collision layers that only sense");
-        }
-        let mut collision = CollisionWorld::new(Broadphase::Bvh);
-        collision.configure(&CollisionSettings {
-            response: settings.response,
-            ..CollisionSettings::default()
-        });
-        Ok(Self {
-            settings,
-            tick: 0,
-            jobs: None,
-            bodies: Bodies::default(),
-            collision,
-            near: Vec::new(),
-            parts: Parts::default(),
-            contacts: Contacts::default(),
-            colours: Colours::default(),
-            islands: Islands::default(),
-            queries: Queries::default(),
-            solver: Solver::default(),
-            times: Default::default(),
-        })
+        Self::empty(&settings)
     }
 
     /// [`Self::new`] with a pool of `threads` threads of its own, for the steps that are lent
@@ -259,6 +247,33 @@ impl OwnBackend {
         let mut world = Self::new(settings)?;
         world.jobs = Some(JobSystem::new(threads)?);
         Ok(world)
+    }
+}
+
+impl<S: Space> OwnBackend<S> {
+    /// [`OwnBackend::new`] in any space.
+    fn empty(settings: &PhysicsSettings) -> Result<Self> {
+        settings.validate()?;
+        let layers = || 0..u32::BITS;
+        let senses = |a| layers().any(|b| settings.response.get(a, b) == Response::Sense);
+        if layers().any(senses) {
+            return unsupported("collision layers that only sense");
+        }
+        Ok(Self {
+            settings: *settings,
+            tick: 0,
+            jobs: None,
+            bodies: Bodies::default(),
+            collision: S::World::answering(&settings.response),
+            near: Vec::new(),
+            parts: Parts::default(),
+            contacts: Contacts::default(),
+            colours: Colours::default(),
+            islands: Islands::default(),
+            queries: S::Queries::default(),
+            solver: Solver::default(),
+            times: Default::default(),
+        })
     }
 
     /// How many threads the world started for itself; those it is lent do not count.
@@ -290,25 +305,24 @@ impl OwnBackend {
     /// The contacts of the last step, one for each area of up to four points in which a part of
     /// a body touches or nearly touches a part of another, in an order that comes from the scene.
     /// Those of the bodies that sleep come last, as they were when the bodies fell asleep.
-    pub fn contacts(&self) -> impl Iterator<Item = Area<'_>> {
+    pub fn contacts(&self) -> impl Iterator<Item = Area<'_, S>> {
         let substep = self.settings.dt / f64::from(self.settings.solver.substeps) as Real;
         let id = |slot| self.bodies.id(slot);
         self.every_contact()
             .map(move |contact| Area::new(contact, id, substep))
     }
 
-    fn every_contact(&self) -> impl Iterator<Item = &Contact> {
+    fn every_contact(&self) -> impl Iterator<Item = &Contact<S>> {
         self.contacts.list.iter().chain(self.islands.contacts())
     }
 
     /// Puts every part of a body where it goes with the body. The collision world refuses a pose
     /// that is not finite; the contacts leave such a body out.
-    fn place_body(&mut self, slot: u32, position: Vec3, rotation: Quat) {
+    fn place_body(&mut self, slot: u32, position: S::Place, rotation: S::Turn) {
         for (id, part) in self.parts.of(slot) {
             let (lever, turn) = part.pose(rotation);
-            self.collision
-                .set_position(id, (position + lever).to_array());
-            self.collision.set_rotation(id, turned(turn));
+            let at = (S::point(position + lever), S::facing(turn));
+            self.collision.put(id, at);
         }
     }
 
@@ -358,7 +372,7 @@ impl OwnBackend {
             })?;
         } else {
             let response = &self.settings.response;
-            self.parts.search(world, response, &mut self.near);
+            world.search(self.parts.count(), response, &mut self.near);
             contacts.read(&self.near, world, &self.bodies, &self.parts, solver, None);
         }
         Ok(())
@@ -410,9 +424,73 @@ impl OwnBackend {
         })
     }
 
+    /// Gives a body that was just added a part at each of these places. `layers` are those of its
+    /// collider and those it heeds.
+    fn enter(
+        &mut self,
+        body: BodyId,
+        poses: &[Pose<S>],
+        layers: [u32; 2],
+        sleeping: bool,
+    ) -> Result<BodyId> {
+        let place = self.bodies.place(body)?;
+        let (slot, common) = (slot_of(body), self.bodies.around(place));
+        let (position, rotation) = (common.position[place.index], common.rotation[place.index]);
+        let shape = common.shape[place.index];
+        self.parts.add(slot, poses);
+        self.queries.changed(slot, place.kind);
+        let fixed = place.kind == BodyKind::Static;
+        let added = self.parts.of(slot).try_for_each(|(id, part)| {
+            self.queries.on_layers(id, layers[0]);
+            let (lever, turn) = part.pose(rotation);
+            let at = (S::point(position + lever), S::facing(turn));
+            let larger = S::grown(&shape, 0.5 * MARGIN + SPARE);
+            self.collision.add_part(id, larger, at, layers, fixed)
+        });
+        if let Err(error) = added {
+            self.take_out(body)?;
+            return Err(error);
+        }
+        if place.kind != BodyKind::Dynamic {
+            self.islands.came(slot);
+        } else if sleeping {
+            self.lay_down(vec![slot], Vec::new())?;
+            self.islands.put(slot);
+        }
+        Ok(body)
+    }
+
+    /// [`PhysicsBackend::remove_body`] in any space.
+    fn take_out(&mut self, body: BodyId) -> Result<()> {
+        self.bodies.place(body)?;
+        let slot = slot_of(body);
+        self.disturb(slot)?;
+        self.queries.changed(slot, self.bodies.place(body)?.kind);
+        self.bodies.remove(body)?;
+        while let Some(part) = self.parts.pop(slot) {
+            self.collision.remove(part);
+        }
+        self.contacts.forget(slot);
+        Ok(())
+    }
+
+    /// Changes the velocities of a dynamic body.
+    fn kick(&mut self, body: BodyId, kick: impl FnOnce(&mut Bodies<S>, usize)) -> Result<()> {
+        if self.bodies.place(body)?.kind == BodyKind::Dynamic {
+            self.wake(slot_of(body))?;
+            let index = self.bodies.place(body)?.index;
+            kick(&mut self.bodies, index);
+            self.bodies.tell(slot_of(body));
+        }
+        Ok(())
+    }
+}
+
+/// What the trait describes in three dimensions, until it takes a space (PLN-3).
+impl OwnBackend {
     /// Adds a body whose collider has a part of the same shape at each of these places. The
     /// centre and the mass of the body are those of one part at its origin until OWN-8.
-    fn add_placed(&mut self, desc: &BodyDesc, poses: &[Pose]) -> Result<BodyId> {
+    fn add_placed(&mut self, desc: &BodyDesc, poses: &[Pose<Solid>]) -> Result<BodyId> {
         desc.validate()?;
         let (collider, shape) = collider(desc)?;
         let density = collider.material.density;
@@ -450,44 +528,8 @@ impl OwnBackend {
                 self.bodies.add_dynamic(&new, &motion)
             }
         };
-        let slot = Bodies::slot(body);
-        self.parts.add(slot, poses);
-        self.queries.changed(slot, desc.kind);
-        let larger = shape.grown(0.5 * MARGIN + SPARE);
-        let added = self.parts.of(slot).try_for_each(|(id, part)| {
-            self.queries.on_layers(id, collider.layers);
-            let (lever, turn) = part.pose(desc.rotation);
-            let mut seen = Collider::new(id, larger, (position + lever).to_array())
-                .rotated(turned(turn))
-                .layers(collider.layers)
-                .mask(collider.mask);
-            if desc.kind == BodyKind::Static {
-                seen = seen.fixed();
-            }
-            self.collision.add(seen)
-        });
-        if let Err(error) = added {
-            self.remove_body(body)?;
-            return Err(error);
-        }
-        if desc.kind != BodyKind::Dynamic {
-            self.islands.came(slot);
-        } else if desc.sleeping && desc.can_sleep {
-            self.lay_down(vec![slot], Vec::new())?;
-            self.islands.put(slot);
-        }
-        Ok(body)
-    }
-
-    /// Changes the velocities of a dynamic body.
-    fn kick(&mut self, body: BodyId, kick: impl FnOnce(&mut Bodies, usize)) -> Result<()> {
-        if self.bodies.place(body)?.kind == BodyKind::Dynamic {
-            self.wake(Bodies::slot(body))?;
-            let index = self.bodies.place(body)?.index;
-            kick(&mut self.bodies, index);
-            self.bodies.tell(Bodies::slot(body));
-        }
-        Ok(())
+        let layers = [collider.layers, collider.mask];
+        self.enter(body, poses, layers, desc.sleeping && desc.can_sleep)
     }
 }
 
@@ -513,20 +555,20 @@ impl PhysicsBackend for OwnBackend {
     }
 
     fn remove_body(&mut self, body: BodyId) -> Result<()> {
-        self.bodies.place(body)?;
-        let slot = Bodies::slot(body);
-        self.disturb(slot)?;
-        self.queries.changed(slot, self.bodies.place(body)?.kind);
-        self.bodies.remove(body)?;
-        while let Some(part) = self.parts.pop(slot) {
-            self.collision.remove(part);
-        }
-        self.contacts.forget(slot);
-        Ok(())
+        self.take_out(body)
     }
 
     fn body(&self, body: BodyId) -> Result<BodyState> {
-        self.bodies.state(body)
+        let state = self.bodies.state(body)?;
+        Ok(BodyState {
+            position: state.position,
+            rotation: state.rotation,
+            linear_velocity: state.linear_velocity,
+            angular_velocity: state.angular_velocity,
+            sleeping: state.sleeping,
+            kind: state.kind,
+            mass: state.mass,
+        })
     }
 
     fn set_velocity(&mut self, body: BodyId, linear: Vec3, angular: Vec3) -> Result<()> {
@@ -557,7 +599,7 @@ impl PhysicsBackend for OwnBackend {
     ) -> Result<()> {
         pose("teleport pose", position, rotation)?;
         self.bodies.place(body)?;
-        let slot = Bodies::slot(body);
+        let slot = slot_of(body);
         self.disturb(slot)?;
         let place = self.bodies.place(body)?;
         self.bodies.put(place, position, rotation);
@@ -609,7 +651,7 @@ impl PhysicsBackend for OwnBackend {
         self.kick(body, |bodies, index| {
             let dynamic = &mut bodies.dynamic;
             let rotation = dynamic.common.rotation[index];
-            let inverse = integrate::world_inertia(rotation, dynamic.inverse_inertia[index]);
+            let inverse = Solid::inertia(rotation, dynamic.inverse_inertia[index]);
             let arm = (point - dynamic.common.position[index]) - dynamic.rest[index];
             dynamic.angular[index] += inverse * arm.cross(impulse);
         })

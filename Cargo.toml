@@ -120,6 +120,10 @@ mlua = { version = "=0.12.3", default-features = false, features = ["lua54", "ve
 # never a normal dependency, never shipped. No `ogg` feature: the own Ogg reader feeds it packets.
 lewton = { version = "=0.10.2", default-features = false }
 
+# The handshake and the seal of a network session (multiplayer design, 3.1): the Noise protocol, used
+# by `atlas-net` only, behind its feature `seal`. Cryptography is never our own.
+snow = { version = "=0.10.3", default-features = false, features = ["use-curve25519", "use-chacha20poly1305", "use-blake2", "use-getrandom"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"

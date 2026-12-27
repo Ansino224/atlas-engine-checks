@@ -3,6 +3,7 @@
 use atlas_math::{Quat, Real, Vec3};
 
 use super::contacts::{Contact, Contacts, Point};
+use super::solid::Solid;
 use super::{OwnBackend, MARGIN};
 use crate::{BodyDesc, BodyKind, PhysicsBackend, PhysicsSettings, Shape};
 
@@ -61,7 +62,7 @@ fn a_point_is_the_one_it_was_only_within_the_margin() {
 #[test]
 fn a_body_is_forgotten_with_its_contacts_and_no_other() {
     let pairs = [(0, 1), (1, 2), (0, 3), (2, 3)];
-    let mut contacts = Contacts::default();
+    let mut contacts = Contacts::<Solid>::default();
     contacts.list = pairs
         .map(|pair| Contact::new(pair, (true, true), Vec3::Y))
         .to_vec();

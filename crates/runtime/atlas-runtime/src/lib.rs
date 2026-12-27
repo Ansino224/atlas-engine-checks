@@ -210,6 +210,10 @@ mod seen;
 #[cfg(feature = "project")]
 mod shown_failure;
 mod sim;
+#[cfg(feature = "ecs-extract")]
+mod slow_pose;
+#[cfg(all(test, feature = "ecs-extract"))]
+mod slow_pose_tests;
 mod snapshot;
 mod snapshot_list;
 #[cfg(feature = "audio")]

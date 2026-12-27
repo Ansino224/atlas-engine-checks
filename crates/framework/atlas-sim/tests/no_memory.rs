@@ -195,7 +195,15 @@ fn a_warm_tick_asks_for_no_memory() {
             // columns and what it gives back.
             (Case::WalkOfChunks, 0..=3 * u64::from(COUNTED) + queue),
         ] {
-            let blocks = blocks(case, threads);
+            // On a crowded machine a worker of the pool may start its life inside the counted ticks (6 blocks more in one
+            // run, none in the next). That only adds, so the least of three counts is the tick's own; what a tick really
+            // asks for is in all three.
+            let mut blocks = self::blocks(case, threads);
+            for _ in 0..2 {
+                if !allowed.contains(&blocks) {
+                    blocks = blocks.min(self::blocks(case, threads));
+                }
+            }
             if !allowed.contains(&blocks) {
                 wrong.push(format!(
                     "{case:?}, {threads} threads: {blocks}, not {allowed:?}"

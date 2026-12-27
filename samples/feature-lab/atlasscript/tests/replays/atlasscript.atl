@@ -1,0 +1,2562 @@
+//! atlas golden_replay 1
+{
+  scenario: "atlasscript",
+  engine: "0.1.0",
+  reason: "the sign moved",
+  every: 60,
+  checkpoints: [
+    {
+      tick: 195,
+      hash: "05dfcece8e0eba06afd080e20d59e372b6f93607c13300ce512216810f663ebe",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.843750000000002,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.9803240740740748,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.9803240740740733,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.843749999999998,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.62384259259259,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.376157407407405,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.156249999999998,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.843750000000002,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.9803240740740748,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.9803240740740733,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.843749999999998,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.62384259259259,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.376157407407405,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.156249999999998,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.y",
+          value: 1.6339437499999796,
+        },
+        {
+          entity: "ent_crate3",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.y",
+          value: 3.133943749999982,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 4.633943749999978,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+    {
+      tick: 255,
+      hash: "d6a20d78beca5811f66d5b0d338542a94ffffce7322897ba921a770fe0c8c60a",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.156249999999995,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.0196759259259238,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.019675925925928,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.1562500000000049,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.376157407407414,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.6238425925925992,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.8437500000000049,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.156249999999995,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.0196759259259238,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.019675925925928,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.1562500000000049,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.376157407407414,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.6238425925925992,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.8437500000000049,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.y",
+          value: 2.063018749999976,
+        },
+        {
+          entity: "ent_crate4",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 3.563018749999991,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+    {
+      tick: 315,
+      hash: "b9b4cb1e5af0699042e3e6a494be408f668a65bde59899dbc8baa7da5a58eb5e",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.8437500000000044,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.980324074074076,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.9803240740740722,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.8437499999999956,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.6238425925925868,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.3761574074074017,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.1562499999999956,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.8437500000000044,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.980324074074076,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.9803240740740722,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.8437499999999956,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.6238425925925868,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.3761574074074017,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.1562499999999956,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 2.4920937499999796,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+    {
+      tick: 375,
+      hash: "176c6f35de41587b9fbe6deb36057007d336c24d7113cb189ae9bccde99a8228",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.1562499999999925,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.019675925925923,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.0196759259259291,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.1562500000000075,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.3761574074074172,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.6238425925926026,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.8437500000000075,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.1562499999999925,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.019675925925923,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.0196759259259291,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.1562500000000075,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.3761574074074172,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.6238425925926026,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.8437500000000075,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.y",
+          value: 1.4211687499999757,
+        },
+        {
+          entity: "ent_crate5",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+    {
+      tick: 435,
+      hash: "659059053af597a6b3740104b3e867d28269e14e676483d29b027da5c3940840",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.843750000000007,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.980324074074077,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.9803240740740713,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.843749999999993,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.6238425925925837,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.3761574074073986,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.156249999999993,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.843750000000007,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.980324074074077,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.9803240740740713,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.843749999999993,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.6238425925925837,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.3761574074073986,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.156249999999993,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+    {
+      tick: 495,
+      hash: "1eb9772878ec8916b4aa9f005518bc6f6e1129ab731831cb3a640e85f40b923f",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.1562499999999898,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.0196759259259218,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.01967592592593,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.15625000000001,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.3761574074074205,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.6238425925926059,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.84375000000001,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.1562499999999898,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.0196759259259218,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.01967592592593,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.15625000000001,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.3761574074074205,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.6238425925926059,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.84375000000001,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+    {
+      tick: 555,
+      hash: "786e54030621c0d134af78f65d91811c052e89c852c5b7e784536580a68946e2",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.8437500000000093,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.980324074074078,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.9803240740740704,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.8437499999999905,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.6238425925925803,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.3761574074073952,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.1562499999999905,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.8437500000000093,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.980324074074078,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.9803240740740704,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.8437499999999905,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.6238425925925803,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.3761574074073952,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.1562499999999905,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+    {
+      tick: 615,
+      hash: "98d2c520ac0fefaec9ff4cbe2f0f687096b6590ec1b2200fbe05fdfd71889ff6",
+      state: [
+        {
+          entity: "ent_ascol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.y",
+          value: 1.1562499999999873,
+        },
+        {
+          entity: "ent_ascol1",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.y",
+          value: 1.0196759259259207,
+        },
+        {
+          entity: "ent_ascol2",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.y",
+          value: 1.0196759259259311,
+        },
+        {
+          entity: "ent_ascol3",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.y",
+          value: 1.1562500000000124,
+        },
+        {
+          entity: "ent_ascol4",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.y",
+          value: 1.3761574074074236,
+        },
+        {
+          entity: "ent_ascol5",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.y",
+          value: 1.623842592592609,
+        },
+        {
+          entity: "ent_ascol6",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.y",
+          value: 1.8437500000000124,
+        },
+        {
+          entity: "ent_ascol7",
+          field: "position.z",
+          value: -2.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.x",
+          value: -3.0,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.y",
+          value: 1.1562499999999873,
+        },
+        {
+          entity: "ent_atscol1",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.x",
+          value: -1.0,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.y",
+          value: 1.0196759259259207,
+        },
+        {
+          entity: "ent_atscol2",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.x",
+          value: 1.0,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.y",
+          value: 1.0196759259259311,
+        },
+        {
+          entity: "ent_atscol3",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.y",
+          value: 1.1562500000000124,
+        },
+        {
+          entity: "ent_atscol4",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.x",
+          value: 5.0,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.y",
+          value: 1.3761574074074236,
+        },
+        {
+          entity: "ent_atscol5",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.x",
+          value: 7.0,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.y",
+          value: 1.623842592592609,
+        },
+        {
+          entity: "ent_atscol6",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.x",
+          value: 9.0,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.y",
+          value: 1.8437500000000124,
+        },
+        {
+          entity: "ent_atscol7",
+          field: "position.z",
+          value: -5.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.y",
+          value: 6.0,
+        },
+        {
+          entity: "ent_camera1",
+          field: "position.z",
+          value: 10.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.x",
+          value: -7.0,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_crusher",
+          field: "position.z",
+          value: -1.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.y",
+          value: 0.0,
+        },
+        {
+          entity: "ent_environment1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.x",
+          value: 0.0,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.y",
+          value: -0.5,
+        },
+        {
+          entity: "ent_ground1",
+          field: "position.z",
+          value: 0.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.y",
+          value: 0.5,
+        },
+        {
+          entity: "ent_postatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.x",
+          value: 3.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.y",
+          value: 1.0,
+        },
+        {
+          entity: "ent_signatlasscript",
+          field: "position.z",
+          value: 1.5,
+        },
+      ],
+    },
+  ],
+}

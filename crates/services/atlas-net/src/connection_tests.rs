@@ -491,3 +491,27 @@ fn no_more_is_sent_than_can_be_followed() {
     }
     assert_eq!(a.write(ms(400), b"s", &mut bytes).unwrap(), None);
 }
+
+/// A number is the nonce of the seal, so one that comes twice gives a secret away.
+#[test]
+fn a_number_is_never_written_twice() {
+    let mut connection = Connection::new(1, DEFAULT_BYTES);
+    let mut bytes = Vec::new();
+    let mut last = 0;
+    let mut check = |number: u64, bytes: &[u8]| {
+        assert!(number > last, "{number} after {last}");
+        assert_eq!(Packet::read(bytes).unwrap().number, number);
+        last = number;
+    };
+    for tick in 0..50 {
+        connection.send_input(tick, b"input").unwrap();
+        let now = TICK * tick as u32;
+        let number = connection.write(now, &[], &mut bytes).unwrap().unwrap();
+        check(number, &bytes);
+        check(connection.write_empty(&mut bytes), &bytes);
+    }
+    while connection.send_reliable(&[0; 1_000]).is_ok() {}
+    assert!(connection.has_ended());
+    check(connection.write_empty(&mut bytes), &bytes);
+    check(connection.write_empty(&mut bytes), &bytes);
+}

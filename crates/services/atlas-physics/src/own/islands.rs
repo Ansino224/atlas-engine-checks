@@ -12,13 +12,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atlas_collision::{Broadphase, CollisionWorld, QueryFilter, Shape};
+use atlas_collision::ResponseMatrix;
 use atlas_core::Result;
 use atlas_jobs::JobSystem;
 
 use super::bodies::{steady, Dynamic, Place};
-use super::contacts::{between, sort, touching, Contact, Pose};
-use super::inner::{Quat, Real, Vec3};
+use super::contacts::{between, sort, touching, Contact};
+use super::inner::Real;
+use super::space::{Form, Space, Vector, World};
 use super::{share, OwnBackend, SMALL};
 use crate::BodyKind;
 
@@ -35,32 +36,32 @@ const BLOCK: usize = 128; // fixed: changes the time of a step and never its res
 const EDGES: usize = 1_024; // fixed: changes the time of a step and never its result
 
 /// Bodies that sleep together, by slot, and the contacts between them and with what they rest on.
-pub(super) struct Island {
+pub(super) struct Island<S: Space> {
     pub(super) bodies: Vec<u32>,
     /// In the order of [`sort`].
-    pub(super) contacts: Vec<Contact>,
+    pub(super) contacts: Vec<Contact<S>>,
     /// How many pairs of colliders touch.
     pub(super) pairs: usize,
 }
 
 /// A body as it was before the solver moved it.
-struct Before {
-    position: Vec3,
-    rest: Vec3,
-    rotation: Quat,
+struct Before<S: Space> {
+    position: S::Place,
+    rest: S::Place,
+    rotation: S::Turn,
     /// Its speed, squared.
     speed: Real,
 }
 
 /// The bodies that sleep.
-pub(super) struct Islands {
+pub(super) struct Islands<S: Space> {
     /// By a number no other island of this world has had.
-    pub(super) list: BTreeMap<u64, Island>,
+    pub(super) list: BTreeMap<u64, Island<S>>,
     next: u64,
     /// For each slot of a body that sleeps, its island.
     pub(super) of: Vec<u64>,
     /// The colliders of the sleepers.
-    pub(super) collision: CollisionWorld<3>,
+    pub(super) collision: S::World,
     /// Bodies put here by hand since the last step, whose neighbours nobody knows yet.
     put: Vec<u32>,
     /// Bodies that are not dynamic and came to a place since the last step.
@@ -68,18 +69,18 @@ pub(super) struct Islands {
     /// How many pairs of colliders touch among the sleepers and what they rest on.
     pub(super) pairs: usize,
     /// The bodies that are awake before the solver moves them, kept to reuse the memory.
-    before: Vec<Before>,
+    before: Vec<Before<S>>,
     /// Of each contact of the step, kept to reuse the memory.
     edges: Vec<Edge>,
 }
 
-impl Default for Islands {
+impl<S: Space> Default for Islands<S> {
     fn default() -> Self {
         Self {
             list: BTreeMap::new(),
             next: 0,
             of: Vec::new(),
-            collision: CollisionWorld::new(Broadphase::Bvh),
+            collision: S::World::answering(&ResponseMatrix::default()),
             put: Vec::new(),
             came: Vec::new(),
             pairs: 0,
@@ -90,20 +91,12 @@ impl Default for Islands {
 }
 
 /// How far a body with a part of this shape at each of these places reaches from its centre.
-pub(super) fn reach(shape: &Shape<3>, poses: &[Pose]) -> Real {
-    let part = match *shape {
-        Shape::Box { half } => Vec3::from_array(half).length(),
-        Shape::Ball { radius } => radius,
-        Shape::Capsule {
-            half_height,
-            radius,
-        } => half_height + radius,
-    };
+pub(super) fn reach<V: Vector, T>(shape: &impl Form, poses: &[(V, T)]) -> Real {
     let levers = poses.iter().map(|(lever, _)| lever.length());
-    part + levers.fold(0.0, Real::max)
+    shape.reach() + levers.fold(0.0, Real::max)
 }
 
-impl Islands {
+impl<S: Space> Islands<S> {
     pub(super) fn count(&self) -> usize {
         self.list.len()
     }
@@ -114,7 +107,7 @@ impl Islands {
     }
 
     /// The contacts of the sleepers, island after island.
-    pub(super) fn contacts(&self) -> impl Iterator<Item = &Contact> {
+    pub(super) fn contacts(&self) -> impl Iterator<Item = &Contact<S>> {
         self.list.values().flat_map(|island| &island.contacts)
     }
 
@@ -130,7 +123,7 @@ impl Islands {
     }
 
     /// Notes where the bodies are before the solver moves them.
-    pub(super) fn watch(&mut self, awake: &Dynamic) {
+    pub(super) fn watch(&mut self, awake: &Dynamic<S>) {
         self.before.clear();
         let places = awake.common.position.iter().zip(&awake.common.rotation);
         let motions = awake.rest.iter().zip(&awake.linear);
@@ -148,14 +141,12 @@ impl Islands {
 
     /// Counts for how long each body has been still. What it moved in the step counts beside its
     /// speed: the solver pushes an overlap apart and leaves no speed behind.
-    pub(super) fn time(&self, awake: &mut Dynamic, dt: Real) {
+    pub(super) fn time(&self, awake: &mut Dynamic<S>, dt: Real) {
         for (index, before) in self.before.iter().enumerate() {
             let reach = awake.reach[index];
             let place = awake.common.position[index] - before.position;
             let moved = (place + (awake.rest[index] - before.rest)).length();
-            let turn = awake.common.rotation[index] * before.rotation.conjugate();
-            // Twice the sine of half the angle: the angle, for the small ones that matter.
-            let turned = 2.0 * turn.xyz().length();
+            let turned = S::angle(before.rotation, awake.common.rotation[index]);
             let linear = awake.linear[index].length();
             let speed = linear + reach * awake.angular[index].length();
             let went = (moved + reach * turned) / dt;
@@ -226,7 +217,7 @@ pub(super) struct Edge {
     again: bool,
 }
 
-impl OwnBackend {
+impl<S: Space> OwnBackend<S> {
     /// Reads what the islands need of the contacts of the step, on the threads of `jobs`, and
     /// counts the pairs of colliders that touch, those of the sleepers too.
     pub(super) fn survey(&mut self, jobs: Option<&JobSystem>) -> usize {
@@ -236,7 +227,7 @@ impl OwnBackend {
         let mut blocks: Vec<_> = (0..).step_by(EDGES).zip(edges.chunks_mut(EDGES)).collect();
         share(jobs, &mut blocks, |(first, edges)| {
             for (index, edge) in (*first..).zip(edges.iter_mut()) {
-                let contact: &Contact = &contacts[index];
+                let contact: &Contact<S> = &contacts[index];
                 let (a, b) = contact.pair;
                 let places = [a, b].map(|slot| bodies.at(slot));
                 let moves = |place: Place| place.kind == BodyKind::Dynamic;
@@ -300,7 +291,7 @@ impl OwnBackend {
         for group in of.iter().flatten() {
             sizes[*group].1 += 1;
         }
-        let mut tired: Vec<(Vec<u32>, Vec<Contact>)> = sizes
+        let mut tired: Vec<(Vec<u32>, Vec<Contact<S>>)> = sizes
             .into_iter()
             .zip(&restless)
             .map(|((bodies, contacts), restless)| {
@@ -342,7 +333,7 @@ impl OwnBackend {
     }
 
     /// Makes an island that sleeps of bodies that are awake and of their contacts, in order.
-    pub(super) fn lay_down(&mut self, bodies: Vec<u32>, contacts: Vec<Contact>) -> Result<()> {
+    pub(super) fn lay_down(&mut self, bodies: Vec<u32>, contacts: Vec<Contact<S>>) -> Result<()> {
         let islands = &mut self.islands;
         islands.of.resize(self.bodies.slots(), 0);
         for slot in &bodies {
@@ -409,7 +400,7 @@ impl OwnBackend {
         if self.bodies.at(slot).map(|place| place.kind) == Some(BodyKind::Dynamic) {
             return self.wake(slot);
         }
-        let on_it = |contact: &Contact| contact.pair.0 == slot || contact.pair.1 == slot;
+        let on_it = |contact: &Contact<S>| contact.pair.0 == slot || contact.pair.1 == slot;
         let islands = self.islands.list.values();
         let resting = islands.filter(|island| island.contacts.iter().any(on_it));
         let resting: Vec<u32> = resting.filter_map(|i| i.bodies.first().copied()).collect();
@@ -478,7 +469,7 @@ impl OwnBackend {
     }
 
     /// The contacts of one body with those of a collision world.
-    fn near(&self, slot: u32, world: &CollisionWorld<3>) -> Vec<Contact> {
+    fn near(&self, slot: u32, world: &S::World) -> Vec<Contact<S>> {
         let worlds = [&self.collision, &self.islands.collision];
         let (mut found, mut near) = (Vec::new(), Vec::new());
         for (part, _) in self.parts.of(slot) {
@@ -486,7 +477,7 @@ impl OwnBackend {
                 continue;
             };
             near.clear();
-            world.overlap_box(&collider.aabb(), QueryFilter::default(), &mut near);
+            world.beside(collider, &mut near);
             found.extend(near.iter().filter_map(|&other| {
                 let pair = (part, other);
                 between(&worlds, &self.bodies, &self.parts, pair, &self.settings)

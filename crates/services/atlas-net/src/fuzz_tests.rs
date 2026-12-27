@@ -6,8 +6,8 @@ use crate::connection_tests::BAD;
 use crate::packet::Packet;
 use crate::reliable::{WAITING_BYTES, WAITING_PIECES};
 use crate::{
-    errors, Conditions, Connection, Event, Link, Transport, DEFAULT_BYTES, MAX_DATAGRAM,
-    RELIABLE_LIMIT,
+    errors, Client, Conditions, Connection, Event, Link, LinkEnd, Server, ServerKey, Transport,
+    DEFAULT_BYTES, MAX_DATAGRAM, RELIABLE_LIMIT,
 };
 
 /// What a connection may keep, whatever comes: both directions, a message that is arriving and
@@ -113,4 +113,72 @@ fn two_ends_live_through_damage_on_the_way() {
         }
     }
     assert!(damaged > 100, "{damaged}");
+}
+
+/// A datagram, and whether it went to the server.
+type Sent = (bool, Vec<u8>);
+
+/// Every kind of datagram of a handshake and of a session, as the two ends wrote them.
+fn good_session(random: u64) -> (Server, Client, [LinkEnd; 2], Vec<Sent>) {
+    let link = Link::new(random, Conditions::default());
+    let (mut at, mut end) = (link.end(), link.end());
+    let mut server = Server::new(ServerKey::new().unwrap(), 8, DEFAULT_BYTES).unwrap();
+    let mut client = Client::new(at.address(), None, DEFAULT_BYTES).unwrap();
+    let mut datagrams = Vec::new();
+    let mut buffer = [0; MAX_DATAGRAM];
+    for step in 0..12 {
+        let now = Duration::from_millis(step);
+        client.update(now, &mut end, &mut Vec::new());
+        while let Some((_, length)) = at.take(now, &mut buffer) {
+            datagrams.push((true, buffer[..length].to_vec()));
+            end.send(now, at.address(), &buffer[..length]).unwrap();
+            server.update(now, &mut at, &mut Vec::new());
+        }
+        server.update(now, &mut at, &mut Vec::new());
+        while let Some((_, length)) = end.take(now, &mut buffer) {
+            datagrams.push((false, buffer[..length].to_vec()));
+            at.send(now, end.address(), &buffer[..length]).unwrap();
+            client.update(now, &mut end, &mut Vec::new());
+        }
+    }
+    assert!(client.session().is_some() && server.sessions().count() == 1);
+    (server, client, [at, end], datagrams)
+}
+
+#[test]
+fn damaged_handshakes_never_panic() {
+    let (mut server, mut client, [mut at, mut end], datagrams) = good_session(3);
+    let kinds: std::collections::BTreeSet<u8> = datagrams.iter().map(|(_, d)| d[0]).collect();
+    assert_eq!(
+        kinds.len(),
+        5,
+        "a question, an answer, twice, and a sealed one: {kinds:?}"
+    );
+    let now = Duration::from_millis(20);
+    let (mut told, mut heard) = (Vec::new(), Vec::new());
+    for (to_server, datagram) in &datagrams {
+        // One that is still asking, too: it reads the answers.
+        let mut asking = Client::new(at.address(), None, DEFAULT_BYTES).unwrap();
+        for mut damaged in mutations(datagram, 1_500) {
+            damaged.truncate(MAX_DATAGRAM);
+            if *to_server {
+                end.send(now, at.address(), &damaged).unwrap();
+                server.update(now, &mut at, &mut told);
+                while end.take(now, &mut [0; MAX_DATAGRAM]).is_some() {}
+            } else {
+                for client in [&mut client, &mut asking] {
+                    at.send(now, end.address(), &damaged).unwrap();
+                    client.update(now, &mut end, &mut heard);
+                }
+                while at.take(now, &mut [0; MAX_DATAGRAM]).is_some() {}
+            }
+        }
+        assert!(asking.session().is_none());
+    }
+    assert!(server.refused() > 1_000 && client.refused() > 1_000);
+    assert!(
+        told.is_empty() && heard.is_empty(),
+        "nothing damaged was handed over"
+    );
+    assert_eq!(server.sessions().count(), 1);
 }

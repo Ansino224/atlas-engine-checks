@@ -74,6 +74,7 @@ pub(crate) const TWO: &str =
 const MOVER: &str = "void tick(LocalTransform& transform) { transform.translation.x += dt(); }\n";
 
 /// Saves the slot `one` after the second tick.
+#[cfg(feature = "scripts")]
 const SAVER: &str =
     "int runs = 0;\nvoid tick() { runs += 1; if (runs == 2) { save_slot(\"one\"); } }\n";
 
@@ -230,6 +231,7 @@ fn run_of_a_pack_equals_run_of_the_folder() {
     assert_eq!(a.ticks, 30);
 }
 
+#[cfg(feature = "scripts")]
 #[test]
 fn pack_run_writes_saves_to_the_user_folder_only() {
     let folder = Folder::project("saves", TWO);

@@ -172,7 +172,11 @@ impl List {
     }
 
     /// The blocks of an extracted picture, in no order that says anything; none of another.
-    #[cfg(any(feature = "window", feature = "capture"))]
+    #[cfg(any(
+        all(test, feature = "ecs-extract"),
+        feature = "window",
+        feature = "capture"
+    ))]
     pub(crate) fn chunks(&self) -> &[Arc<Block>] {
         if self.is_extracted() {
             &self.blocks

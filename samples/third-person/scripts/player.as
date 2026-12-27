@@ -4,7 +4,7 @@
 // jumps on `jump`, walks where the camera looks from the first tick. What is drawn of it, the
 // mannequin (a child), faces on its own: it keeps its facing while the player stands, so the
 // camera orbits freely, and while the stick is pushed it turns to the camera's yaw, the short
-// way, at most `FACE` radians a second. Q and E are not used: they are the game's.
+// way, at most `face` radians a second. Q and E are not used: they are the game's.
 //
 // The pointer has two owners, and the script holds it hidden (`pointer_hold`) only while one of
 // them wants it: shift lock (`shift_lock`, a toggle, ended by `pause`) and the orbit drag
@@ -14,14 +14,22 @@
 // shoulder, looking along the heading. What the window answers changes nothing in the world, so
 // a replay is the same with or without a window.
 //
-// It also gives the locomotion graph its parameters. The script runs for the two entities with an
-// Animator: the player (its `looping` is true), then its mannequin; both get the same
-// parameters, so both hold the same pose. The feet are heard through `scripts/sounds.as`.
+// It also gives the locomotion graph its parameters. Two entities carry it: the player, then its
+// mannequin (`drawn`); both get the same parameters, so both hold the same pose. The feet are
+// heard through `scripts/sounds.as`.
 
-// Radians a second at a full `look_x`: a quarter turn a second.
-const double TURN = 1.5707963267948966;
-// Radians a second the mannequin turns while the player walks: half a turn in a quarter second.
-const double FACE = 12.566370614359172;
+/// Whether this is what is drawn of the player and not the player.
+[export]
+bool drawn = false;
+
+/// How fast a full right stick turns the camera; the same as in the camera's script.
+[export, range(0, 12), step(0.1), unit("rad/s"), group("Turning")]
+double turn = 1.5707963267948966;
+
+/// How fast the drawn player turns to where it walks.
+[export, range(0, 50), step(0.5), unit("rad/s")]
+double face = 12.566370614359172;
+
 const double PI = 3.141592653589793;
 // Metres a second at a full stick, and the gravity in the air: the player's CharacterController.
 const double SPEED = 4.0;
@@ -45,20 +53,9 @@ bool jump = false;
 bool locked = false;
 bool held = false;
 
-// The square root of a number, by Newton's method (0 for less than a square millimetre).
-double root(double value) {
-    if (value < 0.000001) {
-        return 0.0;
-    }
-    double guess = value < 1.0 ? 1.0 : value;
-    for (int i = 0; i < 20; i++) {
-        guess = (guess + value / guess) * 0.5;
-    }
-    return guess;
-}
-
-void tick(LocalTransform& transform, const Animator& animator) {
-    if (animator.looping) {
+[behaviour]
+void tick(LocalTransform& transform) {
+    if (!drawn) {
         if (action_pressed("shift_lock")) {
             locked = !locked;
         }
@@ -76,7 +73,7 @@ void tick(LocalTransform& transform, const Animator& animator) {
         // The mouse turns the camera only while the pointer is held, as in `scripts/camera.as`.
         double mouse = locked || orbit ? 1.0 : 0.0;
         // Looking right (a positive value) turns right: a negative angle about +y.
-        yaw -= action_value("look_x") * TURN * dt() + action_value("mouse_x") * mouse;
+        yaw -= action_value("look_x") * turn * dt() + action_value("mouse_x") * mouse;
         transform.rotation.x = 0.0;
         transform.rotation.y = sin(yaw * 0.5);
         transform.rotation.z = 0.0;
@@ -88,8 +85,8 @@ void tick(LocalTransform& transform, const Animator& animator) {
         double z = transform.translation.z - last_z;
         double asked_x = action_value("move_x");
         double asked_y = action_value("move_y");
-        double went = root(x * x + z * z) / dt();
-        speed = root(asked_x * asked_x + asked_y * asked_y) * SPEED;
+        double went = sqrt(x * x + z * z) / dt();
+        speed = sqrt(asked_x * asked_x + asked_y * asked_y) * SPEED;
         if (went < speed) {
             speed = went;
         }
@@ -98,21 +95,14 @@ void tick(LocalTransform& transform, const Animator& animator) {
         if (locked) {
             facing = yaw;
         } else if (asked_x != 0.0 || asked_y != 0.0) {
-            double turn = yaw - facing;
-            while (turn > PI) {
-                turn -= 2.0 * PI;
+            double rest = yaw - facing;
+            while (rest > PI) {
+                rest -= 2.0 * PI;
             }
-            while (turn < -PI) {
-                turn += 2.0 * PI;
+            while (rest < -PI) {
+                rest += 2.0 * PI;
             }
-            double most = FACE * dt();
-            if (turn > most) {
-                turn = most;
-            }
-            if (turn < -most) {
-                turn = -most;
-            }
-            facing += turn;
+            facing += clamp(rest, -face * dt(), face * dt());
         }
 
         // In the air, and only there, the gravity is all that changes the rise (harder once the

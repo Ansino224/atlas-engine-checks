@@ -6,7 +6,8 @@
 //! entities that move, stage by stage from the system that moves them to the instance bytes; and
 //! those of [`rest`]: a tick of bodies at rest, a hundredth of them moving and all of them moving,
 //! the solver's step apart from ours. Run with `cargo bench -p atlas-runtime --bench tick`, and
-//! only the cases of `rest` with a filter that starts so: `-- rest/100000`.
+//! only the cases of `rest` with a filter that starts so: `-- rest/100000`. `-- slow` times the
+//! pictures of entities that have a turn once in 16 steps against those of full rate (T-312).
 
 #[path = "tick/road.rs"]
 mod road;
@@ -15,19 +16,21 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use atlas_math::{Mat4, Transform, Vec3};
+use atlas_ecs::{LevelWriter, SimLod};
+use atlas_math::{Mat4, Quat, Transform, Vec3};
 use atlas_runtime::physics::PHYSICS_SYSTEM;
 use atlas_runtime::{
     run_project, Collider, Physics, Project, Renderable, RigidBody, SceneId, SimHost, Simulation,
     Snapshot,
 };
 use atlas_scene::{LocalTransform, WorldMatrix};
+use atlas_sim::System;
 
 const SIZES: [usize; 2] = [10_000, 100_000];
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    if road::run(&arguments) && rest(&arguments) {
+    if road::run(&arguments) && rest(&arguments) && slow(&arguments) {
         divan::main();
     }
 }
@@ -341,5 +344,104 @@ fn rest_case(name: &str, n: usize, one_in: usize) -> Option<()> {
     }
     let state = sim.resources.get::<Physics>()?.state_hash();
     println!("  {state:016x} {:016x}", places.finish());
+    Some(())
+}
+
+/// Times the pictures of `n` drawn entities that walk, at full rate and with a turn once in 16
+/// steps (T-312): the extraction, and with it the blend of two pictures into the items of a frame.
+/// Returns whether the other benchmarks run too.
+fn slow(arguments: &[String]) -> bool {
+    let has = |flag: &str| arguments.iter().any(|a| a == flag);
+    if !has("--bench") || has("--list") {
+        return true;
+    }
+    let filters: Vec<&String> = arguments.iter().filter(|a| !a.starts_with('-')).collect();
+    let asked = filters.iter().any(|f| f.starts_with("slow"));
+    if !asked && !filters.is_empty() {
+        return true;
+    }
+    println!(
+        "fastest and median ms{:>25}{:>22}",
+        "extract", "whole picture"
+    );
+    for n in SIZES {
+        for (level, turned) in [
+            (SimLod::Active, false),
+            (SimLod::Statistical, false),
+            (SimLod::Active, true),
+            (SimLod::Statistical, true),
+        ] {
+            let what = if turned { "turns" } else { "walks" };
+            let name = format!("slow/{n}/{what}/{level:?}");
+            let wanted = filters.is_empty() || filters.iter().any(|f| name.starts_with(f.as_str()));
+            if wanted && slow_case(&name, n, level, turned).is_none() {
+                println!("{name:<32}does not run");
+            }
+        }
+    }
+    !asked
+}
+
+/// Times one case: every entity goes on by one metre a second in its turns, and round when `turned`.
+fn slow_case(name: &str, n: usize, level: SimLod, turned: bool) -> Option<()> {
+    let folder = Folder::new(&name.replace('/', "-"), None)?;
+    let mut host = folder.host(|project| {
+        project.add(System::new("bench.walk", move |ctx| {
+            let steps = f64::from(ctx.world.lod_periods()[level.index()]) * ctx.dt;
+            let turn = Quat::from_rotation_y(if turned { steps } else { 0.0 });
+            let pool = ctx.jobs;
+            ctx.world
+                .par_for_each_chunk_due::<(&mut LocalTransform, &Renderable)>(
+                    pool,
+                    |_, (places, _)| {
+                        for place in places {
+                            place.0.translation.x += steps;
+                            if turned {
+                                place.0.rotation = turn * place.0.rotation;
+                            }
+                        }
+                    },
+                )
+        }));
+    })?;
+    let world = &mut host.sim_mut().world;
+    let look = Renderable {
+        mesh: 0,
+        color: [1.0, 1.0, 1.0, 1.0],
+    };
+    let rows = (0..n).map(|i| {
+        (
+            LocalTransform(place(i)),
+            WorldMatrix(place(i).matrix()),
+            look,
+        )
+    });
+    for entity in world.spawn_batch(rows).ok()? {
+        world.set_lod(&LevelWriter::claim(), entity, level);
+    }
+    let dt = host.sim().step_seconds();
+    let mut earlier = host.extract();
+    let (mut extracts, mut wholes, mut items) = (Vec::new(), Vec::new(), Vec::new());
+    for sample in 0..32 + 64 {
+        host.step(dt).ok()?;
+        let at = Instant::now();
+        let later = host.extract();
+        let extract = at.elapsed();
+        Snapshot::interpolate(&earlier, &later, 0.5).fill_draw_items(&mut items);
+        // Until all had a turn, some rest.
+        if sample >= 32 {
+            extracts.push(extract);
+            wholes.push(at.elapsed());
+        }
+        earlier = later;
+    }
+    print!("{name:<32}");
+    for all in [&mut extracts, &mut wholes] {
+        all.sort_unstable();
+        let ms = |d: &Duration| d.as_secs_f64() * 1.0e3;
+        let cell = format!("{:.3} {:.3}", ms(all.first()?), ms(all.get(all.len() / 2)?));
+        print!("{cell:>22}");
+    }
+    println!("  {} items", items.len());
     Some(())
 }

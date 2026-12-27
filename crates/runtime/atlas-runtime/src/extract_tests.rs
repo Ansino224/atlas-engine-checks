@@ -348,6 +348,18 @@ fn pick(world: &World, n: u16) -> Option<Entity> {
     all.get(n as usize % all.len().max(1)).copied()
 }
 
+/// A world in which every level has a turn in each step: a slower one is drawn on its way, which a
+/// picture that never saw the world before does not know (`slow_pose_tests.rs`).
+fn world_at_full_rate() -> World {
+    let mut world = World::new();
+    for level in atlas_ecs::SimLod::ALL {
+        if level != atlas_ecs::SimLod::Frozen {
+            world.set_lod_period(level, 1).unwrap();
+        }
+    }
+    world
+}
+
 /// Makes `change`, one of each way an entity changes what is drawn of it.
 fn change_world(world: &mut World, (what, who, value): Change) {
     let x = f64::from(value);
@@ -436,7 +448,7 @@ fn change_world(world: &mut World, (what, who, value): Change) {
         (20, _) => world.set_tick(world.tick().saturating_sub(who.into())),
         (21, _) => {
             // A save restored: another world, its marks older than the ticks of this one.
-            let mut saved = World::new();
+            let mut saved = world_at_full_rate();
             for i in 0..who % 5 {
                 saved.spawn((place, red(i.into()))).unwrap();
             }
@@ -457,7 +469,7 @@ proptest! {
     ) {
         let pools = [1, 4, 10, 12].map(|n| JobSystem::new(n).unwrap());
         let kept = pools.each_ref().map(|_| extractor());
-        let mut world = World::new();
+        let mut world = world_at_full_rate();
         let mut cache = HierarchyCache::default();
         let mut before: Option<([Snapshot; 4], Snapshot)> = None;
         let mut rest = changes.as_slice();

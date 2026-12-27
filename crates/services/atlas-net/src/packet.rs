@@ -17,15 +17,15 @@ use crate::errors;
 use crate::reliable::PIECE;
 use crate::transport::MAX_DATAGRAM;
 
-/// The kind of a datagram of an open connection; others open one (NW-2).
+/// The kind of a datagram of an open connection; the others are in `session.rs`.
 // fixed: the format on the wire
-const DATA: u8 = 1;
+pub(crate) const DATA: u8 = 1;
 
 /// The bytes before the parts.
 // fixed: the format on the wire (section 3.2 of the design)
 pub(crate) const HEAD: usize = 25;
 
-/// What the seal of NW-2 adds at the end; kept free from the start, so sizes do not change then.
+/// What the seal adds at the end; kept free with or without one, so sizes do not change.
 // fixed: the tag of ChaCha20-Poly1305
 pub(crate) const SEAL: usize = 16;
 

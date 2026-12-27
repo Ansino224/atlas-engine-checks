@@ -4,13 +4,14 @@
 //!
 //! The method and its formulas are from Erin Catto's article `Solver2D`
 //! (<https://box2d.org/posts/2024/02/solver2d/>, read online 2026-12-25), written here for three
-//! dimensions. The order is our decision (`docs/design/space-physics/physics-engine.md` section
+//! dimensions and then over a [`Space`]. The order is our decision (`docs/design/space-physics/physics-engine.md` section
 //! 8): the soft pass solves only the push along the normal; friction belongs to the relax pass,
 //! after the push of its own contact, at one point in the middle of it.
 //!
 //! The contacts are solved colour after colour, each colour on the threads the step is lent. No
 //! two contacts of a colour touch the same moving body, so the result is that of one thread. What
-//! the solver needs of a contact is in a row, and the rows lie in the order they are solved in.
+//! the solver needs of a contact is in a [`Row`], which each space writes for itself, and the rows
+//! lie in the order they are solved in.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -21,9 +22,10 @@ use atlas_jobs::JobSystem;
 use super::bodies::{Bodies, Drive};
 use super::colours::{Colours, Link, BLOCK};
 use super::contacts::Contact;
-use super::inner::{Real, Vec3};
-use super::integrate::{Movers, Shared, Shift, Velocity, Weight};
+use super::inner::Real;
+use super::integrate::{Cell, Movers, Shift, Velocity, Weight};
 use super::share;
+use super::space::Space;
 use crate::PhysicsSettings;
 
 /// Contacts are strongly overdamped springs: they push out without a bounce.
@@ -43,7 +45,7 @@ const STIFFEST: Real = 0.18; // fixed: inside the window; the tests of `precise.
 /// default): a contact that is asked to be softer keeps its softness but for that.
 const FREE: Real = 3.0; // fixed: between the 2 that is needed and the 5 that sways
 /// A contact that closes slower than this (m/s) does not bounce, so a body comes to rest.
-const BOUNCE_SPEED: Real = 1.0; // fixed: held by a test; a setting with OWN-46
+pub(super) const BOUNCE_SPEED: Real = 1.0; // fixed: held by a test; a setting with OWN-46
 /// A step of fewer contacts stays on the calling thread: to share it would take longer.
 const FEW: usize = 4 * BLOCK; // fixed: changes the time of a step and never its result
 /// How many bodies a thread moves at a time.
@@ -55,7 +57,7 @@ const YIELDS: u32 = 1_000; // fixed: so no thread spins without a limit
 
 /// A soft constraint, by the three numbers of the article and one of ours.
 #[derive(Clone, Copy, Debug)]
-struct Soft {
+pub(super) struct Soft {
     bias_rate: Real,
     mass: Real,
     impulse: Real,
@@ -63,15 +65,15 @@ struct Soft {
     free: Real,
 }
 
-/// No spring: the contact as it is.
-const RIGID: Soft = Soft {
-    bias_rate: 0.0,
-    mass: 1.0,
-    impulse: 0.0,
-    free: 0.0,
-}; // fixed: the neutral values of the four
-
 impl Soft {
+    /// No spring: the contact as it is.
+    pub(super) const RIGID: Self = Self {
+        bias_rate: 0.0,
+        mass: 1.0,
+        impulse: 0.0,
+        free: 0.0,
+    }; // fixed: the neutral values of the four
+
     /// `fall` is how fast its bodies get in a substep under their own weight.
     fn new(hertz: Real, h: Real, fall: Real) -> Self {
         let turn = 2.0 * std::f64::consts::PI as Real;
@@ -89,150 +91,85 @@ impl Soft {
     }
 }
 
-/// A point of a [`Row`]. Every impulse is per substep.
-#[derive(Clone, Copy, Debug, Default)]
-struct Spot {
-    /// From the centre of each body.
-    arm_a: Vec3,
-    arm_b: Vec3,
-    /// The gap at the start of the step.
-    separation: Real,
-    /// The inverse of the mass the normal feels.
-    mass: Real,
-    /// The push along the normal in the last substep, and the largest of the step.
-    push: Real,
-    most: Real,
-    /// How fast the bodies part along the normal when the step starts.
-    parting: Real,
-    /// From the point to the middle of the contact.
-    lever: Real,
-}
-
-/// What the solver needs of a contact.
+/// How a pass asks for the push of a point.
 #[derive(Clone, Copy, Debug)]
-struct Row {
-    /// Its bodies among the movers.
-    bodies: [u32; 2],
-    /// Unit, from the first body to the second.
-    normal: Vec3,
-    spots: [Spot; 4],
-    len: usize,
-    soft: Soft,
-    round: [Real; 2],
-    friction: Real,
-    restitution: Real,
-    surface: Vec3,
-    /// The friction of the last substep, on the second body, and that against turning.
-    grip: Vec3,
-    twist: Real,
-    /// From the centre of each body to where friction holds.
-    middle: [Vec3; 2],
-    /// How much a push against turning turns.
-    turning: Real,
-    /// How much of the velocity along each of the two ways across the normal a push along them
-    /// gives, and the inverse of the determinant of that.
-    sliding: [Real; 4],
+pub(super) struct Law {
+    /// By the spring of each contact, or as rigid as it is.
+    pub(super) springs: bool,
+    /// The inverse of the substep.
+    per_step: Real,
+    /// The fastest an overlap is pushed apart.
+    fastest: Real,
 }
 
-/// Fills the memory of the rows before they are made.
-const EMPTY: Row = Row {
-    bodies: [0; 2],
-    normal: Vec3::ZERO,
-    spots: [Spot {
-        arm_a: Vec3::ZERO,
-        arm_b: Vec3::ZERO,
-        separation: 0.0,
-        mass: 0.0,
-        push: 0.0,
-        most: 0.0,
-        parting: 0.0,
-        lever: 0.0,
-    }; 4],
-    len: 0,
-    soft: RIGID,
-    round: [0.0; 2],
-    friction: 0.0,
-    restitution: 0.0,
-    surface: Vec3::ZERO,
-    grip: Vec3::ZERO,
-    twist: 0.0,
-    middle: [Vec3::ZERO; 2],
-    turning: 0.0,
-    sliding: [0.0; 4],
-}; // fixed: a row without a point
-
-impl Row {
-    /// The row of a contact between two of the movers: its spring, the masses its points feel,
-    /// and how fast each closes before the step.
-    fn new(contact: &Contact, bodies: [usize; 2], movers: &Movers, h: Real) -> Self {
-        let weights = bodies.map(|i| &movers.weight[i]);
-        let velocities = bodies.map(|i| movers.velocity[i].get());
-        let normal = contact.normal;
-        let hertz = contact.hertz.min(STIFFEST / h);
-        let [fall_a, fall_b] = bodies.map(|i| movers.fall(i));
-        let arms = contact.middle();
-        let mut spots = EMPTY.spots;
-        for (spot, point) in spots.iter_mut().zip(contact.points()) {
-            let own = (point.arm_a, point.arm_b);
-            *spot = Spot {
-                arm_a: point.arm_a,
-                arm_b: point.arm_b,
-                separation: point.separation,
-                mass: answer(weights, own, normal, normal).recip(),
-                push: point.push,
-                most: 0.0,
-                parting: parting(velocities.each_ref(), own.0, own.1).dot(normal),
-                lever: point.arm_a.distance(arms.0),
+impl Law {
+    /// The push of a point that carries `push` and feels a mass of `mass`, after a pass that finds
+    /// it with this gap, parting this fast.
+    #[inline]
+    pub(super) fn push(self, soft: &Soft, push: Real, mass: Real, gap: Real, speed: Real) -> Real {
+        let (bias, spring) = if self.springs {
+            // The spring lets go of a part of what the contact carries in each substep.
+            // Only what is left over that part moves the bodies apart, so the limit is
+            // on that: a limit on the whole would also limit the weight carried.
+            let kept = soft.impulse * push / (soft.mass * mass);
+            // Apart: only as much as would close the gap in this substep, by the same
+            // spring. Every landing ends at a gap of zero, so with a formula of its
+            // own there a rounding would choose between the two.
+            let rate = if gap > 0.0 {
+                self.per_step
+            } else {
+                soft.bias_rate
             };
-        }
-        let inertia = weights[0].inverse_inertia + weights[1].inverse_inertia;
-        let (u, v) = normal.any_orthonormal_pair();
-        let mass = |along, to| answer(weights, arms, along, to);
-        let (uu, uv, vv) = (mass(u, u), mass(u, v), mass(v, v));
-        Self {
-            bodies: bodies.map(|i| i as u32),
-            normal,
-            spots,
-            len: contact.points().len(),
-            soft: Soft::new(hertz, h, fall_a.max(fall_b)),
-            round: contact.round,
-            friction: contact.friction,
-            restitution: contact.restitution,
-            surface: contact.surface,
-            grip: contact.grip - contact.grip.dot(normal) * normal,
-            twist: contact.twist,
-            middle: [arms.0, arms.1],
-            turning: (inertia * normal).dot(normal),
-            sliding: [uu, uv, vv, 1.0 / (uu * vv - uv * uv)],
-        }
+            let bias = rate * gap - kept.min(soft.free);
+            (bias.max(-self.fastest - kept), soft)
+        } else {
+            (gap.max(0.0) * self.per_step, &Soft::RIGID)
+        };
+        let change = -mass * spring.mass * (speed + bias) - spring.impulse * push;
+        (push + change).max(0.0)
     }
+}
 
-    fn spots(&self) -> &[Spot] {
-        &self.spots[..self.len]
-    }
+/// What the solver needs of a contact in a space: its points with their pushes, and its friction.
+/// Every impulse is per substep.
+pub(super) trait Row<S: Space>: Copy + Send + Sync {
+    /// One without a point: it fills the memory of the rows before they are made.
+    const EMPTY: Self;
 
-    fn spots_mut(&mut self) -> &mut [Spot] {
-        &mut self.spots[..self.len]
-    }
+    /// The row of a contact between two of the movers: the masses its points feel, and how fast
+    /// each closes before the step.
+    fn new(contact: &Contact<S>, bodies: [usize; 2], movers: &Movers<S>, soft: Soft) -> Self;
+
+    /// Its bodies among the movers.
+    fn bodies(&self) -> [u32; 2];
+
+    /// Pushes with what the contact carried in the substep before.
+    fn warm_start(&self, velocities: &mut [Velocity<S>; 2], weights: [&Weight<S>; 2]);
+
+    /// The push along the normal, and in the pass without springs then the friction. `shifts` is
+    /// how far the bodies have gone in the step.
+    fn hold(
+        &mut self,
+        velocities: &mut [Velocity<S>; 2],
+        weights: [&Weight<S>; 2],
+        shifts: [Shift<S>; 2],
+        law: Law,
+    );
+
+    /// Gives back the part of the closing speed that the restitution keeps.
+    fn bounce(&mut self, velocities: &mut [Velocity<S>; 2], weights: [&Weight<S>; 2]);
 
     /// Gives the contact what it carries to the next step.
-    fn store(&self, contact: &mut Contact) {
-        for (point, spot) in contact.points_mut().iter_mut().zip(self.spots()) {
-            point.push = spot.push;
-            point.most = spot.most;
-        }
-        contact.grip = self.grip;
-        contact.twist = self.twist;
-    }
+    fn store(&self, contact: &mut Contact<S>);
 }
 
 /// What the solver keeps from step to step: memory only.
 #[derive(Default)]
-pub(super) struct Solver {
-    movers: Movers,
+pub(super) struct Solver<S: Space> {
+    movers: Movers<S>,
     links: Vec<Link>,
     /// In the order of the colours.
-    rows: Vec<Row>,
+    rows: Vec<<S as Space>::Row>,
     /// The row of each contact.
     places: Vec<u32>,
 }
@@ -252,12 +189,12 @@ enum Pass {
 type Phase = (Pass, Range<usize>);
 
 /// The rows and their bodies while a step is solved.
-struct Solve<'a> {
-    movers: &'a Movers,
+struct Solve<'a, S: Space> {
+    movers: &'a Movers<S>,
     /// The rows, cut into blocks. Those of a group share no moving body.
-    blocks: Vec<Mutex<&'a mut [Row]>>,
+    blocks: Vec<Mutex<&'a mut [S::Row]>>,
     drive: &'a [Drive],
-    gravity: Vec3,
+    gravity: S::Place,
     h: Real,
     /// The fastest an overlap is pushed apart.
     fastest: Real,
@@ -309,66 +246,7 @@ impl Crew {
     }
 }
 
-/// How fast the second body leaves the first at a point.
-fn parting([a, b]: [&Velocity; 2], arm_a: Vec3, arm_b: Vec3) -> Vec3 {
-    b.linear + b.angular.cross(arm_b) - a.linear - a.angular.cross(arm_a)
-}
-
-fn push(motion: &mut Velocity, weight: &Weight, arm: Vec3, impulse: Vec3) {
-    if weight.inverse_mass > 0.0 {
-        motion.linear += weight.inverse_mass * impulse;
-        motion.angular += weight.inverse_inertia * arm.cross(impulse);
-    }
-}
-
-fn spin(motion: &mut Velocity, weight: &Weight, impulse: Vec3) {
-    if weight.inverse_mass > 0.0 {
-        motion.angular += weight.inverse_inertia * impulse;
-    }
-}
-
-/// How much of the velocity along `to` an impulse along `along` gives at the arms.
-fn answer([a, b]: [&Weight; 2], arms: (Vec3, Vec3), along: Vec3, to: Vec3) -> Real {
-    let turned = |weight: &Weight, arm: Vec3| {
-        let spin = weight.inverse_inertia * arm.cross(along);
-        spin.dot(arm.cross(to))
-    };
-    (a.inverse_mass + b.inverse_mass) * along.dot(to) + turned(a, arms.0) + turned(b, arms.1)
-}
-
-/// Friction at the middle of a contact, against turning and then against sliding, both at most
-/// the friction coefficient times the push.
-fn friction(contact: &mut Row, [a, b]: [&mut Velocity; 2], [wa, wb]: [&Weight; 2]) {
-    let normal = contact.normal;
-    let arms = contact.middle;
-    let (mut press, mut lever) = (0.0, 0.0);
-    for point in contact.spots() {
-        press += point.push;
-        lever += point.push * point.lever;
-    }
-    let turning = (b.angular - a.angular).dot(normal);
-    let most = contact.friction * lever;
-    let wanted = contact.twist - turning / contact.turning;
-    let twist = wanted.clamp(-most, most);
-    let change = (twist - contact.twist) * normal;
-    contact.twist = twist;
-    spin(a, wa, -change);
-    spin(b, wb, change);
-
-    let (u, v) = normal.any_orthonormal_pair();
-    let sliding = parting([a, b], arms[0], arms[1]) + contact.surface;
-    let slip = [sliding.dot(u), sliding.dot(v)];
-    let [uu, uv, vv, share] = contact.sliding;
-    let stop =
-        u * (share * (uv * slip[1] - vv * slip[0])) + v * (share * (uv * slip[0] - uu * slip[1]));
-    let grip = (contact.grip + stop).clamp_length_max(contact.friction * press);
-    let change = grip - contact.grip;
-    contact.grip = grip;
-    push(a, wa, arms[0], -change);
-    push(b, wb, arms[1], change);
-}
-
-impl Solve<'_> {
+impl<S: Space> Solve<'_, S> {
     /// Runs one block of a pass.
     fn run(&self, pass: Pass, block: usize) {
         let bodies = || {
@@ -378,10 +256,18 @@ impl Solve<'_> {
         match pass {
             Pass::Push => self.movers.push(bodies(), self.gravity, self.drive, self.h),
             Pass::Advance => self.movers.advance(bodies(), self.h),
-            Pass::WarmStart => self.warm_start(block),
-            Pass::Springs => self.normals(block, true),
-            Pass::Relax => self.normals(block, false),
-            Pass::Bounce => self.bounce(block),
+            Pass::WarmStart => {
+                self.each(block, |row, velocities, weights, _| {
+                    row.warm_start(velocities, weights);
+                });
+            }
+            Pass::Springs => self.hold(block, true),
+            Pass::Relax => self.hold(block, false),
+            Pass::Bounce => {
+                self.each(block, |row, velocities, weights, _| {
+                    row.bounce(velocities, weights);
+                });
+            }
         }
     }
 
@@ -408,17 +294,17 @@ impl Solve<'_> {
     fn each(
         &self,
         block: usize,
-        work: impl Fn(&mut Row, &mut [Velocity; 2], [&Weight; 2], [usize; 2]),
+        work: impl Fn(&mut S::Row, &mut [Velocity<S>; 2], [&Weight<S>; 2], [usize; 2]),
     ) {
         // Only one thread takes a block of a phase, so none waits here.
         let mut rows = self.blocks[block]
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         for row in rows.iter_mut() {
-            let bodies = row.bodies.map(|i| i as usize);
+            let bodies = row.bodies().map(|i| i as usize);
             let shared = bodies.map(|i| &self.movers.velocity[i]);
             let weights = bodies.map(|i| &self.movers.weight[i]);
-            let mut velocities = shared.map(Shared::<6>::get);
+            let mut velocities = shared.map(Cell::get);
             work(row, &mut velocities, weights, bodies);
             for i in 0..2 {
                 // Many threads read a body that does not move, so none writes it.
@@ -429,102 +315,28 @@ impl Solve<'_> {
         }
     }
 
-    /// Pushes with what each contact carried in the substep before.
-    fn warm_start(&self, block: usize) {
-        self.each(block, |contact, [a, b], [wa, wb], _| {
-            for point in contact.spots() {
-                let impulse = point.push * contact.normal;
-                push(a, wa, point.arm_a, -impulse);
-                push(b, wb, point.arm_b, impulse);
-            }
-            let [arm_a, arm_b] = contact.middle;
-            push(a, wa, arm_a, -contact.grip);
-            push(b, wb, arm_b, contact.grip);
-            let twist = contact.twist * contact.normal;
-            spin(a, wa, -twist);
-            spin(b, wb, twist);
-        });
-    }
-
     /// The push along the normals, as the spring of each contact, or rigid and then its friction.
-    fn normals(&self, block: usize, springs: bool) {
-        let (per_step, fastest) = (self.h.recip(), self.fastest);
-        self.each(block, |contact, [a, b], [wa, wb], bodies| {
-            let [sa, sb] = bodies.map(|i| self.movers.shift[i].get());
-            let soft = springs.then_some(contact.soft);
-            let normal = contact.normal;
-            let round = contact.round.map(|radius| radius * normal);
-            let mut one = |point: &mut Spot| {
-                let gone = |shift: &Shift, arm| shift.moved + shift.turned * arm - arm;
-                let gone_a = gone(&sa, point.arm_a - round[0]);
-                let gone_b = gone(&sb, point.arm_b + round[1]);
-                let gap = point.separation + (gone_b - gone_a).dot(normal);
-                let (bias, spring) = match soft {
-                    // The spring lets go of a part of what the contact carries in each substep.
-                    // Only what is left over that part moves the bodies apart, so the limit is
-                    // on that: a limit on the whole would also limit the weight carried.
-                    Some(soft) => {
-                        let kept = soft.impulse * point.push / (soft.mass * point.mass);
-                        // Apart: only as much as would close the gap in this substep, by the same
-                        // spring. Every landing ends at a gap of zero, so with a formula of its
-                        // own there a rounding would choose between the two.
-                        let rate = if gap > 0.0 { per_step } else { soft.bias_rate };
-                        let bias = rate * gap - kept.min(soft.free);
-                        (bias.max(-fastest - kept), soft)
-                    }
-                    None => (gap.max(0.0) * per_step, RIGID),
-                };
-                let speed = parting([a, b], point.arm_a, point.arm_b).dot(normal);
-                let change =
-                    -point.mass * spring.mass * (speed + bias) - spring.impulse * point.push;
-                let pushed = (point.push + change).max(0.0);
-                let impulse = (pushed - point.push) * normal;
-                point.push = pushed;
-                point.most = point.most.max(pushed);
-                push(a, wa, point.arm_a, -impulse);
-                push(b, wb, point.arm_b, impulse);
-            };
-            // Back in the relax pass, so no corner always comes first.
-            if soft.is_some() {
-                contact.spots_mut().iter_mut().for_each(&mut one);
-            } else {
-                contact.spots_mut().iter_mut().rev().for_each(&mut one);
-                friction(contact, [a, b], [wa, wb]);
-            }
-        });
-    }
-
-    /// Gives back the part of the closing speed that the restitution keeps.
-    fn bounce(&self, block: usize) {
-        self.each(block, |contact, [a, b], [wa, wb], _| {
-            let (normal, restitution) = (contact.normal, contact.restitution);
-            if restitution == 0.0 {
-                return;
-            }
-            for point in contact.spots_mut() {
-                if point.parting > -BOUNCE_SPEED || point.most == 0.0 {
-                    continue;
-                }
-                let speed = parting([a, b], point.arm_a, point.arm_b).dot(normal);
-                let change = -point.mass * (speed + restitution * point.parting);
-                let pushed = (point.push + change).max(0.0);
-                let impulse = (pushed - point.push) * normal;
-                point.push = pushed;
-                push(a, wa, point.arm_a, -impulse);
-                push(b, wb, point.arm_b, impulse);
-            }
+    fn hold(&self, block: usize, springs: bool) {
+        let law = Law {
+            springs,
+            per_step: self.h.recip(),
+            fastest: self.fastest,
+        };
+        self.each(block, |row, velocities, weights, bodies| {
+            let shifts = bodies.map(|i| self.movers.shift[i].get());
+            row.hold(velocities, weights, shifts, law);
         });
     }
 }
 
-impl Solver {
+impl<S: Space> Solver<S> {
     /// Advances the dynamic bodies by one step, on the threads of `jobs` when there is enough to
     /// share.
     pub(super) fn step(
         &mut self,
         settings: &PhysicsSettings,
-        bodies: &mut Bodies,
-        contacts: &mut [Contact],
+        bodies: &mut Bodies<S>,
+        contacts: &mut [Contact<S>],
         colours: &mut Colours,
         jobs: Option<&JobSystem>,
     ) {
@@ -544,22 +356,23 @@ impl Solver {
     fn solve(
         &mut self,
         settings: &PhysicsSettings,
-        bodies: &mut Bodies,
-        contacts: &mut [Contact],
+        bodies: &mut Bodies<S>,
+        contacts: &mut [Contact<S>],
         colours: &Colours,
         jobs: Option<&JobSystem>,
     ) {
         let substeps = settings.solver.substeps;
+        let gravity = S::gravity(settings);
         let h = settings.dt / f64::from(substeps) as Real;
         self.movers.load(bodies);
-        self.movers.bear(&bodies.dynamic, settings.gravity, h);
+        self.movers.bear(&bodies.dynamic, gravity, h);
         self.fill(bodies, contacts, colours, h, jobs);
         let (blocks, groups) = cut(&mut self.rows, colours);
         let solve = Solve {
             movers: &self.movers,
             blocks,
             drive: &bodies.dynamic.drive,
-            gravity: settings.gravity,
+            gravity,
             h,
             fastest: settings.solver.depenetration_speed,
         };
@@ -577,8 +390,8 @@ impl Solver {
     /// Makes the rows of the contacts, in the order of the colours.
     fn fill(
         &mut self,
-        bodies: &Bodies,
-        contacts: &[Contact],
+        bodies: &Bodies<S>,
+        contacts: &[Contact<S>],
         colours: &Colours,
         h: Real,
         jobs: Option<&JobSystem>,
@@ -587,7 +400,7 @@ impl Solver {
         for (row, &index) in (0..).zip(colours.order()) {
             self.places[index as usize] = row;
         }
-        self.rows.resize(contacts.len(), EMPTY);
+        self.rows.resize(contacts.len(), S::Row::EMPTY);
         let movers = &self.movers;
         let rows = self.rows.chunks_mut(BLOCK);
         let mut blocks: Vec<_> = rows.zip(colours.order().chunks(BLOCK)).collect();
@@ -596,13 +409,16 @@ impl Solver {
                 let contact = &contacts[index as usize];
                 let pair = [contact.pair.0, contact.pair.1];
                 let among = pair.map(|slot| movers.index(bodies, slot));
-                *row = Row::new(contact, among, movers, h);
+                let [fall_a, fall_b] = among.map(|i| movers.fall(i));
+                let hertz = contact.hertz.min(STIFFEST / h);
+                let soft = Soft::new(hertz, h, fall_a.max(fall_b));
+                *row = S::Row::new(contact, among, movers, soft);
             }
         });
     }
 
     /// Gives the contacts what they carry to the next step, and their colours.
-    fn store(&self, contacts: &mut [Contact], jobs: Option<&JobSystem>) {
+    fn store(&self, contacts: &mut [Contact<S>], jobs: Option<&JobSystem>) {
         let known = self.places.chunks(BLOCK).zip(self.links.chunks(BLOCK));
         let mut blocks: Vec<_> = contacts.chunks_mut(BLOCK).zip(known).collect();
         share(jobs, &mut blocks, |(contacts, (places, links))| {
@@ -616,10 +432,10 @@ impl Solver {
 }
 
 /// The rows cut as the colours say, and the blocks of each group.
-fn cut<'a>(
-    mut rows: &'a mut [Row],
+fn cut<'a, R>(
+    mut rows: &'a mut [R],
     colours: &Colours,
-) -> (Vec<Mutex<&'a mut [Row]>>, Vec<Range<usize>>) {
+) -> (Vec<Mutex<&'a mut [R]>>, Vec<Range<usize>>) {
     let (mut blocks, mut groups) = (Vec::new(), Vec::new());
     for sizes in colours.groups() {
         let first = blocks.len();

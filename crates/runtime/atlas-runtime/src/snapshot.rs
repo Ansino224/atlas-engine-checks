@@ -344,7 +344,11 @@ impl Snapshot {
 
     /// The chunks the picture was read from, and which of them it draws as they are: nothing in
     /// them changed since the picture it is blended from.
-    #[cfg(any(feature = "window", feature = "capture"))]
+    #[cfg(any(
+        all(test, feature = "ecs-extract"),
+        feature = "window",
+        feature = "capture"
+    ))]
     pub(crate) fn chunks(&self) -> impl Iterator<Item = (&Arc<Block>, bool)> {
         let earlier = self.blend.as_ref().map(|(earlier, _)| earlier.chunks());
         let before: Option<BTreeSet<_>> =
@@ -528,7 +532,7 @@ impl Snapshot {
 }
 
 /// Whether two matrices are the same bit for bit.
-fn same_bits(a: &Mat4, b: &Mat4) -> bool {
+pub(crate) fn same_bits(a: &Mat4, b: &Mat4) -> bool {
     a.to_cols_array().map(Real::to_bits) == b.to_cols_array().map(Real::to_bits)
 }
 

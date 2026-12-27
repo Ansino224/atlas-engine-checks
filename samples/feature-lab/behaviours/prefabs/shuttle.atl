@@ -1,0 +1,9 @@
+//! atlas prefab 1
+// A shuttle that carries the behaviour of scripts/Shuttle.as with values of its own.
+{
+  entities: [
+    { id: "ent_shuttle1", name: "Shuttle", transform: { position: [0.0, 0.5, 0.0] },
+      Shuttle: { speed: 1.5, reach: 2.0 },
+      Look: { r: 0.35, g: 0.7, b: 0.4, sx: 0.8, sy: 0.8, sz: 0.8 } },
+  ],
+}
